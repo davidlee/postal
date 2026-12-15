@@ -26,6 +26,17 @@ fmt:
 
 # -- checks --
 
+# everything that must be green (POL-001); `doctrine check gate` runs it
+[group('check')]
+gate: prove test
+
+# the same, under the name `doctrine check commit` runs
+alias check := gate
+
+# the static checks: they change no files and need no database
+[group('check')]
+prove: fmt-check typecheck lint
+
 # run the broker's tests, starting the dev database if need be
 [group('check')]
 test:

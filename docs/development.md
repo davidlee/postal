@@ -1,6 +1,7 @@
 # Development
 
-The flake supplies the tools, and `just --list` shows the recipes.
+The flake supplies the tools, and `just --list` shows the recipes. `just gate` runs every check and must pass before a commit
+that changes code (POL-001, the check gate). `just prove` is the part that needs no database.
 
 ```
 broker/    Common Lisp: the broker and its tests (ASDF system `postal-broker`)
