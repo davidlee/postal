@@ -125,6 +125,34 @@ is retired, or when step 5 builds wakes on the preferred adapter.
 - SBCL 2.6.9 has `fcntl` locks, `O_NOFOLLOW`, `O_NONBLOCK` and `socket-shutdown`, but no accessor for a socket's receive time limit.
 - The research advisory says stale only because the scope changed and `design.md` was added.
 
+## Implementation run
+
+### Preflight, 2026-12-16
+
+Started from 8d75abb with a clean tree. Both forms were already approved. The same script ran on the host and in both forms.
+
+| | Host (`nix develop -c`) | pi write form | pi read form |
+|---|---|---|---|
+| fmt-check, typecheck, lint-ts, lint-lisp, test, gate | all exit 0 | all exit 0 | all exit 0 |
+| Tests, and the gate's time | 7 of 7, 3 s | 7 of 7, 2 s | 7 of 7, 3 s |
+| Repository root | writable | writable | read-only |
+| `XDG_RUNTIME_DIR` | `/run/user/1000` | unset | unset |
+| `git` | real | guarded | guarded |
+
+- **No failure occurs in the sandbox only.** No form change is needed.
+- In both forms: node 24.22.3 with `process.execve`, SBCL 2.6.9, a Unix socket under `/tmp`, and jzon with `CL_SOURCE_REGISTRY` unset all work.
+- **The real `zmx` is on `PATH` in both forms.** It was not run. The safety rule about the fake one applies there too.
+- **`python3`, `flock` and `setsid` are missing in both forms.** The host has them from outside the flake. Tests and scripts must not use them.
+- **The write form's `/tmp` is its own:** empty at the start of a run, so each run starts its own dev database. Nothing in `/tmp` passes between
+  runs or to the host. The read form was not checked for this.
+- The sandbox has its own PID namespace, with about 7 processes.
+- pi keys last as long as the server and other sessions use them. Give each key a prefix of its own.
+- Background tasks are on. A spawned agent wakes its parent by a notification.
+
+## Autonomy log
+
+One line for each decision: phase, what, why, tier (decided, deferred or escalated).
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-16 · plan reviewed · the commit that adds this line
