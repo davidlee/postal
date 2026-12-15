@@ -16,6 +16,10 @@ launch        zmx instance NAME@PID-CREATED; proved by its own socket; fixed for
 - **The conversation is a claim the launch makes.** The broker records each switch as a route
   event.
 
+**Limit, noted 2026-12-15** (from the Astra review in CHR-002). The socket proves the launch only for a jailed caller. The
+relay's sockets sit in `/run/user/<uid>`, and every unjailed process runs as that user, so it can open any launch's socket.
+For unjailed launches this prevents mix-ups, not impersonation. The choice is unchanged.
+
 ## Addressing
 
 - A send names a launch.

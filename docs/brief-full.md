@@ -76,7 +76,7 @@ Append numbered questions below. Mark recommendations as proposed until agreed. 
 
 ### Q1 · What does “from Alice” guarantee? — Direction agreed
 
-**Revised.** Each launch has its own socket, and the socket is the identity. There is no shared jail socket and no client ID from the environment. Humans use one host-only socket (DEC-001).
+**Revised.** Each launch has its own socket, and the broker takes the sender from it. This is proof for a jailed sender only: unjailed processes share one user and can open any socket. There is no shared jail socket and no client ID from the environment. Humans use one host-only socket (DEC-001).
 
 | Actor | Authority |
 |---|---|

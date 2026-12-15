@@ -67,3 +67,35 @@ The user accepted the recommended scope. `docs/brief-v0.1.md` is the release sco
 - R1: "postal v0.1 covers one project. Group and broadcast messages are kept and never wake. Cross-project messaging is
   deferred to v0.2."
 - R9: "postal v0.1 ships the shell surface only. Emacs and zp are deferred."
+
+## Astra review (2026-12-15)
+
+Review of v0.1: [`astra-review.md`](astra-review.md). Its line numbers refer to commit `ab42afc`. Dispositions:
+
+| Finding | Ruling | Result in `docs/brief-v0.1.md` |
+|---|---|---|
+| F1 name reuse between discovery and send | Accepted | Agents address by launch ID; the CLI also takes names (§4) |
+| F2 lost-notification race | Accepted | A read settles the hint only for the mail it covered (§6) |
+| F3 wake states conflated | Accepted, simpler fix | Delivery state, plus one wake status instead of two dimensions (§6). Coalesced mail shares its hint's status. |
+| F4 response gates the wake | Accepted | Independent after commit (§7) |
+| F5 retry guarantee overstated | Accepted | Limits stated; covers `reply` and `ack` (§5) |
+| F6 socket isolation not established | Partly accepted | See below |
+| F7 turn accounting and restarts | Accepted | Invariants and fault checks (§6 to §8). Stated as a cost limit, not security. |
+| F8 adapter attachments | Accepted | Newest attachment wins (§4). EVD-003 already shows overlapping Codex connections. |
+| F9 storage incomplete | Accepted | What survives a restart; stranded mail is not pending (§7) |
+| F10 untrusted rendering | Accepted | Escaping, length limits, previews (§5) |
+| F11 launcher contract | Accepted | Agents start without postal and can register later (§3) |
+| §4 defer groups | Sequencing only | Still in v0.1, built last (§9) |
+| §5A transactional outbox | Accepted | The tables hold the wakes still due (§7) |
+| §5B narrow transaction | Accepted | The broker is the only writer, one transaction per request (§7). Code structure is for the design. |
+| §5C four lifecycles | Accepted | Named in §4 |
+| §6 interleaving tests | Accepted | Added to the fault checks. Generated command sequences against a reference model: parked for the step 3 design. |
+| §7 build order | Mostly accepted | Split as proposed. Harness fixtures come after the step 2 trials, which supply their content. |
+
+**F6.** The review assumed that agents share a jail. Here each launch gets its own: `~/flakes/agents/launch-relay.nix` already
+binds one launch's socket into that launch's jail only, and EVD-005 shows a mounted socket works in jpi. The isolation had no
+release check, so checks were added, and step 2 tests it. Checking this found a gap the review did not name: unjailed
+processes share one user and can open any launch's socket. DEC-001 and the briefs now say so.
+
+**User's notes on the first draft.** A quiet reply to a reply is fine: an agent can check its inbox. Three sends is a starting
+value to tune, set per session. The broker gets its own database user (CHR-005).

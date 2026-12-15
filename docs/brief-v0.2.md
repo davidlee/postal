@@ -4,7 +4,7 @@
 
 This was the v0.1 brief until 15 December 2026. It is now the target after [v0.1](brief-v0.1.md), which is the only source for
 v0.1 scope. It includes the changes made by DEC-001 (address by launch) and CON-001 (end-of-turn events are not guaranteed).
-Each addition to v0.1 needs a consumer before it is built. Acceptance criteria describe work to verify.
+Where v0.1 is more precise about identity, retries, wakes and lifecycles, v0.1 applies. Each addition to it needs a consumer before it is built. Acceptance criteria describe work to verify.
 
 **Added to v0.1:** the journal and its pgrx extension, harness observations, reply credits and allowance requests, mutual
 project links, guarded sends, reply hints, and separate assignment and activity declarations.
@@ -41,7 +41,7 @@ Keep the broker outside zmux. Use one local database across projects, outside ch
 
 The journal extension needs a NixOS system configuration change, a superuser to run `CREATE EXTENSION`, and a pgrx release that supports the host's PostgreSQL 18 (not yet checked). Nix pins PostgreSQL only for the test cluster. The production server is a system service with its own upgrade cycle.
 
-Give each launch its own socket, bound into that launch's jail only. The socket is the identity and bounds authority and permissible origins (DEC-001). Take no client ID from the environment. Omit sender overrides from model tools. Reject acknowledgements for another launch's deliveries. Humans use one host-only socket, and administration uses another. Neither is ever bound into a jail. Keep secrets and PII out of messages.
+Give each launch its own socket, bound into that launch's jail only. The broker takes the sender from the socket, which bounds authority and permissible origins (DEC-001). For unjailed sessions this prevents mix-ups, not impersonation, as in v0.1. Take no client ID from the environment. Omit sender overrides from model tools. Reject acknowledgements for another launch's deliveries. Humans use one host-only socket, and administration uses another. Neither is ever bound into a jail. Keep secrets and PII out of messages.
 
 The human controls policy. Jailed and unjailed supervised orchestrators are peers. Advertised roles convey no privileges. Never interpret a human label as approval. Treat mail as untrusted text. Grant no session control, arbitrary input injection, config writes, transcript access or direct SQL. Keep v0.1's database isolation checks.
 
@@ -93,7 +93,7 @@ Relational facts govern mailbox operations. Derive pending mail from deliveries 
 1. Read and validate a bounded request before opening a transaction. No transaction waits on an agent, external helper or client socket.
 2. On one connection, deduplicate by sender and request ID before charging. Return the original result on identical retry. Reject changed payloads under the same key. An uncertain client retries with the original key.
 3. Check current routing, authority, guards and credits. Write the immutable message, resolved delivery, any parent acknowledgement, budget changes and durable wake intent atomically.
-4. Append corresponding journal batches last. Propagate any conflict or append error to abort all changes. Commit before responding or waking. LISTEN/NOTIFY is a hint. Reconcile from durable state after reconnect.
+4. Append corresponding journal batches last. Propagate any conflict or append error to abort all changes. Commit before responding or waking, and let neither wait for the other. LISTEN/NOTIFY is a hint. Reconcile from durable state after reconnect.
 
 One global journal spans all projects and applications. Each event has exactly one canonical named stream, global position and consecutive stream revision starting at 1. Record secondary relationships in metadata. A transactional counter serialises global allocation through commit. Acquire it before stream locks. No later commit may appear behind a consumer checkpoint.
 
