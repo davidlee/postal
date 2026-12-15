@@ -119,7 +119,7 @@ exit 10; a listener that never accepts, exit 11 (`spikes/reach.test.ts` covers a
 **For the trials:** in Claude variant (b), a turn started by hand leaves the previous waiter alive, so
 check `ls` before each wake. The README says so.
 
-## 2026-12-15 — PHASE-02 in progress: all trials done
+## 2026-12-15 — PHASE-02: trials done
 
 Versions: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.346. Times are UTC. The evidence records (EVDs) are
 written from this section; the index is at its end. Row numbers are from the design section 7 table. The raw log is
@@ -218,6 +218,8 @@ The records hold the results: EVD-007 (inbox), EVD-008 (`asyncRewake`), EVD-009 
 
 - Both scratch homes are logged out. The real Claude credentials are unchanged. `flake.nix` has no diff.
 - **The scratch directory is kept**, against EX-5 and VA-2, by the user's instruction not to delete what may help the design.
+  The user agreed to this exception on 2026-12-15.
+- VH-1: the user agreed with the verdicts of EVD-001 to EVD-010, and waived watching the Claude trials.
 - The useful part is copied to `research/raw/trials/` (local, gitignored, 3.5 MB; see its README): the broker log with full
   hook payloads, the Claude and Codex transcripts, the `codex queue` database and the scripts that drove the sessions.
 - To drive a harness TUI as an agent: start it with `env -i`, since the agent's shell exports live Claude and hcom variables;
@@ -225,12 +227,12 @@ The records hold the results: EVD-007 (inbox), EVD-008 (`asyncRewake`), EVD-009 
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · PHASE-02, mid-phase · the commit that adds this line
+fresh-as-of: 2026-12-15 · PHASE-02 complete · the commit that adds this line
 
 ### Produced
 - SL-001 research round, scope, locked design and two-phase plan. Reviews RV-002 and RV-003, both concluded.
 - PHASE-01 — the probe kit under `spikes/`, with run instructions in its README (commit 77fce58).
-- PHASE-02 so far — all trials done; EVD-001 to EVD-010.
+- PHASE-02 — all trials done; EVD-001 to EVD-010.
 - Nothing minted: the inquiry's answers shape throwaway probes and live in the design run.
 
 ### Learned
