@@ -187,6 +187,39 @@ Gate on the final tree: exit 0, 4 s. Core suite 1015 checks, broker suite 7. 84 
   PHASE-09 needs a test of its own.
 - **200 characters means code points.** JavaScript's `length` counts an emoji as two. There is an example on each side of the limit.
 
+### PHASE-03, 2026-12-16
+
+Gate on the final tree: exit 0, 4 s. Core suite 1274 checks, broker suite 7.
+
+Sixteen controls on the final code, with 1.5 s before and after each edit. Both files were restored (`cmp`, and the same SHA-256 afterwards).
+
+| Control | Caught by |
+|---|---|
+| Unknown retires a live launch; deletes the files of one that is not stored; registers one | `unknown-retires-nothing` |
+| Gone without a good file deletes | `nothing-stored-and-no-good-file-does-nothing` |
+| A retired launch treated as live by a check | `a-retired-launch-never-becomes-live` |
+| A file that names another process accepted | `a-file-naming-another-process-changes-nothing`, `a-hello-without-a-good-file-starts-no-run` |
+| The file's process checked before the stored one | `the-stored-process-is-checked-before-the-files` |
+| Files deleted before the socket closes; evidence always `process-ended` | `a-gone-launch-retires` |
+| `run-started` without the cleared conversation | `a-new-run-replaces-the-facts`, `another-run-clears-the-conversation` |
+| `launch-registered` without the start ticks | `a-present-launch-is-registered` |
+| The run of a report ignored | `a-report-from-an-earlier-run-is-refused` |
+| A `hello` to a retired launch accepted | `a-retired-launch-answers-retired` |
+| An earlier run's adapter preferred for its later `started` | `an-earlier-runs-adapter-is-never-preferred` |
+| Between equals, the first to connect preferred | `between-equals-the-last-to-connect-is-preferred` |
+| A hook attaches | `a-hook-does-not-attach`, `a-hooks-hello-does-not-attach` |
+
+- **Read by hand:** `launch-retired` and `:close-socket` come from one clause of `decide-check`: a live row and `:gone`. `:delete-files` comes from three: a retired
+  row, that same clause, and no row with a good file and `:gone`. No request reaches any of them.
+- **For PHASE-07 and PHASE-12:**
+  - The process to look for comes from `process-to-check`, and only from there. `decide` cannot tell which process a conclusion is about.
+    Without a row and a good file it returns NIL: pass `:unknown` to `make-check`.
+  - `names-another-process-p` tells that a file is bad for this reason, so that the broker can log it.
+  - Check only launches that are live or have a registration file. Every check of a retired one asks for its files to be deleted.
+  - If closing a socket fails after a retirement, no later check asks for it again: the design's table only deletes files then (RV-012 F-7).
+  - The lists that `decide` returns may be literal constants. Do not change them in place.
+  - An error that `read-request` returns is no input of `decide`. The broker answers it and closes by `closes-connection-p`.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -197,6 +230,10 @@ Gate on the final tree: exit 0, 4 s. Core suite 1015 checks, broker suite 7. 84 
 | PHASE-02 red (156) | implement, $0.12 | Thorough. Listed only `*.json`, so another file would have been skipped silently. One test had a wrong `greeted` argument. Examples test rewritten by the sub-orchestrator. |
 | PHASE-02 green (157) | implement, $0.06 | Correct. It left 18 checks failing and reported two wrong test helpers, rightly. Edited for length afterwards. |
 | PHASE-02 judgement (158) | judgement, $0.08 | RV-011: 10 findings, mostly mutations that no test caught |
+| PHASE-03 red, the check (159) | implement, $0.09 | Right cases, but about twice too long and full of copies. Rewritten by the sub-orchestrator. |
+| PHASE-03 red, requests (161) | implement, $0.07 | Good. Its helper was tested with the socket open only. Shortened afterwards. |
+| PHASE-03 green (163) | implement, $0.04 | Correct at the first attempt. Repeated conditions, checks that can never fail, 15 unused exports. Rewritten at two thirds of the length. |
+| PHASE-03 review (165, 167) | review, $0.12 | RV-012: 9 findings. The best one: a stored process with a pid of its own could retire a live launch. The second pass covered the repairs. |
 
 ## Autonomy log
 
@@ -216,6 +253,13 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-02: an example's directory gives its kind and, for an invalid request, its code. The file is the raw message, so that it can also hold text that is not JSON. Decided.
 - PHASE-02: the sub-orchestrator wrote the examples from a script instead of a Sonnet worker: the brief would have been as long as the files. Decided.
 - PHASE-02: a long run of digits makes jzon slow (300,000 digits took 3 s), so a 1 MiB line can keep one connection's thread busy for a while. Not limited: the design names no such limit, and no lock is held while a line is parsed. Reported to the seat.
+- PHASE-03: nothing stored, process unknown, good file: no row of the check table names this case. Nothing happens, because the design says that unknown changes nothing. Decided.
+- PHASE-03: facts and effects are lists, a name and then a plist or arguments. `equal` compares them whole, and the log and a later journal can take them as they are. Decided.
+- PHASE-03: the state's row holds only what a decision depends on: the process without its pid, the run, the conversation and whether it has retired. The pid always comes from the launch ID, so the two cannot differ. Decided.
+- PHASE-03: a check that retires a launch leaves the memory as it is. The connections detach as they close, as the design says. Decided.
+- PHASE-03: a request for a launch that is not stored signals an error, which the broker answers with `internal`. No row covers it, and it cannot happen: a socket opens only after the row is stored. Decided.
+- PHASE-03: `:gone` without evidence, or evidence without `:gone`, is an error of the caller. Decided.
+- PHASE-03: a retired launch whose socket failed to close gets no second attempt from `decide`. The table in the locked design asks only for the deletion. Deferred to PHASE-07, reported to the seat.
 - Seat, after charter A: both points on jzon are settled. The exponent guard stands, because the design already makes `1e400` `bad-json`. Slow digit
   runs are accepted: they hold one thread and no lock. PHASE-06 and PHASE-08 must not let closing or stopping wait for a thread that is parsing. Decided.
 - Seat, after charter A: `core/process` read by hand against the design's retirement table. Six rows, same order, three that return `:gone`.

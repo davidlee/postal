@@ -25,6 +25,14 @@
                 #:protocol-error-code #:protocol-error-message
                 #:hello-result #:report-result #:error-code
                 #:read-request #:closes-connection-p #:answer-line)
+  (:import-from #:postal-broker/core/attachments
+                #:attachment-connection #:attachment-hello
+                #:attach #:detach #:connected-p #:preferred-adapter)
+  (:import-from #:postal-broker/core/decide
+                #:make-stored-launch #:make-state
+                #:make-check #:make-hello-received #:make-report-received
+                #:make-connection-closed
+                #:process-to-check #:names-another-process-p #:decide)
   (:export #:run-suite-or-fail))
 
 (in-package #:postal-broker/core/tests)

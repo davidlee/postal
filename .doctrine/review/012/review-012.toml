@@ -1,0 +1,240 @@
+id    = 12
+slug  = "code-review-of-sl-003-phase-03-attachments-and-decisions"
+title = "code review of SL-003 PHASE-03: attachments and decisions"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "pi-review"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Every path to retirement, closing and deletion; both decision tables row by row; purity; 23 mutations, and 8 more on the repairs; reuse; the interface that PHASE-04 and PHASE-07 need."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-03"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "The stored process can have another pid than the launch ID"
+detail = "core/decide.lisp: stored-launch held a whole process-identity, pid included, and nothing compared that pid with the one in the state's launch ID. The row has no pid column, so a mistake of the store would make the broker look for another process, conclude gone, and retire a live launch. Inspected."
+disposition = "fix-now"
+response = "stored-launch now has boot, pid-namespace and start-ticks, and no pid. stored-process takes the pid from the launch ID. That the conclusion is about the process of process-to-check stays the broker's duty: PHASE-07 calls conclude in one place."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "stored-launch now has boot, pid-namespace and start-ticks, and no pid. stored-process takes the pid from the launch ID. That the conclusion is about the process of process-to-check stays the broker's duty: PHASE-07 calls conclude in one place."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The reviewer checked the repair in a second pass and found no new path to retirement."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "Effects and the end of run-started are literal constants"
+detail = "core/decide.lisp: decide-check returns quoted lists. A caller that modifies a returned list in place would change them for later calls. Inspected."
+disposition = "tolerated"
+response = "Returned lists are values, as everywhere in the core. Nothing in the design changes one in place, and fresh copies would only hide a caller that does."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Returned lists are values, as everywhere in the core. Nothing in the design changes one in place, and fresh copies would only hide a caller that does."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "A style choice with no failure in the present design. Told to PHASE-07."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "preferred-adapter may sort the set that it was given"
+detail = "core/attachments.lisp: STABLE-SORT is destructive, and REMOVE-IF-NOT may return its argument itself when it removes nothing. SBCL copies, so no test can show it."
+disposition = "fix-now"
+response = "One reduction over the candidates; nothing is sorted."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "One reduction over the candidates; nothing is sorted."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked by the reviewer in the second pass; >=, a reversed order and no run filter all fail tests."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "No test separates EQL from EQUAL in detach"
+detail = "With :test #'equal in detach, all tests passed, because their connections are keywords. Two connections that look alike would both be detached. Verified by running."
+disposition = "fix-now"
+response = "Test connections-that-look-alike-are-not-the-same."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Test connections-that-look-alike-are-not-the-same."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The test kills the mutant."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "nit"
+title = "No test separates string= from string-equal for runs"
+detail = "core/attachments.lisp, preferred-adapter: the mutant passes all tests. Verified by running."
+disposition = "tolerated"
+response = "A run is a uuid, and that type admits lower case only, so the two functions cannot differ."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "A run is a uuid, and that type admits lower case only, so the two functions cannot differ."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "True by the types."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "nit"
+title = "Unused export: attachment"
+detail = "core/attachments.lisp exports the type name, which nothing uses. stored-launch-process had no user outside the module either."
+disposition = "fix-now"
+response = "Both exports are gone. The other readers of stored-launch stay for the tests of the store (PHASE-04)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Both exports are gone. The other readers of stored-launch stay for the tests of the store (PHASE-04)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Seen in the diff."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "A retired launch whose socket failed to close is not closed by a later check"
+detail = "core/decide.lisp, first row of the check: a retired launch only gets delete-files, as the design's table says. If closing the socket failed after the retirement was committed, no later check asks for it again. Inspected."
+disposition = "follow-up"
+response = "The design is locked and its table asks for the deletion only. A broker that stopped has no open sockets, so this needs a close that fails. PHASE-07 must make closing safe to rely on, or ask for a change to the table. Handed to the seat."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "The design is locked and its table asks for the deletion only. A broker that stopped has no open sockets, so this needs a close that fails. PHASE-07 must make closing safe to rely on, or ask for a change to the table. Handed to the seat."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Passed on with the hand-back; not a defect of this phase."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "What PHASE-07 must do around decide"
+detail = "It must check only launches that are live or have a registration file, or every retired row gives delete-files each second. Without a row and a good file, process-to-check is NIL, so there is nothing to conclude, and make-check needs :unknown. Errors of read-request are no input of decide: the broker answers them itself."
+disposition = "follow-up"
+response = "All three follow from the design. Recorded in notes.md for PHASE-07 and PHASE-12."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "All three follow from the design. Recorded in notes.md for PHASE-07 and PHASE-12."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Recorded in the notes."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "No test uses a second launch ID"
+detail = "core/decide.lisp: a constant pid in stored-process passes every test, because all of them use one launch ID. Found in the second pass, over the repairs. Verified by running."
+disposition = "fix-now"
+response = "Test another-launch-id-names-another-process: the pid and the text of the fact, with a second launch ID."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Test another-launch-id-names-another-process: the pid and the text of the fact, with a second launch ID."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The test compares with pid 4242, which the constant cannot give."
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

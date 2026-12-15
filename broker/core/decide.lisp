@@ -1,0 +1,246 @@
+;;;; Every rule about a launch's state: state and input to facts, new memory and effects.
+
+(defpackage #:postal-broker/core/decide
+  (:use #:cl)
+  (:import-from #:postal-broker/core/fields #:uuid)
+  (:import-from #:postal-broker/core/launch-id
+                #:launch-id #:launch-id-pid #:launch-id-text)
+  (:import-from #:postal-broker/core/process #:make-process-identity)
+  (:import-from #:postal-broker/core/registration
+                #:registration #:registration-run #:registration-boot
+                #:registration-pid-namespace #:registration-start-ticks
+                #:registration-project #:registration-worktree
+                #:registration-harness #:registration-confinement)
+  (:import-from #:postal-broker/core/protocol
+                #:request #:request-id #:hello
+                #:report-conversation #:report-conversation-conversation
+                #:make-protocol-error #:closes-connection-p
+                #:hello-result #:report-result)
+  (:import-from #:postal-broker/core/attachments #:attach #:detach)
+  (:export #:stored-launch #:make-stored-launch
+           #:stored-launch-boot #:stored-launch-pid-namespace
+           #:stored-launch-start-ticks #:stored-launch-run
+           #:stored-launch-conversation #:stored-launch-retired-p
+           #:state #:make-state
+           #:make-check #:make-hello-received #:make-report-received
+           #:make-connection-closed
+           #:process-to-check #:names-another-process-p
+           #:decide))
+
+(in-package #:postal-broker/core/decide)
+
+;;; State
+
+(defstruct (stored-launch (:predicate nil) (:copier nil))
+  "What the launch's row says, as far as a decision depends on it. Like the row, it has
+no pid: that is always the launch ID's."
+  (boot (error "BOOT is required.") :type uuid :read-only t)
+  (pid-namespace (error "PID-NAMESPACE is required.") :type (integer 0) :read-only t)
+  (start-ticks (error "START-TICKS is required.") :type (integer 0) :read-only t)
+  (run (error "RUN is required.") :type uuid :read-only t)
+  (conversation nil :type (or null string) :read-only t)
+  (retired-p nil :type boolean :read-only t))
+
+(defstruct (state (:predicate nil) (:copier nil))
+  "STORED is NIL when the launch has no row. ATTACHMENTS is the memory."
+  (launch-id (error "LAUNCH-ID is required.") :type launch-id :read-only t)
+  (stored (error "STORED is required.") :type (or null stored-launch) :read-only t)
+  (attachments (error "ATTACHMENTS is required.") :type list :read-only t)
+  (socket-open-p (error "SOCKET-OPEN-P is required.") :type boolean :read-only t))
+
+;;; Inputs. A REGISTRATION is NIL when the launch's file is bad or absent.
+
+(defstruct (check
+            (:constructor %make-check (registration conclusion evidence))
+            (:predicate nil)
+            (:copier nil))
+  "The launch's file, and what CONCLUDE says about the process of PROCESS-TO-CHECK."
+  (registration nil :type (or null registration) :read-only t)
+  (conclusion nil :type (member :present :gone :unknown) :read-only t)
+  (evidence nil :type (member :rebooted :process-ended nil) :read-only t))
+
+(defun make-check (registration conclusion &optional evidence)
+  "CONCLUSION and EVIDENCE are the values of CONCLUDE."
+  (unless (eq (eq conclusion :gone) (and evidence t))
+    (error "Evidence ~S does not belong to ~S." evidence conclusion))
+  (%make-check registration conclusion evidence))
+
+(defstruct (request-received (:constructor nil) (:predicate nil) (:copier nil))
+  (connection nil :read-only t)
+  (request nil :type request :read-only t))
+
+(defstruct (hello-received
+            (:include request-received (request nil :type hello :read-only t))
+            (:constructor make-hello-received (connection request registration))
+            (:predicate nil)
+            (:copier nil))
+  (registration nil :type (or null registration) :read-only t))
+
+(defstruct (report-received
+            (:include request-received (request nil :type report-conversation :read-only t))
+            (:constructor make-report-received (connection run request))
+            (:predicate nil)
+            (:copier nil))
+  "RUN is the one that this connection's hello named."
+  (run nil :type uuid :read-only t))
+
+(defstruct (connection-closed
+            (:constructor make-connection-closed (connection))
+            (:predicate nil)
+            (:copier nil))
+  (connection nil :read-only t))
+
+;;; The process and the run that a registration names
+
+(defun registration-process (state registration)
+  (make-process-identity :pid (launch-id-pid (state-launch-id state))
+                         :boot (registration-boot registration)
+                         :pid-namespace (registration-pid-namespace registration)
+                         :start-ticks (registration-start-ticks registration)))
+
+(defun stored-process (state)
+  (let ((stored (state-stored state)))
+    (make-process-identity :pid (launch-id-pid (state-launch-id state))
+                           :boot (stored-launch-boot stored)
+                           :pid-namespace (stored-launch-pid-namespace stored)
+                           :start-ticks (stored-launch-start-ticks stored))))
+
+(defun process-to-check (state registration)
+  "The process to look for: the stored one, or else the registration's, or else NIL.
+A conclusion about any other process could retire a launch that is alive."
+  (cond ((state-stored state) (stored-process state))
+        (registration (registration-process state registration))))
+
+(defun names-another-process-p (state registration)
+  "True when REGISTRATION names another process than the stored one. All runs of a
+launch share its process, so this makes the file a bad one."
+  (and (state-stored state)
+       registration
+       (not (equalp (registration-process state registration) (stored-process state)))))
+
+(defun new-run-p (state registration)
+  "True when REGISTRATION starts another run of the stored launch."
+  (and registration
+       (not (names-another-process-p state registration))
+       (string/= (registration-run registration)
+                 (stored-launch-run (state-stored state)))))
+
+;;; Facts. Each is a name and a plist of every new value, so that a reader needs
+;;; neither the row nor the input.
+
+(defun fact (name state &rest values)
+  (list* name :launch (launch-id-text (state-launch-id state)) values))
+
+(defun run-values (registration)
+  (list :run (registration-run registration)
+        :project (registration-project registration)
+        :worktree (registration-worktree registration)
+        :harness (registration-harness registration)
+        :confinement (registration-confinement registration)))
+
+(defun launch-registered (state registration)
+  (apply #'fact :launch-registered state
+         :boot (registration-boot registration)
+         :pid-namespace (registration-pid-namespace registration)
+         :start-ticks (registration-start-ticks registration)
+         (run-values registration)))
+
+(defun run-started (state registration)
+  "The new run has no conversation yet, and the fact says so."
+  (apply #'fact :run-started state
+         (append (run-values registration) '(:conversation nil))))
+
+;;; Decisions. The clauses below are the rows of the two tables in SL-003's design,
+;;; section 4, and their order matters.
+
+(defun decide-check (state check)
+  "The facts and the effects. Only :GONE retires a launch. Unknown changes nothing."
+  (let* ((stored (state-stored state))
+         (registration (check-registration check))
+         (conclusion (check-conclusion check))
+         (open-if-closed (if (state-socket-open-p state) '() '((:open-socket)))))
+    (cond ((and stored (stored-launch-retired-p stored))
+           (values '() '((:delete-files))))
+          ((and stored (eq conclusion :gone))
+           (values (list (fact :launch-retired state :evidence (check-evidence check)))
+                   '((:close-socket) (:delete-files))))
+          ((and stored (new-run-p state registration))
+           (values (list (run-started state registration)) open-if-closed))
+          (stored
+           (values '() open-if-closed))
+          ((and registration (eq conclusion :present))
+           (values (list (launch-registered state registration)) '((:open-socket))))
+          ((and registration (eq conclusion :gone))
+           (values '() '((:delete-files))))
+          (t
+           (values '() '())))))
+
+(defun answer-effects (input answer)
+  (list (list :answer (request-received-connection input) answer)))
+
+(defun refusal-effects (input code message)
+  (let ((answer (make-protocol-error code message
+                                     (request-id (request-received-request input)))))
+    (append (answer-effects input answer)
+            (and (closes-connection-p answer)
+                 (list (list :close-connection (request-received-connection input)))))))
+
+(defun decide-hello (state input)
+  (let ((hello (request-received-request input))
+        (registration (hello-received-registration input)))
+    (values (and (new-run-p state registration)
+                 (list (run-started state registration)))
+            (attach (state-attachments state) (request-received-connection input) hello)
+            (answer-effects input
+                            (hello-result (request-id hello)
+                                          (launch-id-text (state-launch-id state)))))))
+
+(defun decide-report (state input)
+  "The facts and the effects."
+  (let* ((stored (state-stored state))
+         (report (request-received-request input))
+         (conversation (report-conversation-conversation report))
+         (accepted (answer-effects input (report-result (request-id report)))))
+    (cond ((string/= (report-received-run input) (stored-launch-run stored))
+           (values '() (refusal-effects input :old-run
+                                        "a later run has started in this launch")))
+          ((not (equal conversation (stored-launch-conversation stored)))
+           (values (list (fact :conversation-changed state :conversation conversation))
+                   accepted))
+          (t
+           (values '() accepted)))))
+
+(defun decide (state input)
+  "What INPUT changes, as three values: the facts to store, the new memory, and the
+effects to carry out in order once the facts are stored. The facts, as lists:
+  (:launch-registered :launch :boot :pid-namespace :start-ticks
+                      :run :project :worktree :harness :confinement)
+  (:run-started :launch :run :project :worktree :harness :confinement :conversation)
+  (:conversation-changed :launch :conversation)
+  (:launch-retired :launch :evidence)
+with a value after each key. The effects:
+  (:open-socket)                   of this launch
+  (:close-socket)                  of this launch, with all its connections
+  (:delete-files)                  of this launch
+  (:answer CONNECTION ANSWER)
+  (:close-connection CONNECTION)"
+  (flet ((with-same-memory (facts effects)
+           (values facts (state-attachments state) effects)))
+    (etypecase input
+      (check
+       (multiple-value-call #'with-same-memory (decide-check state input)))
+      (connection-closed
+       (values '()
+               (detach (state-attachments state) (connection-closed-connection input))
+               '()))
+      (request-received
+       (let ((stored (or (state-stored state)
+                         (error "A request came for a launch that is not stored."))))
+         (cond ((stored-launch-retired-p stored)
+                (with-same-memory '() (refusal-effects input :retired
+                                                       "this launch has retired")))
+               ((typep input 'hello-received)
+                (decide-hello state input))
+               (t
+                (multiple-value-call #'with-same-memory
+                  (decide-report state input)))))))))

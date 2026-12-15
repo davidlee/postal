@@ -10,7 +10,9 @@
                (:file "launch-id")
                (:file "process")
                (:file "registration")
-               (:file "protocol"))
+               (:file "protocol")
+               (:file "attachments")
+               (:file "decide"))
   :in-order-to ((test-op (test-op "postal-broker/core/tests"))))
 
 (defsystem "postal-broker/core/tests"
@@ -25,6 +27,8 @@
                (:file "process-test")
                (:file "registration-test")
                (:file "protocol-test")
+               (:file "attachments-test")
+               (:file "decide-test")
                (:file "examples-test"))
   :perform (test-op (o c)
              (symbol-call :postal-broker/core/tests :run-suite-or-fail :core)))
