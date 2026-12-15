@@ -1,7 +1,7 @@
 id = 2
 slug = "jail-trials"
 title = "Jail trials and harness capability table"
-status = "proposed"
+status = "plan"
 created = "2026-12-15"
 updated = "2026-12-15"
 tags = []
@@ -12,18 +12,26 @@ after = []                      # slice→work soft sequence: { to, rank }
 
 [[selector]]
 selector = "spikes/**"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = ".doctrine/knowledge/evidence/**"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "docs/brief-v0.1.md"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = ".doctrine/slice/002/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "docs/harness-capabilities.md"
+intent = "design-target"
+
+[[selector]]
+selector = ".doctrine/knowledge/decision/**"
 intent = "scope-relevant"
 
 [[relation]]

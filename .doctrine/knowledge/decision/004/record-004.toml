@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 4
+slug = "messages-carry-the-conversation-id-and-only-the-broker-chooses-the-adapter"
+title = "Messages carry the conversation ID, and only the broker chooses the adapter"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Codex can keep several adapters alive for one launch, and the newest is not always the right one (SL-002 inq-7). The user expects this to be no practical problem in v0.1 to v0.9, but wants the right fix to stay cheap."
+choice = "Wakes and adapter requests carry the conversation ID where the harness supplies one. The rule for choosing an adapter lives only in the broker."
+alternatives = ["Leave the conversation ID out of the protocol: smaller but a later fix would change the protocol and every adapter"]
+rationale = "The rule can then change without touching the protocol or the adapters."
+consequences = ["The step 3 socket protocol has an optional conversation ID on these messages"]
+decided_by = "user"
+decided_on = "2026-12-15"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-002"

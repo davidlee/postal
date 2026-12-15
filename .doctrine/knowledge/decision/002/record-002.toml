@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 2
+slug = "a-pending-mail-notice-counts-as-accepted-once-the-claude-or-codex-hook-has-written-it-in-time"
+title = "A pending-mail notice counts as accepted once the Claude or Codex hook has written it in time"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief v0.1 section 6 counts mail as seen once the harness accepts a notice, and then sends no separate wake. Claude Code and Codex never tell the hook whether they accepted it. pi can confirm it."
+choice = "For Claude and Codex, the notice counts once the hook has written it well inside its time limit. For pi, it counts once it appears in a model request."
+alternatives = ["Count it only when the agent reads its inbox: safe but often one extra wake", "Read the harness transcript to confirm: accurate but relies on undocumented formats"]
+rationale = "The trials can check it directly, and it needs no undocumented format."
+consequences = ["A dropped notice means that mail gets no wake; it stays pending and is mentioned at the next turn start", "The rule lives in each adapter so the broker does not change if it is replaced"]
+decided_by = "user"
+decided_on = "2026-12-15"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-002"

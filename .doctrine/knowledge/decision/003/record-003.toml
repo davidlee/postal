@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 3
+slug = "keep-nested-sessions-off-the-launch-socket-by-blanking-postal-socket-in-the-agents-shell"
+title = "Keep nested sessions off the launch socket by blanking POSTAL_SOCKET in the agent's shell"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A nested session inherits POSTAL_SOCKET and could replace the main session's attachment. Brief v0.1 section 4 has the wrappers unset it, but the sub-agent commands in a jail run the bare binary."
+choice = "Set POSTAL_SOCKET to an empty value in the shell that the agent's commands run in. Adapters treat empty as no socket. The CLI treats empty as set, and refuses to run."
+alternatives = ["Unset it in the claude and codex and pi wrappers: misses the bare binary", "Unset it in the jailed sub-agent commands: needs a change in ~/flakes and misses the bare binary"]
+rationale = "One place covers wrappers and bare binaries, in and out of a jail. An empty value keeps the guard that stops an agent from sending as human."
+consequences = ["Each harness needs its own way to do it", "Brief section 4 changes if the trials confirm it"]
+decided_by = "user"
+decided_on = "2026-12-15"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-002"
