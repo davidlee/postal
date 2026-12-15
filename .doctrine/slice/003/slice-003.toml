@@ -1,7 +1,7 @@
 id = 3
 slug = "launches-and-attachments"
 title = "Launches and attachments"
-status = "plan"
+status = "ready"
 created = "2026-12-15"
 updated = "2026-12-15"
 tags = []
@@ -60,6 +60,10 @@ intent = "design-target"
 
 [[selector]]
 selector = "tests/**"
+intent = "design-target"
+
+[[selector]]
+selector = "biome.json"
 intent = "design-target"
 
 [[relation]]

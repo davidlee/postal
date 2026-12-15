@@ -25,13 +25,13 @@ exit_criteria = [
   { id = "EX-1", text = "`postal-broker/core` is an ASDF system that depends only on jzon (added to `flake.nix`). Its tests run in a fresh Lisp process that loads nothing else of ours, within `just gate`. Lint covers the core and its tests. Each module is one package with an explicit export list." },
   { id = "EX-2", text = "`core/launch-id` parses, prints and checks an ID: name of letters, digits, `.`, `_`, `-`, not starting with `.`; then `@`, pid, `-`, creation time. It refuses an ID whose socket path is over 107 bytes." },
   { id = "EX-3", text = "`core/registration` turns a file's text into a registration or the reason that it is bad. All nine fields are required and checked as design section 2 says. Unknown fields are ignored. A newer version is refused." },
-  { id = "EX-4", text = "`core/process` reads the start time from a stat line, counting fields from the last `)`, and applies the six rows of the retirement table in order. It does not use the process state or the number of threads." },
+  { id = "EX-4", text = "`core/process` reads the start time from a stat line, counting fields from the last `)`, and applies the six rows of the retirement table in order. With `:gone` it also returns the evidence, `process-ended` or `rebooted`. It does not use the process state or the number of threads." },
 ]
 verification = [
   { id = "VT-1", expects = "The core suite runs through the `test-core` recipe, a Lisp process of its own that loads only `postal-broker/core` and its tests; the gate runs it", test_file = "justfile", keywords = ["test-core", "postal-broker/core"], waived = false },
   { id = "VT-2", expects = "Good IDs round-trip; `../../x`, a leading dot, spaces, missing parts and a path of 108 bytes are refused; 107 bytes pass", test_file = "broker/t/core/launch-id-test.lisp", keywords = ["a-launch-id-round-trips", "an-unsafe-name-is-refused", "a-socket-path-over-107-bytes-is-refused"], waived = false },
   { id = "VT-3", expects = "One test for each field rule; unknown field ignored; newer version, control characters and a 201-character project refused", test_file = "broker/t/core/registration-test.lisp", keywords = ["every-field-is-required", "an-unknown-field-is-ignored", "a-newer-version-is-refused"], waived = false },
-  { id = "VT-4", expects = "One test for each row of the table; another PID namespace with another boot is unknown; state Z is present; a name with spaces and `)` is read correctly", test_file = "broker/t/core/process-test.lisp", keywords = ["another-pid-namespace-is-unknown", "another-boot-is-gone", "an-ended-process-not-cleared-away-is-present", "a-process-name-may-hold-parentheses"], waived = false },
+  { id = "VT-4", expects = "One test for each row of the table; another PID namespace with another boot is unknown; state Z is present; a name with spaces and `)` is read correctly", test_file = "broker/t/core/process-test.lisp", keywords = ["another-pid-namespace-is-unknown", "another-boot-is-gone", "an-ended-process-not-cleared-away-is-present", "a-process-name-may-hold-parentheses", "process-ended", "rebooted"], waived = false },
   { id = "VA-1", expects = "`just lint-lisp` reports zero warnings with the new systems in its list, and fails when a warning is added to the core" },
 ]
 specs        = []
@@ -45,8 +45,8 @@ entrance_criteria = [
   { id = "EN-1", text = "PHASE-01 is complete: the core system and its test run exist." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "`core/protocol` turns a line into a request, or into an error that says whether the connection closes. It covers `hello` and `report-conversation` with the field rules of design section 3, and gives `hello-required`, `unsupported-version`, `bad-json`, `unknown-type` and `bad-message` as its table says. Whether a `hello` has been accepted is an argument, so the first and second `hello` rules live here too." },
-  { id = "EX-2", text = "It prints `result` and `error` answers as one line. An error for a message without a valid `id` has `\"id\":null`. Any condition raised while parsing is `bad-json`." },
+  { id = "EX-1", text = "`core/protocol` turns the bytes of a line into a request, or into an error that says whether the connection closes. It covers `hello` and `report-conversation` with the field rules of design section 3, and gives `hello-required`, `unsupported-version`, `bad-json`, `unknown-type` and `bad-message` as its table says. Whether a `hello` has been accepted is an argument, so the first and second `hello` rules live here too." },
+  { id = "EX-2", text = "It prints `result` and `error` answers as one line, with any error code of design section 3, `too-long`, `too-many-connections`, `old-run`, `retired` and `internal` included. An error for a message without a valid `id` has `\"id\":null`. Any condition raised while parsing is `bad-json`." },
   { id = "EX-3", text = "`protocol/examples/` holds one file for each message, in the four kinds of design section 3. The core suite reads all of them, accepts the valid requests, answers the invalid ones with their code, and produces the valid answers. Equality is of JSON values." },
 ]
 verification = [
@@ -62,20 +62,20 @@ id        = "PHASE-03"
 name      = "Core: attachments and decisions"
 objective = "Put every rule about a launch's state into `decide`: state and input in; facts, new memory and effects out."
 entrance_criteria = [
-  { id = "EN-1", text = "PHASE-01 is complete: registrations and process conclusions are inputs here." },
+  { id = "EN-1", text = "PHASE-01 is complete: registrations and process conclusions, with the evidence for `gone`, are inputs here." },
   { id = "EN-2", text = "PHASE-02 is complete: requests are inputs here, and answers are effects." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "`core/attachments` adds, removes, says whether a launch is connected, and gives the preferred adapter: the latest `started` among those of the stored run, and between equals the one that connected last. There may be none." },
+  { id = "EX-1", text = "`core/attachments` holds one attachment for each connection, also when two have the same `instance`. It adds, removes, says whether a launch is connected, and gives the preferred adapter: the latest `started` among those of the stored run, and between equals the one that connected last. There may be none." },
   { id = "EX-2", text = "`decide` applies the seven rows of the check table in order." },
   { id = "EX-3", text = "`decide` applies the rows of the request table in order, for requests, `hello` and closed connections, and returns the new memory. A report counts for the run that its connection's `hello` named." },
   { id = "EX-4", text = "The four facts carry the launch ID and everything in the facts table. A reader needs neither the row nor the input." },
 ]
 verification = [
-  { id = "VT-1", expects = "Preference by `started` and by order; an adapter of an earlier run keeps the launch connected and is never preferred, even with a later `started`; hooks never attach", test_file = "broker/t/core/attachments-test.lisp", keywords = ["an-earlier-runs-adapter-is-never-preferred", "the-latest-started-is-preferred", "a-hook-does-not-attach"], waived = false },
+  { id = "VT-1", expects = "Preference by `started` and by order; an adapter of an earlier run keeps the launch connected and is never preferred, even with a later `started`; hooks never attach; two connections with one `instance` are two attachments", test_file = "broker/t/core/attachments-test.lisp", keywords = ["an-earlier-runs-adapter-is-never-preferred", "the-latest-started-is-preferred", "a-hook-does-not-attach", "each-connection-is-one-attachment"], waived = false },
   { id = "VT-2", expects = "One test for each row of the check table; a retired launch never becomes live; a live launch without a socket gets another attempt at each check; a file that names another process changes nothing", test_file = "broker/t/core/decide-test.lisp", keywords = ["a-retired-launch-never-becomes-live", "a-live-launch-without-a-socket-opens-one", "a-file-naming-another-process-changes-nothing", "unknown-retires-nothing"], waived = false },
-  { id = "VT-3", expects = "One test for each row of the request table; a report from an earlier run is refused on an old connection and on a new one; the same run twice keeps the conversation, another run clears it", test_file = "broker/t/core/decide-test.lisp", keywords = ["a-report-from-an-earlier-run-is-refused", "the-same-run-keeps-the-conversation", "another-run-clears-the-conversation", "a-retired-launch-answers-retired"], waived = false },
-  { id = "VT-4", expects = "Each fact is compared whole, so a missing value fails", test_file = "broker/t/core/decide-test.lisp", keywords = ["launch-registered", "run-started", "conversation-changed", "launch-retired"], waived = false },
+  { id = "VT-3", expects = "One test for each row of the request table; a report from an earlier run is refused and leaves the conversation as it was, on an old connection and on a new one; the same run twice keeps the conversation, another run clears it", test_file = "broker/t/core/decide-test.lisp", keywords = ["a-report-from-an-earlier-run-is-refused", "the-same-run-keeps-the-conversation", "another-run-clears-the-conversation", "a-retired-launch-answers-retired"], waived = false },
+  { id = "VT-4", expects = "Each fact is compared whole, so a missing value fails; `launch-retired` with each kind of evidence", test_file = "broker/t/core/decide-test.lisp", keywords = ["launch-registered", "run-started", "conversation-changed", "launch-retired"], waived = false },
 ]
 specs        = []
 requirements = []
@@ -88,15 +88,15 @@ entrance_criteria = [
   { id = "EN-1", text = "PHASE-03 is complete: the facts to store are fixed." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "Migrations are files `broker/migrations/NNNN-name.sql`. Each runs in a transaction that also records its number in `schema_migrations`. A database with a newer migration than the broker has is refused. The first one creates the `launches` table of design section 4." },
+  { id = "EX-1", text = "Migrations are files `broker/migrations/NNNN-name.sql`. Each runs in a transaction that also records its number in `schema_migrations`. A database with a newer migration than the broker has is refused. The directory is an argument, so tests can use migrations of their own. The first one creates the `launches` table of design section 4." },
   { id = "EX-2", text = "The store takes an advisory lock for the database, and refuses when another connection holds it. The lock goes when its connection ends." },
-  { id = "EX-3", text = "The store reads a launch's row and stores each of the four facts. A new run leaves `registered_at`. `conversation_at` is the time of the last change." },
-  { id = "EX-4", text = "`with-test-database` applies the migrations." },
+  { id = "EX-3", text = "The store reads a launch's row and stores each of the four facts. A new run leaves `registered_at`. `conversation_at` is the time of the last change. Retirement sets `retired_at` and keeps the row." },
+  { id = "EX-4", text = "`with-test-database` applies the migrations. The existing test that a new database is empty now expects the tables, with no launches." },
 ]
 verification = [
   { id = "VT-1", expects = "Migrating twice changes nothing; a failing migration leaves neither its tables nor its number; a newer database is refused", test_file = "broker/t/store-test.lisp", keywords = ["migrating-twice-changes-nothing", "a-failed-migration-leaves-nothing", "a-newer-database-is-refused"], waived = false },
   { id = "VT-2", expects = "A second connection is refused the lock, and gets it after the first has closed", test_file = "broker/t/store-test.lisp", keywords = ["one-broker-for-each-database"], waived = false },
-  { id = "VT-3", expects = "For each fact, the row read back equals what the fact carries; a new run clears the conversation and its time together", test_file = "broker/t/store-test.lisp", keywords = ["each-fact-is-read-back", "a-new-run-keeps-the-first-registration-time"], waived = false },
+  { id = "VT-3", expects = "For each fact, the row read back equals what the fact carries; a new run clears the conversation and its time together; a retired launch has `retired_at` and its other values", test_file = "broker/t/store-test.lisp", keywords = ["each-fact-is-read-back", "a-new-run-keeps-the-first-registration-time", "a-retired-launch-keeps-its-row"], waived = false },
   { id = "VT-4", expects = "The helper's database has the `launches` table and no rows", test_file = "broker/t/test-database-test.lisp", keywords = ["launches"], waived = false },
 ]
 specs        = []
@@ -135,7 +135,7 @@ entrance_criteria = [
 ]
 exit_criteria = [
   { id = "EX-1", text = "Opening a launch's socket removes a stale one first, sets mode 0600 and a backlog of 128, and fails without creating anything when the directory is missing. `socket-server` says which sockets are open." },
-  { id = "EX-2", text = "The line reader counts while it reads, and refuses a line over 1 MiB without holding it. A client that stops halfway through a line holds one thread and no lock." },
+  { id = "EX-2", text = "The line reader counts while it reads, and refuses a line over 1 MiB without holding it. A client that stops halfway through a line holds one thread, and no lock or transaction." },
   { id = "EX-3", text = "A launch has at most 64 connections, counted one by one; another gets `too-many-connections` and is closed. A client that does not take an answer within 5 s is closed. The first line must arrive within 5 s. The times are settings." },
   { id = "EX-4", text = "Closing a launch's socket shuts down the listener and its connections first, so that every thread waiting on them ends." },
 ]
@@ -150,8 +150,8 @@ requirements = []
 
 [[phase]]
 id        = "PHASE-07"
-name      = "Broker: the check and the requests"
-objective = "Join the modules along one path: under the state lock read, decide and commit; afterwards carry out the effects."
+name      = "Broker: the check"
+objective = "Join the modules along one path: under the state lock read, decide and commit; afterwards carry out the effects. The check is its first user."
 entrance_criteria = [
   { id = "EN-1", text = "PHASE-03 is complete: `decide` covers both tables." },
   { id = "EN-2", text = "PHASE-04 is complete: facts are stored in one transaction." },
@@ -159,19 +159,35 @@ entrance_criteria = [
   { id = "EN-4", text = "PHASE-06 is complete: sockets open, close and report whether they are open." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "Every change takes one path. Under the state lock and in one transaction the broker reads the row and the file, looks for the process if it is a check, decides and stores the facts. Then it replaces the memory, releases the lock and carries out the effects in order. The row is never cached." },
+  { id = "EX-1", text = "Every change takes one path. Under the state lock and in one transaction the broker reads the row, reads the registration file if the input is a check or a `hello`, looks for the process if it is a check, decides and stores the facts. Then it replaces the memory, releases the lock and carries out the effects in order. The row is never cached." },
   { id = "EX-2", text = "If anything fails before the commit, the database and memory are unchanged and no effect is carried out. A failed effect is tried again by the next check." },
   { id = "EX-3", text = "One check covers every launch that is live or has a registration file. A bad launch is logged and skipped. Only the check opens and closes launch sockets." },
-  { id = "EX-4", text = "Every `hello` reads the registration file and applies it, under the lock, before any other request of that connection." },
-  { id = "EX-5", text = "Over a real socket, requests get the answers of design section 3. `hello` answers with the launch ID. An adapter attaches with its `hello` and detaches when it closes. A bug or failed query answers `internal` and only the log has the details." },
   { id = "EX-6", text = "Each fact is one log line with its launch ID. A lasting problem is logged once: for a bad file by path, inode and modification time; for a launch whose directory is missing or cannot be deleted, by launch." },
 ]
 verification = [
-  { id = "VT-1", expects = "A failure injected in the store leaves the row, the memory and the sockets as they were", test_file = "broker/t/broker-test.lisp", keywords = ["a-failure-before-the-commit-changes-nothing"], waived = false },
-  { id = "VT-2", expects = "After a failed attempt to open a socket the next check opens it; after an interrupted retirement the next check finishes it; one bad launch does not stop the others", test_file = "broker/t/broker-test.lisp", keywords = ["the-next-check-opens-the-socket", "the-next-check-finishes-a-retirement", "a-bad-launch-does-not-stop-the-check"], waived = false },
-  { id = "VT-3", expects = "A hook's `hello` applies a new run, and its report survives the adapter's `hello`; threads that read a file while it is replaced never end with the older run", test_file = "broker/t/broker-test.lisp", keywords = ["a-hook-can-bring-the-new-run", "a-replaced-file-never-loses-to-the-older-run"], waived = false },
-  { id = "VT-4", expects = "`retired`, `old-run`, `hello-required`, `unsupported-version` and `internal` over a socket, with the connection closed or left open as the table says; attach and detach", test_file = "broker/t/broker-test.lisp", keywords = ["old-run", "unsupported-version", "an-adapter-attaches-and-detaches", "a-bug-answers-internal"], waived = false },
-  { id = "VT-5", expects = "Two checks log a bad file once, and a corrected and broken-again file once more; each fact gives one line", test_file = "broker/t/broker-test.lisp", keywords = ["a-lasting-problem-is-logged-once", "each-fact-is-one-log-line"], waived = false },
+  { id = "VT-1", expects = "A failure while reading, before `decide`, and one between `decide` and the commit each leave the row, the memory, the sockets and the files as they were, and logs no fact", test_file = "broker/t/check-test.lisp", keywords = ["a-failure-before-the-commit-changes-nothing"], waived = false },
+  { id = "VT-2", expects = "After a failed attempt to open a socket the next check opens it; after an interrupted retirement the next check finishes it; one bad launch does not stop the others", test_file = "broker/t/check-test.lisp", keywords = ["the-next-check-opens-the-socket", "the-next-check-finishes-a-retirement", "a-bad-launch-does-not-stop-the-check"], waived = false },
+  { id = "VT-5", expects = "Two checks log a bad file once, and a corrected and broken-again file once more; each fact gives one line", test_file = "broker/t/check-test.lisp", keywords = ["a-lasting-problem-is-logged-once", "each-fact-is-one-log-line"], waived = false },
+]
+specs        = []
+requirements = []
+
+# Split from PHASE-07 by the plan review. It runs between PHASE-07 and PHASE-08.
+[[phase]]
+id        = "PHASE-12"
+name      = "Broker: the requests"
+objective = "Answer requests over the launch sockets along the path that the check uses."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-07 is complete: the path works for the check, which also opens the sockets." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "Every `hello`, from hooks as well as adapters, reads the registration file and applies it, under the lock, before any other request of that connection. A report does not read it." },
+  { id = "EX-2", text = "Over a real socket, requests get the answers of design section 3. `hello` answers with the launch ID. An adapter attaches with its `hello` and detaches when it closes. A bug or failed query answers `internal` and only the log has the details." },
+]
+verification = [
+  { id = "VT-1", expects = "A hook's `hello` applies a new run, and its report survives the adapter's `hello`; a report after the file was replaced changes no run; threads that read a file while it is replaced never end with the older run (the test controls when the file is read)", test_file = "broker/t/requests-test.lisp", keywords = ["a-hook-can-bring-the-new-run", "a-report-does-not-read-the-file", "a-replaced-file-never-loses-to-the-older-run"], waived = false },
+  { id = "VT-2", expects = "`retired`, `old-run`, `hello-required`, `unsupported-version` and `internal` over a socket, with the connection closed or left open as the table says; attach and detach", test_file = "broker/t/requests-test.lisp", keywords = ["old-run", "unsupported-version", "an-adapter-attaches-and-detaches", "a-bug-answers-internal"], waived = false },
+  { id = "VT-3", expects = "A request whose transaction fails is answered `internal`, and neither the row nor the attachments change", test_file = "broker/t/requests-test.lisp", keywords = ["a-failed-request-changes-nothing"], waived = false },
 ]
 specs        = []
 requirements = []
@@ -181,10 +197,10 @@ id        = "PHASE-08"
 name      = "Broker: the process"
 objective = "Run the broker as a program that starts in a safe order, checks once a second, and stops or fails cleanly."
 entrance_criteria = [
-  { id = "EN-1", text = "PHASE-07 is complete: one check and one request work." },
+  { id = "EN-1", text = "PHASE-12 is complete: checks and requests work." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "A script in `broker/scripts/` starts the broker. It takes `broker.lock`, connects and takes the database lock, applies migrations, then starts the checks, once a second. The interval and the time limits are settings." },
+  { id = "EX-1", text = "A script in `broker/scripts/` starts the broker. It takes `broker.lock`, connects and takes the database lock, applies migrations, then starts the checks, once a second. The interval, the time limits and the database are arguments of the start function. The script reads the database from the `PG*` variables and the interval from `POSTAL_CHECK_INTERVAL_MS`." },
   { id = "EX-2", text = "A second broker on the same directory, or on another directory with the same database, exits with an error before it changes anything." },
   { id = "EX-3", text = "The broker exits with an error when the database connection is lost, and when the check thread stops unexpectedly." },
   { id = "EX-4", text = "On SIGTERM it finishes the current transaction and its effects, closes the sockets and exits 0. No file is deleted because of the stop." },
@@ -192,8 +208,8 @@ exit_criteria = [
 ]
 verification = [
   { id = "VT-1", expects = "Real broker processes: the second one exits non-zero, on a database that still lacks a migration it would have applied", test_file = "broker/t/process-lifecycle-test.lisp", keywords = ["a-second-broker-on-the-directory-exits", "a-second-broker-on-the-database-exits-before-migrating"], waived = false },
-  { id = "VT-2", expects = "Ending the connection from the server, and stopping the check thread, each give a non-zero exit", test_file = "broker/t/process-lifecycle-test.lisp", keywords = ["a-lost-database-ends-the-broker", "a-stopped-check-ends-the-broker"], waived = false },
-  { id = "VT-3", expects = "SIGTERM with a live launch and a connected client: exit 0, and the registration and the directory remain", test_file = "broker/t/process-lifecycle-test.lisp", keywords = ["sigterm-exits-cleanly-and-keeps-the-files"], waived = false },
+  { id = "VT-2", expects = "Ending the connection from the server, and an error that escapes the check thread, each give a non-zero exit. For the second, the test starts a Lisp process that loads the broker and makes the check fail; the broker has no setting for it", test_file = "broker/t/process-lifecycle-test.lisp", keywords = ["a-lost-database-ends-the-broker", "a-stopped-check-ends-the-broker"], waived = false },
+  { id = "VT-3", expects = "SIGTERM with a live launch and a connected client: exit 0, and the registration and the directory remain. SIGTERM while a transaction waits for a lock that the test holds: after the release it commits, its effects happen, exit 0", test_file = "broker/t/process-lifecycle-test.lisp", keywords = ["sigterm-exits-cleanly-and-keeps-the-files", "sigterm-finishes-the-transaction"], waived = false },
   { id = "VA-1", expects = "`docs/development.md` is followed as written to start a broker by hand, and it starts" },
 ]
 specs        = []
@@ -207,19 +223,19 @@ entrance_criteria = [
   { id = "EN-1", text = "PHASE-02 is complete: the shared examples exist." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "`client/` has the five modules and the three functions of design section 5, with no runtime dependencies. `node --test`, tsc and eslint cover them within `just gate`, and `docs/development.md` names the runner." },
+  { id = "EX-1", text = "`client/` has the five modules and the three functions of design section 5, with no runtime dependencies. `node --test` on `client/` only, tsc and eslint cover them within `just gate`, and `docs/development.md` names the runner." },
   { id = "EX-2", text = "`protocol.ts` produces exactly the valid requests of `protocol/examples/`, accepts the valid answers and rejects the invalid ones. It ignores unknown fields and replaces half surrogate pairs." },
-  { id = "EX-3", text = "`connectAdapter` never throws because postal is missing. A missing or blank socket path, or no run, means no connection. It tries every 500 ms after any error. Its timers do not keep the process alive." },
-  { id = "EX-4", text = "Requests wait while disconnected. After a lost connection they are sent again in order with the same ID. After 10 s without an answer they fail. A request of an unknown type from the broker is answered `unknown-type`. `hello` keeps its `instance` and `started` across reconnects and carries no conversation." },
-  { id = "EX-5", text = "The hook function `reportConversation` tries once, gives up after 1 s in total, and resolves to false if postal was not reached or refused." },
+  { id = "EX-3", text = "`connectAdapter` never throws because postal is missing. A missing or blank socket path, or no run, means no connection. It tries every 500 ms after any error. `onState` reports `no-socket`, `connecting` and `connected` as they happen. Its timers do not keep the process alive." },
+  { id = "EX-4", text = "Requests wait while disconnected. After a lost connection they are sent again in order with the same ID. After 10 s without an answer they fail. The times are parameters with these defaults. A request of an unknown type from the broker is answered `unknown-type`. `hello` keeps its `instance` and `started` across reconnects and carries no conversation." },
+  { id = "EX-5", text = "The hook function `reportConversation` tries once, gives up after 1 s in total (a parameter), and resolves to true when the broker accepted the report and to false if postal was not reached or refused." },
   { id = "EX-6", text = "`mainConversation` returns a conversation only for `SessionStart` or `UserPromptSubmit`, with no `agent_id`, and a `transcript_path` that contains its `session_id`." },
 ]
 verification = [
-  { id = "VT-1", expects = "The recipe runs the client tests and the gate runs the recipe", test_file = "justfile", keywords = ["test-client", "node --test"], waived = false },
+  { id = "VT-1", expects = "The recipe runs the client tests and not those in `spikes/`, and the gate runs the recipe", test_file = "justfile", keywords = ["test-client", "node --test", "client/"], waived = false },
   { id = "VT-2", expects = "Each kind of example in the client's column is tested, and an empty directory fails", test_file = "client/protocol.test.ts", keywords = ["protocol/examples", "produces every valid request", "accepts every valid answer", "rejects every invalid answer"], waived = false },
-  { id = "VT-3", expects = "No socket path, a blank one, no run, no file, nobody listening; a child process that only connects ends by itself", test_file = "client/connection.test.ts", keywords = ["a blank socket path means no connection", "does not keep the process alive"], waived = false },
-  { id = "VT-4", expects = "Against a small server: lost connection before an answer, two waiting requests, a timeout, an unknown request", test_file = "client/connection.test.ts", keywords = ["sends again with the same id, in order", "fails after the time limit", "answers unknown-type", "keeps its instance across reconnects"], waived = false },
-  { id = "VT-5", expects = "No server, a server that never answers, and an error answer all give false in time", test_file = "client/report.test.ts", keywords = ["gives up after the time limit", "resolves to false when refused"], waived = false },
+  { id = "VT-3", expects = "No socket path, a blank one, no run, no file, nobody listening; a child process that only connects ends by itself; the states reported for each case and for a reconnect", test_file = "client/connection.test.ts", keywords = ["a blank socket path means no connection", "does not keep the process alive", "reports its state"], waived = false },
+  { id = "VT-4", expects = "Against a small server: lost connection before an answer, two waiting requests, a timeout, an unknown request. Tests pass short times; the defaults are 500 ms and 10 s", test_file = "client/connection.test.ts", keywords = ["sends again with the same id, in order", "fails after the time limit", "answers unknown-type", "keeps its instance across reconnects"], waived = false },
+  { id = "VT-5", expects = "No server, a server that never answers, and an error answer all give false in time; an accepted report gives true. Tests pass a short time; the default is 1 s", test_file = "client/report.test.ts", keywords = ["gives up after the time limit", "resolves to false when refused", "resolves to true when accepted"], waived = false },
   { id = "VT-6", expects = "Each condition of the rule fails alone, including a sub-agent's event", test_file = "client/main-session.test.ts", keywords = ["agent_id", "transcript_path", "UserPromptSubmit"], waived = false },
   { id = "VA-1", expects = "`package.json` has no `dependencies`, and the exported signatures match design section 5" },
 ]
@@ -238,14 +254,17 @@ entrance_criteria = [
 exit_criteria = [
   { id = "EX-1", text = "The stub launcher in `tests/` takes steps 1 to 6 of design section 2 in order, and replaces itself with the harness, so the pid stays the session's. It never replaces an existing launch directory." },
   { id = "EX-2", text = "It registers only the session whose process is itself or one of its ancestors. Lines of `zmx list` that it cannot read are ignored." },
-  { id = "EX-3", text = "The harness starts in every case. After a failure or a time limit it has neither `POSTAL_SOCKET` nor `POSTAL_RUN`." },
+  { id = "EX-3", text = "The harness starts in every case. After a failure or a time limit it has neither `POSTAL_SOCKET` nor `POSTAL_RUN`. The limit for `zmx list` is 5 s, and tests can shorten it." },
   { id = "EX-4", text = "A registration that the stub launcher wrote is accepted by `core/registration`, and its process is found present by `core/process`." },
+  { id = "EX-5", text = "`tests/` is covered by tsc, eslint and Biome, and a recipe of its own runs its tests within `just gate`. `git`, which the launcher calls, is among the tools in `flake.nix`." },
 ]
 verification = [
-  { id = "VT-1", expects = "Directory before file, temporary name then rename, modes, project and worktree from git for a main and a linked worktree, same directory inode on a second run", test_file = "tests/launcher.test.ts", keywords = ["keeps an existing launch directory", "takes the project from the main repository"], waived = false },
+  { id = "VT-1", expects = "Directory before file, temporary name then rename, modes, project and worktree from git for a main worktree and a linked one, though the fake zmx shows another `project` label; the start directory outside any repository; same directory inode on a second run", test_file = "tests/launcher.test.ts", keywords = ["keeps an existing launch directory", "takes the project from the main repository"], waived = false },
   { id = "VT-2", expects = "The same name in two zmx directories; started directly as the session's command; a split entry", test_file = "tests/launcher.test.ts", keywords = ["registers only its own ancestor", "registers as the session's own command", "ignores lines it cannot read"], waived = false },
-  { id = "VT-3", expects = "No zmx session, `POSTAL_SOCKET` set but blank, no `XDG_RUNTIME_DIR`, a `zmx list` that hangs, no matching process", test_file = "tests/launcher.test.ts", keywords = ["starts the harness with neither variable", "zmx list hangs"], waived = false },
+  { id = "VT-3", expects = "No zmx session, `POSTAL_SOCKET` set to a path, or set but blank, no `XDG_RUNTIME_DIR`, a `zmx list` that hangs, no matching process", test_file = "tests/launcher.test.ts", keywords = ["starts the harness with neither variable", "zmx list hangs"], waived = false },
   { id = "VT-4", expects = "The real broker opens a socket for a launch that the stub launcher registered, and the stub harness connects", test_file = "tests/launcher.test.ts", keywords = ["the broker accepts its registration"], waived = false },
+  { id = "VT-5", expects = "The recipe runs `tests/`, and the gate runs the recipe", test_file = "justfile", keywords = ["test-e2e", "tests/"], waived = false },
+  { id = "VA-1", expects = "A type error, a lint error and a format error put into `tests/` each make `just prove` fail" },
 ]
 specs        = []
 requirements = []

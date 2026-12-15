@@ -1,0 +1,315 @@
+id    = 9
+slug  = "plan-review-of-sl-003-sequencing"
+title = "plan review of SL-003: sequencing"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "sequencing"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "pi `judgement` run run-20261215T212851093Z-131-8cd2217b3b18; recorded verbatim by the plan author"
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two rounds by the same pi reviewer (runs 131 and 138). Nothing left."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "blocker"
+title = "PHASE-10/11, PHASE-10/EX-1, PHASE-11/EX-1."
+detail = '`tsconfig.json:21` includes only `["client", "eslint.config.js"]`; `eslint.config.js:9` ignores only `node_modules`, `spikes`, dot dirs; `biome.json:5-13` includes only `client/**` and root js/json; `justfile:35-50` runs only `postal-broker` tests and `tsc`/eslint over configured files. When Phase 10 adds `tests/*.ts`, `just lint-ts` will hit typescript-eslint `projectService` errors for files outside the tsconfig, `tsc` will silently skip them, and no recipe/gate row requires `tests/launcher.test.ts` or `tests/end-to-end.test.ts` to run. Phase 10/11 can leave `just gate` green without testing anything new, or fail on config. **Fix:** allocate explicit config/test-wiring criteria in Phase 10 (tsconfig/biome include `tests`, eslint override, `test-tests` recipe chained into `test`/gate), reused by Phase 11.'
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/EX-5, VT-5 and VA-1 bring `tests/` under tsc, eslint and Biome and give it a recipe in the gate."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/EX-5, VT-5 and VA-1 bring `tests/` under tsc, eslint and Biome and give it a recipe in the gate."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "blocker"
+title = "PHASE-04/EX-4, VT-4."
+detail = "`broker/t/test-database-test.lisp:12-20` asserts a fresh test database has zero `public` tables. Phase 4 requires `with-test-database` to apply migrations and VT-4 expects `launches`; after EX-4 that existing test fails. **Fix:** make Phase 4 explicitly update the existing `each-test-database-is-new-and-empty` assertions to expect the migrated schema (and keep VT-4 checking empty rows)."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-04/EX-4 names the existing test that changes."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-04/EX-4 names the existing test that changes."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "blocker"
+title = "PHASE-01/EX-4 → PHASE-03/EX-4."
+detail = "Design facts require `launch-retired` to carry evidence `process-ended` or `rebooted`, but Phase 1 only says `core/process` applies the six rows; the design module table describes its result as tri-state `:present/:gone/:unknown`. No phase criterion requires exposing which gone-row matched. Phase 3 cannot emit the complete fact and VT-4 compares facts whole. **Fix:** require `core/process` to return gone-evidence (`:process-ended`/`:rebooted`) in Phase 1 EX-4 and name it in Phase 3 EN-1/EX-4."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-01/EX-4 returns the evidence; PHASE-03/EN-1 and VT-4 use it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-01/EX-4 returns the evidence; PHASE-03/EN-1 and VT-4 use it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "PHASE-06/EN-1 vs PHASE-02/EX-1, EX-2."
+detail = "PHASE-06/EN-1 says `too-long` and `too-many-connections` “are printed by `core/protocol`,” but Phase 2 EX-1 lists only `hello-required`, `unsupported-version`, `bad-json`, `unknown-type`, `bad-message`, and EX-2 does not require a generic error-code printer. Phase 6 may have to format JSON outside the core or add unplanned Phase 2 API. **Fix:** add printing arbitrary error codes, including `too-long` and `too-many-connections`, to PHASE-02/EX-2."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-02/EX-2 names every error code of design section 3."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-02/EX-2 names every error code of design section 3."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "major"
+title = "PHASE-09/VT-1."
+detail = "A bare `node --test` recipe in the repo root also discovers existing `spikes/hook.test.ts`, `spikes/reach.test.ts`, `spikes/wire.test.ts` (tree listing), and later `tests/*.test.ts`; those are throwaway/unconfigured and can break or pre-empt Phase 9/10 ordering. **Fix:** specify `node --test client/*.test.ts` for `test-client`, and a separate scoped recipe for `tests/*.test.ts` in Phase 10/11."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-1 and VT-1 limit the recipe to `client/`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-1 and VT-1 limit the recipe to `client/`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "major"
+title = "PHASE-06/EX-3, PHASE-08/EX-1, PHASE-09/EX-3..5, PHASE-10/VT-3."
+detail = "Design requires broker settings and client times to be parameters, but the plan names no env vars/CLI flags/parameter names for broker database, check interval, or timeouts; Phase 9 omits “times are parameters”; Phase 10 hangs `zmx list` while design fixes the wait at up to 5 s. Implementations may hardcode values, making Phase 10 wait 5 s and Phase 11 multi-case runs risk the 30 s budget; tests also have no defined broker DB configuration. **Fix:** name the settings interface/defaults in Phase 8 EX-1 (DB, interval, timeouts), add parameter criteria to Phase 9, and make the stub launcher timeout configurable with default 5 s in Phase 10 EX-3."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-08/EX-1 names the settings and where the script reads them. PHASE-09/EX-4 and EX-5 have time parameters. PHASE-10/EX-3 lets tests shorten the 5 s."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-08/EX-1 names the settings and where the script reads them. PHASE-09/EX-4 and EX-5 have time parameters. PHASE-10/EX-3 lets tests shorten the 5 s."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "PHASE-08/EX-3, EX-4, VT-2, VT-3."
+detail = "VT-2 requires making the check thread stop in a real process, but no test seam or external mechanism is specified; VT-3 only sends SIGTERM to an idle/live broker, so it does not verify “finish the current transaction and its effects” despite the plan’s own risk that SBCL SIGTERM unwinds threads mid-effect. **Fix:** add an explicit test-only fault-injection mechanism for check-thread failure and a SIGTERM-during-transaction/effect test plus signal-handling criterion."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-08/VT-2 starts a Lisp process that makes the check fail, so the broker needs no switch for it. VT-3 sends SIGTERM while a transaction waits for a lock that the test holds."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-08/VT-2 starts a Lisp process that makes the check fail, so the broker needs no switch for it. VT-3 sends SIGTERM while a transaction waits for a lock that the test holds."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "major"
+title = "PHASE-10/VT-1."
+detail = "Phase 10 tests git worktree/project extraction, but `flake.nix:22-29` lists the gate’s tools and has no `git`; the plan only adds `jzon`. Runs outside a host-provided git (or in dev-envs jails) fail or rely on undeclared tools. **Fix:** add `git` to `flake.nix` tools and an exit criterion covering the dependency."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/EX-5 adds `git` to `flake.nix`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/EX-5 adds `git` to `flake.nix`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "major"
+title = "PHASE-07 (size and test seams)."
+detail = "Phase 7 combines the whole locked write path, both decision tables, real sockets, attachment lifecycle, logging deduplication, and failure-injection/concurrency tests (EX-1..6, VT-1..5). VT-1 and VT-3 also assume controllable store failure and read/replace interleaving that no Phase 4/7 criterion requires. **Fix:** split Phase 7 into check/commit path and request/hello/logging path, and require explicit injection/barrier seams for the failure and race tests."
+disposition = "fix-now"
+route = "review"
+response = "Split: PHASE-07 keeps the check, PHASE-12 has the requests. Failures are injected by replacing a function, and the race test controls when the file is read (PHASE-12/VT-1)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "Split: PHASE-07 keeps the check, PHASE-12 has the requests. Failures are injected by replacing a function, and the race test controls when the file is read (PHASE-12/VT-1)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "major"
+title = "PHASE-04/EX-1, VT-1."
+detail = "VT-1 requires a deliberately failing migration and a “newer database,” but EX-1 only defines files in `broker/migrations/`; there is no requirement that the migrator accept a directory/fixture override. Tests must otherwise mutate the repo migrations directory or cannot induce the failure. **Fix:** require the migration function to take a directory (defaulting to `broker/migrations`) and state that tests use temporary migration fixtures."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-04/EX-1 takes the migration directory as an argument."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-04/EX-1 takes the migration directory as an argument."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "minor"
+title = "PHASE-02/EX-1..2, VT-1 and PHASE-06/EX-2."
+detail = "Phase 2 must reject invalid UTF-8 as `bad-json`, while Phase 6 owns socket line reading; no criterion states whether `core/protocol` receives octets or an already-decoded string. If socket reading decodes UTF-8 first, SBCL raises outside the core and the Phase 2/6 boundary reworks. **Fix:** state in Phase 2 EX-1 that protocol input is bytes/octets or that UTF-8 validation is in the core, and test that boundary there."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-02/EX-1 takes the bytes of a line, so the core checks the UTF-8."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-02/EX-1 takes the bytes of a line, so the core checks the UTF-8."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

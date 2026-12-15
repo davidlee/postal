@@ -1,0 +1,419 @@
+id    = 8
+slug  = "plan-review-of-sl-003-commitments"
+title = "plan review of SL-003: commitments"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "commitments"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "pi `judgement` run run-20261215T212851060Z-130-e6722e93cb57; recorded verbatim by the plan author"
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two rounds by the same pi reviewer (runs 130 and 137). No blocker or major left."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "blocker"
+title = "PHASE-04/EX-3 (ledger C-82 overclaim)."
+detail = "Design: `retired_at timestamptz`; “Mark it retired in one transaction”; `launch-retired` carries only “the evidence: `process-ended` or `rebooted`. Only the log keeps it.” Plan: “The store reads a launch's row and stores each of the four facts. A new run leaves `registered_at`. `conversation_at` is the time of the last change.” No criterion requires setting `retired_at` or keeping the row; ledger `how` claims “`launch-retired` sets a time and deletes nothing”. VT-3 (“row read back equals what the fact carries”) cannot check a timestamp the fact does not carry. A store leaving `retired_at` null passes while the launch is never stored Retired. Smallest fix: require setting `retired_at` in EX-3 and assert it in VT-3."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-04/EX-3 sets `retired_at` and keeps the row; VT-3 asserts it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-04/EX-3 sets `retired_at` and keeps the row; VT-3 asserts it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "PHASE-01/EX-4, PHASE-03/EX-4 (design self-contradiction, inference)."
+detail = "Design: `core/process` returns “`:present`, `:gone` or `:unknown`”, but the facts table says `launch-retired` carries “`process-ended` or `rebooted`”. Plan EX-4 only applies “the six rows of the retirement table”; EX-4 (phase 3) says facts carry “everything in the facts table”. With only three-valued `:gone`, `decide` cannot distinguish a reboot from an ended process, especially when the file is absent or bad. Ledger C-55 does not assign the distinction. Fix in plan: require `core/process` to return the evidence with `:gone` and test both evidence values; the design itself needs clarification."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-01/EX-4 returns the evidence with `:gone`; both values are tested there and in PHASE-03/VT-4. The design stands: its module table lists the conclusions, its facts table the evidence. plan.md records the choice."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-01/EX-4 returns the evidence with `:gone`; both values are tested there and in PHASE-03/VT-4. The design stands: its module table lists the conclusions, its facts table the evidence. plan.md records the choice."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "PHASE-07/EX-1 (CITED-BUT-WRONG)."
+detail = "Design: “read the launch's row, and its registration file if the input is a check or a hello”. Plan: “the broker reads the row and the file, looks for the process if it is a check”. Unconditional reading on every request/report could apply a new run and clear the conversation mid-connection, contrary to design. Fix: restore “if the input is a check or a hello” and verify a report does not reread/apply the file."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-07/EX-1 has the design's condition again. PHASE-12/EX-1 and VT-1 say that a report does not read the file."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-07/EX-1 has the design's condition again. PHASE-12/EX-1 and VT-1 say that a report does not read the file."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "PHASE-09/EX-5, VT-5 (UNCLAIMED)."
+detail = "Design: “Resolves to false if postal was not reached or refused the report.” Plan EX-5 restates only the false cases; VT-5 tests “No server, a server that never answers, and an error answer all give false in time”. No criterion requires returning true on an accepted report. An always-false implementation passes every criterion and test. Fix: add “resolves true when the broker accepts” and a successful-report case."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-5 and VT-5 cover true for an accepted report."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-5 and VT-5 cover true for an accepted report."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "major"
+title = "PHASE-03/EX-1, VT-1 (UNCLAIMED; ledger C-50 overclaim)."
+detail = "Design: “Each connection is one attachment.” Plan EX-1 only says `core/attachments` “adds, removes, says whether a launch is connected” and chooses a preferred adapter; VT-1 adds no case with two connections sharing an `instance`. An implementation keyed by `instance` passes while one close detaches both or two connections count as one. Fix: state per-connection attachments in EX-1 and test duplicate-instance connections."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-03/EX-1 and VT-1 state one attachment for each connection, also with one `instance`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-03/EX-1 and VT-1 state one attachment for each connection, also with one `instance`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "major"
+title = "PHASE-09/EX-3, VT-3 (UNCLAIMED)."
+detail = 'Design signature: `onState?: (state: "no-socket" | "connecting" | "connected") => void;`. Plan EX-3 and VT-3 never mention `onState`; VA-1 only checks signatures. A `connectAdapter` that ignores `onState` or invents states passes. Fix: require the three callbacks in EX-3 and assert them in VT-3.'
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-3 and VT-3 cover `onState`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-3 and VT-3 cover `onState`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "PHASE-03/VT-3 (verification too weak)."
+detail = "Design: “A report from an earlier run is refused and leaves the conversation alone, on an old connection as well as a new one.” Plan VT-3: “a report from an earlier run is refused on an old connection and on a new one”. It never asserts the conversation is unchanged; clearing it then answering `old-run` passes. Fix: add “leaves the conversation unchanged” to VT-3."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-03/VT-3 asserts that the conversation stays."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-03/VT-3 asserts that the conversation stays."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "major"
+title = "PHASE-09/EX-4/EX-5 (UNCLAIMED; ledger C-66 overclaim)."
+detail = "Design: “**Times are parameters** of `connection.ts` and `report.ts`, with the values here as defaults”. Plan states fixed 500 ms/10 s/1 s; neither criterion says parameters or defaults. Ledger C-66 `how` says “tests set short times”, which the criteria do not support. Hardcoded times satisfy all criteria but make timeout tests take 10 s/1 s or exceed the budget. Fix: add parameterised times with these defaults to EX-4/EX-5 and verify overrides."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-4 and EX-5 make the times parameters with the design's defaults."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-09/EX-4 and EX-5 make the times parameters with the design's defaults."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "PHASE-10/VT-1 (UNCLAIMED)."
+detail = "Design: `worktree` “Outside a repository, the start directory”; `project` “Outside a repository, the start directory's name.” Plan VT-1 covers only “project and worktree from git for a main and a linked worktree”. A launcher that fails or writes empty values outside a repository passes. Fix: add an outside-repository case to VT-1."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/VT-1 has a directory outside any repository."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/VT-1 has a directory outside any repository."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "PHASE-07/VT-1 (verification too weak)."
+detail = "Design: “A failure before the commit leaves the database and memory unchanged and carries out no effect.” Plan VT-1 checks only “the row, the memory and the sockets as they were”. Deleting files, logging, or answering before the failed commit is undetected. Fix: assert file effects, logging/answers, and socket effects are unchanged."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-07/VT-1 covers files and logged facts too. PHASE-12/VT-3 covers the answer."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-07/VT-1 covers files and logged facts too. PHASE-12/VT-3 covers the answer."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "minor"
+title = "PHASE-10/VT-3 (verification too weak)."
+detail = "Design step 1: “`POSTAL_SOCKET` is **unset**. Set but blank means that an agent started this harness”. Plan VT-3 tests only “`POSTAL_SOCKET` set but blank”. A launcher blocking only blank values registers under an inherited nonblank `POSTAL_SOCKET`. Fix: add `POSTAL_SOCKET` set to a path."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/VT-3 has `POSTAL_SOCKET` set to a path, and set but blank."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-10/VT-3 has `POSTAL_SOCKET` set to a path, and set but blank."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "minor"
+title = "PHASE-06/EX-2 (CITED-BUT-WRONG)."
+detail = "Design: a stalled client “holds one thread, and no lock or transaction.” Plan EX-2: “holds one thread and no lock.” Dropping “or transaction” lets a stalled line hold a transaction through the stated criterion; PHASE-06/VT-2 only checks another client is served. Fix: restore “no lock or transaction” and assert no open transaction."
+disposition = "fix-now"
+route = "review"
+response = "PHASE-06/EX-2 says no lock or transaction. No separate assertion there: the socket server knows no database. PHASE-11/VT-1 checks it end to end, as the design asks."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "PHASE-06/EX-2 says no lock or transaction. No separate assertion there: the socket server knows no database. PHASE-11/VT-1 checks it end to end, as the design asks."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "resolved, per the same reviewer's second round"
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "minor"
+title = "PHASE-10/VT-1 no longer says that the project comes from git"
+detail = "The revision dropped `from git`. A launcher that reads zmx's label passes if the values match."
+disposition = "fix-now"
+route = "review"
+response = "VT-1 says `from git`, and the fake zmx shows another label."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "VT-1 says `from git`, and the fake zmx shows another label."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The author applied the fix that the reviewer proposed. The reviewer has not read it again."
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "minor"
+title = "PHASE-09/VT-4 and VT-5 do not check the time parameters"
+detail = "The criteria now make the times parameters with defaults. The tests do not check the defaults or that short values replace them."
+disposition = "fix-now"
+route = "review"
+response = "Both rows do."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "Both rows do."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The author applied the fix that the reviewer proposed. The reviewer has not read it again."
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "minor"
+title = "PHASE-07/VT-1 covers only failures after `decide`"
+detail = "The design says anything that fails before the commit. A failure while reading is not tested."
+disposition = "fix-now"
+route = "review"
+response = "VT-1 covers both."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "VT-1 covers both."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The author applied the fix that the reviewer proposed. The reviewer has not read it again."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

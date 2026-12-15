@@ -57,7 +57,9 @@ The gate takes 3 s today, run as `nix develop -c just gate`. Outside the dev she
 
 The user accepted all six sections and the design on 2026-12-16, and closed RV-007 as conducted. The design run is `locked` (revision 56).
 
-**Next:** the plan (`plan.md`, `plan.toml`), then `/phase-plan` for its first phase.
+The plan has twelve phases (`plan.toml`, reasons in `plan.md`). Phase 12 runs between 7 and 8.
+
+**Next:** `/phase-plan` for PHASE-01, then `/execute`.
 
 `STALE` beside RV-007 in the run's status only means that the design changed after the ledger opened. RV-005 shows the same, and SL-002 locked.
 
@@ -114,13 +116,21 @@ is retired, or when step 5 builds wakes on the preferred adapter.
   text cannot hold. `1e400` makes jzon raise `floating-point-overflow`, not a parse error.
 - **Accepted as low risk, shown to the user:** a conversation switch while the broker is down is lost until the next prompt.
 
+## 2026-12-16: the plan
+
+- Two fresh pi reviewers attacked it, twice each: RV-008 (is every commitment claimed?) and RV-009 (order, feasibility). All 26 findings were valid
+  and are fixed.
+- Checked: the Nix name is `jzon`, and its ASDF system is `com.inuoe.jzon`. Node 24.22.3 has `process.execve`, which keeps the pid.
+- SBCL 2.6.9 has `fcntl` locks, `O_NOFOLLOW`, `O_NONBLOCK` and `socket-shutdown`, but no accessor for a socket's receive time limit.
+- The research advisory says stale only because the scope changed and `design.md` was added.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-16 · design locked · the commit that adds this line
+fresh-as-of: 2026-12-16 · plan reviewed · the commit that adds this line
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
-- DEC-005 to DEC-012. IMP-001. `design.md`. RV-007.
+- DEC-005 to DEC-012. IMP-001. `design.md`, RV-007. `plan.toml`, `plan.md`, `commitment-ledger.toml`, RV-008, RV-009.
 
 ### Learned
 - In the research file, and in the sections above on the design run and on misuse of the files.

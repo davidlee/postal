@@ -309,7 +309,7 @@ quote = '''
   clear the current conversation (DEC-005). From step 4 that also clears the role, refs and summary. The same `run` changes nothing, so
   reading a file twice is safe. The broker also reads the file at **every** `hello`, from hooks as well as adapters, before it
   handles any other request. A hook can connect before the adapter, and the conversation that it reports must not be cleared afterwards.'''
-satisfied_by = ["PHASE-03/EX-3", "PHASE-03/EX-4", "PHASE-04/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-3", "PHASE-03/EX-4", "PHASE-04/EX-3", "PHASE-12/EX-1"]
 how = "the fact replaces and clears; `hello` reads the file first"
 verdict = "proportionate"
 
@@ -321,7 +321,7 @@ quote = '''
 - **An earlier run speaks late.** Its harness may be suspended in the shell, or its last report may still wait on the socket. `hello` names the
   client's run, and the broker refuses a conversation from any run but the stored one. The file is written before its harness starts, so a run
   that differs is always an earlier one.'''
-satisfied_by = ["PHASE-03/EX-3", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-03/EX-3", "PHASE-12/EX-2"]
 how = "`old-run`"
 verdict = "proportionate"
 
@@ -332,7 +332,7 @@ source = { section = "sec-2", heading = "Events" }
 quote = '''
 - **Reading is part of the change.** The broker reads a registration file and applies it while it holds its lock (section 4). Otherwise one
   thread could apply an old version of the file after another had applied the new one.'''
-satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-07/EX-1", "PHASE-12/EX-1"]
 how = "read and applied under the state lock"
 verdict = "proportionate"
 
@@ -390,7 +390,7 @@ kind = "explicit"
 source = { section = "sec-3", heading = "Messages in this slice" }
 quote = '''
 This shows the two kinds of connection: an adapter's lasts and counts as an attachment, and a hook's is short and does not.'''
-satisfied_by = ["PHASE-03/EX-1", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-03/EX-1", "PHASE-12/EX-2"]
 how = "only adapters attach"
 verdict = "proportionate"
 
@@ -445,7 +445,7 @@ quote = '''
 | A conversation is reported by an earlier run | `old-run` |
 | The launch has retired | `retired`, then close |
 | A bug or a failed query | `internal`. The details go to the log only. |'''
-satisfied_by = ["PHASE-02/EX-1", "PHASE-06/EX-2", "PHASE-06/EX-3", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-02/EX-1", "PHASE-06/EX-2", "PHASE-06/EX-3", "PHASE-12/EX-2"]
 how = "single messages in the core, sizes and times in the socket server, the rest over a socket"
 verdict = "proportionate"
 
@@ -644,7 +644,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "One path for every change" }
 quote = '''
 The connection keeps the run that its `hello` named, and passes it with each request.'''
-satisfied_by = ["PHASE-03/EX-3", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-03/EX-3", "PHASE-12/EX-2"]
 how = "run taken from the connection"
 verdict = "proportionate"
 
@@ -656,7 +656,7 @@ quote = '''
 A `hello` from an adapter also attaches it, and its closing detaches it, both in memory. Each connection is one attachment. The preferred adapter is
 the one with the latest `started` among those of the stored run, and between equals the one that connected last. An adapter of an earlier run
 keeps the launch connected, but is never preferred, so a wake cannot reach a suspended harness. There may be no preferred adapter; a wake then waits.'''
-satisfied_by = ["PHASE-03/EX-1", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-03/EX-1", "PHASE-12/EX-2"]
 how = "attachments and preference"
 verdict = "proportionate"
 
@@ -713,7 +713,7 @@ quote = '''
 | `run-started` | run, project, worktree, harness, confinement, and the cleared conversation as null. From step 4, also the cleared role, refs and summary. |
 | `conversation-changed` | conversation ID |
 | `launch-retired` | the evidence: `process-ended` or `rebooted`. Only the log keeps it. |'''
-satisfied_by = ["PHASE-03/EX-4", "PHASE-04/EX-3"]
+satisfied_by = ["PHASE-01/EX-4", "PHASE-03/EX-4", "PHASE-04/EX-3"]
 how = "carried whole, stored whole"
 verdict = "proportionate"
 
@@ -977,7 +977,7 @@ quote = '''
 - A 2 MiB line is refused without being held in memory.
 - A failure before the commit leaves the database and memory unchanged and carries out no effect.
 - Two threads that read a registration while it is being replaced never end with the older run.'''
-satisfied_by = ["PHASE-04/EX-1", "PHASE-04/EX-2", "PHASE-05/EX-3", "PHASE-05/EX-4", "PHASE-06/EX-2", "PHASE-06/EX-3", "PHASE-06/EX-4", "PHASE-07/EX-2", "PHASE-07/EX-4", "PHASE-08/EX-2"]
+satisfied_by = ["PHASE-04/EX-1", "PHASE-04/EX-2", "PHASE-05/EX-3", "PHASE-05/EX-4", "PHASE-06/EX-2", "PHASE-06/EX-3", "PHASE-06/EX-4", "PHASE-07/EX-2", "PHASE-12/EX-1", "PHASE-08/EX-2"]
 how = "named tests in VT rows of phases 4 to 8"
 verdict = "proportionate"
 
@@ -1050,7 +1050,7 @@ quote = '''
 | `justfile`, `package.json`, `tsconfig.json`, `eslint.config.js` | Client and end-to-end tests join the gate |
 | `docs/development.md` | The new tests. One shared, locked database connection replaces "each thread needs its own". |
 | `docs/brief-v0.1.md` | See below |'''
-satisfied_by = ["PHASE-01/EX-1", "PHASE-04/EX-4", "PHASE-08/EX-1", "PHASE-08/EX-5", "PHASE-09/EX-1", "PHASE-10/EX-1", "PHASE-11/EX-4"]
+satisfied_by = ["PHASE-01/EX-1", "PHASE-04/EX-4", "PHASE-08/EX-1", "PHASE-08/EX-5", "PHASE-09/EX-1", "PHASE-10/EX-1", "PHASE-10/EX-5", "PHASE-11/EX-4"]
 how = "each path is touched by a phase"
 verdict = "proportionate"
 
@@ -1110,7 +1110,7 @@ quote = '''
 {"type":"result","id":"0d5c…","value":{"launch":"postal.2@1707857-1797296380"}}
 {"type":"report-conversation","id":"91be…","conversation":"0199c1f2-…"}
 {"type":"error","id":"91be…","code":"bad-message","message":"unknown field: foo"}'''
-satisfied_by = ["PHASE-02/EX-3", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-02/EX-3", "PHASE-12/EX-2"]
 how = "the examples have these messages; `hello` answers with the launch ID"
 verdict = "proportionate"
 
@@ -1120,7 +1120,7 @@ kind = "explicit"
 source = { section = "sec-3", heading = "Messages in this slice" }
 quote = '''
 Nothing in a message names the sender. The broker knows the launch from the socket (ADR-001). `run` only tells the runs of that launch apart.'''
-satisfied_by = ["PHASE-02/EX-1", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-02/EX-1", "PHASE-12/EX-2"]
 how = "an unknown field is refused; the launch comes from the socket"
 verdict = "proportionate"
 
@@ -1284,16 +1284,20 @@ criterion = "PHASE-07/VT-2"
 proves = ["PHASE-07/EX-2", "PHASE-07/EX-3"]
 
 [[proof]]
-criterion = "PHASE-07/VT-3"
-proves = ["PHASE-07/EX-1", "PHASE-07/EX-4"]
-
-[[proof]]
-criterion = "PHASE-07/VT-4"
-proves = ["PHASE-07/EX-5"]
-
-[[proof]]
 criterion = "PHASE-07/VT-5"
 proves = ["PHASE-07/EX-6"]
+
+[[proof]]
+criterion = "PHASE-12/VT-1"
+proves = ["PHASE-12/EX-1"]
+
+[[proof]]
+criterion = "PHASE-12/VT-2"
+proves = ["PHASE-12/EX-2"]
+
+[[proof]]
+criterion = "PHASE-12/VT-3"
+proves = ["PHASE-12/EX-2"]
 
 [[proof]]
 criterion = "PHASE-08/VT-1"
@@ -1354,6 +1358,14 @@ proves = ["PHASE-10/EX-3"]
 [[proof]]
 criterion = "PHASE-10/VT-4"
 proves = ["PHASE-10/EX-4"]
+
+[[proof]]
+criterion = "PHASE-10/VT-5"
+proves = ["PHASE-10/EX-5"]
+
+[[proof]]
+criterion = "PHASE-10/VA-1"
+proves = ["PHASE-10/EX-5"]
 
 [[proof]]
 criterion = "PHASE-11/VT-1"
