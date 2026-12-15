@@ -12,10 +12,10 @@ tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
 context = "Brief v0.1 says that a launch is one zmx session instance and that its harness and confinement last for the launch. Some sessions hold a shell that can run several harnesses in turn (SL-003 research, Z8)."
-choice = "One launch per zmx session instance. Registering another harness updates the launch's harness and confinement and clears its conversation."
+choice = "One launch per zmx session instance. The latest registration sets every launch fact except the name: project, worktree, harness and confinement. It also clears the conversation."
 alternatives = ["One launch per harness run: mail never crosses, but it needs a new launch ID and a way to detect that a harness has exited, and reopens DEC-001", "No messaging in sessions that hold a shell: simplest, but agents started there cannot use postal"]
 rationale = "It keeps DEC-001 and needs only zmx list."
-consequences = ["A later harness sees mail left pending for an earlier one", "Brief sections 3 and 4 change: harness and confinement come from the latest registration"]
+consequences = ["A later harness sees mail left pending for an earlier one, possibly from another project", "Brief sections 3 and 4 change: project, worktree, harness and confinement come from the latest registration"]
 decided_by = "user"
 decided_on = "2026-12-16"
 

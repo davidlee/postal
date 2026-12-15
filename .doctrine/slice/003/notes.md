@@ -65,7 +65,8 @@ The gate takes 3 s today, run as `nix develop -c just gate`. Outside the dev she
 
 ## 2026-12-16: for the draft
 
-**Status.** The user has been asked whether the answers are enough to start drafting (`sufficiency-accepted`), and has not answered. Ask again.
+**Status.** The user accepted sufficiency on 2026-12-16, and the run is at `drafting`. All six sections are drafted and wait for the user.
+The user runs pi over it first, then Codex reviews it.
 
 **Proposed sections:** overview and boundaries; launch lifecycle and files; protocol; broker structure and tables; TypeScript client library;
 tests and code impact. Show the first two to the user before the rest. One outside review follows, then a plan with phases.
@@ -95,18 +96,39 @@ tests and code impact. Show the first two to the user before the rest. One outsi
 `dispose` for a new record, and leave it out otherwise. In one batch, a node cannot need another that sorts after it as text (`inq-10` before
 `inq-9`).
 
+## 2026-12-16: drafting
+
+- **User's ruling (inq-12):** the latest registration also replaces the project and worktree. Added to DEC-005.
+- **One locked database connection works for many threads** (DEC-011). Trial: 50 threads, 2000 transactions, no errors, binding
+  `pomo:*database*` in each thread. `docs/development.md` says that each thread needs its own connection. Reword it.
+- **More zmx 1.0.2 behaviour** (scratch `ZMX_DIR`):
+  - A missing directory: `zmx list` creates it, says "no sessions found" and exits 0.
+  - A directory that it cannot create (`/proc/nope`): `zmx list` hangs. It was stopped after more than 60 s.
+  - The session's server was killed: one list shows `err=ConnectionRefused status=cleaning up` with no pid, and the next lacks the name.
+  - Names may hold spaces and `@`, but not `/`.
+- **For the remaining sections, shown to the user as proposals:** one random ID both matches a reply and makes a retry safe; `hello` says
+  whether the adapter can be woken and whether that needs a conversation ID; the main-session rule runs in the client.
+- **User's ruling (inq-13):** layers, and facts and effects from a pure core, without a framework. DEC-012. Facts are
+  complete, so that the v0.2 journal can append them as events.
+- **A pi review of sections 1 and 2**, passed on by the user. All 13 findings are folded in, some with another remedy: an unreadable line in
+  `zmx list` is ignored, because a newline in a command splits an entry (tested). Rejected: the nit that the range DEC-003 to DEC-011 skips
+  DEC-004, and the claim that the fake zmx needs the runtime directory.
+- **JSON differences between jzon and Node** (tested): Node accepts half a surrogate pair, jzon does not. Both accept U+0000, which PostgreSQL
+  text cannot hold. `1e400` makes jzon raise `floating-point-overflow`, not a parse error.
+- **Accepted as low risk, shown to the user:** a conversation switch while the broker is down is lost until the next prompt.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-16 · design run at `inquiring`, all questions answered · the commit that adds this line
+fresh-as-of: 2026-12-16 · design run at `drafting`, all sections drafted · the commit that adds this line
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
-- DEC-005 to DEC-011. IMP-001.
+- DEC-005 to DEC-012. IMP-001. `design.md`.
 
 ### Learned
 - In the research file, and in the sections above on the design run and on misuse of the files.
 
 ### Open
-- `sufficiency-accepted`: waiting for the user.
+- The user's pi review of the draft, then the Codex review.
 - The proposals and the pi check in "For the draft" above.
 - IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.

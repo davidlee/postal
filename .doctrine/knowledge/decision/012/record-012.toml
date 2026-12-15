@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 12
+slug = "pure-core-commit-then-act"
+title = "The broker decides in a pure core, commits, then acts"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "The broker reacts to files, zmx and sockets. Step 5 adds wakes, which must follow a commit. v0.2 plans a journal."
+choice = "A pure function turns state and an input into facts and effects. Facts are stored in one transaction, and effects are carried out after it commits."
+alternatives = ["A full reactor with one event loop or queue: the same ordering, but non-blocking input and output or replies routed back to their connections", "An internal event bus with subscribers: hides who reacts to what, for one consumer"]
+rationale = "Commit first, then act, is enforced in one place, and the rules can be tested without a database, process or socket."
+consequences = ["A simple change passes through one more step", "The core is a separate Lisp system with no database or socket dependency"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"

@@ -12,23 +12,23 @@ after = []                      # slice→work soft sequence: { to, rank }
 
 [[selector]]
 selector = "broker/**"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "client/**"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "flake.nix"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "justfile"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "package.json"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "package-lock.json"
@@ -36,23 +36,31 @@ intent = "scope-relevant"
 
 [[selector]]
 selector = "tsconfig.json"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "eslint.config.js"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "docs/brief-v0.1.md"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "docs/development.md"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = ".doctrine/slice/003/**"
 intent = "scope-relevant"
+
+[[selector]]
+selector = "protocol/examples/**"
+intent = "design-target"
+
+[[selector]]
+selector = "tests/**"
+intent = "design-target"
 
 [[relation]]
 label = "governed_by"
