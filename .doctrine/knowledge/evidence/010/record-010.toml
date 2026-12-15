@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 10
+slug = "claude-idle-wake-works-through-a-development-channel-after-a-startup-confirmation"
+title = "Claude idle wake works through a development channel, after a startup confirmation"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In Claude Code 2.1.346 on a personal account, a notifications/claude/channel message from a stdio MCP server loaded with --dangerously-load-development-channels starts a new turn in the idle session within about 70 ms, also after Esc. During a running command it joins the current turn. The start waited for a warning to be accepted by hand."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "CHR-001"

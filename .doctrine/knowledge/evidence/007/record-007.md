@@ -21,4 +21,5 @@ model after the command's result, before the next model request.
 tells the model to treat it as a teammate's request, never as the user's approval. The transcript records origin `peer`
 with the sender's verified process id, which was the MCP child's.
 
-**Verdict: works.** The socket protocol comes from the binary, not from documentation, so a Claude update may change it.
+**Verdict: works.** The socket and its auth line are documented. The format of the message line is not: it was
+read from the binary, so a Claude update may change it.
