@@ -1,0 +1,1372 @@
+# Every commitment of the locked design, quoted, beside the plan criteria that meet it.
+# Quotes are verbatim and are never edited; a later change is a [[variance]].
+schema = "commitment-ledger/1"
+
+[[extracted]]
+section = "sec-1"
+fingerprint = "8048551d14f2"
+
+[[extracted]]
+section = "sec-2"
+fingerprint = "5daf79d1d36f"
+
+[[extracted]]
+section = "sec-3"
+fingerprint = "28a0fd2bfdfe"
+
+[[extracted]]
+section = "sec-4"
+fingerprint = "04f405d9950a"
+
+[[extracted]]
+section = "sec-5"
+fingerprint = "f185dd850488"
+
+[[extracted]]
+section = "sec-6"
+fingerprint = "68dede74a1e8"
+
+[[commitment]]
+id = "C-01"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+The launcher and the broker never talk to each other directly: the launcher leaves a file, and the
+broker finds it, at once or after a later start.'''
+satisfied_by = ["PHASE-07/EX-3", "PHASE-10/EX-1", "PHASE-11/EX-1"]
+how = "the launcher writes files only; the check finds them, also after a late start"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-02"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+| Client library, `client/` | Connects in the background and reconnects; sends requests and matches replies; decides whether a hook event belongs to the main session |'''
+satisfied_by = ["PHASE-09/EX-3", "PHASE-09/EX-4", "PHASE-09/EX-6"]
+how = "connecting, requests and the main-session rule each have a criterion"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-03"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+**Governing records.** ADR-001: one socket per launch, only the broker writes to the database, and no transaction waits on a client.
+ADR-002: Lisp broker, TypeScript clients, and tests that they agree. POL-001: `just gate` within 30 s. DEC-001 (address by launch) and DEC-003 to
+DEC-012 are cited where they apply.'''
+satisfied_by = ["PHASE-11/EX-3", "PHASE-07/EX-1", "PHASE-06/EX-2"]
+how = "gate time; no transaction waits on a client"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-04"
+kind = "explicit"
+source = { section = "sec-2", heading = "Files" }
+quote = '''
+$XDG_RUNTIME_DIR/postal/          0700   POSTAL_RUNTIME_DIR replaces this path, for tests and development
+├── broker.lock                          held by the running broker
+├── registrations/<launch-id>.json       written by the launcher; never visible in a jail
+└── launches/<launch-id>/         0700   created by the launcher; the only part mounted in the jail, read-only
+    └── postal.sock               0600   created by the broker
+'''
+satisfied_by = ["PHASE-05/EX-1", "PHASE-06/EX-1", "PHASE-10/EX-1"]
+how = "directory, socket and registration paths and modes"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-05"
+kind = "explicit"
+source = { section = "sec-2", heading = "Files" }
+quote = '''
+- There is no fallback to `/tmp` (DEC-009).
+- The broker and the launcher find the directory by the same rule, and whichever comes first creates it. Both set the modes shown
+  explicitly, whatever the umask.'''
+satisfied_by = ["PHASE-05/EX-1", "PHASE-10/EX-1"]
+how = "one rule on both sides; explicit modes"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-06"
+kind = "explicit"
+source = { section = "sec-2", heading = "Files" }
+quote = '''
+- **One broker for each directory, and one for each database.** A second broker on the same directory cannot take `broker.lock`. A second one on
+  the same database cannot take the advisory lock there, which PostgreSQL releases when the connection ends. Either way it exits with an error,
+  before it changes anything. Otherwise a development broker could replace the sockets of the real one, or retire its launches.'''
+satisfied_by = ["PHASE-05/EX-2", "PHASE-04/EX-2", "PHASE-08/EX-2"]
+how = "each lock alone, then the start order with real processes"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-07"
+kind = "explicit"
+source = { section = "sec-2", heading = "Files" }
+quote = '''
+- **Stopping the broker removes nothing.** The jails have these directories mounted, and a directory that is deleted and created again is
+  not the one they see.'''
+satisfied_by = ["PHASE-08/EX-4", "PHASE-11/EX-2"]
+how = "SIGTERM keeps files; the restart compares device and inode"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-08"
+kind = "explicit"
+source = { section = "sec-2", heading = "Registration file" }
+quote = '''
+| `run` | A random UUID, new each time a harness starts. The harness gets it too, as `POSTAL_RUN`. |
+| `boot` | The content of `/proc/sys/kernel/random/boot_id`, new at each boot |
+| `pid_namespace` | The number in the link `/proc/self/ns/pid`. Pids mean something only within one namespace. |
+| `start_ticks` | When the session's process started: field 22 of `/proc/PID/stat`. A later process with the same pid has another value. |
+| `worktree` | The root of the git worktree that the harness starts in, as an absolute path on the host. Outside a repository, the start directory. Groups depend on this field, and two worktrees can have the same directory name. |
+| `project` | The directory name of the main repository, also for a linked worktree (RSK-002). Outside a repository, the start directory's name. |
+| `harness` | A name such as `claude`: a lower-case letter, then up to 31 lower-case letters, digits or `-`. The broker needs no list of harnesses, because it treats them all alike. |
+| `confinement` | `jailed` or `unjailed`, nothing else. Recipients rely on it. |'''
+satisfied_by = ["PHASE-01/EX-3", "PHASE-10/EX-1"]
+how = "read by the core, written by the stub launcher"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-09"
+kind = "explicit"
+source = { section = "sec-2", heading = "Registration file" }
+quote = '''
+a file that names another process than the stored one is a bad file.'''
+satisfied_by = ["PHASE-03/EX-2"]
+how = "the row \"Live, any other file\" covers it; VT-2 tests it"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-10"
+kind = "explicit"
+source = { section = "sec-2", heading = "Registration file" }
+quote = '''
+All fields are required. `project` is at most 200 characters, and no field may hold control characters.'''
+satisfied_by = ["PHASE-01/EX-3"]
+how = "field rules"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-11"
+kind = "explicit"
+source = { section = "sec-2", heading = "Registration file" }
+quote = '''
+**Launch ID.** It comes from the file name, never from the content. Example: `postal.2@1707857-1797296380`. The launcher and the broker both
+apply this rule:
+
+- **Name:** letters, digits, `.`, `_` and `-`, not starting with `.`. zmx itself also accepts spaces and `@`.
+- **Then** `@`, the pid, `-` and the creation time, both in digits.
+- **Length:** the path of the launch's socket is at most 107 bytes, the limit on Linux. The launcher also checks the path that the harness
+  will see, if the jail mounts the directory elsewhere.'''
+satisfied_by = ["PHASE-01/EX-2", "PHASE-10/EX-1"]
+how = "the rule in the core; the launcher applies the same one"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-12"
+kind = "explicit"
+source = { section = "sec-2", heading = "Registration file" }
+quote = '''
+**Reading the file.** The broker reads at most 16 KiB, from a regular file, and does not follow links. It opens the file without blocking and
+then checks its kind, because opening a named pipe would otherwise stop the thread. It silently skips names that start with
+`.`, which are files still being written. It skips any other file that breaks a rule, and logs it once for each inode and modification time,
+so a corrected file is read again (DEC-009).'''
+satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-6"]
+how = "safe reading reports the identity; the broker logs it once"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-13"
+kind = "explicit"
+source = { section = "sec-2", heading = "Registration file" }
+quote = '''
+The broker ignores fields that it does not know, because it has no way
+to answer the launcher. New optional fields therefore keep the version. It skips and logs a file with a newer version.'''
+satisfied_by = ["PHASE-01/EX-3"]
+how = "unknown fields ignored, newer version refused"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-14"
+kind = "explicit"
+source = { section = "sec-2", heading = "What a launcher must do" }
+quote = '''
+1. Go on only if it runs under zmx, `XDG_RUNTIME_DIR` is set and `POSTAL_SOCKET` is **unset**. Set but blank means that an agent started
+   this harness (DEC-003, DEC-009).
+2. Find its launch ID: the line of `zmx list` whose name is `ZMX_SESSION` and whose pid is **the launcher itself or one of its
+   ancestors**. It is the launcher itself when the session was started with the launcher as its command. Wait at most 5 s, because `zmx list` can hang. Check the ID against the rule above. The name alone is not enough: a shell can carry the variables of
+   another session, or of another zmx directory that has the same name.
+3. Create `launches/<launch-id>/` if it is missing. Never replace it: an earlier run's jail may still have it mounted.
+4. Make a new run ID, and read the three process fields from `/proc`. Write the registration to a temporary file whose name starts with `.`,
+   then rename it into place. Take the project and worktree from git, not from zmx's `project` label, which keeps its first value when the
+   shell moves.
+5. Mount only that directory in a jail, read-only. Set `POSTAL_SOCKET` to the socket's path as the harness will see it, and `POSTAL_RUN` to the
+   run ID.
+6. Start the harness in every case. If an earlier step failed or timed out, start it with neither variable.'''
+satisfied_by = ["PHASE-10/EX-1", "PHASE-10/EX-2", "PHASE-10/EX-3"]
+how = "the six steps, the ancestor rule and the harness that always starts"
+needs = ["C-11"]
+gated_by = ["PHASE-10/EN-1"]
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-15"
+kind = "explicit"
+source = { section = "sec-2", heading = "What a launcher must do" }
+quote = '''
+A session line of `zmx list` starts with two spaces, or with `→ ` for the session that asks. The launcher ignores lines that it cannot read,
+because a newline in a session's command splits its entry.'''
+satisfied_by = ["PHASE-10/EX-2"]
+how = "unreadable lines ignored"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-16"
+kind = "explicit"
+source = { section = "sec-2", heading = "States" }
+quote = '''
+This shows what the broker believes about one launch. Only `Live` and `Retired` are stored. A launch that leaves `Live` never returns.'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-04/EX-3"]
+how = "the check table; retired rows are kept"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-17"
+kind = "explicit"
+source = { section = "sec-2", heading = "States" }
+quote = '''
+**Once a second** the broker checks every launch that is live or has a registration file. It looks in `/proc` for the process that the stored
+row names, or the file if nothing is stored.'''
+satisfied_by = ["PHASE-07/EX-3", "PHASE-08/EX-1"]
+how = "what one check covers; how often it runs"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-18"
+kind = "explicit"
+source = { section = "sec-2", heading = "States" }
+quote = '''
+| The broker runs in another PID namespace than the registered one | Unknown |
+| The boot is another than the registered one | **Gone** |
+| `kill` with signal 0, which sends nothing, fails with `ESRCH`: no process has the pid | **Gone** |
+| `/proc/PID/stat` is missing or cannot be read | Unknown. The process may be hidden, or may have ended just now; then the next check says so. |
+| The start time is another | **Gone** |
+| Anything else | **Present** |'''
+satisfied_by = ["PHASE-01/EX-4", "PHASE-05/EX-5"]
+how = "the table in the core; real processes supply its inputs"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-19"
+kind = "explicit"
+source = { section = "sec-2", heading = "States" }
+quote = '''
+**Unknown changes nothing.** Retirement cannot be undone: it deletes the directory that the jail has mounted, and from step 4 it strands
+mail.'''
+satisfied_by = ["PHASE-03/EX-2"]
+how = "only `gone` retires"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-20"
+kind = "explicit"
+source = { section = "sec-2", heading = "States" }
+quote = '''
+**The process state is not used.** A process that has ended keeps its pid, in state `Z`, until its parent clears it away. zmx does that
+once the session has ended (after about half a second in a trial), and the next check retires the launch. Until then it counts as present.'''
+satisfied_by = ["PHASE-01/EX-4", "PHASE-05/EX-5"]
+how = "a process in state Z is present, in the core and for real"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-21"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **Becomes live.** Store the launch and its facts, then open its socket.'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-07/EX-1"]
+how = "fact first, effect after the commit"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-22"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **A live launch has no open socket,** whatever the reason: the broker has just started, or opening it failed. Each check tries again. A
+  stale socket file from an earlier broker is removed first. If the launch's directory is missing, the broker logs it once and does not
+  create it, because a jail would not see the new one.'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-06/EX-1", "PHASE-07/EX-2", "PHASE-07/EX-6"]
+how = "the check asks for the socket each time; stale files; missing directory logged once"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-23"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **New run.** When `run` differs from the stored one, replace the stored run ID, project, worktree, harness and confinement, and
+  clear the current conversation (DEC-005). From step 4 that also clears the role, refs and summary. The same `run` changes nothing, so
+  reading a file twice is safe. The broker also reads the file at **every** `hello`, from hooks as well as adapters, before it
+  handles any other request. A hook can connect before the adapter, and the conversation that it reports must not be cleared afterwards.'''
+satisfied_by = ["PHASE-03/EX-3", "PHASE-03/EX-4", "PHASE-04/EX-3", "PHASE-07/EX-4"]
+how = "the fact replaces and clears; `hello` reads the file first"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-24"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **An earlier run speaks late.** Its harness may be suspended in the shell, or its last report may still wait on the socket. `hello` names the
+  client's run, and the broker refuses a conversation from any run but the stored one. The file is written before its harness starts, so a run
+  that differs is always an earlier one.'''
+satisfied_by = ["PHASE-03/EX-3", "PHASE-07/EX-5"]
+how = "`old-run`"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-25"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **Reading is part of the change.** The broker reads a registration file and applies it while it holds its lock (section 4). Otherwise one
+  thread could apply an old version of the file after another had applied the new one.'''
+satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-4"]
+how = "read and applied under the state lock"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-26"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **Retires.** Mark it retired in one transaction. Then close its connections and socket, and delete the socket, the directory and, last,
+  the registration file. The broker deletes only these names, and the directory only if it is empty. While the directory remains, so does the
+  file, and the broker tries again each second, logging the problem once.'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-05/EX-4", "PHASE-06/EX-4", "PHASE-07/EX-2", "PHASE-07/EX-6"]
+how = "order of deletion, closing first, retry and logging"
+needs = ["C-61"]
+gated_by = ["PHASE-07/EN-4"]
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-27"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **The file of a retired launch is found.** The launch stays retired. The broker finishes deleting its files, for example after it stopped
+  halfway.'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-05/EX-4", "PHASE-07/EX-2"]
+how = "first row of the check table; deletion can be repeated"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-28"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **Broker starts.** In this order: take `broker.lock`; connect to the database and take its lock; apply migrations; then start the checks. The
+  first check applies new runs, retires what ended in the meantime, finishes interrupted deletions and opens the sockets of live launches.'''
+satisfied_by = ["PHASE-08/EX-1", "PHASE-11/EX-1"]
+how = "start order; the restart cases"
+needs = ["C-43"]
+gated_by = ["PHASE-08/EN-1"]
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-29"
+kind = "explicit"
+source = { section = "sec-2", heading = "Events" }
+quote = '''
+- **The registration file disappears** while the launch is live: nothing changes. The stored facts are enough.'''
+satisfied_by = ["PHASE-03/EX-2"]
+how = "row \"Live, anything else, any other\""
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-30"
+kind = "explicit"
+source = { section = "sec-3", heading = "Messages in this slice" }
+quote = '''
+This shows the two kinds of connection: an adapter's lasts and counts as an attachment, and a hook's is short and does not.'''
+satisfied_by = ["PHASE-03/EX-1", "PHASE-07/EX-5"]
+how = "only adapters attach"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-31"
+kind = "explicit"
+source = { section = "sec-3", heading = "Messages in this slice" }
+quote = '''
+| `version` | `1` |
+| `id` | A random UUID, new for each request. The broker refuses any other form. The answer repeats it. Sending a request again after a lost connection uses the same ID. From step 4 the broker stores it with `send`, `reply` and `ack`, so one ID both matches the answer and makes the retry safe. |
+| `run` | The run that the client belongs to, from `POSTAL_RUN`. A UUID, required for both roles. |
+| `role` | `adapter` or `hook` |
+| `instance`, `started` | Required for adapters, refused for hooks. A random UUID and the start time of the adapter's process, in milliseconds since 1970. Both stay the same across reconnects. |
+| `wake` | Optional for adapters, refused for hooks. `any`: it can be woken. `conversation`: only with a known conversation ID, as in Codex (DEC-010). Left out: it cannot be woken. Step 5 uses it. |
+| `conversation` | 1 to 200 characters, none of them control characters |'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-09/EX-4"]
+how = "field rules in the broker; stable instance and start time in the client"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-32"
+kind = "explicit"
+source = { section = "sec-3", heading = "Messages in this slice" }
+quote = '''
+**Only the latest run speaks for the launch.** In this slice that covers `report-conversation`.'''
+satisfied_by = ["PHASE-03/EX-3"]
+how = "run of the connection against the stored run"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-33"
+kind = "explicit"
+source = { section = "sec-3", heading = "Messages in this slice" }
+quote = '''
+Both roles may send `report-conversation`: hooks for Claude and Codex, the adapter for pi.'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-03/EX-3"]
+how = "the protocol does not restrict it by role"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-34"
+kind = "explicit"
+source = { section = "sec-3", heading = "Rules for the broker" }
+quote = '''
+| The first message is not `hello`, or none arrives within 5 s | `hello-required`, then close |
+| `version` is higher or lower than the broker supports | `unsupported-version`, then close |
+| A line is longer than 1 MiB, counted while reading | `too-long`, then close |
+| The line is not a JSON object in valid UTF-8 | `bad-json`, then close |
+| Unknown type | `unknown-type` |
+| A field is unknown, missing or has a wrong value, or any string holds U+0000, which PostgreSQL cannot store | `bad-message` |
+| A second `hello` | `bad-message` |
+| A conversation is reported by an earlier run | `old-run` |
+| The launch has retired | `retired`, then close |
+| A bug or a failed query | `internal`. The details go to the log only. |'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-06/EX-2", "PHASE-06/EX-3", "PHASE-07/EX-5"]
+how = "single messages in the core, sizes and times in the socket server, the rest over a socket"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-35"
+kind = "explicit"
+source = { section = "sec-3", heading = "Rules for the broker" }
+quote = '''
+When a message has no valid `id`, the error has `"id":null`. Any condition raised while parsing counts as `bad-json`: the number `1e400`, for
+example, raises an arithmetic error in jzon, not a parse error.'''
+satisfied_by = ["PHASE-02/EX-2"]
+how = "null id; any condition is bad-json"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-36"
+kind = "explicit"
+source = { section = "sec-3", heading = "Rules for the broker" }
+quote = '''
+**Limits.** A launch can have 64 connections, counted one by one even if two have the same `instance`. One more gets `too-many-connections` and is closed. A client that does not take an answer within
+5 s is closed. A client that stops halfway through a line may stay: it holds one thread, and no lock or transaction.'''
+satisfied_by = ["PHASE-06/EX-2", "PHASE-06/EX-3"]
+how = "64 connections, 5 s for writing, stalled clients"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-37"
+kind = "explicit"
+source = { section = "sec-3", heading = "Rules for the client" }
+quote = '''
+It ignores fields that it does not know. If a broker sends a request of a type that it does not know, it answers `unknown-type`. A newer broker
+then learns at once that the request had no effect, instead of waiting for a timeout. Before sending, it replaces half surrogate pairs, which
+Node accepts and jzon does not.'''
+satisfied_by = ["PHASE-09/EX-2", "PHASE-09/EX-4"]
+how = "unknown fields, surrogates; unknown-type"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-38"
+kind = "explicit"
+source = { section = "sec-3", heading = "Keeping both sides in agreement" }
+quote = '''
+`protocol/examples/` holds one file for each message, and both test suites read all of them. Each side is tested in the part that it plays:
+
+| Examples | Broker test | Client test |
+|---|---|---|
+| Valid requests | It accepts them | It produces exactly these from the same values |
+| Invalid requests, each with its error code | It answers with that code | |
+| Valid answers | It produces exactly these from the same values | It accepts them |
+| Invalid answers | | It rejects them |
+
+Equality is of JSON values, not of text.'''
+satisfied_by = ["PHASE-02/EX-3", "PHASE-09/EX-2"]
+how = "each side tests its own column"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-39"
+kind = "explicit"
+source = { section = "sec-4", heading = "Modules" }
+quote = '''
+An arrow means "depends on". The four modules in the middle do input and output, decide nothing, and do not know each other (DEC-012).'''
+satisfied_by = ["PHASE-07/EX-1", "PHASE-01/EX-1"]
+how = "only the broker joins the modules"
+verdict = "weak"
+note = "No test shows that the four modules do not load each other. Checked by reading the ASDF file at audit."
+
+[[commitment]]
+id = "C-40"
+kind = "explicit"
+source = { section = "sec-4", heading = "Modules" }
+quote = '''
+| `core/launch-id` | The launch ID rule: parse, print, check |
+| `core/registration` | Text of a registration file → registration, or the reason that it is bad |
+| `core/process` | What `/proc` says, and the process that a launch names → `:present`, `:gone` or `:unknown` |
+| `core/protocol` | Line → request or error; answer → line |
+| `core/attachments` | The set of attachments: add, remove, is a launch connected, which adapter to prefer |
+| `core/decide` | State and input → facts, new memory and effects |'''
+satisfied_by = ["PHASE-01/EX-2", "PHASE-01/EX-3", "PHASE-01/EX-4", "PHASE-02/EX-1", "PHASE-03/EX-1", "PHASE-03/EX-2"]
+how = "one criterion for each core module"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-41"
+kind = "explicit"
+source = { section = "sec-4", heading = "Modules" }
+quote = '''
+| `store` | The connection and its advisory lock, migrations, reading a launch, storing facts |
+| `runtime-files` | `broker.lock`, reading registrations safely, deleting a launch's files |
+| `processes` | Reading the boot, the PID namespace and `/proc/PID/stat`. A process can choose its name, which that file shows in parentheses, so the fields are counted from the last `)`. |
+| `socket-server` | One socket for each launch and which of them are open, the bounded line reader, write time limits |
+| `broker` | The state lock, the one-second check, carrying out effects, start and stop |'''
+satisfied_by = ["PHASE-04/EX-1", "PHASE-04/EX-2", "PHASE-04/EX-3", "PHASE-05/EX-3", "PHASE-05/EX-4", "PHASE-05/EX-5", "PHASE-06/EX-1", "PHASE-06/EX-2", "PHASE-07/EX-1", "PHASE-08/EX-1"]
+how = "one phase for each module"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-42"
+kind = "explicit"
+source = { section = "sec-4", heading = "Modules" }
+quote = '''
+`core` is an ASDF system of its own, `postal-broker/core`, and depends only on jzon. Its tests run in a fresh Lisp process that loads nothing
+else, so a use of PostgreSQL or sockets in the core fails the build. Each module is one Lisp package with an explicit export list.'''
+satisfied_by = ["PHASE-01/EX-1"]
+how = "own system, fresh process"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-43"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+holding the state lock:
+  begin
+    read the launch's row, and its registration file if the input is a check or a hello
+    look for its process if the input is a check
+    (decide state input)  →  facts, new memory, effects
+    store the facts
+  commit
+  replace the launch's state in memory
+after releasing it:
+  carry out the effects, in order
+'''
+satisfied_by = ["PHASE-07/EX-1"]
+how = "the same order"
+needs = ["C-47", "C-57"]
+gated_by = ["PHASE-07/EN-1", "PHASE-07/EN-2"]
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-44"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+`decide` returns the new memory too, so no rule lives outside the core.'''
+satisfied_by = ["PHASE-03/EX-3"]
+how = "memory is returned"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-45"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+**Whether the socket is open is asked, not remembered.** The broker asks `socket-server` each time. An effect runs after the commit and can
+fail, so a flag set by `decide` could be wrong. Only the check thread opens and closes these sockets, so the answer cannot change under it.'''
+satisfied_by = ["PHASE-06/EX-1", "PHASE-07/EX-3"]
+how = "socket-server answers; only the check opens and closes"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-46"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+If anything fails before the commit, nothing is stored, memory is unchanged and no effect is carried out.'''
+satisfied_by = ["PHASE-07/EX-2"]
+how = "injected failure"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-47"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+| Retired | any | any | | delete the files |
+| Live | gone | any | `launch-retired` | close the connections and socket, delete the files |
+| Live | anything else | good, with another `run` | `run-started` | open the socket if it is not open |
+| Live | anything else | any other | | open the socket if it is not open |
+| Nothing | present | good | `launch-registered` | open the socket |
+| Nothing | gone | good | | delete the files |
+| Nothing | any | any other | | |'''
+satisfied_by = ["PHASE-03/EX-2"]
+how = "seven rows, in order"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-48"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+| Any request | Retired | | answer `retired`, close |
+| Hello | The file has another `run` | `run-started` | answer |
+| | Otherwise | | answer |
+| Conversation reported | By another run than the stored one | | answer `old-run` |
+| | It differs from the stored one | `conversation-changed` | answer |
+| | It is the same | | answer |
+| Connection closed | | | |'''
+satisfied_by = ["PHASE-03/EX-3"]
+how = "every row, in order"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-49"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+The connection keeps the run that its `hello` named, and passes it with each request.'''
+satisfied_by = ["PHASE-03/EX-3", "PHASE-07/EX-5"]
+how = "run taken from the connection"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-50"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+A `hello` from an adapter also attaches it, and its closing detaches it, both in memory. Each connection is one attachment. The preferred adapter is
+the one with the latest `started` among those of the stored run, and between equals the one that connected last. An adapter of an earlier run
+keeps the launch connected, but is never preferred, so a wake cannot reach a suspended harness. There may be no preferred adapter; a wake then waits.'''
+satisfied_by = ["PHASE-03/EX-1", "PHASE-07/EX-5"]
+how = "attachments and preference"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-51"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+**An effect that fails needs no record of its own.** The next check sees a live launch without a socket, or a retired one with files, and tries
+again. Start-up runs the same check. An effect that answers a client is not
+repeated: the client sends its request again.'''
+satisfied_by = ["PHASE-07/EX-2"]
+how = "the next check tries again"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-52"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+**Durable state is never cached.** The broker reads the row each time, so memory and database cannot disagree. Memory holds only what a
+restart should lose.'''
+satisfied_by = ["PHASE-07/EX-1"]
+how = "row read each time"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-53"
+kind = "explicit"
+source = { section = "sec-4", heading = "One path for every change" }
+quote = '''
+**To log a lasting problem once,** the broker remembers what it has logged: the path, inode and modification time of a bad file, or the launch
+whose directory is missing or cannot be deleted. This is not part of `state`, because no decision depends on it. After a restart it logs them again.'''
+satisfied_by = ["PHASE-07/EX-6"]
+how = "same keys"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-54"
+kind = "explicit"
+source = { section = "sec-4", heading = "Facts" }
+quote = '''
+Each fact is also one line in the log, with the launch ID.'''
+satisfied_by = ["PHASE-07/EX-6"]
+how = "one line for each fact"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-55"
+kind = "explicit"
+source = { section = "sec-4", heading = "Facts" }
+quote = '''
+| `launch-registered` | boot, PID namespace, start ticks, run, project, worktree, harness, confinement |
+| `run-started` | run, project, worktree, harness, confinement, and the cleared conversation as null. From step 4, also the cleared role, refs and summary. |
+| `conversation-changed` | conversation ID |
+| `launch-retired` | the evidence: `process-ended` or `rebooted`. Only the log keeps it. |'''
+satisfied_by = ["PHASE-03/EX-4", "PHASE-04/EX-3"]
+how = "carried whole, stored whole"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-56"
+kind = "explicit"
+source = { section = "sec-4", heading = "Facts" }
+quote = '''
+- **A fact is complete.** It carries every new value, so a reader needs neither the row nor the input that caused it.
+- **A fact concerns one launch,** so it belongs in one stream.'''
+satisfied_by = ["PHASE-03/EX-4"]
+how = "complete, one launch"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-57"
+kind = "explicit"
+source = { section = "sec-4", heading = "Tables" }
+quote = '''
+create table launches (
+  id              text primary key,
+  registered_at   timestamptz not null default now(),  -- first registration; a new run leaves it
+  retired_at      timestamptz,
+  boot            uuid not null,                       -- these three and the pid in the ID name the process
+  pid_namespace   bigint not null,
+  start_ticks     bigint not null,
+  run             uuid not null,
+  project         text not null,
+  worktree        text not null,
+  harness         text not null,
+  confinement     text not null check (confinement in ('jailed', 'unjailed')),
+  conversation    text,
+  conversation_at timestamptz,                         -- last change, not last report
+  check ((conversation is null) = (conversation_at is null))
+);'''
+satisfied_by = ["PHASE-04/EX-1", "PHASE-04/EX-3"]
+how = "the first migration"
+needs = ["C-55"]
+gated_by = ["PHASE-04/EN-1"]
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-58"
+kind = "explicit"
+source = { section = "sec-4", heading = "Tables" }
+quote = '''
+Migrations are files `broker/migrations/NNNN-name.sql`. Each runs in its own transaction, which also records its number in
+`schema_migrations`. The broker refuses to start on a database with a newer migration than it has.'''
+satisfied_by = ["PHASE-04/EX-1"]
+how = "same rules"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-59"
+kind = "explicit"
+source = { section = "sec-4", heading = "Threads" }
+quote = '''
+| Check, once a second | 1 | nothing but the lock and the database |
+| Accept | 1 for each live launch | new connections |
+| Connection | 1 for each connection | the client, without the lock |
+
+All of them share one database connection, guarded by the state lock (DEC-011). Each thread binds Postmodern's `*database*` to it. A trial with 50
+threads and 2000 transactions ran without errors. The listen backlog is 128: with 16, half of 50 simultaneous clients were refused.'''
+satisfied_by = ["PHASE-06/EX-1", "PHASE-07/EX-1", "PHASE-08/EX-1"]
+how = "one locked connection; backlog 128; 50 clients at once"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-60"
+kind = "explicit"
+source = { section = "sec-4", heading = "Failures" }
+quote = '''
+- **One bad launch or request** is logged and skipped. The check continues with the next launch.
+- **The database connection is lost:** the broker exits with an error, and its service manager starts it again (DEC-011).
+- **The check thread stops unexpectedly:** the broker exits too. Otherwise it would look healthy and register nothing.
+- **SIGTERM:** finish the current transaction and its effects, close the sockets and exit 0. No file is deleted because of the stop.'''
+satisfied_by = ["PHASE-07/EX-3", "PHASE-08/EX-3", "PHASE-08/EX-4"]
+how = "skip and continue; exit on lost database or check; SIGTERM"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-61"
+kind = "explicit"
+source = { section = "sec-4", heading = "Failures" }
+quote = '''
+**Closing from another thread.** The broker calls `shutdown` on a socket before it closes it. In a test with SBCL, `close` alone left a thread
+that was reading the socket blocked, and `shutdown` woke it.'''
+satisfied_by = ["PHASE-06/EX-4"]
+how = "shutdown before close"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-62"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+Adapters and hooks use this library and write no protocol code of their own. It has no runtime dependencies.'''
+satisfied_by = ["PHASE-09/EX-1"]
+how = "no dependencies in package.json"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-63"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+/** Connects in the background. Never throws because postal is missing. */
+export function connectAdapter(options: {
+  socketPath: string | undefined; // POSTAL_SOCKET; undefined or blank means no socket (DEC-003)
+  run: string | undefined; // POSTAL_RUN; without it there is no connection either
+  wake?: "any" | "conversation";
+  onState?: (state: "no-socket" | "connecting" | "connected") => void;
+}): {
+  reportConversation(conversation: string): Promise<void>;
+  close(): Promise<void>;
+};
+
+/** For hooks: connect, report, disconnect. Resolves to false if postal was not reached or refused the report. */
+export function reportConversation(options: {
+  socketPath: string | undefined;
+'''
+satisfied_by = ["PHASE-09/EX-1", "PHASE-09/EX-3", "PHASE-09/EX-5", "PHASE-09/EX-6"]
+how = "the three signatures"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-64"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+**Connecting.** It tries every 500 ms, and treats every error alike: no socket file, nobody listening, or `EAGAIN` from a full backlog. The
+timers do not keep the process alive, so a harness that closes its adapter is not held up.'''
+satisfied_by = ["PHASE-09/EX-3"]
+how = "500 ms, every error alike, timers do not hold the process"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-65"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+**Requests while disconnected** wait for the connection. If the connection is lost before an answer arrives, the request is sent again with the
+same ID, in the original order. After 10 s without an answer it fails, and the caller is told.'''
+satisfied_by = ["PHASE-09/EX-4"]
+how = "same ID, same order, 10 s"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-66"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+**Times are parameters** of `connection.ts` and `report.ts`, with the values here as defaults, so that tests need not wait for them.'''
+satisfied_by = ["PHASE-09/EX-4", "PHASE-09/EX-5"]
+how = "tests set short times"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-67"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+**Hooks** try once and give up after 1 s in total. The harness waits for its hooks, so a report is worth less than a quick start. A report that is
+lost while the broker is down is corrected by the next prompt, which reports the conversation again.'''
+satisfied_by = ["PHASE-09/EX-5"]
+how = "one try, 1 s"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-68"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+**The main-session rule** (brief §4) runs here, because only the hook sees the event that it needs. An event counts if it is `SessionStart` or
+`UserPromptSubmit`, has no `agent_id`, and its `transcript_path` contains its `session_id`.'''
+satisfied_by = ["PHASE-09/EX-6"]
+how = "each condition alone"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-69"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. The TypeScript client library" }
+quote = '''
+**Only a report sets the current conversation.** `hello` carries none, so an adapter that reconnects cannot bring an old one back. A `hello` can
+make the broker notice a new run, which clears the conversation (section 2).'''
+satisfied_by = ["PHASE-09/EX-4", "PHASE-11/EX-1"]
+how = "`hello` has no conversation; the reconnect case"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-70"
+kind = "explicit"
+source = { section = "sec-6", heading = "Levels" }
+quote = '''
+| Core, Lisp | Every row of the tables in sections 2, 3 and 4 | Nothing. Within POL-001's 5 s for unit tests. |
+| Client, `node --test` | The client modules. `connection.ts` against a small server in the test. | Nothing |
+| Broker modules | Store and migrations; files and links; line reader; real processes in `/proc` | Scratch database, directory or socket |
+| End to end | The few cases below | The real broker process, a scratch database, the stub launcher and the real client library |'''
+satisfied_by = ["PHASE-01/EX-1", "PHASE-09/EX-1", "PHASE-11/EX-1"]
+how = "each level has its recipe"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-71"
+kind = "explicit"
+source = { section = "sec-6", heading = "Levels" }
+quote = '''
+Only the stub launcher asks zmx. The fake one is a script named `zmx`, placed first on `PATH`, and prints a file that the test controls. The session's
+process is real: the test starts one, runs the stub launcher below it, and ends it to retire the launch.'''
+satisfied_by = ["PHASE-10/EX-2", "PHASE-11/EX-1"]
+how = "fake zmx, real processes"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-72"
+kind = "explicit"
+source = { section = "sec-6", heading = "Levels" }
+quote = '''
+The broker's check interval and time limits are
+settings, and tests use short ones. The whole gate stays within 30 s (POL-001).'''
+satisfied_by = ["PHASE-08/EX-1", "PHASE-06/EX-3", "PHASE-11/EX-3"]
+how = "settings and gate time"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-73"
+kind = "explicit"
+source = { section = "sec-6", heading = "Key tests" }
+quote = '''
+- A missing process, another start time and another boot each mean gone. An ended process that its parent has not cleared away is present.
+- Another PID namespace retires nothing, even with another boot. Nor does a process that exists but is missing from `/proc`.
+- A process whose name holds spaces and `)` is read correctly.
+- A report from an earlier run is refused and leaves the conversation alone, on an old connection as well as a new one.
+- With an adapter of an earlier run and none of the stored run, the launch is connected and no adapter is preferred. A later `started` does not
+  change that.
+- A registration that names another process than the stored one changes nothing.
+- The same run read twice keeps the conversation. Another run clears it.
+- The registration of a retired launch never makes it live.
+- A live launch without an open socket gets another attempt at each check.
+- Any request for a retired launch is answered `retired`.
+- IDs such as `../../x`, names with spaces, and paths that are too long are refused.'''
+satisfied_by = ["PHASE-01/EX-2", "PHASE-01/EX-4", "PHASE-03/EX-1", "PHASE-03/EX-2", "PHASE-03/EX-3"]
+how = "named tests in VT rows of phases 1 and 3"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-74"
+kind = "explicit"
+source = { section = "sec-6", heading = "Key tests" }
+quote = '''
+- Retirement deletes only the known files, does not follow a link, and keeps the registration file while the directory is not empty.
+- A named pipe in the registration directory is skipped and blocks nothing.
+- A second broker on the same directory exits. So does one on another directory with the same database, before it applies a migration.
+- A database with a newer migration is refused.
+- A start after an interrupted retirement finishes the deletion.
+- After a failed attempt to open a socket, the next check opens it.
+- Retirement wakes and ends the threads that wait on that launch's sockets.
+- A hook's `hello` applies a new run, and the conversation that it then reports survives the adapter's `hello`.
+- No `hello` in time, a wrong version, a 65th connection and a client that does not read are each refused or closed as section 3 says.
+- A 2 MiB line is refused without being held in memory.
+- A failure before the commit leaves the database and memory unchanged and carries out no effect.
+- Two threads that read a registration while it is being replaced never end with the older run.'''
+satisfied_by = ["PHASE-04/EX-1", "PHASE-04/EX-2", "PHASE-05/EX-3", "PHASE-05/EX-4", "PHASE-06/EX-2", "PHASE-06/EX-3", "PHASE-06/EX-4", "PHASE-07/EX-2", "PHASE-07/EX-4", "PHASE-08/EX-2"]
+how = "named tests in VT rows of phases 4 to 8"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-75"
+kind = "explicit"
+source = { section = "sec-6", heading = "Key tests" }
+quote = '''
+- With the same session name in two zmx directories, it registers only the one whose process is its ancestor. With no such process, the harness
+  starts with neither variable.
+- Started directly as the session's command, it registers.'''
+satisfied_by = ["PHASE-10/EX-2"]
+how = "both cases named in VT-2"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-76"
+kind = "explicit"
+source = { section = "sec-6", heading = "Key tests" }
+quote = '''
+| Broker restarts | Two launches keep their conversations and their own sockets, in the same directories, and a retired one stays retired |
+| Broker starts after the harness | The adapter connects without being restarted, through the directory that existed before |
+| Adapter starts with the broker down, or with no socket | It answers at once |
+| A new attachment connects, then the old one disconnects | The launch stays connected |
+| An old conversation's adapter reconnects in the same run, also across a restart | The current conversation is unchanged |
+| A name is reused | The old socket is gone, and the new launch has no conversation |
+| A client stalls halfway through a line | Another client is served, and no transaction is open |'''
+satisfied_by = ["PHASE-11/EX-1"]
+how = "seven rows, seven tests"
+needs = ["C-28", "C-14"]
+gated_by = ["PHASE-11/EN-1", "PHASE-11/EN-2"]
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-77"
+kind = "explicit"
+source = { section = "sec-6", heading = "Key tests" }
+quote = '''
+*The same directory* means the same device and inode, compared with a handle that the test holds open from before the broker starts. A stub that only
+follows the path would also connect through a new directory, which a jail could not see.'''
+satisfied_by = ["PHASE-11/EX-2"]
+how = "handle held open"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-78"
+kind = "explicit"
+source = { section = "sec-6", heading = "Key tests" }
+quote = '''
+Two cases need no end-to-end test. *A background thread reports a conversation* is a test of `mainConversation`. *A sender in a private PID
+namespace changes no state* holds because no message has a pid, and the core tests show that an unknown field is refused.'''
+satisfied_by = ["PHASE-09/EX-6", "PHASE-02/EX-1"]
+how = "unit tests on each side"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-79"
+kind = "explicit"
+source = { section = "sec-6", heading = "Code impact" }
+quote = '''
+| `broker/postal-broker.asd` | Systems for the core, the broker and their tests |
+| `broker/core/`, `broker/src/` | New: the modules of section 4 |
+| `broker/migrations/` | New: the first migration |
+| `broker/t/` | Tests. `with-test-database` also applies the migrations. |
+| `broker/scripts/` | Lint covers the new systems. New: a script that starts the broker. |
+| `client/` | New: the library and its tests |
+| `protocol/examples/` | New |
+| `tests/` | New: stub launcher, fake zmx, end-to-end tests |
+| `flake.nix` | Add `jzon` |
+| `justfile`, `package.json`, `tsconfig.json`, `eslint.config.js` | Client and end-to-end tests join the gate |
+| `docs/development.md` | The new tests. One shared, locked database connection replaces "each thread needs its own". |
+| `docs/brief-v0.1.md` | See below |'''
+satisfied_by = ["PHASE-01/EX-1", "PHASE-04/EX-4", "PHASE-08/EX-1", "PHASE-08/EX-5", "PHASE-09/EX-1", "PHASE-10/EX-1", "PHASE-11/EX-4"]
+how = "each path is touched by a phase"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-80"
+kind = "explicit"
+source = { section = "sec-6", heading = "Changes to the brief" }
+quote = '''
+| §3 | Launches are registered by file, and retired when their process ends. The admin socket is only for `postal cap` (DEC-006). |
+| §4 | Project, worktree, harness and confinement come from the latest registration (DEC-005). A launch ends only when it has gone. A request without a conversation is an error (DEC-008). |
+| §6 | A Codex wake before the first prompt stays `waiting` (DEC-010). |
+| §7 | Remove LISTEN/NOTIFY: one process with one connection has nobody to notify (DEC-011). |
+| §9 | IMP-001 (real launchers) comes between steps 3 and 4. |
+| §10 | Answer the three "Step 3 design" questions. |'''
+satisfied_by = ["PHASE-11/EX-4"]
+how = "six rows"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-81"
+kind = "explicit"
+source = { section = "sec-2", heading = "States" }
+quote = '''
+**Why not poll `zmx list`?** It can do harm. When a connection is refused, zmx 1.0.2 deletes the session's socket by name, and a session that is
+just starting refuses connections for a moment. Postal would run that risk every second (DEC-006).'''
+satisfied_by = ["PHASE-05/EX-5"]
+how = "the broker has no code that runs zmx; it reads /proc"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-82"
+kind = "explicit"
+source = { section = "sec-2", heading = "Limits accepted" }
+quote = '''
+- Rows of retired launches are kept for good.'''
+satisfied_by = ["PHASE-04/EX-3"]
+how = "`launch-retired` sets a time and deletes nothing"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-83"
+kind = "explicit"
+source = { section = "sec-3", heading = "The socket protocol" }
+quote = '''
+Each message is one JSON object on one line, in UTF-8 (DEC-007). The same format runs in both directions, so that the broker can send wakes
+over it in step 5.'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-02/EX-2", "PHASE-09/EX-4"]
+how = "the client also answers requests from the broker"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-84"
+kind = "explicit"
+source = { section = "sec-3", heading = "Messages in this slice" }
+quote = '''
+{"type":"hello","id":"0d5c…","version":1,"run":"5f0c…","role":"adapter","instance":"77aa…","started":1797296391250,"wake":"conversation"}
+{"type":"result","id":"0d5c…","value":{"launch":"postal.2@1707857-1797296380"}}
+{"type":"report-conversation","id":"91be…","conversation":"0199c1f2-…"}
+{"type":"error","id":"91be…","code":"bad-message","message":"unknown field: foo"}'''
+satisfied_by = ["PHASE-02/EX-3", "PHASE-07/EX-5"]
+how = "the examples have these messages; `hello` answers with the launch ID"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-85"
+kind = "explicit"
+source = { section = "sec-3", heading = "Messages in this slice" }
+quote = '''
+Nothing in a message names the sender. The broker knows the launch from the socket (ADR-001). `run` only tells the runs of that launch apart.'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-07/EX-5"]
+how = "an unknown field is refused; the launch comes from the socket"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-86"
+kind = "explicit"
+source = { section = "sec-3", heading = "Rules for the broker" }
+quote = '''
+**Reports can arrive out of order.** Within one run, the last report to arrive wins.'''
+satisfied_by = ["PHASE-03/EX-3"]
+how = "a differing report replaces the stored one"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-87"
+kind = "explicit"
+source = { section = "sec-4", heading = "Tables" }
+quote = '''
+The name and the pid are part of the ID and are not stored again.'''
+satisfied_by = ["PHASE-04/EX-1"]
+how = "no such columns"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-88"
+kind = "implicit"
+source = { section = "sec-2", heading = "What a launcher must do" }
+quote = '''
+It is the launcher itself when the session was started with the launcher as its command.'''
+satisfied_by = ["PHASE-10/EX-1"]
+how = "the launcher replaces itself, so the process that zmx started becomes the harness"
+verdict = "proportionate"
+note = "Entails that the launcher never starts the harness as a child."
+
+[[commitment]]
+id = "C-89"
+kind = "implicit"
+source = { section = "sec-2", heading = "Registration file" }
+quote = '''
+The launchers and the broker are upgraded separately.'''
+satisfied_by = ["PHASE-10/EX-4"]
+how = "what one side writes, the other reads"
+verdict = "proportionate"
+
+[[commitment]]
+id = "C-90"
+kind = "implicit"
+source = { section = "sec-6", heading = "Levels" }
+quote = '''
+The whole gate stays within 30 s (POL-001).'''
+satisfied_by = ["PHASE-11/EX-3"]
+how = "nothing left behind, or later runs slow down and collide"
+verdict = "proportionate"
+
+[[proof]]
+criterion = "PHASE-01/VT-1"
+proves = ["PHASE-01/EX-1"]
+
+[[proof]]
+criterion = "PHASE-01/VT-2"
+proves = ["PHASE-01/EX-2"]
+
+[[proof]]
+criterion = "PHASE-01/VT-3"
+proves = ["PHASE-01/EX-3"]
+
+[[proof]]
+criterion = "PHASE-01/VT-4"
+proves = ["PHASE-01/EX-4"]
+
+[[proof]]
+criterion = "PHASE-01/VA-1"
+proves = ["PHASE-01/EX-1"]
+
+[[proof]]
+criterion = "PHASE-02/VT-1"
+proves = ["PHASE-02/EX-1", "PHASE-02/EX-2"]
+
+[[proof]]
+criterion = "PHASE-02/VT-2"
+proves = ["PHASE-02/EX-2"]
+
+[[proof]]
+criterion = "PHASE-02/VT-3"
+proves = ["PHASE-02/EX-3"]
+
+[[proof]]
+criterion = "PHASE-03/VT-1"
+proves = ["PHASE-03/EX-1"]
+
+[[proof]]
+criterion = "PHASE-03/VT-2"
+proves = ["PHASE-03/EX-2"]
+
+[[proof]]
+criterion = "PHASE-03/VT-3"
+proves = ["PHASE-03/EX-3"]
+
+[[proof]]
+criterion = "PHASE-03/VT-4"
+proves = ["PHASE-03/EX-4"]
+
+[[proof]]
+criterion = "PHASE-04/VT-1"
+proves = ["PHASE-04/EX-1"]
+
+[[proof]]
+criterion = "PHASE-04/VT-2"
+proves = ["PHASE-04/EX-2"]
+
+[[proof]]
+criterion = "PHASE-04/VT-3"
+proves = ["PHASE-04/EX-3"]
+
+[[proof]]
+criterion = "PHASE-04/VT-4"
+proves = ["PHASE-04/EX-4"]
+
+[[proof]]
+criterion = "PHASE-05/VT-1"
+proves = ["PHASE-05/EX-1"]
+
+[[proof]]
+criterion = "PHASE-05/VT-2"
+proves = ["PHASE-05/EX-2"]
+
+[[proof]]
+criterion = "PHASE-05/VT-3"
+proves = ["PHASE-05/EX-3"]
+
+[[proof]]
+criterion = "PHASE-05/VT-4"
+proves = ["PHASE-05/EX-4"]
+
+[[proof]]
+criterion = "PHASE-05/VT-5"
+proves = ["PHASE-05/EX-5"]
+
+[[proof]]
+criterion = "PHASE-06/VT-1"
+proves = ["PHASE-06/EX-1"]
+
+[[proof]]
+criterion = "PHASE-06/VT-2"
+proves = ["PHASE-06/EX-2"]
+
+[[proof]]
+criterion = "PHASE-06/VT-3"
+proves = ["PHASE-06/EX-3"]
+
+[[proof]]
+criterion = "PHASE-06/VT-4"
+proves = ["PHASE-06/EX-4"]
+
+[[proof]]
+criterion = "PHASE-07/VT-1"
+proves = ["PHASE-07/EX-1", "PHASE-07/EX-2"]
+
+[[proof]]
+criterion = "PHASE-07/VT-2"
+proves = ["PHASE-07/EX-2", "PHASE-07/EX-3"]
+
+[[proof]]
+criterion = "PHASE-07/VT-3"
+proves = ["PHASE-07/EX-1", "PHASE-07/EX-4"]
+
+[[proof]]
+criterion = "PHASE-07/VT-4"
+proves = ["PHASE-07/EX-5"]
+
+[[proof]]
+criterion = "PHASE-07/VT-5"
+proves = ["PHASE-07/EX-6"]
+
+[[proof]]
+criterion = "PHASE-08/VT-1"
+proves = ["PHASE-08/EX-1", "PHASE-08/EX-2"]
+
+[[proof]]
+criterion = "PHASE-08/VT-2"
+proves = ["PHASE-08/EX-3"]
+
+[[proof]]
+criterion = "PHASE-08/VT-3"
+proves = ["PHASE-08/EX-4"]
+
+[[proof]]
+criterion = "PHASE-08/VA-1"
+proves = ["PHASE-08/EX-1", "PHASE-08/EX-5"]
+
+[[proof]]
+criterion = "PHASE-09/VT-1"
+proves = ["PHASE-09/EX-1"]
+
+[[proof]]
+criterion = "PHASE-09/VT-2"
+proves = ["PHASE-09/EX-2"]
+
+[[proof]]
+criterion = "PHASE-09/VT-3"
+proves = ["PHASE-09/EX-3"]
+
+[[proof]]
+criterion = "PHASE-09/VT-4"
+proves = ["PHASE-09/EX-4"]
+
+[[proof]]
+criterion = "PHASE-09/VT-5"
+proves = ["PHASE-09/EX-5"]
+
+[[proof]]
+criterion = "PHASE-09/VT-6"
+proves = ["PHASE-09/EX-6"]
+
+[[proof]]
+criterion = "PHASE-09/VA-1"
+proves = ["PHASE-09/EX-1"]
+
+[[proof]]
+criterion = "PHASE-10/VT-1"
+proves = ["PHASE-10/EX-1"]
+
+[[proof]]
+criterion = "PHASE-10/VT-2"
+proves = ["PHASE-10/EX-2"]
+
+[[proof]]
+criterion = "PHASE-10/VT-3"
+proves = ["PHASE-10/EX-3"]
+
+[[proof]]
+criterion = "PHASE-10/VT-4"
+proves = ["PHASE-10/EX-4"]
+
+[[proof]]
+criterion = "PHASE-11/VT-1"
+proves = ["PHASE-11/EX-1"]
+
+[[proof]]
+criterion = "PHASE-11/VT-2"
+proves = ["PHASE-11/EX-2"]
+
+[[proof]]
+criterion = "PHASE-11/VA-1"
+proves = ["PHASE-11/EX-3"]
+
+[[proof]]
+criterion = "PHASE-11/VA-2"
+proves = ["PHASE-11/EX-4"]
