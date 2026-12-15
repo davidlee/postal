@@ -15,7 +15,7 @@
     forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
     # The broker's Lisp libraries, from nixpkgs; there is no second lockfile.
-    lispLibs = ps: with ps; [fiveam postmodern];
+    lispLibs = ps: with ps; [fiveam jzon postmodern];
 
     # Every tool the project's gate needs. No agents, and no Doctrine: jails and
     # shells use the host's install (DEC-128).
@@ -26,6 +26,7 @@
         postgresql_18 # the host's major version; `dev-db` (dev-envs) runs it
         nodejs_24 # runs TypeScript directly; eslint and tsc come from `npm ci`
         biome # the formatter; npm's binary does not start on NixOS
+        git # the launcher asks it for the project and worktree
       ];
   in {
     packages = forAll (pkgs: {
