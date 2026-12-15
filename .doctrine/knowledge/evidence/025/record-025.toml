@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 25
+slug = "codex-notice"
+title = "Codex keeps a notice from a hook that ends in time, and drops one from a hook it cuts off"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3 under jcx, additionalContext from a UserPromptSubmit hook is recorded as a developer message and reaches the model. A hook that passes its 3 s timeout is cancelled and its output is dropped, even when it was already written and reported. The model acts on a notice that reads like real mail, and denied seeing one when asked to quote it."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-002"

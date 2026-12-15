@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 28
+slug = "codex-switch"
+title = "Codex reports a conversation switch only at the next prompt, and an early wake goes to the old conversation"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3 under jcx, /new, /fork and /resume are reported by SessionStart only when the next turn starts in the new conversation. A wake before that goes to the old one. While that one is still loaded, which is until it has been idle for 60 s, the wake starts a turn there, out of the user's sight. After that codex queue still exits 0, but no turn starts."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-004"

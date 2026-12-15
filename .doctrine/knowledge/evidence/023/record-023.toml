@@ -1,0 +1,40 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 23
+slug = "codex-jailed-wake-and-reconnect"
+title = "Codex in jcx: wakes work when idle, busy, after a broker restart and after a late broker start"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3 under jcx, a wake sent by codex queue starts a turn 1 to 10 s later. A wake sent during a turn starts its own turn when that turn ends. The MCP child reconnects after a broker restart or a late start with the same instance ID, with no Codex restart. Wakes then work once a prompt has told the broker the conversation."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "ADR-001"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-004"

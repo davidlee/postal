@@ -1,0 +1,40 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 27
+slug = "codex-main-session"
+title = "A Codex reviewer passes for the main session unless its transcript path is compared with the session ID"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3 under jcx, the UserPromptSubmit of a /review thread has the user's session_id, no agent_id and a transcript, so the planned rule took it for the user's turn and gave it the pending-mail notice. Its transcript_path names another thread. Requiring transcript_path to contain session_id rejects it, and passes every real turn logged for Claude and Codex. Sub-agents and the memory thread are rejected by the planned rule."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-004"

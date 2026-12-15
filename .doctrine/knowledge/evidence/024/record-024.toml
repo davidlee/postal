@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 24
+slug = "codex-lazy-adapter"
+title = "After a conversation switch Codex starts no MCP server until a tool call, unless the server is marked required"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3, after a rewind, /new, /fork or /resume, the new conversation's stdio MCP server starts only when the agent first calls one of its tools. The old server exits, at once after a rewind and otherwise once the old conversation has been idle for 60 s, so the launch has no adapter and cannot be woken. With required = true on the server, its adapter connects when the switch happens, and wakes work."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-004"
