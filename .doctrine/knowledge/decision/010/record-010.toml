@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 10
+slug = "codex-wake-waits-for-a-conversation"
+title = "A wake stays waiting until a Codex session has reported a conversation"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A Codex session that has had no prompt has no known conversation, so it cannot be woken."
+choice = "The wake stays waiting and uses no attempts."
+alternatives = ["Failed after three attempts: the sender finds out sooner, but nothing has really failed"]
+rationale = "The mail will still be seen at the first prompt."
+consequences = ["An adapter must tell the broker whether its wakes need a conversation"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"

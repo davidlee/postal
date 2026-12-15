@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 9
+slug = "registration-file-rules"
+title = "Rules that keep registration files from being misused"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Registration files are written by launchers that run as the user, as do unjailed agents."
+choice = "Five rules: no nested registration, strict IDs and narrow deletion, a live zmx session, no /tmp fallback, and bounded parsing."
+alternatives = ["Registration through the admin socket: unjailed agents can open that too, so it protects no better"]
+rationale = "The rules close the accidental cases. Deliberate misuse by an unjailed agent was already accepted."
+consequences = ["The real launchers must check that POSTAL_SOCKET is unset (IMP-001)", "A launch without XDG_RUNTIME_DIR has no messaging"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"
