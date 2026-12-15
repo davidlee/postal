@@ -121,7 +121,7 @@ note = "Re-raised as a blocker (F-19) at the user's direction, 2026-12-15. The c
 
 [[finding]]
 id = "F-4"
-status = "open"
+status = "verified"
 severity = "major"
 title = "codex queue may not wake a --no-daemon TUI; who runs it, on which CODEX_HOME, is unspecified"
 detail = """
@@ -136,9 +136,23 @@ Inference: whether an idle --no-daemon TUI picks up a queued message is unknown,
 
 Gap: the brief doesn't say which process runs `codex queue`, or against which CODEX_HOME. A jailed Codex uses a persisted jail home. A host-side broker running it acts on jail state, which strains zmux RFC-001's R6. An adapter running it in the jail needs a push channel. One candidate (inference): Codex's stdio MCP server already runs inside the jail and outside Codex's command sandbox. It can hold the broker connection and invoke `codex queue` locally.
 """
+disposition = "follow-up"
+route = "probe"
+response = "User 2026-12-15: settled by the spikes. CHR-001 covers codex queue against a --no-daemon TUI, and which process runs it on which CODEX_HOME."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+route = "probe"
+response = "User 2026-12-15: settled by the spikes. CHR-001 covers codex queue against a --no-daemon TUI, and which process runs it on which CODEX_HOME."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -382,7 +396,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-13"
-status = "open"
+status = "verified"
 severity = "major"
 title = "Human principal and R9 surfaces (Emacs, zp, CON-005) missing from v0.1"
 detail = """
@@ -392,14 +406,26 @@ Brief: v0.1 ships only a Janet CLI. Emacs and zp appear in brief-full constraint
 
 Ask: define the human principal (a host-only human endpoint with a fixed identity?). State CON-005 as a CLI requirement. Either put Emacs/zp in v0.1 or record the R9 cut explicitly.
 """
+disposition = "design-wrong"
+response = "User 2026-12-15: one host-only human socket, never bound into a jail; proves not-a-jail, not human authorship; admin is a separate socket. Recorded in DEC-001; CHR-002 brings it and CON-005 into the brief and settles the R9 scope."
 
 [[finding.turn]]
 act = "raise"
 role = "raiser"
 
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "User 2026-12-15: one host-only human socket, never bound into a jail; proves not-a-jail, not human authorship; admin is a separate socket. Recorded in DEC-001; CHR-002 brings it and CON-005 into the brief and settles the R9 scope."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-14"
-status = "open"
+status = "verified"
 severity = "minor"
 title = "pgrx extension needs NixOS system config and superuser; 'Nix pins PostgreSQL' is false"
 detail = """
@@ -414,9 +440,21 @@ Consequences:
 - the broker (user service) and the database (system service) have independent lifecycles across upgrades.
 Ask: say so explicitly, or drop the extension from v0.1 (see the scope finding).
 """
+disposition = "follow-up"
+response = "User 2026-12-15: folded into CHR-002. Moot if the journal leaves v0.1, otherwise state the system requirements."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "User 2026-12-15: folded into CHR-002. Moot if the journal leaves v0.1, otherwise state the system requirements."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -455,7 +493,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-16"
-status = "open"
+status = "verified"
 severity = "minor"
 title = "Group and broadcast deferral regresses hcom behaviour and R1"
 detail = """
@@ -466,14 +504,26 @@ hcom (current, zmux SL-001) provides @<identifier>- worktree groups and project 
 
 Ask: either keep a minimal quiet group/broadcast send in v0.1 (Q14 already says group mail never wakes, so it needs no wake policy), or record the cut in zmux RFC-001.
 """
+disposition = "follow-up"
+response = "User 2026-12-15: folded into CHR-002. Keep a minimal quiet group/broadcast send or record the R1 cut."
 
 [[finding.turn]]
 act = "raise"
 role = "raiser"
 
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "User 2026-12-15: folded into CHR-002. Keep a minimal quiet group/broadcast send or record the R1 cut."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-17"
-status = "open"
+status = "verified"
 severity = "minor"
 title = "brief-full and brief-v0.1 disagree on v0.1 scope"
 detail = """
@@ -486,9 +536,21 @@ detail = """
 
 Ask: settle each, and make v0.1 the single source for release scope.
 """
+disposition = "follow-up"
+response = "User 2026-12-15: folded into CHR-002. The new v0.1 is the single source for release scope."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "User 2026-12-15: folded into CHR-002. The new v0.1 is the single source for release scope."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -511,7 +573,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-19"
-status = "open"
+status = "verified"
 severity = "blocker"
 title = "Jail with /run/postgresql is a DB superuser: make the passwordless-login gate concrete"
 detail = """
@@ -530,9 +592,23 @@ Make the verification concrete as acceptance criteria:
 (3) a release test: from a jail, psql over the unix socket and over 127.0.0.1 both fail.
 Consider a dedicated non-superuser broker role, so a broker bug isn't superuser either.
 """
+disposition = "follow-up"
+route = "control"
+response = "User 2026-12-15: under DEC-001 a jail reaches only its broker socket. Release gate recorded in CHR-002: a nix check that exposePostgres=false on postal-enabled jails; no PG credentials or env in jails; a release test that psql from a jail fails over both the socket and TCP; a non-superuser broker role."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+route = "control"
+response = "User 2026-12-15: under DEC-001 a jail reaches only its broker socket. Release gate recorded in CHR-002: a nix check that exposePostgres=false on postal-enabled jails; no PG credentials or env in jails; a release test that psql from a jail fails over both the socket and TCP; a non-superuser broker role."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.

@@ -12,6 +12,23 @@ new v0.1 is scoped more aggressively against zmux RFC-001 R1–R10.
   links.
 - **Weigh:** fewer languages (R2: "cheap to add a harness").
 
+**Also settle in the rewrite (RV-001 rulings, 2026-12-15):**
+- **Database gate (F-19, blocker).** Under DEC-001 a jail reaches only its own broker socket.
+  Release criteria:
+  1. A nix check asserts `exposePostgres = false` on every jail launcher that binds a postal
+     endpoint.
+  2. No `PGPASSWORD`, `.pgpass` or `PG*` variables inside a jail.
+  3. A release test: from a jail, `psql` over `/run/postgresql` and over 127.0.0.1 both fail.
+  4. The broker uses a dedicated role that is not a superuser.
+- **Human endpoint (F-13).** Per DEC-001: one host-only human socket. The CLI follows CON-005 in
+  zmux: line-oriented by default, JSON only behind a flag. Put Emacs and zp in v0.1, or record
+  the R9 cut.
+- **pgrx (F-14).** Moot if the journal leaves v0.1. Otherwise state the NixOS system-config,
+  superuser and PG 18 support requirements.
+- **Groups and broadcast (F-16).** Keep a minimal quiet group/broadcast send, or record the R1
+  cut.
+- **Brief disagreements (F-17).** v0.1 becomes the single source for release scope.
+
 **Order.** After the CHR-001 spikes, which decide what wake v0.1 can promise per harness.
 
 **Related:** RV-001 (F-15, F-16, F-17), CHR-001, RFC-001.

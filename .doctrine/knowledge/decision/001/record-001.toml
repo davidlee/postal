@@ -21,7 +21,7 @@ consequences = ["Launch ID is the zmx instance handle NAME@PID-CREATED (zmux SL-
   "Guards are checked at send and while the mail is pending; once fetched or acked, mail never bounces.",
   "Guards are equality on a declared field or membership in refs, ANDed; no selector language.",
   "A bounce reports the failed guard and the recipient's current value.",
-  "Humans need a separate host-only endpoint (open: RV-001 F-13)."]
+  "Humans use one host-only human endpoint, never bound into a jail; it proves not-a-jail, not human authorship (RV-001 F-13). Admin is a separate host-only socket."]
 decided_by   = "user"
 decided_on   = "2026-12-15"
 

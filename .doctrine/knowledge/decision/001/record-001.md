@@ -48,6 +48,10 @@ A send may carry guards on the recipient's declarations, for example `{ref = "SL
   instance is gone, or an explicit launcher close. A disconnect is not retirement.
 - CHR-001 must establish that each harness reports a conversation switch reliably. If one
   doesn't, its conversation claims cannot be trusted to clear.
-- Humans have no launch. A host-only human endpoint is open (RV-001 F-13).
+- Humans have no launch. They use one host-only human endpoint, a fixed socket that is never
+  bound into a jail (user, 2026-12-15, RV-001 F-13). Anything that connects there sends as
+  "human". Unjailed host agents share the UID and can reach it too, so it proves "not a jail",
+  not human authorship (brief-full Q1: never treat a human label as approval). Admin operations
+  use a separate host-only socket.
 - This revises brief-full Q2 (conversation fallback after retirement) and Q9–Q11
   (one-layer declarations). CHR-002 carries the changes into the briefs.
