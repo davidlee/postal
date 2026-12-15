@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 5
+slug = "a-probe-socket-mounted-into-jpi-can-be-reached-from-pi-and-from-its-shell"
+title = "A probe socket mounted into jpi can be reached from pi and from its shell"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "With the launch socket directory mounted read-only at /run/postal, the pi extension and an ordinary process started by pi's shell tool both connected to the host broker."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "CHR-001"

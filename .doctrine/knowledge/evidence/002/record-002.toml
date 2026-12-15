@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 2
+slug = "pi-idle-wake-works-through-sendmessage-with-triggerturn-inside-jpi"
+title = "pi idle wake works through `sendMessage` with `triggerTurn` inside jpi"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In pi 1.10.0 under jpi, an extension calling sendMessage with triggerTurn starts a turn in an idle session within 10 ms. While busy, followUp delivers after the running work ends and steer delivers before the next model request. Neither disturbs a running command."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "CHR-001"

@@ -119,7 +119,7 @@ exit 10; a listener that never accepts, exit 11 (`spikes/reach.test.ts` covers a
 **For the trials:** in Claude variant (b), a turn started by hand leaves the previous waiter alive, so
 check `ls` before each wake. The README says so.
 
-## 2026-12-15 — PHASE-02 in progress: pi done, Codex nearly done, Claude not started
+## 2026-12-15 — PHASE-02 in progress: pi and Codex done, Claude in progress
 
 Versions: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.346. Times are UTC. Evidence records (EVDs) are **not written yet**;
 this section is their source. Row numbers are from the design section 7 table. The raw log is
@@ -185,8 +185,12 @@ run)". The answer is stored as a hash per hook in the scratch `config.toml`.
 
 **Void:** codex-2. It was started without the scratch variables, so it ran on the real Codex home, in another repo, with no probe hooks.
 
-**Still open for Codex**, one short session (`trial.sh codex codex-4`): Esc on an approval dialog (it could not
-appear while approvals were reviewed automatically), and one idle wake with the clean config.
+**Clean-config session (codex-4), driven by the agent through zmx; network off, approvals `on-request`, reviewer `user`:**
+
+- **Idle wake:** `9791ef10` works, 9.0 s (queued 04:34:34.257, new turn with the marker 04:34:43.306). No daemon.
+- **Esc on an approval dialog** (04:35:04.361): `Interrupt` at 04:35:04.457 with the right session and turn id;
+  `turn_aborted` at .461. The command did not run. No `Stop` in the 92 s watched. The control turn logged `Stop` at 04:36:41.360.
+- **Sandbox reach, in session, network off:** `EPERM`, exit 10 (turn 04:36:37 to 04:36:41). Host controls at 04:36:36 and 04:36:42, exit 0.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

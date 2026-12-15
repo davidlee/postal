@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 1
+slug = "codex-idle-wake-works-through-codex-queue-from-an-mcp-child-with-no-daemon"
+title = "Codex idle wake works through `codex queue` from an MCP child, with no daemon"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3 under --no-daemon, `codex queue --thread` run by the session's own MCP child starts a new turn in the idle TUI after 8 to 10 s. A message queued behind a running turn waits for its end. After an interrupted turn it is held until the next user turn ends, although the command exits 0."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "CHR-001"

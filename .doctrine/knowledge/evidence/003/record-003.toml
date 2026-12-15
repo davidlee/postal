@@ -1,0 +1,38 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 3
+slug = "codex-boundary-events-interrupt-fires-on-esc-switches-surface-only-at-the-next-prompt"
+title = "Codex boundary events: Interrupt fires on Esc; switches surface only at the next prompt"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3, Esc fires Interrupt with the right session and turn id and no Stop, during a response, a command and an approval dialog. /new and /resume fire SessionStart only with the next prompt. Codex also runs background threads of its own whose hooks report on the same launch socket."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "CHR-001"
+
+[[relation]]
+label = "supports"
+target = "CON-001"
+
+[[relation]]
+label = "supports"
+target = "DEC-001"
