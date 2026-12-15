@@ -62,3 +62,51 @@ Tested with a scratch directory laid out as in DEC-006:
 
 DEC-005 to DEC-011. Tests (inq-10): shared protocol examples, mostly unit tests and few end-to-end tests. JSON Schema stays in reserve (user).
 The gate takes 3 s today, run as `nix develop -c just gate`. Outside the dev shell it fails, because `biome` is missing.
+
+## 2026-12-16: for the draft
+
+**Status.** The user has been asked whether the answers are enough to start drafting (`sufficiency-accepted`), and has not answered. Ask again.
+
+**Proposed sections:** overview and boundaries; launch lifecycle and files; protocol; broker structure and tables; TypeScript client library;
+tests and code impact. Show the first two to the user before the rest. One outside review follows, then a plan with phases.
+
+**Ideas not yet shown to the user. They are proposals, not decisions:**
+
+- The registration file holds a random run ID, so that starting the same harness again in one session still counts as a new registration and
+  clears the conversation.
+- The registration file names the launcher's zmx directory, and the broker lists that one. Otherwise a mismatch looks as if every launch had gone.
+- The broker derives the launch ID from the file name and checks it, instead of trusting the file's content.
+- `hello` says whether the adapter's wakes need a conversation ID (DEC-010).
+- Listen backlog 128. An adapter retries on `EAGAIN`, as on a missing socket.
+- How to run the broker as a user service is not designed. Daily use starts at step 4, with CHR-005.
+
+**Brief v0.1 sentences to change:**
+
+- §3: the launcher registers, repeats and retires through the admin socket (DEC-006).
+- §4: harness and confinement last for the launch (DEC-005). "The launcher closes it" ends a launch (DEC-006). A request with no ID counts as
+  the current conversation's (DEC-008).
+- §4: Codex wakes before the first prompt stay `waiting` (DEC-010; perhaps §6).
+- §7: wake dispatch mentions LISTEN/NOTIFY. With one process and one connection (DEC-011), check whether it is still needed.
+- §9: IMP-001 comes between steps 3 and 4. §10: the three "Step 3 design" rows.
+
+**To check:** whether pi's extension can put its conversation ID on a tool call. Not tested.
+
+**Sharp edge in `doctrine design apply`:** a top-level `acceptance` records `design-accepted`. When disposing a question, put `acceptance` inside
+`dispose` for a new record, and leave it out otherwise. In one batch, a node cannot need another that sorts after it as text (`inq-10` before
+`inq-9`).
+
+## Harvest
+<!-- single-copy: updated in place each harvest; ids only, never restated content -->
+fresh-as-of: 2026-12-16 · design run at `inquiring`, all questions answered · the commit that adds this line
+
+### Produced
+- Scope `slice-003.md`. Research round `research/research.md` (local).
+- DEC-005 to DEC-011. IMP-001.
+
+### Learned
+- In the research file, and in the sections above on the design run and on misuse of the files.
+
+### Open
+- `sufficiency-accepted`: waiting for the user.
+- The proposals and the pi check in "For the draft" above.
+- IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.
