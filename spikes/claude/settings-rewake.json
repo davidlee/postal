@@ -1,0 +1,60 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$POSTAL_REPO/spikes/hook.ts\" log"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$POSTAL_REPO/spikes/hook.ts\" log"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$POSTAL_REPO/spikes/hook.ts\" log"
+          },
+          {
+            "type": "command",
+            "command": "node \"$POSTAL_REPO/spikes/hook.ts\" rewake --wait 3590",
+            "asyncRewake": true,
+            "timeout": 3600
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$POSTAL_REPO/spikes/hook.ts\" log"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$POSTAL_REPO/spikes/hook.ts\" log"
+          }
+        ]
+      }
+    ]
+  }
+}

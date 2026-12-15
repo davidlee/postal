@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "postal": {
+      "command": "node",
+      "args": ["${POSTAL_REPO}/spikes/claude/stub.ts"],
+      "env": {
+        "POSTAL_STUB_MODE": "${POSTAL_STUB_MODE}",
+        "POSTAL_PROBE_SOCKET": "${POSTAL_PROBE_SOCKET}"
+      }
+    }
+  }
+}
