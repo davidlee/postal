@@ -26,7 +26,7 @@ Worked directly from this chore. The user waived the slice and plan. How to use 
 | TypeScript lint | malebolge's ESLint and `tsconfig`, which replace sediment's as the starting point |
 | Formatter | Biome for TypeScript and JSON |
 | Test database | `dev-db`, with a Lisp helper: the broker is the only writer, so sediment's TypeScript helper does not fit |
-| Governance | ADR-001 (trust boundary) and ADR-002 (languages), proposed |
+| Governance | ADR-001 (trust boundary) and ADR-002 (languages), accepted by the user 2026-12-15 |
 
 **Left for later**
 
