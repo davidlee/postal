@@ -1,0 +1,218 @@
+id    = 2
+slug  = "design-review-of-sl-001"
+title = "design review of SL-001"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Cold read of all nine sections at e362f84, checked against staged sources, Codex rust-v0.177.3 and this host. Six findings, all integrated. Same model family as the author; the user declined a further Codex pass on 2026-12-15."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-001"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "Codex probe: the per-launch socket never reaches the hooks, and the MCP stub gets a frozen one"
+detail = """
+Section 4 launches the TUI with CODEX_HOME only. The hooks run hook.ts, which finds the broker through POSTAL_PROBE_SOCKET and POSTAL_PROBE_STATE, and nothing sets either for them. No Codex hook event would be logged, and the thread id would never be written.
+The MCP stub gets both values from a config.toml written once, before login, but the socket path changes with every launch (DEC-001). A second launch would use the first launch's socket.
+Evidence: at tag rust-v0.177.3, rmcp-client/src/utils.rs gives an MCP child a fixed list of variables (HOME, PATH, TERM, ...) plus the names in the server's env_vars and the pairs in env. POSTAL_* is not on the fixed list, so setting it at launch is not enough without env_vars.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in section 4. The launch command now sets both POSTAL_ values, the hooks take them from the TUI environment, and the MCP server forwards them with env_vars. One config serves every launch. A check before the first run confirms that both the stub and a hook reach the launch's socket.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in section 4. The launch command now sets both POSTAL_ values, the hooks take them from the TUI environment, and the MCP server forwards them with env_vars. One config serves every launch. A check before the first run confirms that both the stub and a hook reach the launch's socket.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-read the corrected passage in design.md against the finding; it answers what was raised."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "Claude probe: the launch command does not select the variant's stub mode or omit the stub"
+detail = """
+Section 3 has one mcp.json and one launch command for all variants. POSTAL_STUB_MODE chooses between inbox and channel, but neither the command nor the fixture sets it. The command always passes --mcp-config, while the settings table says variants (b) and (d) run with no stub.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in section 3. The launch command marks the parts that depend on the variant: (a) and (c) set POSTAL_STUB_MODE and pass the MCP config, (b) and (d) load no stub. mcp.json passes the values to the stub explicitly.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in section 3. The launch command marks the parts that depend on the variant: (a) and (c) set POSTAL_STUB_MODE and pass the MCP config, (b) and (d) load no stub. mcp.json passes the values to the stub explicitly.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-read the corrected passage in design.md against the finding; it answers what was raised."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "The sleep commands used for busy and interrupt runs are blocked by Claude's Bash tool"
+detail = """
+Sections 3 and 6 use a Bash call of sleep 60 as the long tool call. Claude Code 2.1.346 on this host refused a foreground sleep 30 with the message: Blocked: sleep 30 followed by: echo slept. The turn would not be busy, so a busy wake or an Esc during a tool call would test something else.
+Evidence: observed in this review session on 2026-12-15. timeout 20 tail -f /dev/null ran for its full time in the same tool (exit 124).
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in sections 3, 4 and 6. The long command is now timeout 60 tail -f /dev/null, and the operator checks that it is running before sending the wake. The pi runs in section 5 keep sleep 30, because the refusal was seen only in Claude's Bash tool.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in sections 3, 4 and 6. The long command is now timeout 60 tail -f /dev/null, and the operator checks that it is running before sending the wake. The pi runs in section 5 keep sleep 30, because the refusal was seen only in Claude's Bash tool.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-read the corrected passage in design.md against the finding; it answers what was raised."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "Codex reports a conversation switch only when the next turn starts; the procedure sends no prompt"
+detail = """
+Section 6 compares SessionStart after a switch, but never says to submit a prompt. In Codex the hook is pending until a turn runs, so the check would record a false negative. The delay matters to DEC-001: conversation claims would stay stale between the switch and the next turn. The design neither measures nor mentions it.
+Evidence: tag rust-v0.177.3, core/src/session/turn.rs calls run_pending_session_start_hooks inside the turn; core/src/hook_runtime.rs takes the pending source there. Runtime behaviour is not yet observed.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in sections 4, 6 and 9, and in slice objective 5. After a switch the operator waits 30 s, then submits a prompt, and records when the event arrived. Silence through both steps is needed for a negative. Section 9 carries the consequence for DEC-001.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed in sections 4, 6 and 9, and in slice objective 5. After a switch the operator waits 30 s, then submits a prompt, and records when the event arrived. Silence through both steps is needed for a negative. Section 9 carries the consequence for DEC-001.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-read the corrected passage in design.md against the finding; it answers what was raised."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "Scratch homes and raw evidence live in a per-session directory, and the logins are never removed"
+detail = """
+Sections 2 to 4 and 7 put the broker root, both scratch homes and all raw logs in the session scratchpad; $SCRATCH is never defined. Each agent session gets a different scratchpad and a reboot can clear it. The probes will span several sessions, so logins and raw evidence could be lost between them.
+The scratch homes also hold live Claude and Codex credentials in plain files. No step logs out or deletes them.
+Moving the location changes the answer the user gave to inq-7 (scratch config under the scratchpad), so it needs their decision.
+"""
+disposition = "fix-now"
+response = """
+The user chose ~/.local/state/postal-spikes on 2026-12-15, replacing the scratchpad location in their inq-7 answer. Section 2 defines the directory, section 7 adds logout and deletion once CHR-001 closes, and sections 8 and 9 and the slice summary match.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+The user chose ~/.local/state/postal-spikes on 2026-12-15, replacing the scratchpad location in their inq-7 answer. Section 2 defines the directory, section 7 adds logout and deletion once CHR-001 closes, and sections 8 and 9 and the slice summary match.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-read the corrected passage in design.md against the finding; it answers what was raised."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "reach.ts cannot say who is connecting, so control runs and the real check look alike"
+detail = """
+Section 6 runs reach.ts from the host before and after each check, against the same socket. Its hello must carry harness, but section 2 allows only claude, codex or pi, and a host control is none of these. In the broker log the three connections differ only by time and pid, and a pid from inside the jail is not a host pid.
+"""
+disposition = "fix-now"
+response = """
+Fixed in sections 2 and 6. reach.ts takes the harness as an argument, and host marks a control run.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Fixed in sections 2 and 6. reach.ts takes the harness as an argument, and host marks a control run.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-read the corrected passage in design.md against the finding; it answers what was raised."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

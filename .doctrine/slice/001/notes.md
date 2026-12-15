@@ -53,9 +53,19 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 - User steer on the stubs: cheapest option, agent decides.
 - No code yet, so no test or gate run.
 
+## 2026-12-15 — design reviewed
+
+- Review pass RV-002: a cold read by Claude Opus 5.5 raised six findings. All are integrated.
+- The user skimmed the design, accepted it, and declined a further Codex pass.
+- **What a further pass would probe:** nothing that text can settle. The open doubts are runtime
+  facts (inbox format, Codex switch timing, `devEnv.mounts` under `jpi`), and the trials test them.
+- The user chose `~/.local/state/postal-spikes` for scratch homes and raw logs (replaces the
+  location in inq-7). It will hold live credentials until the design section 7 cleanup.
+- Claude Code 2.1.346's Bash tool refuses a foreground `sleep`; `timeout N tail -f /dev/null` runs.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · design (drafted, pre-review) · e362f84
+fresh-as-of: 2026-12-15 · design (reviewed) · RV-002
 
 ### Produced
 - SL-001 research round, scope update and design draft (commits a68b8c5..e362f84).

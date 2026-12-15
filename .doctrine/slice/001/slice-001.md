@@ -69,7 +69,7 @@ flags, confinement, method and observed turn behaviour.
    broker pushes. Test an idle agent and a busy one (queued or steering?).
 5. **Cross-harness.** For each harness, record:
    - whether a hook or event reports a conversation switch (`/resume`, `/clear`, or the
-     equivalent) with the new ID;
+     equivalent) with the new ID, and whether it does so at the switch or only on the next turn;
    - which session ID the end event reports (Claude/Codex `Stop`, pi `agent_settled`), as
      CHR-001's "identity in the end hook";
    - whether an Esc interrupt fires the interrupt event (Claude/Codex `Interrupt`, pi
@@ -85,7 +85,7 @@ flags, confinement, method and observed turn behaviour.
 - Changing nix-config launchers. The jpi probe binds the socket directory through a minimal
   postal `flake.nix` (`dev-tools` with `devEnv.mounts`, inq-5); nothing in `~/flakes` changes.
   If that proves impossible, `/consult` first.
-- pox, Codex or Claude in jails beyond what Phase 5's reachability check needs, and quotient
+- pox, Codex or Claude in jails beyond what probe 5's reachability check needs, and quotient
   workers.
 - PTY injection. It is noted as the Claude fallback (CHR-001) but not built here.
 
@@ -97,7 +97,7 @@ Affected surface:
 - `flake.nix` (postal): minimal `dev-tools` with the probe socket mount (inq-5).
 - `.doctrine/knowledge/evidence/`: one EVD per independently citable result, about 11 (inq-8).
 - `.doctrine/slice/001/research/`: the research artefact.
-- Scratch homes (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, pi home) under the session scratchpad,
+- Scratch homes (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, pi home) under `~/.local/state/postal-spikes`,
   never the real ones, except where a probe needs the real account (Claude channels). Record
   that explicitly.
 

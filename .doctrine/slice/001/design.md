@@ -71,8 +71,13 @@ gives a clean evidence trail.
 step and no npm dependencies, so the same files run on the host (Node 26) and inside `jpi`
 (Node 24). All stubs import one module, `spikes/wire.ts`.
 
-**Socket layout (DEC-001).** The broker owns a root directory, `$POSTAL_PROBE_ROOT` (default: a
-directory under the session scratchpad). Each probe launch gets its own directory holding exactly
+**Scratch directory.** `$SCRATCH` is `~/.local/state/postal-spikes`, mode 0700. It holds both scratch
+harness homes, the harness working directories, the broker root and all raw logs. It survives
+reboots and is the same in every agent session, so one login and one log serve the whole slice.
+Section 7 says when it is removed.
+
+**Socket layout (DEC-001).** The broker owns a root directory, `$POSTAL_PROBE_ROOT` (default:
+`$SCRATCH/run`). Each probe launch gets its own directory holding exactly
 one socket:
 
 ```
@@ -101,10 +106,12 @@ have several connections at once, for example a hook process and an MCP server.
 - `mcp`, `extension` and `hook-wake` can receive wakes. `hook-wake` is a hook process that waits for a wake: the Claude `asyncRewake` hook, or the blocking `Stop` fallback.
 - `hook` is event-only. It never receives a wake.
 
+`harness` is `host` only for the control runs of `reach.ts` (section 6), which no harness starts.
+
 ```ts
 // spikes/wire.ts — the whole shared surface
 export type Role = "mcp" | "extension" | "hook-wake" | "hook";
-export type Hello = { type: "hello"; harness: "claude" | "codex" | "pi"; role: Role; pid: number; session?: string };
+export type Hello = { type: "hello"; harness: "claude" | "codex" | "pi" | "host"; role: Role; pid: number; session?: string };
 export type Event = { type: "event"; name: string; session?: string; turn?: string; data: unknown };
 export type Result = { type: "result"; wake_id: string; ok: boolean; detail: string };
 export type Wake = { type: "wake"; wake_id: string; body: string };
@@ -199,10 +206,17 @@ POSTAL_REPO=$HOME/dev/postal \
 POSTAL_PROBE_SOCKET=$POSTAL_PROBE_ROOT/<launch>/probe.sock \
 POSTAL_PROBE_STATE=$POSTAL_PROBE_ROOT/<launch> \
 CLAUDE_CONFIG_DIR=$SCRATCH/claude-home \
-claude --mcp-config $POSTAL_REPO/spikes/claude/mcp.json --strict-mcp-config \
+[POSTAL_STUB_MODE=<inbox|channel>] \
+claude --strict-mcp-config \
        --settings $POSTAL_REPO/spikes/claude/settings-<variant>.json \
-       [--dangerously-load-development-channels server:postal]   # variant (c) only
+       [--mcp-config $POSTAL_REPO/spikes/claude/mcp.json] \
+       [--dangerously-load-development-channels server:postal]
 ```
+
+The bracketed parts depend on the variant. Variants (a) and (c) set `POSTAL_STUB_MODE` and pass
+`--mcp-config`. Only (c) passes the channel flag. Variants (b) and (d) omit all three, so no stub
+runs. `mcp.json` hands `POSTAL_STUB_MODE` and `POSTAL_PROBE_SOCKET` to the stub by `${VAR}`
+expansion in its `env`. Hooks inherit Claude's environment.
 
 **Components.**
 
@@ -250,8 +264,9 @@ only in their wake hooks:
    `wake <launch> <role> "…"`. The wake works if a new turn starts whose input contains the
    marker. Record how the message shows in the transcript (user turn, channel tag, or system
    reminder), the delay, and which hooks fired.
-2. **Busy wake.** Start a turn that runs a long tool call (`sleep 60` via Bash), then send the
-   wake. Does the message arrive between tool calls, on the next turn, or not at all? Does
+2. **Busy wake.** Start a turn that runs the long command, `timeout 60 tail -f /dev/null`, in the
+   foreground via Bash. Claude's Bash tool refuses a foreground `sleep`. Check that the command is
+   running, then send the wake. Does the message arrive between tool calls, on the next turn, or not at all? Does
    anything interrupt?
 3. **Repeat.** A second idle wake in the same session shows the mechanism re-arms. For (b), the
    receiver must be the waiter armed by the latest `Stop`, matched by pid in the `armed` event.
@@ -283,9 +298,11 @@ paths, because the section 3 path rule applies here too. It is written before th
 
 - `cli_auth_credentials_store = "file"`, so the login is stored in the scratch `CODEX_HOME` and
   never in the OS keyring;
-- the `postal` MCP server: `command = "node"`, `args = ["<repo>/spikes/codex/stub.ts"]`. Its
-  `env` sets `CODEX_HOME` to the scratch home explicitly, plus `POSTAL_PROBE_SOCKET` and
-  `POSTAL_PROBE_STATE`. The queue sender's home is then fixed, not inherited by chance;
+- the `postal` MCP server: `command = "node"`, `args = ["<repo>/spikes/codex/stub.ts"]`.
+  - `env` sets `CODEX_HOME` to the scratch home, so the queue sender's home is fixed.
+  - `env_vars = ["POSTAL_PROBE_SOCKET", "POSTAL_PROBE_STATE"]` forwards the two per-launch values
+    from the TUI's environment. Codex gives an MCP child only a short fixed list of variables plus
+    the ones named here. One config then serves every launch;
 - inline `[hooks]` for `SessionStart`, `UserPromptSubmit`, `Stop`, `Interrupt` and `SessionEnd`,
   each running `node <repo>/spikes/hook.ts log --harness codex`. Codex may first ask to trust
   the hooks. Record what it asks, and approve by hand.
@@ -294,12 +311,19 @@ The TUI runs as zmux launches it, from a scratch working directory with the defa
 (`workspace-write`):
 
 ```sh
-CODEX_HOME=$SCRATCH/codex-home codex --no-daemon
+POSTAL_PROBE_SOCKET=$POSTAL_PROBE_ROOT/<launch>/probe.sock \
+POSTAL_PROBE_STATE=$POSTAL_PROBE_ROOT/<launch> \
+CODEX_HOME=$SCRATCH/codex-home \
+codex --no-daemon
 ```
 
+The hooks take both `POSTAL_` values from the TUI's environment. Before the first run, check that
+the broker log shows a `hello` from the stub and one from a hook on this launch's socket.
+
 **Thread id.** Pinned Codex source types `SessionStart.session_id` as the thread id
-(`ThreadId`). `hook.ts` writes it to `$POSTAL_PROBE_STATE/session` on `SessionStart` only. The
-first enqueue must also show that the id targets the thread loaded in this TUI: the
+(`ThreadId`). `hook.ts` writes it to `$POSTAL_PROBE_STATE/session` on `SessionStart` only. In
+the pinned source that hook runs when a thread's next turn starts, not when the thread opens. So
+finish one turn by hand before the first wake, and again after any switch. The first enqueue must also show that the id targets the thread loaded in this TUI: the
 marker-bearing turn must appear there.
 
 **Component.** `spikes/codex/stub.ts` is a stdio MCP server with no tools. It says `hello` with
@@ -324,7 +348,7 @@ about 10 s. A wake counts as failed only after a 60 s observation window, six wa
 | (i) | `codex app-server daemon start` on the same `CODEX_HOME` | stub, no `--resume` | Does the message go through the daemon and still wake the `--no-daemon` TUI? |
 | (ii) | none | operator, host shell, `--resume` | The warning text; whether anything changes (expect nothing, CX4) |
 | interrupted | none | stub, after Esc on a running turn | Does an `Interrupted` thread wake within the window (CX3 predicts no)? |
-| busy | none | stub, during a long tool call | Queued until idle, or dropped? |
+| busy | none | stub, during the long command (section 3) | Queued until idle, or dropped? |
 
 `--resume` never runs while a daemon is running (inq-4). It could load the thread a second time
 and hide a failure (brief Q23).
@@ -413,7 +437,9 @@ Each harness gets a dedicated session for these, separate from the wake runs. Th
 own transcript or session file.
 
 **Conversation switch.** Note the session id in the transcript before and after the switch, then
-compare it with what the events report.
+compare it with what the events report. After each switch, send nothing for 30 s, then submit a
+prompt. Record whether the event arrived at the switch or only with that next turn. Codex source
+predicts the next turn (section 4). Only silence through both steps counts as "not reported".
 
 | harness | action | events to compare |
 |---|---|---|
@@ -433,7 +459,7 @@ CON-001.
 | scenario | Claude | Codex | pi |
 |---|---|---|---|
 | during a streamed response | yes | yes | yes |
-| during a tool call (`sleep 60`) | yes | yes | yes |
+| during a tool call (the long command, section 3) | yes | yes | yes |
 | on an approval dialog | yes | yes | only if pi shows one |
 
 For each scenario:
@@ -448,8 +474,10 @@ For each scenario:
 
 ### Reachability checks
 
-`spikes/reach.ts <socket>` makes one bounded connection attempt. It prints `started` first, so a
-command that never ran is visible. On connecting, it sends a `hello` with role `hook`.
+`spikes/reach.ts <socket> <harness>` makes one bounded connection attempt. It prints `started`
+first, so a command that never ran is visible. On connecting, it sends a `hello` with role `hook`
+and the given harness: `host` for a control run, `pi` or `codex` for a check. The broker log then
+tells them apart.
 
 | exit | meaning |
 |---|---|
@@ -461,10 +489,11 @@ Run it from the host against the same socket immediately before and after each c
 exit 0 and appear in the broker log. Otherwise the check is void.
 
 1. **From inside `jpi`.** The extension's connection shows that the pi process can reach the
-   socket. Running `reach.ts /run/postal/probe.sock` from pi's shell tool shows that an ordinary
+   socket. Running `reach.ts /run/postal/probe.sock pi` from pi's shell tool shows that an ordinary
    in-jail process can too.
-2. **From Codex's shell sandbox.** Ask Codex, under `workspace-write`, to run `reach.ts` against
-   the launch socket's absolute host path, which is outside the workspace. Record the effective
+2. **From Codex's shell sandbox.** Ask Codex, under `workspace-write`, to run
+   `reach.ts <path> codex` with the launch socket's absolute host path, which is outside the
+   workspace. Record the effective
    sandbox mode and network policy. Source predicts exit 10 with `EPERM` (CX9). The MCP stub's
    connection in the same session is the contrast (CX10).
 
@@ -511,13 +540,15 @@ There is one EVD per result that can be cited on its own (inq-8). Each is create
 - **Boundary and reachability (rows 7–11):** a negative needs its positive control and its
   observation window (section 6).
 
-**What gets committed.** Raw broker logs, transcripts and command output stay in the scratchpad.
+**What gets committed.** Raw broker logs, transcripts and command output stay in `$SCRATCH`.
 They hold verbatim hook payloads and conversation text, so they may contain paths, prompts or
 credentials that the stubs never chose to send. Each EVD quotes only the excerpts its verdict
 needs: the marker or correlation id, the order of events, and the timings. Every excerpt is read
 for private content before it is committed.
 
-**Afterwards.** CHR-001 is closed once every row has an EVD or a stated reason for its absence.
+**Afterwards.** CHR-001 is closed once every row has an EVD or a stated reason for its absence. Then
+log out of both scratch homes (`/logout` in Claude, `codex logout` in Codex, each with its scratch
+home set) and delete `$SCRATCH`.
 
 <!-- doctrine:section sec-8 -->
 ## 8. Code impact and verification
@@ -538,7 +569,7 @@ changes.
 | `spikes/codex/mkhome.sh` | new: creates the scratch `CODEX_HOME` and writes `config.toml` with absolute paths (§4) |
 | `spikes/pi/postal-probe.ts` | new: the pi extension (§5) |
 | `spikes/reach.ts` | new: bounded connection check with distinct exit statuses (§6) |
-| `spikes/README.md` | new: launch commands and run order for each probe |
+| `spikes/README.md` | new: launch commands, run order for each probe, and the cleanup (§7) |
 | `.doctrine/knowledge/evidence/` | new: the EVD records, with reviewed excerpts (§7) |
 
 Design-target selectors: `flake.nix`, `flake.lock`, `spikes/`.
@@ -581,6 +612,7 @@ Design-target selectors: `flake.nix`, `flake.lock`, `spikes/`.
 - `asyncRewake` keeps its `timeout`. If Claude caps the value, a long idle period needs re-arming
   by something other than `Stop`.
 - Probes use real quota. Raw logs may hold private content; §7 keeps them out of git.
+- `$SCRATCH` holds live credentials in plain files until the §7 cleanup.
 
 **What the results feed.**
 
@@ -590,7 +622,8 @@ Design-target selectors: `flake.nix`, `flake.lock`, `spikes/`.
 - CON-001: each interrupt result supports only the harness, version and scenario observed. The
   results may justify proposing a narrower constraint for those cases. Any scenario not run stays
   under CON-001 as written. The revision itself is separate from this slice.
-- DEC-001: rows 7–9 show whether each harness reports a conversation switch with the new id. Row
+- DEC-001: rows 7–9 show whether each harness reports a conversation switch with the new id, and
+  when. If the report comes only with the next turn, conversation claims are stale until then. Row
   9 shows the socket identity surviving pi's extension reloads.
 
 No blocking question remains open.
