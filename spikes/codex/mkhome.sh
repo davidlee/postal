@@ -15,20 +15,26 @@ mkdir -p "$home"
 {
   cat <<EOF
 cli_auth_credentials_store = "file"
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
 
 [mcp_servers.postal]
 command = "node"
 args = ["$repo/spikes/codex/stub.ts"]
 env = { CODEX_HOME = "$home" }
-env_vars = ["POSTAL_PROBE_SOCKET", "POSTAL_PROBE_STATE"]
+env_vars = ["POSTAL_SOCKET"]
+
+# A nested harness finds no socket (DEC-003).
+[shell_environment_policy]
+set = { POSTAL_SOCKET = "" }
 EOF
-  for event in SessionStart UserPromptSubmit Stop Interrupt SessionEnd; do
+  for event in SessionStart UserPromptSubmit Stop Interrupt SessionEnd SubagentStart SubagentStop; do
     cat <<EOF
 
 [[hooks.$event]]
 [[hooks.$event.hooks]]
 type = "command"
-command = "node $repo/spikes/hook.ts log --harness codex"
+command = "node $repo/spikes/hook.ts codex"
 timeout = 3
 EOF
   done

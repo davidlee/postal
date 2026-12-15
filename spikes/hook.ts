@@ -1,74 +1,58 @@
-// Hook script shared by Claude and Codex: hook.ts <log|rewake|stop-block> [--harness codex] [--wait <seconds>]
-// Every failure path exits 0 or 1. Exit 2 means "woken" to Claude, so only a wake may produce it.
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+// Hook script shared by Claude and Codex: hook.ts <claude|codex>
+// It logs the event. When a main-session turn starts, it also prints pending mail as context. It always exits 0.
+import { appendFileSync } from "node:fs";
 import { text } from "node:stream/consumers";
-import { parseArgs } from "node:util";
-import { connect, type Harness, type Role, type Wake } from "./wire.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { connect, createAsker, hello, type Harness } from "./wire.ts";
 
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: { harness: { type: "string", default: "claude" }, wait: { type: "string", default: "110" } },
-});
-const mode = positionals[0];
-const input = JSON.parse(await text(process.stdin));
-const session: string = input.session_id;
-const by: string = input.hook_event_name;
-const socket = process.env.POSTAL_PROBE_SOCKET!;
+type Input = {
+  hook_event_name: string;
+  session_id?: string;
+  transcript_path?: string | null;
+  agent_id?: string;
+  prompt_id?: string; // Claude's turn ID
+  turn_id?: string; // Codex's turn ID
+};
 
-const hello = (role: Role) =>
-  ({ type: "hello", harness: values.harness as Harness, role, pid: process.pid, session }) as const;
+const STALL_MS = 5000; // longer than the 3 s timeout in both hook configurations
 
-function logEvent() {
-  if (by === "SessionStart") writeFileSync(join(process.env.POSTAL_PROBE_STATE!, "session"), session);
-  const connection = connect(socket, () => {});
-  connection.send(hello("hook"));
-  connection.send({ type: "event", name: by, session, turn: input.turn_id, data: input });
-  return connection.close();
-}
+/** The rule under test: does this event belong to the conversation that the user sees? */
+export const isMain = ({ hook_event_name: name, agent_id, transcript_path }: Partial<Input>) =>
+  (name === "SessionStart" || name === "UserPromptSubmit") && !agent_id && !!transcript_path;
 
-/** Wait for one wake, hand it to the harness, and exit. At the deadline, or if the broker goes away, exit 0. */
-async function awaitWake(deliver: (wake: Wake) => number) {
-  const finish = async (code: number) => {
-    await connection.close();
-    process.exit(code);
-  };
-  let woken = false;
+const print = (message: object) =>
+  new Promise<void>((resolve) => process.stdout.write(JSON.stringify(message), () => resolve()));
+
+async function report(harness: Harness, socket: string, input: Input) {
+  const { hook_event_name: name, session_id: session } = input;
+  const main = isMain(input);
   const connection = connect(
     socket,
-    (line) => {
-      if (line.type !== "wake" || woken) return;
-      woken = true;
-      const code = deliver(line);
-      connection.send({ type: "result", wake_id: line.wake_id, ok: true, detail: `${mode} by ${by}, exit ${code}` });
-      void finish(code);
-    },
+    (line) => line.type === "notice" && asker.answer(line),
     (error) => {
       if (error) console.error(`postal probe: ${error.message}`);
-      if (!woken) process.exit(0);
+      asker.answer();
     },
   );
-  connection.send(hello("hook-wake"));
-  connection.send({ type: "event", name: "armed", session, turn: input.turn_id, data: { by, pid: process.pid } });
-  setTimeout(() => void finish(0), Number(values.wait) * 1000);
+  const asker = createAsker(connection.send);
+  connection.send(hello(harness, "hook", session));
+  connection.send({ type: "event", name, session, turn: input.prompt_id ?? input.turn_id, main, data: input });
+
+  const notice = main && name === "UserPromptSubmit" ? await asker.ask() : undefined;
+  if (notice?.wake_id) {
+    if (notice.stall === "before") await delay(STALL_MS);
+    await print({ hookSpecificOutput: { hookEventName: name, additionalContext: notice.body } });
+    connection.send({ type: "result", wake_id: notice.wake_id, ok: true, detail: "written" });
+    if (notice.stall === "after") await delay(STALL_MS);
+  }
+  await connection.close();
 }
 
-if (mode === "log") {
-  await logEvent();
-} else if (mode === "rewake") {
-  await awaitWake((wake) => {
-    console.error(wake.body);
-    return 2;
-  });
-} else if (mode === "stop-block") {
-  // A turn this hook already continued ends normally, so the hook never loops.
-  if (!input.stop_hook_active) {
-    await awaitWake((wake) => {
-      console.log(JSON.stringify({ decision: "block", reason: wake.body }));
-      return 0;
-    });
-  }
-} else {
-  console.error(`unknown mode: ${mode}`);
-  process.exit(1);
+if (import.meta.main) {
+  const input: Input = JSON.parse(await text(process.stdin));
+  const { CLAUDE_ENV_FILE: envFile, POSTAL_SOCKET: socket } = process.env;
+  // Claude runs this file before each shell command, so a nested harness finds no socket (DEC-003).
+  if (envFile && input.hook_event_name === "SessionStart") appendFileSync(envFile, "export POSTAL_SOCKET=\n");
+  if (socket) await report(process.argv[2] as Harness, socket, input);
+  process.exit(0);
 }

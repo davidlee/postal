@@ -1,9 +1,9 @@
 // One bounded connection attempt: reach.ts <socket> <harness>. Exit 0 reached, 10 error, 11 no answer in 5 s.
-import { connect, type Harness } from "./wire.ts";
+import { connect, hello, type Harness } from "./wire.ts";
 
 const [socket, harness] = process.argv.slice(2);
 if (!socket || !harness) {
-  console.error("usage: reach.ts <socket> <host|pi|codex>");
+  console.error("usage: reach.ts <socket> <host|claude|codex|pi>");
   process.exit(2);
 }
 
@@ -21,5 +21,5 @@ const connection = connect(
   () => {},
   (error) => (error ? finish(10, `error ${error.code}: ${error.message}`) : finish(0, "connected, hello sent")),
 );
-connection.send({ type: "hello", harness: harness as Harness, role: "hook", pid: process.pid });
+connection.send(hello(harness as Harness, "hook"));
 connection.close();

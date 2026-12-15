@@ -1,44 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { createBroker } from "./broker.ts";
-import { connect, lines, type Line, type Role } from "./wire.ts";
-
-async function until(condition: () => boolean, what: string) {
-  for (let i = 0; i < 200; i++) {
-    if (condition()) return;
-    await delay(10);
-  }
-  assert.fail(`timed out waiting for ${what}`);
-}
-
-function setup(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "postal-"));
-  const printed: string[] = [];
-  const broker = createBroker(root, (text) => printed.push(text));
-  t.after(async () => {
-    await broker.shutdown();
-    rmSync(root, { recursive: true });
-  });
-  const log = () =>
-    readFileSync(join(root, "broker.log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  const logged = (type: string) => log().filter((r) => r.line.type === type);
-  const socket = (launch: string) => join(root, launch, "probe.sock");
-  const adapter = async (launch: string, role: Role) => {
-    const received: Line[] = [];
-    const before = logged("hello").length;
-    const connection = connect(socket(launch), (l) => received.push(l));
-    connection.send({ type: "hello", harness: "host", role, pid: process.pid });
-    await until(() => logged("hello").length > before, `${role} hello`);
-    return { ...connection, received };
-  };
-  return { broker, printed, log, logged, socket, adapter };
-}
+import { setup, until } from "./testing.ts";
+import { hello, lines, stayConnected, type Line, type Notice, type Wake } from "./wire.ts";
 
 test("framing: joins split chunks, reports malformed and partial lines, keeps going", async () => {
   const stream = new PassThrough();
@@ -89,9 +57,9 @@ test("routing: a wake reaches only the named role, and never falls back", async 
 test("routing: the newest live connection with the role gets the wake", async (t) => {
   const { broker, adapter } = setup(t);
   await broker.open("a");
-  const older = await adapter("a", "hook-wake");
-  const newer = await adapter("a", "hook-wake");
-  broker.wake("a", "hook-wake", "ping");
+  const older = await adapter("a", "mcp");
+  const newer = await adapter("a", "mcp");
+  broker.wake("a", "mcp", "ping");
   await until(() => newer.received.length === 1, "the wake");
   assert.deepEqual(older.received, []);
 });
@@ -126,4 +94,92 @@ test("lifecycle: close destroys accepted connections, ignores their data, frees 
   await until(() => fresh.received.length === 1, "the wake after reopening");
   assert.deepEqual(old.received, []);
   assert.deepEqual(logged("event"), []);
+});
+
+test("reconnect: an adapter started before the socket exists connects once it does", async (t) => {
+  const { broker, logged, socket } = setup(t);
+  const adapter = stayConnected(socket("a"), hello("host", "mcp"), () => {});
+  t.after(() => adapter.close());
+  await delay(50);
+  await broker.open("a");
+  await until(() => logged("hello").length > 0, "the late hello");
+});
+
+test("restart: the same adapter reconnects with the same instance, and the directory survives", async (t) => {
+  const { broker, restart, logged, socket } = setup(t);
+  await broker.open("a");
+  const received: Line[] = [];
+  const adapter = stayConnected(socket("a"), hello("host", "mcp"), (line) => received.push(line));
+  t.after(() => adapter.close());
+  const hellos = () => logged("hello").filter((r) => r.dir === "in");
+  await until(() => hellos().length === 1, "the first hello");
+
+  await broker.shutdown();
+  assert.equal(existsSync(join(socket("a"), "..")), true);
+  writeFileSync(socket("a"), ""); // what a killed broker leaves in the way
+  const next = restart();
+  await next.open("a");
+  await until(() => hellos().length === 2, "the second hello");
+  const [first, second] = hellos().map((r) => r.line);
+  assert.equal(second.instance, first.instance);
+  assert.equal(second.started, first.started);
+  next.wake("a", "mcp", "ping");
+  await until(() => received.length === 1, "a wake after the restart");
+});
+
+test("routing: a wake to #conn reaches only that connection", async (t) => {
+  const { broker, logged, adapter } = setup(t);
+  await broker.open("a");
+  const older = await adapter("a", "mcp");
+  const newer = await adapter("a", "mcp");
+  broker.wake("a", `#${logged("connected")[0].conn}`, "ping");
+  await until(() => older.received.length === 1, "the wake");
+  broker.wake("a", "#99", "ping");
+  assert.equal(logged("dispatch_failed").length, 1);
+  assert.deepEqual(newer.received, []);
+});
+
+test("conversation: a wake carries the session of the last main event, and none after a restart", async (t) => {
+  const { broker, restart, logged, adapter } = setup(t);
+  await broker.open("a");
+  const mcp = await adapter("a", "mcp");
+  mcp.send({ type: "event", name: "turn", session: "s1", main: true, data: 1 });
+  mcp.send({ type: "event", name: "turn", session: "s2", main: true, data: 1 });
+  mcp.send({ type: "event", name: "subagent", session: "s3", main: false, data: 1 });
+  await until(() => logged("event").length === 3, "the events");
+  broker.wake("a", "mcp", "ping");
+  await until(() => mcp.received.length === 1, "the wake");
+  assert.equal((mcp.received[0] as Wake).session, "s2");
+
+  await broker.shutdown();
+  const next = restart();
+  await next.open("a");
+  const later = await adapter("a", "mcp");
+  next.wake("a", "mcp", "ping");
+  await until(() => later.received.length === 1, "the wake after the restart");
+  assert.equal("session" in later.received[0]!, false);
+});
+
+test("notice: offered until a result reports it written, and stalls only once", async (t) => {
+  const { broker, logged, adapter } = setup(t);
+  await broker.open("a");
+  const hook = await adapter("a", "hook");
+  const ask = async () => {
+    const count = hook.received.length;
+    hook.send({ type: "ask" });
+    await until(() => hook.received.length > count, "an answer");
+    return hook.received.at(-1) as Notice;
+  };
+  assert.deepEqual(await ask(), { type: "notice" });
+
+  broker.notice("a", "before", "mail");
+  const first = await ask();
+  assert.equal(first.stall, "before");
+  assert.equal(first.body, `[postal:${first.wake_id}] mail`);
+  const second = await ask();
+  assert.deepEqual(second, { type: "notice", wake_id: first.wake_id, body: first.body });
+
+  hook.send({ type: "result", wake_id: first.wake_id!, ok: true, detail: "written" });
+  await until(() => logged("result").length === 1, "the result");
+  assert.deepEqual(await ask(), { type: "notice" });
 });

@@ -1,6 +1,6 @@
-// Claude MCP stub. POSTAL_STUB_MODE picks the wake: "inbox" (own inbox socket) or "channel" (notification).
+// Claude MCP stub: a wake is posted to the session's own inbox socket.
 import { createConnection } from "node:net";
-import { serveStub, writeRpc } from "../mcp.ts";
+import { serveStub } from "../mcp.ts";
 import { encode, type Wake } from "../wire.ts";
 
 /** Post to Claude's inbox. `ok` means posted: only the transcript shows whether a turn started. */
@@ -25,12 +25,4 @@ async function postToInbox({ body }: Wake): Promise<string> {
   });
 }
 
-async function notifyChannel({ body, wake_id }: Wake): Promise<string> {
-  writeRpc({ method: "notifications/claude/channel", params: { content: body, meta: { wake_id } } });
-  return "channel notification written";
-}
-
-const mode = process.env.POSTAL_STUB_MODE;
-if (mode === "inbox") serveStub("claude", postToInbox);
-else if (mode === "channel") serveStub("claude", notifyChannel, { "claude/channel": {} });
-else throw new Error(`POSTAL_STUB_MODE must be inbox or channel, not ${mode}`);
+serveStub("claude", postToInbox);
