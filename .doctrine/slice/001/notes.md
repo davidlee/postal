@@ -119,10 +119,10 @@ exit 10; a listener that never accepts, exit 11 (`spikes/reach.test.ts` covers a
 **For the trials:** in Claude variant (b), a turn started by hand leaves the previous waiter alive, so
 check `ls` before each wake. The README says so.
 
-## 2026-12-15 — PHASE-02 in progress: pi and Codex done, Claude in progress
+## 2026-12-15 — PHASE-02 in progress: all done but the Claude channel variant
 
-Versions: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.346. Times are UTC. Evidence records (EVDs) are **not written yet**;
-this section is their source. Row numbers are from the design section 7 table. The raw log is
+Versions: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.346. Times are UTC. The evidence records (EVDs) are
+written from this section; the index is at its end. Row numbers are from the design section 7 table. The raw log is
 `~/.local/state/postal-spikes/run/broker.log.jsonl`.
 
 ### pi, under `jpi` (rows 6, 9, 10): complete
@@ -192,6 +192,26 @@ run)". The answer is stored as a hash per hook in the scratch `config.toml`.
   `turn_aborted` at .461. The command did not run. No `Stop` in the 92 s watched. The control turn logged `Stop` at 04:36:41.360.
 - **Sandbox reach, in session, network off:** `EPERM`, exit 10 (turn 04:36:37 to 04:36:41). Host controls at 04:36:36 and 04:36:42, exit 0.
 
+### Claude, on the host, scratch `CLAUDE_CONFIG_DIR` (rows 1-4, 7)
+
+Haiku 5.5, personal account. The agent drove every session through zmx; the user waived watching (VH-1).
+The records hold the results: EVD-007 (inbox), EVD-008 (`asyncRewake`), EVD-009 (boundaries).
+
+- Variants (a) and (b) work, so (d) was not run and row 4 gets no record.
+- For the same reason the Claude fallback decision (RV-001 F-9) is not due.
+- Variant (c), the development channel, is pending: its startup warning is the user's to accept.
+- `Interrupt` fired for all three Esc cases. CON-001 cites zmux EVD-014, which saw no event in 2.1.310.
+
+### Evidence index
+
+| design row | record |
+|---|---|
+| 1, 2, 3 | EVD-007, EVD-008, pending |
+| 4 | none: (d) not run |
+| 5, 6 | EVD-001, EVD-002 |
+| 7, 8, 9 | EVD-009, EVD-003, EVD-004 |
+| 10, 11 | EVD-005, EVD-006 |
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-15 · PHASE-02, mid-phase · the commit that adds this line
@@ -199,15 +219,15 @@ fresh-as-of: 2026-12-15 · PHASE-02, mid-phase · the commit that adds this line
 ### Produced
 - SL-001 research round, scope, locked design and two-phase plan. Reviews RV-002 and RV-003, both concluded.
 - PHASE-01 — the probe kit under `spikes/`, with run instructions in its README (commit 77fce58).
-- PHASE-02 so far — pi trials complete, Codex one short session from done; evidence above, no EVDs yet.
+- PHASE-02 so far — all trials but the Claude channel variant; EVD-001 to EVD-009.
 - Nothing minted: the inquiry's answers shape throwaway probes and live in the design run.
 
 ### Learned
-- Harness wake facts are in `research/research.md` (local, gitignored). They become EVDs when the probes run.
+- Harness wake facts are in `research/research.md` (local, gitignored). Those the probes tested are now EVD-001 to EVD-009.
 
 ### Open
 - DEC-001 — Codex's own background threads report on the launch socket, and its switches surface only at the next prompt.
-- CON-001 — pi and Codex both reported Esc for a streamed response and a tool call; the approval-dialog case is open.
+- CON-001 — all three harnesses now report Esc with their own event, and none fires its normal end hook (Claude, Codex). Its Claude evidence is out of date; rewording is the user's call.
 - CHR-001 — the questions this slice's probes answer.
-- RV-001 F-9 — Claude fallback decision, due only if every idle-wake path fails.
+- RV-001 F-9 — Claude fallback decision: not due, two idle-wake paths work.
 - CHR-002 — waits on this slice. RSK-001, RSK-002 — carried.

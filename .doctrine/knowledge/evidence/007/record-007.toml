@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 7
+slug = "claude-idle-wake-works-through-the-inbox-socket-posted-by-its-own-mcp-child"
+title = "Claude idle wake works through the inbox socket, posted by its own MCP child"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In Claude Code 2.1.346, an MCP child that posts a user message to CLAUDE_CODE_MESSAGING_SOCKET starts a new turn in the idle session within about 65 ms. During a running command the message joins the current turn after the command ends. It also wakes a session that was interrupted with Esc or resumed. Claude labels it as a message from another Claude session."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "CHR-001"

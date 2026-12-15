@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 8
+slug = "claude-idle-wake-works-through-an-asyncrewake-stop-hook-but-reads-as-a-hook-error"
+title = "Claude idle wake works through an asyncRewake Stop hook, but reads as a hook error"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In Claude Code 2.1.346, a Stop hook with asyncRewake that waits and then exits 2 starts a new turn in the idle session within about 70 ms, and each Stop arms the next waiter. The mail text is wrapped as a Stop hook blocking error, and Haiku 5.5 took it for a hook fault."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "CHR-001"
