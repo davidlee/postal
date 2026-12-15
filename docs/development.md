@@ -7,6 +7,7 @@ The gate prints its time against its budget.
 ```
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
+protocol/  examples of every message, read by the tests of both languages
 spikes/    throwaway probes from SL-001; not linted
 ```
 
@@ -32,6 +33,12 @@ spikes/    throwaway probes from SL-001; not linted
 - **Test runner:** not set up. The spikes use `node --test`; settle it with the first code in `client/`.
 
 `just lint` covers both languages.
+
+## Protocol examples
+
+`protocol/examples/` holds one raw message in each file. The directory is its kind: `valid-requests/`, `invalid-requests/<error code>/`,
+`valid-answers/` or `invalid-answers/`. A `hello` is read as the first message of a connection, any other request as a later one. The broker's tests
+fail when a kind has no file or a file is in no known place.
 
 ## Dev database
 

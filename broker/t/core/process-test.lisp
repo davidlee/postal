@@ -79,11 +79,6 @@ the broker found. The defaults describe a process that is running."
 
 ;;; A caller's mistake signals an error. It never ends as "gone".
 
-(defun refuses-p (constructor arguments &rest changes)
-  "True when CONSTRUCTOR signals an error for ARGUMENTS with CHANGES made to them."
-  (handler-case (progn (apply constructor (append changes arguments)) nil)
-    (error () t)))
-
 (defun needs-every-argument-p (constructor arguments)
   "True when leaving out any one of ARGUMENTS is an error."
   (loop for (key) on arguments by #'cddr

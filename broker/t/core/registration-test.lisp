@@ -12,22 +12,9 @@
     ("harness" . "\"claude\"")
     ("confinement" . "\"jailed\"")))
 
-(defun registration-json (&key omit set)
-  "The design's example registration as JSON text. OMIT lists field names to
-leave out; SET is an alist from field name to raw JSON text, replacing or
-adding fields."
-  (let ((fields (copy-alist *example-fields*)))
-    (dolist (name omit)
-      (setf fields (remove name fields :key #'car :test #'string=)))
-    (dolist (entry set)
-      (let ((existing (assoc (car entry) fields :test #'string=)))
-        (if existing
-            (setf (cdr existing) (cdr entry))
-            (push (cons (car entry) (cdr entry)) fields))))
-    (format nil "{~{~A~^,~}}"
-            (mapcar (lambda (pair)
-                      (format nil "\"~A\":~A" (car pair) (cdr pair)))
-                    fields))))
+(defun registration-json (&rest changes)
+  "The design's example registration as JSON text, with CHANGES."
+  (apply #'json-object-text *example-fields* changes))
 
 (defun parse-example (&rest keys)
   (parse-registration (utf8-octets (apply #'registration-json keys))))

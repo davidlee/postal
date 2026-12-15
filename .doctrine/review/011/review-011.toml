@@ -1,0 +1,264 @@
+id    = 11
+slug  = "code-review-of-sl-003-phase-02-the-protocol-and-its-examples"
+title = "code review of SL-003 PHASE-02: the protocol and its examples"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "pi-judgement"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "pi judgement run run-20261215T224410976Z-158-c0ebf522ffb2 over the whole phase; each finding checked by the sub-orchestrator"
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-02"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "No test refuses 1.0 as version or 0.0 as started"
+detail = "Accepting floats that equal an integer passed every test."
+disposition = "fix-now"
+response = "Both are cases in the two field tests."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Both are cases in the two field tests."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Suite green; the code already refused them."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "No test refuses hello in upper case"
+detail = "Comparing the type without case passed every test."
+disposition = "fix-now"
+response = "Cases before and after a hello, and an example."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Cases before and after a hello, and an example."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "A control character in type gave bad-message"
+detail = "Design section 3 names only U+0000 for strings in general; 'send' followed by U+0001 is an unknown type."
+disposition = "fix-now"
+response = "type-p refuses only U+0000."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "type-p refuses only U+0000."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Case added to type-is-a-known-clean-string."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "nit"
+title = "The text of the error for a wrong type was not checked"
+detail = "'missing field: type' for a number passed every test."
+disposition = "fix-now"
+response = "The text is checked."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The text is checked."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "nit"
+title = "Other error texts are not checked"
+detail = "Texts of hello-required, unsupported-version and others can change unseen."
+disposition = "tolerated"
+response = "The code is the contract. The text is for people."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The code is the contract. The text is for people."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "No example of 201 characters outside the basic plane"
+detail = "A client that counts UTF-16 units would pass or fail without notice."
+disposition = "fix-now"
+response = "Example added; code points noted for PHASE-09."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Example added; code points noted for PHASE-09."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "Missing examples: unknown code, value that is no object, unknown field in an answer"
+detail = "The client side would not be tested for these."
+disposition = "fix-now"
+response = "Added a value that is no object. Left out: an unknown code, because a newer broker may send one; and an unknown field, because the broker must produce every valid answer exactly. PHASE-09 tests that one itself (its EX-2)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Added a value that is no object. Left out: an unknown code, because a newer broker may send one; and an unknown field, because the broker must produce every valid answer exactly. PHASE-09 tests that one itself (its EX-2)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted; in notes.md."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "nit"
+title = "An error can name a field that holds U+0000"
+detail = "The name is repeated in the text of the error."
+disposition = "tolerated"
+response = "jzon prints it as an escape, and an error is not stored."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "jzon prints it as an escape, and an error is not stored."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "major"
+title = "example-paths may miss files that the wildcard does not match"
+detail = "Claimed that **/*.* skips some files, so that an example could be skipped silently."
+disposition = "tolerated"
+response = "Not so in SBCL: a hidden file, a .txt and a file without a type were each added and each failed the suite."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Not so in SBCL: a hidden file, a .txt and a file without a type were each added and each failed the suite."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Disproved by trial."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "nit"
+title = "Unused exports: result, result-id, result-value"
+detail = "Nothing outside the module uses them. The two +version+ constants look alike too."
+disposition = "fix-now"
+response = "Exports removed. The versions stay apart: one is of the file, the other of the socket."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Exports removed. The versions stay apart: one is of the file, the other of the socket."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read."
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

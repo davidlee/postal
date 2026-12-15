@@ -3,7 +3,7 @@
   (:import-from #:postal-broker/core/json
                 #:read-object)
   (:import-from #:postal-broker/core/fields
-                #:field-problem #:uuid-p #:uuid #:clean-string-p)
+                #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p)
   (:import-from #:postal-broker/core/launch-id
                 #:parse-launch-id #:socket-path #:launch-id
                 #:launch-id-text #:launch-id-name #:launch-id-pid)
@@ -16,6 +16,15 @@
                 #:registration-pid-namespace #:registration-start-ticks
                 #:registration-project #:registration-worktree
                 #:registration-harness #:registration-confinement)
+  (:import-from #:postal-broker/core/protocol
+                #:request #:request-id
+                #:hello #:hello-run #:hello-role #:hello-instance
+                #:hello-started #:hello-wake
+                #:report-conversation #:report-conversation-conversation
+                #:protocol-error #:make-protocol-error #:protocol-error-id
+                #:protocol-error-code #:protocol-error-message
+                #:hello-result #:report-result #:error-code
+                #:read-request #:closes-connection-p #:answer-line)
   (:export #:run-suite-or-fail))
 
 (in-package #:postal-broker/core/tests)
@@ -60,3 +69,19 @@ different value, so reading a neighbouring field fails a test."
                                      start-ticks
                                      (+ 1000 field)))))))
     (format nil "~{~A~^ ~}" fields)))
+
+(defun json-object-text (fields &key omit set)
+  "JSON text of an object. FIELDS is an alist from a name to the JSON text of its value.
+OMIT lists names to leave out; SET is an alist that replaces or adds fields."
+  (let ((kept (remove-if (lambda (name)
+                           (or (member name omit :test #'string=)
+                               (assoc name set :test #'string=)))
+                         fields :key #'car)))
+    (format nil "{~{~A~^,~}}"
+            (loop for (name . value) in (append set kept)
+                  collect (format nil "~A:~A" (json-string name) value)))))
+
+(defun refuses-p (function arguments &rest changes)
+  "True when FUNCTION signals an error for ARGUMENTS with CHANGES put before them."
+  (handler-case (progn (apply function (append changes arguments)) nil)
+    (error () t)))

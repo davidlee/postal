@@ -2,7 +2,7 @@
 
 (defpackage #:postal-broker/core/fields
   (:use #:cl)
-  (:export #:field-problem #:uuid-p #:uuid #:clean-string-p
+  (:export #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p
            #:ascii-digit-p #:ascii-letter-p #:ascii-lower-case-p #:digits-p))
 
 (in-package #:postal-broker/core/fields)
@@ -54,10 +54,18 @@ like two."
 
 (defun field-problem (object rules)
   "The first problem with the JSON object OBJECT, as a string, or NIL. Each rule
-is a list of a field's name and the predicate that its value must satisfy."
-  (loop for (name predicate) in rules
+is a list of a field's name, the predicate that its value must satisfy, and
+:OPTIONAL if the field may be missing."
+  (loop for (name predicate optional) in rules
         do (multiple-value-bind (value present-p) (gethash name object)
              (cond ((not present-p)
-                    (return (format nil "missing field: ~A" name)))
+                    (unless optional
+                      (return (format nil "missing field: ~A" name))))
                    ((not (funcall predicate value))
                     (return (format nil "bad value in field: ~A" name)))))))
+
+(defun unknown-field-problem (object rules)
+  "Like FIELD-PROBLEM, for a field that no rule names."
+  (loop for name being the hash-keys of object
+        unless (assoc name rules :test #'string=)
+          do (return (format nil "unknown field: ~A" name))))

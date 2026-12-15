@@ -171,6 +171,22 @@ Gate on the final tree: exit 0, 4 s. Core suite 511 checks, broker suite 7.
 - **ASDF misses an edit made in the same second as the last build.** A control that breaks and restores a file quickly then tests the wrong
   code. Wait over a second before and after each edit. `just lint-lisp` always recompiles.
 
+### PHASE-02, 2026-12-16
+
+Gate on the final tree: exit 0, 4 s. Core suite 1015 checks, broker suite 7. 84 examples.
+
+| Control (files restored, checked with `cmp`) | Caught by |
+|---|---|
+| Unknown fields accepted | `an-unknown-field-is-a-bad-message`, `a-hook-refuses-instance-started-and-wake`, `every-invalid-request-gets-its-code` |
+| A hook judged by the rules for adapters | `role-is-adapter-or-hook`, `every-valid-request-is-accepted` |
+| Only jzon's own errors caught while parsing | `any-parsing-condition-is-bad-json` |
+| A bad `id` repeated in the error | `an-error-without-an-id-says-null` |
+| `valid-answers/` moved away. A `.txt`, a hidden file, a file without a type, and a directory of an unknown code added. | the three `every-…` tests of the examples |
+
+- **Not covered by the examples:** that a client ignores unknown fields in an answer. An example of it would be one that the broker never sends, so
+  PHASE-09 needs a test of its own.
+- **200 characters means code points.** JavaScript's `length` counts an emoji as two. There is an example on each side of the limit.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -178,6 +194,9 @@ Gate on the final tree: exit 0, 4 s. Core suite 511 checks, broker suite 7.
 | PHASE-01 red (152) | implement, $0.11 | Good. One helper was tested with strings instead of characters. Repetitive process tests, rewritten by the sub-orchestrator. |
 | PHASE-01 green (154) | implement, $0.05 | Correct, but wordy: rewritten at about two thirds of the length. |
 | PHASE-01 judgement (155) | judgement, $0.09 | RV-010: 6 findings, one of them a real false "gone" |
+| PHASE-02 red (156) | implement, $0.12 | Thorough. Listed only `*.json`, so another file would have been skipped silently. One test had a wrong `greeted` argument. Examples test rewritten by the sub-orchestrator. |
+| PHASE-02 green (157) | implement, $0.06 | Correct. It left 18 checks failing and reported two wrong test helpers, rightly. Edited for length afterwards. |
+| PHASE-02 judgement (158) | judgement, $0.08 | RV-011: 10 findings, mostly mutations that no test caught |
 
 ## Autonomy log
 
@@ -190,6 +209,13 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-01: an empty `project` is accepted: the design gives only an upper limit, and `/` outside a repository has an empty name. Decided.
 - PHASE-01: a number with an exponent of four digits or more makes the text unreadable, before jzon sees it. The design already refuses `1e400`. Decided.
 - PHASE-01: `core/json` and `core/fields` are added to the design's core modules, so that registrations and the protocol share one reader and one set of rules. Decided.
+- PHASE-02: the `value` that answers `report-conversation` is `{}`. The design shows a result and no content. Decided.
+- PHASE-02: when several rules of the broker's table apply, the order is: `bad-json`, `hello-required`, second `hello`, `unsupported-version`, a bad `type`, `unknown-type`, bad fields. The table gives no order. Decided.
+- PHASE-02: a version that is not an integer, also `1.0`, is `bad-message`. Another integer is `unsupported-version`, whatever the other fields. Decided.
+- PHASE-02: `conversation` and `project` count characters as Unicode code points. Decided.
+- PHASE-02: an example's directory gives its kind and, for an invalid request, its code. The file is the raw message, so that it can also hold text that is not JSON. Decided.
+- PHASE-02: the sub-orchestrator wrote the examples from a script instead of a Sonnet worker: the brief would have been as long as the files. Decided.
+- PHASE-02: a long run of digits makes jzon slow (300,000 digits took 3 s), so a 1 MiB line can keep one connection's thread busy for a while. Not limited: the design names no such limit, and no lock is held while a line is parsed. Reported to the seat.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
