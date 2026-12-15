@@ -34,3 +34,14 @@ inside the broker.
 - **Retirement:** poll `zmx list` (4 ms). zmx has no events. A failed call retires nothing.
 - **A session can hold a shell** that runs several harnesses in turn. The brief's definition of a launch does not cover that. The user rules.
 - **Listen backlog:** 16 refused half of 50 simultaneous clients with `EAGAIN`; 128 served them all.
+
+## 2026-12-16: design run, first answers
+
+- The user confirmed the binding rules, the ten questions and the overall shape, and chose one launch per zmx session instance (DEC-005).
+- At revision 13 the run recorded `design-accepted` by an agent's mistake. The user has accepted no design. The user says that it goes stale
+  by itself (2026-12-16).
+- **A hung session is not a gone one** (zmx 1.0.2, scratch `ZMX_DIR`, session process stopped with SIGSTOP). `zmx list` waits 1 s, exits 0 and
+  shows `name=b.1 err=Timeout status=unreachable`, with no pid or created. An ended session is absent. So a launch has gone only if a
+  successful list lacks its name, or shows the name with another pid or created.
+- **The wrong zmx directory looks like "everything has gone"**: an empty one gives "no sessions found" and exit 0. The broker must list the
+  same directory that the launch was started in.

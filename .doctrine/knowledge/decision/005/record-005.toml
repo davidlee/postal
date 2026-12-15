@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 5
+slug = "launch-is-one-zmx-session-instance"
+title = "A launch is one zmx session instance, even when its shell runs several harnesses in turn"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief v0.1 says that a launch is one zmx session instance and that its harness and confinement last for the launch. Some sessions hold a shell that can run several harnesses in turn (SL-003 research, Z8)."
+choice = "One launch per zmx session instance. Registering another harness updates the launch's harness and confinement and clears its conversation."
+alternatives = ["One launch per harness run: mail never crosses, but it needs a new launch ID and a way to detect that a harness has exited, and reopens DEC-001", "No messaging in sessions that hold a shell: simplest, but agents started there cannot use postal"]
+rationale = "It keeps DEC-001 and needs only zmx list."
+consequences = ["A later harness sees mail left pending for an earlier one", "Brief sections 3 and 4 change: harness and confinement come from the latest registration"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"
