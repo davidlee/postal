@@ -113,9 +113,8 @@ Open questions:
 
 - ~~Can a jpi jail take an extra socket bind without editing `jailed-agents.nix`?~~ Yes, via the
   project's `devEnv.mounts` (research.md, inq-5). The probe confirms it.
-- Does Codex's shell sandbox permit `connect()` on a bound AF_UNIX socket? Source says no
-  (seccomp denies `connect`; research.md CX9). MCP servers run unsandboxed (CX10). The probe
-  confirms it.
+- ~~Does Codex's shell sandbox permit `connect()` on a bound AF_UNIX socket?~~ Only with sandbox
+  network access on; with it off, `EPERM` (EVD-006). MCP servers run unsandboxed (CX10).
 
 Done when every probe in 2–5 has an EVD record with a clear result (works / does not work /
 gated, with the reason), and CHR-001's questions are answered or explicitly marked unanswerable

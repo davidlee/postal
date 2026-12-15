@@ -229,17 +229,17 @@ The records hold the results: EVD-007 (inbox), EVD-008 (`asyncRewake`), EVD-009 
 
 - The evidence records match the raw broker log. Six findings, none a blocker, all closed. The user asked for a light pass.
 - Fixed here: the cleanup text in `spikes/README.md` and the `manual-2` delay in EVD-001.
-- Left for `/reconcile`: six edits to the design, scope and selectors, listed in RV-004's Reconciliation Brief.
+- `/reconcile` applied six edits to the design, scope and selectors (RV-004, Reconciliation Outcome).
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · audit concluded · 668c336 plus the uncommitted audit edits
+fresh-as-of: 2026-12-15 · reconciled, closing · the commit that adds this line
 
 ### Produced
 - SL-001 research round, scope, locked design and two-phase plan. Reviews RV-002 and RV-003, both concluded.
 - PHASE-01 — the probe kit under `spikes/`, with run instructions in its README (commit 77fce58).
 - PHASE-02 — all trials done; EVD-001 to EVD-010.
-- Audit — RV-004.
+- Audit and reconciliation — RV-004.
 - minted: CHR-003 — add a check gate recipe before production code.
 
 ### Learned

@@ -59,3 +59,28 @@ watching the Claude trials.
 ### Governance/spec (REV)
 
 None.
+
+## Reconciliation Outcome
+
+The user agreed to the exact wording of all six edits on 2026-12-15.
+
+### Direct edits applied
+
+- Selectors (F-1): `spikes/**` and `.doctrine/knowledge/evidence/**` are the design targets; `spikes/` and `flake.nix` are removed.
+  `slice conformance` now reports 48 conformant, 0 undelivered, and 6 undeclared, all record bookkeeping. design.md section 8 mirrors this.
+- design.md sections 2 and 7 (F-2): the scratch directory is kept.
+- design.md section 8 table (F-4a): `spikes/reach.test.ts`, `spikes/mcp.ts` and `spikes/trial.sh` added.
+- design.md section 9 (F-4b): CON-001 was reworded within this slice.
+- slice-001.md, Open questions (F-4c): the Codex sandbox question is closed with EVD-006.
+- design.md section 4 (F-4d): Codex starts in `$SCRATCH/clean`.
+
+The design run stays locked and was not updated: at reconcile, design.md is edited directly. `design materialise` would undo
+these edits.
+
+### REVs completed
+
+None needed.
+
+### Settled in the audit
+
+- F-3: fixed in EVD-001. F-5: tolerated, with the reason in the ledger. F-6: CHR-003. The gate therefore did not run at close.

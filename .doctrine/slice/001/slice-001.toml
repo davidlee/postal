@@ -1,7 +1,7 @@
 id = 1
 slug = "harness-wake-spikes"
 title = "Harness wake spikes"
-status = "reconcile"
+status = "done"
 created = "2026-12-15"
 updated = "2026-12-15"
 tags = []
@@ -12,23 +12,15 @@ after = []                      # slice→work soft sequence: { to, rank }
 
 [[selector]]
 selector = "spikes/**"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = ".doctrine/knowledge/evidence/**"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = ".doctrine/slice/001/**"
 intent = "scope-relevant"
-
-[[selector]]
-selector = "flake.nix"
-intent = "design-target"
-
-[[selector]]
-selector = "spikes/"
-intent = "design-target"
 
 [[relation]]
 label = "references"

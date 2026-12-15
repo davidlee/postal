@@ -74,7 +74,7 @@ step and no npm dependencies, so the same files run on the host (Node 26) and in
 **Scratch directory.** `$SCRATCH` is `~/.local/state/postal-spikes`, mode 0700. It holds both scratch
 harness homes, the harness working directories, the broker root and all raw logs. It survives
 reboots and is the same in every agent session, so one login and one log serve the whole slice.
-Section 7 says when it is removed.
+Section 7 says what happens to it afterwards.
 
 **Socket layout (DEC-001).** The broker owns a root directory, `$POSTAL_PROBE_ROOT` (default:
 `$SCRATCH/run`). Each probe launch gets its own directory holding exactly
@@ -307,8 +307,9 @@ paths, because the section 3 path rule applies here too. It is written before th
   each running `node <repo>/spikes/hook.ts log --harness codex`. Codex may first ask to trust
   the hooks. Record what it asks, and approve by hand.
 
-The TUI runs as zmux launches it, from a scratch working directory with the default sandbox
-(`workspace-write`):
+The TUI runs as zmux launches it, with the default sandbox (`workspace-write`), from
+`$SCRATCH/clean`, which is its own git repository. Elsewhere under `$HOME`, itself a git repository,
+Codex reads the real `~/.codex/config.toml` as project config. This happened in codex-1 and codex-3:
 
 ```sh
 POSTAL_PROBE_SOCKET=$POSTAL_PROBE_ROOT/<launch>/probe.sock \
@@ -550,7 +551,7 @@ for private content before it is committed.
 
 **Afterwards.** CHR-001 is closed once every row has an EVD or a stated reason for its absence. Then
 log out of both scratch homes (`/logout` in Claude, `codex logout` in Codex, each with its scratch
-home set) and delete `$SCRATCH`.
+home set). `$SCRATCH` itself is kept for the adapter design, by the user's decision of 2026-12-15.
 
 <!-- doctrine:section sec-8 -->
 ## 8. Code impact and verification
@@ -571,10 +572,14 @@ changes.
 | `spikes/codex/mkhome.sh` | new: creates the scratch `CODEX_HOME` and writes `config.toml` with absolute paths (§4) |
 | `spikes/pi/postal-probe.ts` | new: the pi extension (§5) |
 | `spikes/reach.ts` | new: bounded connection check with distinct exit statuses (§6) |
+| `spikes/reach.test.ts` | new: tests for the `reach.ts` exit statuses (§6) |
+| `spikes/mcp.ts` | new: the MCP server code both stubs share (§3, §4) |
+| `spikes/trial.sh` | new: starts a Codex or Claude trial with its whole environment (§3, §4) |
 | `spikes/README.md` | new: launch commands, run order for each probe, and the cleanup (§7) |
 | `.doctrine/knowledge/evidence/` | new: the EVD records, with reviewed excerpts (§7) |
 
-Design-target selectors: `flake.nix`, `spikes/`.
+Design-target selectors: `spikes/**`, `.doctrine/knowledge/evidence/**`. `flake.nix` is left out
+because its edit is never committed.
 
 **Verification.**
 
@@ -623,7 +628,7 @@ Design-target selectors: `flake.nix`, `spikes/`.
   (host-only PTY wake, or a relaxed gate) is due, whatever (d) shows.
 - CON-001: each interrupt result supports only the harness, version and scenario observed. The
   results may justify proposing a narrower constraint for those cases. Any scenario not run stays
-  under CON-001 as written. The revision itself is separate from this slice.
+  under CON-001 as written. The user agreed to the revision on 2026-12-15, and it was made within this slice.
 - DEC-001: rows 7–9 show whether each harness reports a conversation switch with the new id, and
   when. If the report comes only with the next turn, conversation claims are stale until then. Row
   9 shows the socket identity surviving pi's extension reloads.
