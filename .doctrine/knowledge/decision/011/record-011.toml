@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 11
+slug = "one-transaction-at-a-time"
+title = "The broker runs one transaction at a time, on one database connection"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief v0.1 section 8 lists races between sends, replies and reads. Load is one user's agents."
+choice = "One lock and one database connection."
+alternatives = ["One database connection per client: requests run in parallel, but every race needs its own database locking and tests"]
+rationale = "The races cannot happen, and one user's agents do not need parallel transactions."
+consequences = ["One slow query delays every request"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"

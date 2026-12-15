@@ -57,3 +57,8 @@ Tested with a scratch directory laid out as in DEC-006:
 | Any other unjailed process | Can write: it runs as the same user. Brief §3 already accepts this. | The same |
 
 `jail-scan.nix` already names the whole runtime directory among the paths that it checks for (lines 135 to 137; read, not run).
+
+## 2026-12-16: all design questions answered
+
+DEC-005 to DEC-011. Tests (inq-10): shared protocol examples, mostly unit tests and few end-to-end tests. JSON Schema stays in reserve (user).
+The gate takes 3 s today, run as `nix develop -c just gate`. Outside the dev shell it fails, because `biome` is missing.

@@ -16,30 +16,21 @@ but are not a base for this code.
 
 ## Scope & Objectives
 
-**Design questions to settle**
+**Design questions, settled with the user on 2026-12-16**
 
-| Question | Source |
+| Question | Answer |
 |---|---|
-| Who registers a launch when the broker comes back after the launch started? | brief §10 |
-| Who opens the launch socket, and how is a retired launch detected? | brief §10 |
-| Socket protocol: format, version, size limits, matching replies to requests, wake timeout | brief §10 |
-| Is a wake for a Codex session that has had no prompt `waiting`, or failed after three attempts? Decided here, built in step 5. | SL-002 notes |
-| What happens to a request that names no conversation? Brief §4 accepts it silently as the current conversation's. The user has not accepted that, and leans towards failing loudly (2026-12-16). See below. | RV-006 F-6 |
+| What is a launch when its session holds a shell? | One launch per zmx session instance (DEC-005) |
+| Who registers a launch, who opens its socket, and how is a retired launch detected? | The launcher writes a file. The broker opens the socket and polls `zmx list` (DEC-006). |
+| Can agents misuse those files? | Five rules close the accidental cases (DEC-009) |
+| Socket protocol | JSON lines; additions keep the version (DEC-007) |
+| A request that names no conversation (RV-006 F-6) | An error. Claude, whose tool calls carry no ID, says `current` (DEC-008). |
+| A wake for a Codex session that has had no prompt | Stays `waiting`. Built in step 5 (DEC-010). |
+| Transactions | One at a time (DEC-011) |
+| Tests | Mostly unit tests, shared protocol examples, and a few end-to-end tests |
 
-**Requests with no conversation ID.** What the trials showed about tool calls:
-
-| Harness | Conversation ID on a tool call | Adapters alive at once |
-|---|---|---|
-| Claude | None: only a tool-use ID (raw log, claude-1 and claude-2). The adapter's own ID goes stale after `/clear` (SL-002 research, CL6). | One (EVD-021) |
-| Codex | Always (EVD-027) | Several (EVD-027, EVD-029) |
-| pi | Not tested on a tool call. Its extension knows the session it reports. | One (EVD-015) |
-
-So rejecting every such request would leave Claude unable to set its role, refs or summary. Proposal for the design: the field is
-required, and holds either an ID or an explicit "current". Leaving it out is an error. Only Claude's adapter sends "current".
-
-**Choosing between live adapters** (brief §4: the one whose process started last). The trials show that a wake does not depend on it: in
-Codex, wakes through an older adapter, a newer one and a sub-agent's all reached the current conversation (EVD-027, EVD-029). Claude and pi
-have only one. The rule only makes the choice predictable, so it can stay, inside the broker (DEC-004).
+The rule for choosing between live adapters (brief §4: the one whose process started last) stays inside the broker (DEC-004). A wake does not
+depend on it: in Codex, an older adapter, a newer one and a sub-agent's all reached the current conversation (EVD-027, EVD-029).
 
 **To build**
 
