@@ -144,7 +144,8 @@ transcript.
 - `broker` lines are lifecycle events: `opened`, `connected`, `hello`, `disconnected`,
   `dispatch_failed` (with a reason), `closed`.
 
-This log, together with each harness's transcript, is the raw evidence the EVD records cite.
+This log, together with each harness's transcript, is the raw evidence. The EVD
+records quote reviewed excerpts from it (section 7).
 
 ```mermaid
 sequenceDiagram
@@ -278,8 +279,10 @@ refuses the message, that is a result to record. Do not change the setting to ma
 
 **Setup.** A scratch `CODEX_HOME=$SCRATCH/codex-home`, logged in once by the user
 (`codex login`). Its `config.toml` is written when the scratch home is created, with absolute
-paths, because the section 3 path rule applies here too. It sets:
+paths, because the section 3 path rule applies here too. It is written before the login, and sets:
 
+- `cli_auth_credentials_store = "file"`, so the login is stored in the scratch `CODEX_HOME` and
+  never in the OS keyring;
 - the `postal` MCP server: `command = "node"`, `args = ["<repo>/spikes/codex/stub.ts"]`. Its
   `env` sets `CODEX_HOME` to the scratch home explicitly, plus `POSTAL_PROBE_SOCKET` and
   `POSTAL_PROBE_STATE`. The queue sender's home is then fixed, not inherited by chance;
@@ -399,33 +402,75 @@ nothing in the factory.
 <!-- doctrine:section sec-6 -->
 ## 6. Cross-harness observations and reachability
 
+Many results here could be negative: an event that never fires, or a connection that fails. A
+negative counts only when a positive control shows the check itself worked, and when the
+observation window is stated.
+
 ### Boundary observations
 
-These come from the `event` lines that sections 3–5 already log. Each harness gets a short
-dedicated session for them, separate from the wake runs, so one run's switch or interrupt cannot
-disturb another's evidence.
+Each harness gets a dedicated session for these, separate from the wake runs. The evidence is the
+`event` lines that sections 3–5 already log, compared with an independent record: the harness's
+own transcript or session file.
 
-| observation | Claude (variant (a) setup) | Codex (primary setup) | pi (jpi setup) |
+**Conversation switch.** Note the session id in the transcript before and after the switch, then
+compare it with what the events report.
+
+| harness | action | events to compare |
+|---|---|---|
+| Claude, variant (a) setup | `/clear`, then `/resume` of the first session | `SessionEnd.reason`; `SessionStart.source` and `session_id` |
+| Codex, primary setup | start a new thread in the TUI, then resume the first | `SessionStart.source` and `session_id` |
+| pi, `jpi` setup | `/new`, `/resume`, `/fork` | `session_shutdown.reason`; the new `hello.session`; `session_start.reason` |
+
+**End-event identity.** Take the expected session (and turn, where the harness has one) from the
+turn's start event and from the transcript. Then compare the end event with it: `Stop.session_id`
+for Claude, `Stop.session_id` and `turn_id` for Codex, and for pi the session of the connection
+that sent `agent_settled`. Do this once in a fresh session and once after a switch, where a stale
+id would show.
+
+**Interrupt.** Press Esc in each of these scenarios. The first and third are the cases behind
+CON-001.
+
+| scenario | Claude | Codex | pi |
 |---|---|---|---|
-| conversation switch | `/clear`, then `/resume` of the first session: `SessionStart.source` and `session_id`; `SessionEnd.reason` | start a new thread, then resume the first, inside the TUI: `SessionStart.source` and `session_id` | `/new`, `/resume`, `/fork`: `session_shutdown.reason`, the new `hello.session`, `session_start.reason` |
-| end-event identity | `Stop.session_id` matches the latest `SessionStart.session_id`? | `Stop.session_id` and `turn_id` match? | `agent_settled` arrives on the connection whose `hello.session` is current? |
-| interrupt | Esc during `sleep 60`: does `Interrupt` fire (`source`, `reason`, `session_id`)? Does `Stop` fire too? | Esc during a long tool call: does `Interrupt` fire (`session_id`, `turn_id`)? Does `Stop` fire too? | Esc during a long tool call: `agent_settled.aborted`; does `turn_end` fire? |
+| during a streamed response | yes | yes | yes |
+| during a tool call (`sleep 60`) | yes | yes | yes |
+| on an approval dialog | yes | yes | only if pi shows one |
 
-For each cell, the record states whether the event fired, the id it carried, and whether that id
-is the one the harness was using: the old id or the new one, on a switch.
+For each scenario:
+
+1. Confirm from the transcript or screen that the response, command or dialog was active, and
+   that Esc ended it.
+2. Watch for 90 s. zmux EVD-014 saw nothing for 70 s.
+3. Record whether the interrupt event fired (`Interrupt`, or `agent_settled.aborted`), the ids it
+   carried, and whether a normal end event (`Stop`, `turn_end`) fired too.
+4. Control: finish a normal turn in the same session and check that its end event is logged. If
+   it isn't, the logging path is broken and the negative does not count.
 
 ### Reachability checks
 
-These involve no wake. The broker log shows `connected` and `hello`, or nothing.
+`spikes/reach.ts <socket>` makes one bounded connection attempt. It prints `started` first, so a
+command that never ran is visible. On connecting, it sends a `hello` with role `hook`.
 
-1. **From inside `jpi`.** The pi extension's own connection already proves that the pi process
-   can reach the socket. A second check uses pi's shell tool, with Node in the jail, to show an
-   ordinary in-jail process can connect too:
-   `node -e 'require("net").connect("/run/postal/probe.sock").on("connect",function(){this.end(JSON.stringify({type:"hello",harness:"pi",role:"hook",pid:process.pid})+"\n")}).on("error",e=>console.log(e.code))'`.
-2. **From Codex's shell sandbox.** In the Codex TUI under `workspace-write`, ask Codex to run the
-   same Node one-liner against the launch socket's absolute host path. The socket lies outside
-   the workspace. Source predicts `EPERM` from seccomp (CX9). Record the error code, and contrast
-   it with the MCP stub's successful connection from the same session (CX10).
+| exit | meaning |
+|---|---|
+| 0 | connected, `hello` sent |
+| 10 | connection error; prints the code (`EPERM`, `ENOENT`, `EACCES`, …) |
+| 11 | no result within 5 s |
+
+Run it from the host against the same socket immediately before and after each check. Both must
+exit 0 and appear in the broker log. Otherwise the check is void.
+
+1. **From inside `jpi`.** The extension's connection shows that the pi process can reach the
+   socket. Running `reach.ts /run/postal/probe.sock` from pi's shell tool shows that an ordinary
+   in-jail process can too.
+2. **From Codex's shell sandbox.** Ask Codex, under `workspace-write`, to run `reach.ts` against
+   the launch socket's absolute host path, which is outside the workspace. Record the effective
+   sandbox mode and network policy. Source predicts exit 10 with `EPERM` (CX9). The MCP stub's
+   connection in the same session is the contrast (CX10).
+
+For check 2, these are different outcomes and are recorded as such: Codex declined to run the
+command; the command was run outside the sandbox after an approval; the command failed before
+`started`; the connection returned an error.
 
 <!-- doctrine:section sec-7 -->
 ## 7. Evidence records
@@ -438,7 +483,7 @@ There is one EVD per result that can be cited on its own (inq-8). Each is create
 | 1 | Claude idle wake: inbox socket, own-child post | §3 (a) | Claude idle wake; busy behaviour |
 | 2 | Claude idle wake: `asyncRewake` hook | §3 (b) | same |
 | 3 | Claude idle wake: development channel | §3 (c) | same; RV-001 F-9 gate |
-| 4 | Claude blocking `Stop` hook | §3 (d) | same; zmx `state` effect. Only if run; otherwise not created |
+| 4 | Claude turn continuation: blocking `Stop` hook | §3 (d) | the `Stop` fallback; hook timeout; zmx `state` effect. Only if run; otherwise not created |
 | 5 | Codex idle wake: `codex queue` under `--no-daemon` | §4, all runs | Codex idle wake; which process, which `CODEX_HOME`, from where |
 | 6 | pi idle wake: `sendMessage` with `triggerTurn` under `jpi` | §5 runs 1–2 | pi idle wake; steer vs follow-up |
 | 7 | Claude boundary events | §6 | conversation switch; end-hook identity; Esc |
@@ -452,16 +497,25 @@ There is one EVD per result that can be cited on its own (inq-8). Each is create
 - the harness version, flags, config home (real or scratch) and account;
 - the confinement: host, `jpi`, or the Codex sandbox mode;
 - the method: the commands and the run sequence;
-- what was observed: an excerpt of the broker log and of the transcript, with the marker;
+- what was observed: reviewed excerpts of the broker log and the transcript;
 - a verdict (works, does not work, or gated) and the reason.
 
-A wake verdict of "works" needs the marker seen in a new turn (section 2). `result.ok` alone does
-not count.
+**Verdict criteria.**
 
-**Logs.** The full broker log for each launch is copied to
-`.doctrine/slice/001/evidence/<launch>.jsonl` and committed with its EVD, so citations survive
-the scratchpad. Before the copy, any value of `CLAUDE_CODE_MESSAGING_TOKEN` or other credentials
-is redacted. The stubs never put tokens on the wire, so this is a check, not a filter.
+- **Idle wake (rows 1–3, 5, 6):** "works" needs the marker in a *new* turn, started while the
+  session was idle (section 2). `result.ok` alone does not count.
+- **Turn continuation (row 4):** "continues" needs the *original* turn to carry on with the marker
+  as its reason. The session was never idle, so this is not an idle wake. The F-9 summary reports
+  it separately. If rows 1–3 fail and row 4 continues, Claude still has no idle wake, and the F-9
+  decision is still due, with row 4 as one option.
+- **Boundary and reachability (rows 7–11):** a negative needs its positive control and its
+  observation window (section 6).
+
+**What gets committed.** Raw broker logs, transcripts and command output stay in the scratchpad.
+They hold verbatim hook payloads and conversation text, so they may contain paths, prompts or
+credentials that the stubs never chose to send. Each EVD quotes only the excerpts its verdict
+needs: the marker or correlation id, the order of events, and the timings. Every excerpt is read
+for private content before it is committed.
 
 **Afterwards.** CHR-001 is closed once every row has an EVD or a stated reason for its absence.
 
@@ -483,9 +537,9 @@ changes.
 | `spikes/codex/stub.ts` | new: MCP stub that runs `codex queue` (§4) |
 | `spikes/codex/mkhome.sh` | new: creates the scratch `CODEX_HOME` and writes `config.toml` with absolute paths (§4) |
 | `spikes/pi/postal-probe.ts` | new: the pi extension (§5) |
+| `spikes/reach.ts` | new: bounded connection check with distinct exit statuses (§6) |
 | `spikes/README.md` | new: launch commands and run order for each probe |
-| `.doctrine/slice/001/evidence/*.jsonl` | new: committed broker logs (§7) |
-| `.doctrine/knowledge/evidence/` | new: the EVD records (§7) |
+| `.doctrine/knowledge/evidence/` | new: the EVD records, with reviewed excerpts (§7) |
 
 Design-target selectors: `flake.nix`, `flake.lock`, `spikes/`.
 
@@ -507,16 +561,18 @@ Design-target selectors: `flake.nix`, `flake.lock`, `spikes/`.
 
 - The research findings, which come from source and docs (research.md), hold at runtime on this
   host.
-- CL5a's inbox line format is current for 2.1.346. It is read from the binary, not documented.
+- The inbox line format in CL5a is a candidate recovered from the 2.1.346 binary. It is not
+  documented, and nothing has been delivered with it yet.
 - `SessionStart.session_id` is the Codex thread id that `codex queue --thread` accepts. Pinned
   source types it as `ThreadId`.
 - `devEnv.mounts` and `devEnv.hostEnv` take effect for `jailed-pi` launched from postal's root.
-- Scratch logins (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) do not disturb the real ones. They are
-  separate credential stores.
+- Scratch logins do not disturb the real ones. For Codex, §4 selects the file store inside the
+  scratch `CODEX_HOME`. For Claude, the login is assumed to stay inside `CLAUDE_CONFIG_DIR`.
+  Check after `/login` that the credentials file is there and the real one is unchanged.
 
 **Risks.**
 
-- The Claude inbox socket is an internal interface. It works today but may change without
+- The Claude inbox socket is an internal interface. It may change without
   notice. If postal adopts it, it needs a version pin and a check at startup.
 - The development channel flag asks for confirmation at every launch. Even if it works, it may
   be unusable unattended.
@@ -524,15 +580,16 @@ Design-target selectors: `flake.nix`, `flake.lock`, `spikes/`.
   wake latency and setup.
 - `asyncRewake` keeps its `timeout`. If Claude caps the value, a long idle period needs re-arming
   by something other than `Stop`.
-- Probes use real quota. Logs could capture credentials; §7 redacts them before commit.
+- Probes use real quota. Raw logs may hold private content; §7 keeps them out of git.
 
 **What the results feed.**
 
 - CHR-002, the v0.1 rescope, picks each harness's wake path from §7 rows 1–6.
 - The RV-001 F-9 release gate: if (a)–(c) all fail for Claude, the CHR-001 fallback decision
-  (host-only PTY wake, or a relaxed gate) is due.
-- CON-001: if rows 7–9 show reliable interrupt events, propose narrowing it. That is a
-  revision, recorded separately, not part of this slice.
+  (host-only PTY wake, or a relaxed gate) is due, whatever (d) shows.
+- CON-001: each interrupt result supports only the harness, version and scenario observed. The
+  results may justify proposing a narrower constraint for those cases. Any scenario not run stays
+  under CON-001 as written. The revision itself is separate from this slice.
 - DEC-001: rows 7–9 show whether each harness reports a conversation switch with the new id. Row
   9 shows the socket identity surviving pi's extension reloads.
 
