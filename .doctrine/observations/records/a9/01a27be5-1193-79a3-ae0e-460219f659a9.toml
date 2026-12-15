@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a27be5-1193-79a3-ae0e-460219f659a9"
+recorded_at = "2026-12-15T22:48:59.53936446Z"
+kind = "friction"
+summary = "ASDF misses an edit made in the same second as the last build"
+detail = "Negative controls that edit, test and restore a Lisp file within a second ran against the previous fasl, so each control reported the result of the one before. Sleep over 1 s around each edit. Found in SL-003 PHASE-01."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
