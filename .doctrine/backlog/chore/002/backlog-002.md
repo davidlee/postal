@@ -36,3 +36,34 @@ new v0.1 is scoped more aggressively against zmux RFC-001 R1–R10.
 **Order.** After the CHR-001 spikes, which decide what wake v0.1 can promise per harness.
 
 **Related:** RV-001 (F-15, F-16, F-17), CHR-001, RFC-001.
+
+## Settled (user, 2026-12-15)
+
+The user accepted the recommended scope. `docs/brief-v0.1.md` is the release scope and `docs/brief-v0.2.md` the next target.
+`docs/brief-full.md` keeps its Q numbers, with **Revised** notes.
+
+| Topic | v0.1 |
+|---|---|
+| Journal, pgrx, harness observations | Cut |
+| Credits | A fixed cap per turn. A reply to a reply is quiet, because a cap alone does not stop reply loops. |
+| Groups and broadcast | Kept, always quiet |
+| Emacs and zp | Cut. Shell CLI only, with `queues` and `tail` first (user). |
+| Languages | Common Lisp broker; TypeScript adapters and CLI |
+| Guards (DEC-001) | Deferred to v0.2. DEC-001 stands. |
+| Claude wake | Inbox socket |
+| Cross-project links | Cut |
+
+**User's notes.**
+- The commonest use is Claude or Codex as owner, with the other or pi as reviewer or collaborator. Next is a Claude
+  orchestrator with pi orchestrators.
+- Claude to Claude is not a leading concern: agent teams already cover it. It is not in the release gate.
+- Codex after Esc does not matter in practice: an Esc is nearly always followed by a message.
+
+**Found while drafting.**
+- Claude, like Codex, has only been woken on the host (EVD-007, EVD-010). Both need a trial from inside a jail.
+- The host's peer authentication maps the user's account to a superuser role, so a separate broker role needs a NixOS change.
+
+**Proposed text for zmux RFC-001** (a separate repository, not edited):
+- R1: "postal v0.1 covers one project. Group and broadcast messages are kept and never wake. Cross-project messaging is
+  deferred to v0.2."
+- R9: "postal v0.1 ships the shell surface only. Emacs and zp are deferred."

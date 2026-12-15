@@ -2,11 +2,17 @@
 
 Working brief · 14 December 2026 · Companion to zmux RFC-001
 
+**This is the design record.** Release scope is in [brief-v0.1.md](brief-v0.1.md), and the target after it in
+[brief-v0.2.md](brief-v0.2.md). Answers changed on 15 December 2026 carry a **Revised** note. Where this document disagrees with
+a note or a release brief, the note or brief applies.
+
 ## Goal
 
 Let Claude Code, Codex, pi and a human exchange durable text messages on one Linux host. Find the right correspondent by project, worktree, harness, presence, activity, task or role, then send directly. A sender can find out what happened even if the recipient was busy, disconnected or confined.
 
 ## Minimal v0.1 release proposal
+
+**Revised.** Superseded by [brief-v0.1.md](brief-v0.1.md). Kept as history.
 
 **Outcome.** From an existing zmux session, find the right supervised peer, ask a question and receive its reply without copying text between terminals. Claude Code, Codex and pi must each work in either role. Include real project jails and sandboxed Codex from the first integration test.
 
@@ -70,6 +76,8 @@ Append numbered questions below. Mark recommendations as proposed until agreed. 
 
 ### Q1 · What does “from Alice” guarantee? — Direction agreed
 
+**Revised.** Each launch has its own socket, and the socket is the identity. There is no shared jail socket and no client ID from the environment. Humans use one host-only socket (DEC-001).
+
 | Actor | Authority |
 |---|---|
 | Human | Sole ultimate authority. Sets policy and supervises orchestrators. |
@@ -86,6 +94,8 @@ This prevents accidental mix-ups. Peers sharing an endpoint can deliberately cla
 **v0.2.** Introduce isolated sockets with worker support. Bind each worker endpoint to one existing exchange and exclude the parent's mailbox endpoint.
 
 ### Q2 · How does mail follow a specific agent? — Precedence decided
+
+**Revised.** Mail stays with the launch it was addressed to. There is no fallback to another launch with the same conversation, even after retirement (DEC-001).
 
 Claude and Codex wrappers normally create a fresh ZMX session. A conversation can resume elsewhere or run in two sessions concurrently. The addressed ZMX session retains priority through temporary disconnections. Only after confirmed retirement may another session running the same conversation receive its mail.
 
@@ -113,11 +123,15 @@ Where supported, record which deliveries entered a particular turn’s context a
 
 ### Q4 · Does permission to initiate imply permission to reply? — Decided for v0.1
 
+**Revised.** Project links move to v0.2. v0.1 covers one project.
+
 **Yes.** Mutual links allow jailed and unjailed orchestrators in linked projects to discover and message one another. No current use case warrants directed grants. Revisit scoped replies for workers in v0.2 independently of project links.
 
 **Proposed details.** Default to the local project. Permit explicit selection of a linked project or all authorised projects. A link grants discovery and direct messaging only. It grants no access to the other project's archive. Links never compose transitively. Recheck policy on every send, including replies. Revocation leaves accepted deliveries intact.
 
 ### Q5 · Which facts should be recoverable from events? — B preferred, journal proposed
+
+**Revised.** The journal moves to v0.2. v0.1 uses option B's relational facts alone. This also applies to Q6 and Q25 to Q29.
 
 | Option | Source of truth | Consequence |
 |---|---|---|
@@ -151,6 +165,8 @@ A trace groups related work across sessions. A journal position orders accepted 
 
 ### Q7 · How much of the trace service ships with mail? — Decided
 
+**Revised.** Harness observations move to v0.2.
+
 | Scope | v0.1 surface |
 |---|---|
 | Mail only | Internal journal and messaging observations |
@@ -161,11 +177,15 @@ A trace groups related work across sessions. A journal position orders accepted 
 
 ### Q8 · Who chooses the recipient? — Decided
 
+**Revised.** A send may carry guards on the recipient's declarations, and bounces if one fails (DEC-001). Guards are in v0.2. v0.1 includes quiet group and broadcast sends.
+
 The sender does. The usual case is finding the SL-049 lead orchestrator to discuss a phase 7 dependency. Search broadly with list-agents, inspect the matches, then send to one stable address. Discovery never wakes anyone. Ambiguity stays with the sender. Never silently expand a stale address into a fresh search. Group and broadcast sends require explicit intent. Defer competing consumers.
 
 **Wake budget.** Aim to start at most one recipient turn per ordinary send. Coalesce arrivals for an idle recipient. Queue for a busy one. A failed or uncertain wake never justifies trying another matching agent. Keep Q2 conversation fallback distinct from reselection.
 
 ### Q9 · What does an agent advertise? — Open vocabulary agreed
+
+**Revised.** Declarations have two layers. Launch facts persist for the launch. Conversation claims, including role, task, refs and summary, are cleared when the conversation switches (DEC-001).
 
 Use the same activity report for human orientation at turn end and agent discovery. Register available fields at boot, fill gaps as the assignment becomes known and update on change.
 
@@ -187,11 +207,15 @@ Retain each field until explicitly changed or cleared. Show observed harness sta
 
 ### Q10 · Does reference order imply responsibility? — Decided
 
+**Revised.** Refs are conversation claims, cleared when the conversation switches (DEC-001).
+
 Use ordered, deduplicated `refs` arrays on assignment and turn status. By convention, put the main reference first. Preserve order for display. All references match in discovery. Position alone never determines ownership, ranking or routing.
 
 Example — assignment `refs = ["SL-049"]`, status `refs = ["RV-156", "SL-116"]`. Render as `[SL-049 / RV-156 + SL-116: checking phase 7 dependency]`. Replacing the status references leaves the assignment references intact.
 
 ### Q11 · How does one update reach both the terminal and the directory? — Decided
+
+**Revised.** Omitted fields keep their value only within a conversation (DEC-001). The footer uses zmux's labels and window title, not hook output (RV-001 F-7).
 
 Expose one MCP tool, `self-identify`. Every declarable field is optional. Merge supplied fields into the current registration immediately. Omitted fields keep their last value across turns. The tool cannot change the caller’s identity or authority.
 
@@ -217,11 +241,15 @@ Enforce at most one wake target per message. Direct mail requests a best-effort 
 
 ### Q15 · How much can an agent send? — Direction agreed
 
+**Revised.** v0.1 uses a fixed cap: three sends per turn by default, with the first reply to each delivery free. Reply credits are in v0.2.
+
 One free reply per received message plus one discretionary send per turn. This replaces the three-message cap. Request any increase before the first send of the turn. Grants expire at turn end.
 
 **Proposed accounting.** Each delivery carries one non-transferable reply credit valid only for a reply to its sender. It survives turn boundaries until spent. A further reply consumes the discretionary send, as does a new message. Standalone acknowledgements and status reports cost nothing. Charge atomically on acceptance. Retries never double-charge. A reply credit does not confer wake permission.
 
 ### Q16 · What stops a one-message reply loop? — Decided for v0.1
+
+**Revised.** In v0.1 the first reply to a delivery wakes, unless that delivery was itself a reply.
 
 Allow one automatic round trip per direct request. A can wake B by direct message. B’s mail-triggered turn may wake A once by replying to the triggering delivery. A return alone grants no further wake. Independent requests in the same batch retain their own allowances (Q17). A fresh discretionary send is a separate request (Q19). Standalone acknowledgements never wake.
 
@@ -229,11 +257,15 @@ Apply the send budget independently. When wake eligibility runs out, deliver qui
 
 ### Q17 · What if one wake covers several requests? — Decided
 
+**Revised.** v0.1 has no return-wake allowance. Q16's revised rule applies to each delivery.
+
 One return wake per initiating turn and recipient pair. If A and C both ask idle B a question, wake B once. B can wake each requester once through separate direct replies. Multiple requests from the same turn at A to B share one allowance.
 
 Record eligible deliveries with the wake batch. Derive the return target from the referenced delivery. Neither quiet mail nor a return message gains wake rights through batching. The ordinary send limit still applies.
 
 ### Q18 · What starts a fresh budget? — Decided
+
+**Revised.** The budget resets at turn start, because an interrupted turn may report no end (CON-001).
 
 Assume every harness supplies an end-of-turn hook. Start with one discretionary send. Each distinct end hook resets it to one without accumulation. A reconnect or tool call changes nothing. No start hook or native turn ID required. Deduplicate retried end events using an adapter event ID.
 
@@ -243,9 +275,13 @@ Yes. Any turn can spend its discretionary send on a fresh direct request with no
 
 ### Q20 · How does an agent request a higher send limit? — Decided
 
+**Revised.** Moves to v0.2. In v0.1 the launcher sets the cap.
+
 Before the first send of a turn, request a total discretionary allowance and give a reason. Automatically grant requests within the configurable ceiling (default three total). Reject larger requests. Grants never stack and expire at turn end. Journal the request and outcome and show any increase in the footer. Reply credits and wake rules are unchanged.
 
 ### Q21 · Should a sender indicate whether it wants an answer? — Decided
+
+**Revised.** Moves to v0.2.
 
 Show an optional reply hint in the inbox. Values are `requested`, `unnecessary` or omitted. A quiet question may need an answer later. An urgent correction may warrant waking a peer without inviting a response. The hint changes neither acknowledgement, reply credits nor wake policy. No reminders or resolution tracking.
 
@@ -254,6 +290,8 @@ Show an optional reply hint in the inbox. Values are `requested`, `unnecessary` 
 Direct replies only. A thread reference links messages for navigation and grants no extra visibility. If the group needs the conclusion, send a fresh summary to the group.
 
 ### Q23 · Minimum wake behaviour — Decided for v0.1
+
+**Revised.** All three harnesses can be woken when idle (EVD-001, EVD-002, EVD-007), so v0.1 requires grade A. Codex after Esc is an accepted exception.
 
 For each directed pairing, start with a live idle recipient. Have the requester send a wake-enabled question and become idle before the reply. Record both legs separately.
 
@@ -270,6 +308,8 @@ First test a fixed inbox hint and observe a fresh turn in the intended launch. K
 3. [pi extension](https://docs.pi.dev/latest/extensions) using sendMessage with triggerTurn while idle. Confirm the extension distinguishes the custom event and handles busy arrivals without steering.
 
 ### Q24 · Which language for the broker? — Decided
+
+**Revised.** The CLI and adapters use TypeScript, not Janet. Rust arrives with the journal in v0.2.
 
 The main distinction is who owns the long-lived harness connections. If harness-side adapters own them, the broker mostly executes short PostgreSQL transactions and signals subscribers. If the broker manages adapter processes, it also owns their restart, isolation and backoff policies.
 
@@ -334,6 +374,8 @@ If each message owns a stream, replying can acknowledge the parent in one stream
 **Decision.** Expose only single-stream batch append. Finish domain work before appending. Issue the appends consecutively on the same connection and propagate any conflict to roll back the entire command. Acquire the global counter lock before stream locks consistently across writers. Test a conflict on the second append. Neither stream, mailbox rows nor credits may change.
 
 ### Q30 · What happens to direct mail while the recipient is disconnected? — Decided
+
+**Revised.** There is no successor after retirement. New sends are rejected and pending mail is stranded (DEC-001).
 
 Queue by default for a known disconnected launch. Exclude it from default live discovery. Report durable acceptance and wake unavailability separately. Reconcile pending deliveries on reconnect. A socket disconnect alone never retires a launch or transfers mail.
 

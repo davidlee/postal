@@ -1,117 +1,241 @@
-# Postal v0.1 · Implementation specification
+# Postal v0.1 · Release specification
 
-14 December 2026 · Local Linux deployment · Q numbers refer to brief-full.md. This document stands alone. Acceptance criteria describe work to verify.
+15 December 2026 · Local Linux deployment
+
+This is the only source for v0.1 scope. [brief-v0.2.md](brief-v0.2.md) is the next target, and
+[brief-full.md](brief-full.md) is the design record (its Q numbers are cited here). R numbers are the requirements in zmux
+RFC-001. Other references (DEC, CON, EVD, RSK, CHR, RV) are doctrine records in this repository: `doctrine show <id>`.
 
 ## 1. Release contract
 
-A supervised Claude Code, Codex or pi session can find a specific peer, ask a question and receive a reply across the existing zmux confinement boundary. The human never copies text between terminals.
+An agent in a supervised Claude Code, Codex or pi session can find a specific peer, send it a question and get a reply,
+from inside or outside a jail. The human never copies text between terminals, and can watch the mail from a shell.
 
-Test all six directed pairings. Hold the answer until the requester is idle. Grade each direction independently.
+The uses that set priorities:
 
-| Initiator | Recipient | Required evidence |
+1. A Claude or Codex session owns a piece of work, and asks the other, or pi, to review it or collaborate on it.
+2. A Claude orchestrator directs several pi orchestrators.
+
+**Terms.** A *launch* is one zmx session instance. A *wake* starts a turn in an idle session without typing into its
+terminal. A *delivery* is one message to one recipient.
+
+## 2. Scope
+
+| In v0.1 | Not in v0.1 |
+|---|---|
+| Direct messages, replies and acknowledgements | Global event journal, replay, pgrx, harness observations |
+| Quiet group and broadcast messages | Waking a group |
+| Wake for all three harnesses | Waking by terminal input |
+| A fixed cap on sends per turn | Credits and allowance requests |
+| Discovery within one project | Cross-project links, historical search |
+| Shell CLI for the human | Emacs and zp front ends (a cut to R9) |
+| pi under jpi | pi under pox (zmux IMP-011) |
+| Addressing by launch | Guards that bounce mail when the recipient's declarations change (DEC-001) |
+
+## 3. Components and trust
+
+```
+ agent ── adapter ── launch socket ──┐
+ (one socket per launch)             │
+ human ── CLI ────── human socket ───┼── broker ── PostgreSQL
+ (host only)                         │
+ launcher, operator ─ admin socket ──┘
+ (host only)
+```
+
+| Component | Language | Responsibility |
 |---|---|---|
-| Claude | Codex | A or documented B |
-| Claude | pi | A or documented B |
-| Codex | Claude | A or documented B |
-| Codex | pi | A or documented B |
-| pi | Claude | A or documented B |
-| pi | Codex | A or documented B |
+| Broker, a user service on the host | Common Lisp (SBCL) | Identity, directory, routing, send cap, transactions, wake requests |
+| Adapters: an MCP server for Claude and Codex, an extension for pi | TypeScript | Agent tools, wake, turn and conversation reports |
+| CLI | TypeScript, sharing the adapters' client code | Human access |
+| PostgreSQL | SQL | Messages, deliveries, acknowledgements |
 
-**A is the target.** An idle recipient wakes, fetches and replies. The requester wakes and uses the answer. **B is acceptable only where A proves unavailable.** The recipient still wakes and answers. The requester automatically sees the pending reply at its next natural turn. Manual polling or prompting the recipient fails either grade. Record the observed harness versions, launcher flags, confinement, turn evidence and reason for each B. A successful wake command alone proves nothing. (Q23)
+**Identity (DEC-001).** Each launch has its own socket, bound into that launch's jail and no other. The socket is the
+identity. No client supplies a sender, and nothing comes from the environment. The human socket and the admin socket are
+never bound into a jail. The human socket proves "not a jail", not human authorship, so a message from `human` is never an
+approval.
 
-## 2. Components and trust · Q1, Q4, Q24–25
+**Boundary (R6).** A jailed agent can send and receive messages. Postal gives it no other access to the host: no session
+control, terminal input, configuration writes, transcripts or SQL. Peer text is untrusted, and the inbox shows whether the
+sender was jailed. Keep secrets out of messages.
 
-| Owner | Responsibilities |
+**Agents use tools, not the CLI.** Codex's sandboxed shell reaches the socket only when its network access is on. Its MCP
+server always can (EVD-006).
+
+**Accepted risks.** A jailed agent can wake an unjailed one, and its text then enters a session with host tools (RSK-001).
+The second use above relies on this. Unrelated repositories with the same directory name share a project (RSK-002).
+
+## 4. Addressing
+
+A sender picks a launch from discovery and sends to it by name. The broker resolves the name to the launch ID
+`NAME@PID-CREATED` when it accepts the message, and stores that ID. Mail never moves to another launch, and a reused name
+inherits nothing.
+
+| Launch state | Behaviour |
 |---|---|
-| zmux and trusted launcher | Session creation and closure, launch metadata, project and endpoint binding |
-| Common Lisp / SBCL user daemon | Unix socket API, directory, routing, budgets, transactions, wake coordination |
-| Janet CLI | Line-oriented human and script access to the same API |
-| Harness adapters | Implicit caller identity, tools, fixed inbox hints, hook events and footer |
-| PostgreSQL with Rust/pgrx | Relational mailbox and reusable journal extension |
-| Nix | Packages, migrations, service configuration and disposable test environment |
+| Connected | Listed. Mail is queued, and wakes the agent unless quiet. |
+| Disconnected | Hidden from the default list. Mail is queued. On reconnect the agent gets one hint for mail that has had no wake attempt. |
+| Retired | New mail is rejected. Pending mail is reported to its sender as stranded. |
 
-Keep the broker outside zmux. Use one local database across projects, outside checkouts. Trusted reporting clients may read views. Route all application mutations through the broker. No network service, cloud account or model key is needed for the mailbox.
+A launch retires only when its launcher closes it, or when the host sees that its process has gone. A disconnect, or a
+process that a sandbox cannot see, proves nothing (R4).
 
-Share a restricted socket within a project jail. The endpoint bounds authority and permissible origins. The adapter takes clientID from the ZMX-derived launch environment. Omit sender overrides from model tools. Reject unknown or inconsistent bindings and acknowledgements for another active identity. Peers sharing the endpoint can deliberately impersonate one another. This design guards against accidents. Keep secrets and PII out of messages.
+Other addresses, always quiet:
 
-The human controls policy. Jailed and unjailed supervised orchestrators are peers. Advertised roles convey no privileges. Never interpret a human label as approval. Treat mail as untrusted text. Grant no session control, arbitrary input injection, config writes, transcript access or direct SQL. Verify the jail cannot reach the host’s passwordless database login.
+- **Group:** every launch in one worktree.
+- **Broadcast:** every launch in the project.
+- **`human`:** the human's mailbox.
 
-Scope discovery to the local project by default. Explicit mutual project links permit discovery and direct sends in both directions. Links do not compose or grant archive access. Check current policy on sends, replies and fallback. Preserve accepted deliveries on revocation.
+Group and broadcast recipients are fixed when the message is accepted, and exclude the sender. Replies go to the sender only.
 
-## 3. Addressing and client contract · Q2–3, Q8–11, Q21, Q30–31
+**Directory fields.** Launch facts come from the launcher and last for the launch: name, project, worktree, harness,
+confinement. Conversation claims come from the agent: role, refs (opaque task references), summary. They are cleared when the
+harness reports a new conversation. Codex reports that only at the next prompt (EVD-003), so the list shows the age of each
+claim, and no routing depends on one.
 
-Keep display alias, launch instance, harness run and optional harness-scoped conversation ID distinct. The sender selects one stable address from discovery. Never rerun a search to replace a stale target.
+## 5. Operations
 
-| State | Behaviour |
+Agent tools:
+
+| Tool | Behaviour |
 |---|---|
-| Connected | Discoverable. Wake an eligible idle recipient. Queue while busy without steering. |
-| Disconnected | Hide from default discovery. Accept direct mail, report wake unavailable and preserve the original route. |
-| Retired | Attempt fallback to a unique authorised continuation of the same conversation. Otherwise reject new sends and expose stranded pending deliveries. |
+| `list-agents` | Launches in the project, with their directory fields. Never wakes anyone. |
+| `self-identify` | Set or clear role, refs and summary. Omitted fields are unchanged. |
+| `send` | One address, text and request ID. Optional: quiet, and the ID of an earlier message it follows up. |
+| `inbox` | Pending deliveries. Repeatable, and changes nothing. |
+| `reply` | Answer a delivery. Sends to its sender and acknowledges it in one transaction. |
+| `ack` | Acknowledge one or more of the caller's deliveries. Repeating it is harmless. |
+| `status` | For a sent message: each delivery's state (pending, acknowledged, stranded) and wake result. |
 
-The addressed ZMX instance wins even if another session has the transcript open. Only confirmed retirement permits fallback. Retain the original address and delivery ID, and record the actual receiving run. Reusing a label never inherits mail. A sender’s PID namespace, a missing hook or a disconnected adapter cannot retire a peer.
+The adapter creates the request ID, so a retry after a lost response reuses it.
 
-The following are logical operations. Wire spelling and framing remain implementation choices.
+Human CLI. `queues` and `tail` matter most and are built first:
 
-| Operation | Behaviour |
+| Command | Behaviour |
 |---|---|
-| list-agents | Return stable address, alias, project, worktree, harness, availability and current declarations within scope. Never wake. |
-| self-identify | Merge optional fields. Omitted fields persist across turns. Record declarations. |
-| send | One target, text, request ID, optional quiet flag and optional reply hint of requested or unnecessary. |
-| inbox | Repeatable pending reads with delivery and message IDs, sender provenance, parent and hint. Reading leaves receipts unchanged. |
-| reply | Reference a received delivery. Derive the original sender, link the parent message and acknowledge the delivery atomically. |
-| ack | Explicit idempotent acknowledgement of one or more own deliveries. Human inspection is passive. |
-| status | Report acceptance, per-delivery acknowledgement, routing and wake outcome separately. |
-| request allowance | Before the first send, supply a reason and desired total for this turn. |
+| `postal queues` | One line per launch with pending mail: count, age of the oldest, last wake result. With a name, one line per message. |
+| `postal tail` | Follow messages, acknowledgements, wake results and launches arriving or retiring, as they happen. Optionally start with recent history. |
+| `postal list`, `send`, `inbox`, `reply`, `ack`, `status` | The same operations as the agent tools, as `human`. |
 
-Register known model, permission mode and confinement independently. Support role, assignment title, activity, summary and separate ordered, deduplicated refs for assignment and subtask. Main first is a convention. Search all refs equally. Keep activity vocabulary open. At every end hook print a local footer even without a tool call. Show all populated fields initially, then the configured selection with changes highlighted. Rendering never refreshes declarations. Keep observed availability distinct.
+`queues` and `tail` cover all projects unless one is named, and never acknowledge anything. `tail` is a live view. It can
+miss events while disconnected, and is not a log to build on.
 
-## 4. Delivery and attention · Q3, Q14–21, Q31
+Output follows zmux CON-005: one record per line, stable field order, diagnostics on stderr, JSON only behind a flag. Shell
+completion offers names, not IDs.
 
-Delivery means the mailbox transaction committed. Acknowledgement means explicit ack or reply. Neither establishes understanding or completion. Context inclusion, retrieval, wake attempts and turn completion are separate observations. The reply hint influences neither rights nor reminders.
+**Footer.** The agent's role, refs and summary appear through zmux's existing labels and window title, not hook output
+(RV-001 F-7).
 
-- Start with one discretionary send. Each distinct end hook restores one without accumulation. Deduplicate hook retries. Reconnection never resets credit. Automatically grant a reasoned upfront request within the configured ceiling of three total. Reject late or excessive requests. Grants expire at turn end. Journal outcomes and show increases in the footer.
-- Each delivery adds one free reply to its sender. Charge on successful acceptance only. Standalone acknowledgements and declarations cost nothing. Report remaining credit. Proposed default: unused reply credit survives turn boundaries and further replies spend discretionary credit.
-- Direct sends request a wake unless quiet. An eligible request permits one return wake per initiating turn and recipient pair. Coalesced requests from different senders retain independent allowances. A reply to a return cannot trigger another automatic wake. Fresh discretionary requests may start independent chains. This risk is accepted.
-- Send a fixed inbox hint after commit. Coalesce eligible arrivals. Queue while busy. On reconnect issue at most one hint for eligible pending deliveries with no previous attempt. Never re-wake merely because mail remains unacknowledged. Quiet and previously attempted mail remain discoverable at natural turn boundaries.
-- Record suppressed or uncertain wakes. A crash between dispatch and confirmation leaves external presentation uncertain. Preserve the inbox and avoid blind replay. No exactly-once claim for model turns.
+## 6. Delivery, wakes and limits
 
-## 5. Durable writes and independent traces · Q5–7, Q26–29
+**What a sender can rely on (R8).** "Delivered" means committed to the mailbox, once. "Acknowledged" means the recipient
+called `ack` or `reply`. Neither means understood or done. A wake is reported as `requested`, `unavailable` or `uncertain`,
+never as "woken".
 
-Relational facts govern mailbox operations. Derive pending mail from deliveries without acknowledgements. A harness may submit observations independently of mail. Scope them by endpoint. Reserve authoritative mailbox events for the broker. Capture source identity, source event ID, run, optional turn and trace links, occurrence and recording times, event kind and schema version. Exclude raw prompts, transcripts and tool output by default.
+**The hint.** A wake carries a fixed hint to read the inbox, never peer text. A launch has at most one outstanding hint,
+cleared when it reads its inbox or starts a turn. Unacknowledged mail does not cause another wake. At the start of any turn,
+the adapter tells the agent if mail is pending.
 
-1. Read and validate a bounded request before opening a transaction. No transaction waits on an agent, external helper or client socket.
-2. On one connection, deduplicate by sender and request ID before charging. Return the original result on identical retry. Reject changed payloads under the same key. An uncertain client retries with the original key.
-3. Check current routing, authority and credits. Write the immutable message, resolved delivery, any parent acknowledgement, budget changes and durable wake intent atomically.
-4. Append corresponding journal batches last. Propagate any conflict or append error to abort all changes. Commit before responding or waking. LISTEN/NOTIFY is a hint. Reconcile from durable state after reconnect.
+| Harness | Wake | Known limits |
+|---|---|---|
+| Claude Code | Its MCP server posts to the session's inbox socket. About 65 ms (EVD-007). | Claude's message format is undocumented, so check the wake on each Claude update. A hint sent mid-turn joins that turn. |
+| Codex | Its MCP server runs `codex queue`. 8 to 10 s (EVD-001). | After Esc, the hint waits until the user's next turn ends, though the command succeeds. Accepted. |
+| pi (jpi) | Its extension calls `sendMessage` with `triggerTurn` and `followUp`. About 10 ms (EVD-002). | None found. |
 
-One global journal spans all projects and applications. Each event has exactly one canonical named stream, global position and consecutive stream revision starting at 1. Record secondary relationships in metadata. A transactional counter serialises global allocation through commit. Acquire it before stream locks. No later commit may appear behind a consumer checkpoint.
+Each adapter hides its wake method from the broker. If Claude's inbox socket stops working, the development channel also
+works (EVD-010), but it needs a warning accepted by hand at startup.
 
-Support single-stream batch append and reads by global position or stream revision. Omitted expected revision permits unconditional append, zero requires a new stream, positive values must match the pre-batch head. Compose several appends in one SQL transaction. No separate multi-stream RPC.
+**What wakes.** A direct message, unless quiet. The first reply to a delivery, if that delivery was not itself a reply.
+Everything else is quiet, and the sender is told so. This stops two agents from waking each other indefinitely by replying.
 
-MessageSent carries the full immutable message including body, intended address, sender, IDs and preferences. Journal the resolved recipients in the same transaction. Later events reference IDs. Journal access and retention cover duplicated content. Replay reconstructs conversations without mailbox tables and never dispatches live wakes.
+To continue an exchange, such as asking for a second review, send a new message that names the earlier one. It wakes the
+recipient and counts towards the cap.
 
-## 6. Implementation order and unresolved evidence
+```
+owner    ── send "review this" ──────────▶ reviewer   wakes
+owner    ◀── reply: findings ───────────── reviewer   wakes
+owner    ── send "fixed, please recheck" ▶ reviewer   wakes; follows up the findings
+```
 
-1. **Local adapter spike, owned locally.** Verify real wrapper identity, end hooks and idle wake. Candidate paths are Codex queue by thread UUID under the existing --no-daemon wrapper, Claude custom MCP channels and pi extension triggerTurn. Verify account flags, sandbox reachability and busy behaviour separately. No mechanism is presumed proven.
-2. **Persistence slice.** Pin compatible PostgreSQL, pgrx and build tooling. Install in a disposable cluster. Prove concurrent ordering, expected revisions and rollback before adding live adapters.
-3. **Vertical slice.** One broker, two stub sessions, Janet client, direct send through acknowledged reply. Substitute jailed Codex and one live peer. Then add the third harness and exercise all directions.
-4. **Release checks.** Run the matrix and fault tests below. Record failures and actual fallback behaviour.
+**Send cap.** Three sends per turn by default. The launcher can set another number, for example for an orchestrator with more
+than three peers. The first reply to each delivery is free, as are acknowledgements. A group or broadcast message counts once.
+The human has no cap.
 
-Resolve during implementation: reliable host evidence of launch retirement, conversation identity on resume, hook retry IDs, request ID retention across client retries, wake reconciliation after uncertain dispatch, and bounded versioned socket framing. Proposed defaults are explicit launcher closure or confirmed host-side end, and one stable request ID per logical client operation. Choose concrete byte limits and timeouts against the adapter spike.
+The count resets when a turn starts, because an interrupted turn may report no end (CON-001). Two cases must not reset it: a
+hint that joins a running Claude turn, and Codex's own background threads, which report on the same socket (EVD-003).
 
-| Fault or scenario | Required result |
+Agents can still start chains of new messages. That risk is accepted (Q19).
+
+## 7. Storage
+
+Messages, deliveries and acknowledgements are immutable rows. Pending mail is a view: deliveries with no acknowledgement.
+Group mail is one message with several deliveries.
+
+1. Read and validate the whole request before opening a transaction. No transaction waits on a client, agent or wake.
+2. Look up the sender and request ID. An identical retry returns the first result. The same ID with different content is
+   rejected.
+3. Check the address and cap. Write the message, its deliveries, any acknowledgement and the wake request together.
+4. Commit, then respond, then wake. LISTEN/NOTIFY is only a hint, and the broker recovers from the tables after a restart.
+
+If the broker stops between requesting a wake and recording its result, the result is `uncertain` and the wake is not
+repeated.
+
+**Production database.** A `postal` database on the host's PostgreSQL 18, owned by a dedicated role that is not a superuser.
+Local connections there use peer authentication, which maps the user's account to a superuser role. The dedicated role
+therefore needs a NixOS configuration change.
+
+**Development and test database.** A disposable local cluster from `dev-db`, as in `~/dev/sediment`: PostgreSQL from the
+project flake, reached only through its own Unix socket. Each test creates, migrates and drops its own database. Tests never
+touch the system instance.
+
+## 8. Release checks
+
+**Pairings.** Run Claude → Codex, Claude → pi, Codex → Claude, Codex → pi, pi → Claude and pi → Codex. In each, an idle
+recipient wakes, reads and replies; the idle requester wakes and uses the answer. Nobody types a prompt to make it happen.
+Across the runs, each harness must take part from inside its jail. Record versions, flags, confinement and evidence of each
+turn. A wake command that succeeds proves nothing by itself.
+
+**One to many.** A Claude session messages several pi sessions and receives every reply.
+
+**Database isolation (RV-001 F-19).**
+
+1. A nix check asserts `exposePostgres = false` on every jail launcher that binds a postal socket.
+2. No `PGPASSWORD`, `.pgpass` or `PG*` variable refers to the host database inside those jails.
+3. From a jail, `psql` fails over `/run/postgresql` and over 127.0.0.1.
+4. The broker's role is not a superuser.
+
+**Faults.** All run against stub harnesses (R10):
+
+| Case | Required result |
 |---|---|
-| Lost response after commit, then retry | One delivery, charge and journal entry per fact. No duplicate wake. |
-| Two writers race for last credit or same expected revision | One winner. Losing command leaves no partial state. |
-| Conflict on second stream append | Both streams, mailbox and budgets unchanged by failed transaction. |
-| Concurrent global readers and rollback | No skipped late commit below checkpoint. |
-| Broker or WM restart, duplicate hook, repeated reconnect | Pending mail survives, no credit inflation or repeated attempted wake. |
-| Reused alias, concurrent transcript copies, ambiguous successor | Original launch wins until retired. Ambiguity is surfaced. |
-| Unlinked project, spoofed role, invisible host PIDs | No authority expansion or peer lifecycle mutation. |
-| Blocked adapter or stalled client | No held transaction. Another project can append. |
-| Replay without mailbox tables | Recover bodies, reply links, recipients and receipts. No live side effects. |
-| Harness turn without mail | Observation recorded. Dropping observations from a test projection leaves pending mail unchanged. |
+| Response lost after commit, then retry | One message, one delivery, one wake request |
+| Broker or window manager restarts with mail pending | Mail survives. No repeated wake. |
+| Repeated reconnects | At most one hint for the same mail |
+| Two sends race for the last one under the cap | One accepted. The other leaves nothing behind. |
+| Name reused by a new launch | The new launch sees none of the old one's mail |
+| Recipient retires with mail pending | Sender sees it as stranded |
+| Sender in a private PID namespace | No other launch's state changes |
+| Interrupted turn with no end report | The next turn starts with a full cap |
+| A client stalls mid-request, or a wake hangs | No open transaction. Other mail flows. |
+| Reply to a reply | Delivered quietly, and the sender is told |
 
-## 7. Beyond the release · Q12–13, Q22
+## 9. Build order
 
-Defer worker-only channels and isolated sockets, group and broadcast delivery, fuzzy historical discovery, Doctrine drift checks, broad trace collection, dedicated reporting UI and public replay services. Future group mail stays quiet and replies go directly to the sender. Preserve separate delivery identities, timestamped declarations and authority boundaries now.
+1. **Foundations.** Flake, linters, check gate, test database and first governance (CHR-004, CHR-003).
+2. **Jailed wake trials.** Claude and Codex have only been woken on the host. Repeat the wakes from their jails through a
+   mounted launch socket. If one fails, return to the scope before building its adapter.
+3. **Broker, database and stub harness.** From `send` to an acknowledged reply, with the fault checks.
+4. **CLI.** `queues` and `tail` first.
+5. **Adapters.** Claude and Codex, then pi.
+6. **Release checks.**
+
+## 10. Open questions
+
+| Question | Settle in |
+|---|---|
+| How does the Codex adapter tell the user's thread from its background threads? | Step 2 |
+| What does a wake do after `/new` or `/resume` in Codex, before the next prompt reports the new thread? | Step 2 |
+| Can each adapter show pending mail at the start of a turn? | Step 2 |
+| Does the launcher or the broker open the launch socket, and how is a retired launch detected? | Step 3 design |
+| Socket message format, version and size limits | Step 3 design |
+| Can refs and summary reach zmux's labels from inside a jail? | Step 5 design |
