@@ -4,6 +4,26 @@ Durable per-slice scratchpad — tracked in git. The place to lift anything from
 disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 `rm -rf` before the slice close-out audit harvests it.
 
+## 2026-12-15 — research round
+
+- `research/research.md` (gitignored) written: four quotient `research` delegates (governance, Claude,
+  Codex, pi), ~$0.16 total, 66 requests; load-bearing claims verified (✓) against staged sources.
+- Sources staged under `research/src/` because delegates see only postal's root: installed pi docs,
+  Codex `--help`/schema/strings, Codex source at `rust-v0.177.3`, Claude docs fetched 2026-12-15.
+  Delegates have network (curl to code.claude.com and GitHub worked).
+- Headline findings that shape design (details and ✓ marks in research.md):
+  - Claude has two idle-wake paths outside scope: the `asyncRewake` hook and the cross-session
+    inbox socket (`CLAUDE_CODE_MESSAGING_SOCKET`, own-child posts; message line format undocumented).
+    Adding them to probe 2 is a scope decision for `/design`.
+  - Codex's queue watcher runs in the `--no-daemon` embedded server (10 s poll) but skips
+    `Interrupted` threads. Seccomp denies `connect()` in the shell sandbox; MCP servers run unsandboxed.
+  - All three harnesses now expose an interrupt event (Claude `Interrupt` hook 2.1.335+, Codex
+    `Interrupt`, pi `agent_settled.aborted`): CON-001 revision candidate after probing.
+  - pi extensions re-instantiate on `/new`/`/resume`/`/fork`: the socket is per extension instance,
+    the identity is per launch (DEC-001).
+- Governance: brief Q23 says avoid `--resume`; slice probe 3 tests with and without. CHR-001's
+  "identity in the end hook" has no probe.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-15 · design (pre-research) · 255bbd3
