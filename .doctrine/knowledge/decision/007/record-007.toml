@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 7
+slug = "json-lines-protocol-additions-keep-the-version"
+title = "The socket protocol is JSON lines, and additions do not change its version"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Agents run for days, so a new broker meets old adapters. Codex takes up to 10 s to wake."
+choice = "JSON lines. Additions keep the version; a breaking change raises it and older adapters are refused."
+alternatives = ["Exact version match: stricter, but every running agent loses messaging at each change until it is restarted"]
+rationale = "A broker upgrade should not cut off running agents."
+consequences = ["The broker must be upgraded before adapters", "Adapters ignore unknown fields; the broker rejects them"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"

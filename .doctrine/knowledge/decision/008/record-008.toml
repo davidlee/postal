@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 8
+slug = "request-names-its-conversation-or-says-current"
+title = "A request names its conversation or says current; leaving it out is an error"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Claude's tool calls carry no conversation ID (SL-002 raw log). Codex's always do (EVD-027)."
+choice = "The field is required, and holds an ID or an explicit current."
+alternatives = ["Accept a missing ID silently as the current conversation's: hides adapter bugs", "Accept only a real ID: Claude could never set its role, refs or summary"]
+rationale = "Failing loudly is easier to fix than failing quietly (user)."
+consequences = ["Brief section 4 changes", "A Claude sub-agent can change the main session's claims"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"

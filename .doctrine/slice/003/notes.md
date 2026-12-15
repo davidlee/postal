@@ -45,3 +45,15 @@ inside the broker.
   successful list lacks its name, or shows the name with another pid or created.
 - **The wrong zmx directory looks like "everything has gone"**: an empty one gives "no sessions found" and exit 0. The broker must list the
   same directory that the launch was started in.
+
+## 2026-12-16: can an agent misuse the registration files? (inq-11, raised by the user)
+
+Tested with a scratch directory laid out as in DEC-006:
+
+| Who | Registration files | Own launch directory |
+|---|---|---|
+| Jailed (plain `bwrap` with the directory mounted read-only) | Not visible | Cannot delete, move, replace or chmod the socket, or add a link |
+| Unjailed Codex in its `workspace-write` sandbox | Can read, cannot write | The same. **It can write to `/tmp`.** |
+| Any other unjailed process | Can write: it runs as the same user. Brief §3 already accepts this. | The same |
+
+`jail-scan.nix` already names the whole runtime directory among the paths that it checks for (lines 135 to 137; read, not run).
