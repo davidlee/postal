@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 20
+slug = "claude-main-session"
+title = "Claude's background work never looks like the main session"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In Claude Code 2.1.346 under jcl, a sub-agent fires only SubagentStart and SubagentStop, with agent_id, and uses the main session's MCP server, so it starts no adapter. When a background sub-agent finishes, Claude starts a main-session turn of its own, which isMain accepts."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-001"

@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 22
+slug = "claude-nested"
+title = "A nested Claude finds no socket when a SessionStart hook blanks the variable"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In Claude Code 2.1.346 under jcl, a SessionStart hook that appends to CLAUDE_ENV_FILE leaves POSTAL_SOCKET empty in the agent's shell, and a nested claude -p with the same hooks and MCP server does not connect. With the variable set back, its adapter and hooks connect and pass for the main session."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-003"

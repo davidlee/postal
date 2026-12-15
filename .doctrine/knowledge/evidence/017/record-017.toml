@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 17
+slug = "claude-jailed-wake-and-reconnect"
+title = "Claude in jcl: wakes work when idle, busy, after a broker restart and after a late broker start"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In Claude Code 2.1.346 under jcl, with permission prompts skipped, inbox wakes start a turn in about 60 ms and are never held for approval. A wake sent during a command joins the running turn after the command ends. The MCP child reconnects after a broker restart or a late start with the same instance ID, with no Claude restart, and wakes then work."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "ADR-001"
