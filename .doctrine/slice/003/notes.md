@@ -66,7 +66,14 @@ The gate takes 3 s today, run as `nix develop -c just gate`. Outside the dev she
 ## 2026-12-16: for the draft
 
 **Status.** The user accepted sufficiency on 2026-12-16, and the run is at `drafting`. All six sections are drafted and wait for the user.
-The user runs pi over it first, then Codex reviews it.
+The run is now at `reviewing`, and RV-007 is this pass's ledger.
+
+**Next, in order** (user, 2026-12-16):
+
+1. pi checks the changes from its second review. The user runs it.
+2. A fresh session runs the Codex review on RV-007. Proposed: `gpt-6.2-sol`, high effort. The user has been told that `gpt-6.3-astra` now
+   replaces `gpt-6.2-astra`, their "strongest" tier.
+3. Before the lock: bring `slice-003.md` in line with the design. Its risks and assumptions are older than DEC-005 to DEC-012.
 
 **Proposed sections:** overview and boundaries; launch lifecycle and files; protocol; broker structure and tables; TypeScript client library;
 tests and code impact. Show the first two to the user before the rest. One outside review follows, then a plan with phases.
@@ -113,13 +120,16 @@ tests and code impact. Show the first two to the user before the rest. One outsi
 - **A pi review of sections 1 and 2**, passed on by the user. All 13 findings are folded in, some with another remedy: an unreadable line in
   `zmx list` is ignored, because a newline in a command splits an entry (tested). Rejected: the nit that the range DEC-003 to DEC-011 skips
   DEC-004, and the claim that the fake zmx needs the runtime directory.
+- **Second pi review, all six sections.** Folded in, above all: the check retries missing sockets and unfinished deletions, its input table is
+  complete, and the core returns the new memory. Accepted as limits instead of fixed: reports out of order, the launcher's time limit, zmx's
+  text output. Tested: opening a named pipe blocks, and only `shutdown` wakes a thread that is reading a socket (SBCL).
 - **JSON differences between jzon and Node** (tested): Node accepts half a surrogate pair, jzon does not. Both accept U+0000, which PostgreSQL
   text cannot hold. `1e400` makes jzon raise `floating-point-overflow`, not a parse error.
 - **Accepted as low risk, shown to the user:** a conversation switch while the broker is down is lost until the next prompt.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-16 · design run at `drafting`, all sections drafted · the commit that adds this line
+fresh-as-of: 2026-12-16 · design run at `reviewing` · the commit that adds this line
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
@@ -129,6 +139,6 @@ fresh-as-of: 2026-12-16 · design run at `drafting`, all sections drafted · the
 - In the research file, and in the sections above on the design run and on misuse of the files.
 
 ### Open
-- The user's pi review of the draft, then the Codex review.
+- The steps under "Next, in order" above, then the user's acceptance.
 - The proposals and the pi check in "For the draft" above.
 - IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.
