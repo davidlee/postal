@@ -70,19 +70,53 @@ the harness cuts off a slow hook. The first checks, the probe tests and the cont
   `/run/systemd/resolve/netif`. Still to run: `jcl` with `jcx`.
 - To drive: in Claude's two start-up dialogs the default answer is No; press Down, then Enter.
 
+## 2026-12-15: isolation, pi and Claude trials done; Codex next
+
+Tasks 1 to 8 of `plan.md` are done. Nothing looks release-blocking so far.
+
+| area | records | verdicts |
+|---|---|---|
+| isolation, all three | EVD-011 | verified |
+| pi | EVD-012 to EVD-016 | verified, except turn identity: unsupported, the extension makes the ID |
+| Claude | EVD-017 to EVD-022 | all verified |
+
+**For the ruling or the brief:**
+
+- A hook that is cut off after it reports loses the notice (EVD-018). DEC-002 holds if the hook exits at once. The broker should
+  mention unread mail again at the next turn start, instead of trusting the notice.
+- pi sets no time limit on `before_agent_start`, so the adapter needs its own (EVD-013).
+- After a broker restart the stub broker has no conversation. pi and Claude do not need one for a wake; Codex does.
+- Claude starts main-session turns for finished background agents. `isMain` accepts them (EVD-020).
+
+**State of the machine:**
+
+- `flake.nix` holds the temporary edit, uncommitted. Both scratch homes are logged in.
+- No trial session is open. The broker runs detached; `broker_pid` in `spikes/drive.sh` finds it. If it has gone, `broker_up`.
+- The scripts of the pi and Claude trials, their output and the evidence helper are in `$SCRATCH/out`: `pi1.sh`, `pi2.sh`, `cl1.sh`,
+  `cl2.sh`, `evd.py`. `cl1.sh` and `cl2.sh` are the pattern for Codex.
+
+**For the Codex trials:**
+
+- Seen already: a real `jcx` start, with the folder and the seven probe hooks trusted, and the adapter's `hello` at 09:43:42, before
+  any prompt. Codex asks about hooks again if `config.toml` changes.
+- Still to do: every Codex row in design section 4, including `--host` (default sandbox and approvals), `/review`, the memories
+  session, and last the quick switch back.
+- The stub needs a conversation in the wake, so prompt once first. After a broker restart or late start, a wake before the first
+  prompt must report a failure; then prompt and wake again. Allow 10 s for a wake, and wait 60 s before calling one failed.
+- A command run through `cmd` blocks if no broker reads the FIFO. Put `timeout` around driving scripts.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · design locked · 32c9817
+fresh-as-of: 2026-12-15 · isolation, pi and Claude trials done · 2162992
 
 ### Produced
-- Research round (`research/research.md`, local and gitignored) and the design triage above. No code changed, so the gate was not run.
-- `design.md`, DEC-002, DEC-003, DEC-004, RV-005. The slice scope and selectors are updated.
+- Research round, `design.md`, DEC-002 to DEC-004, RV-005, `plan.md`.
+- Probe code and scripts in `spikes/`. EVD-011 to EVD-022.
 
 ### Learned
-- Nothing recorded yet. The findings come from source and documents; the trials turn them into evidence records.
+- In EVD-011 to EVD-022. The points that matter for the brief are listed in the section above.
 
 ### Open
-- Next: no formal plan or phases. The implementing agent writes a short `plan.md` that only orders the tasks, then commits after
-  each task. The user logs in to both scratch homes after the first checks pass.
-- DEC-001, CON-001: the trials test what each harness reports at switches and turn starts.
-- `docs/brief-v0.1.md` §4 (newest adapter wins) and §6 (accepted notices) may need a change after the trials.
+- `plan.md` tasks 9 to 12: Codex trials, the table, the user's ruling, the brief and decisions, cleanup.
+- DEC-002 and DEC-003 hold for pi and Claude; Codex is untested. DEC-004 is mostly a Codex question.
+- `docs/brief-v0.1.md` §4 (who blanks the variable, newest adapter wins) and §6 (accepted notices) may need a change.
