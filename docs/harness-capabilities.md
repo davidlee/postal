@@ -1,0 +1,66 @@
+# Harness capabilities
+
+What Claude Code, Codex and pi do inside their jails, as far as postal depends on it. Tested in SL-002 on 2026-12-15 with:
+
+| harness | version | jail | how it ran |
+|---|---|---|---|
+| Claude Code | 2.1.346 | `jcl` | permission prompts skipped |
+| Codex | codex-cli 0.177.3 | `jcx` | its own sandbox and approvals off |
+| pi | 1.10.0 | `jpi` | only the probe extension loaded |
+
+**A harness update can change any cell.** Claude's inbox message format is undocumented, and Codex's rule for
+starting MCP servers was read in its source.
+
+**Verdicts.** *Verified*: seen working in the jail, with a control. *Unsupported*: does not work, but a named mitigation keeps the
+v0.1 release contract. *Release-blocking*: only a change to the v0.1 scope fixes it. No cell is release-blocking.
+
+| capability | Claude Code | Codex | pi |
+|---|---|---|---|
+| **Socket path**: a jail reaches its own launch's socket and no other | Verified. EVD-011, EVD-017 | Verified. EVD-011, EVD-023 | Verified. EVD-011, EVD-012 |
+| **Idle wake** starts a turn | Verified, about 70 ms. EVD-017 | Verified, 1 to 10 s. EVD-023 | Verified, about 1 ms. EVD-012 |
+| **Arrival while busy** | Verified. Joins the running turn after the current command. EVD-017 | Verified. Starts its own turn after the running one. EVD-023 | Verified. Reaches the model after the running work. EVD-012 |
+| **Turn identity**: a new ID from the harness for every turn | Verified, `prompt_id`. EVD-019 | Verified, `turn_id`. EVD-026 | **Unsupported.** pi has none; the extension makes one. EVD-014 |
+| **Main session** told apart from background work | Verified. EVD-020 | Verified, with the rule below. EVD-027 | Verified. pi has no background sessions of its own. EVD-016 |
+| **Attachment replacement** at a conversation switch | Verified. One adapter serves every conversation. EVD-021 | Verified, **only with lazy start off**. EVD-024 | Verified. The old one closes first. EVD-015 |
+| **Old adapter reconnecting** after a broker restart | Does not arise. EVD-021 | Verified. The start time tells them apart. EVD-029 | Does not arise. EVD-015 |
+| **Conversation switch** reported | Verified, at once. EVD-021 | **Unsupported.** Only at the next prompt. EVD-028 | Verified, at once. EVD-015 |
+| **Pending-mail notice** at a turn start | Verified. EVD-018 | Verified. EVD-025 | Verified, and pi can confirm it. EVD-013 |
+| **Nested session** stays off the socket | Verified. EVD-022 | Verified. EVD-030 | Verified. EVD-016 |
+| **Broker restart** without a harness restart | Verified. EVD-017 | Verified, if the broker still knows the conversation. EVD-023 | Verified. EVD-012 |
+| **Broker starts late** | Verified. EVD-017 | Verified, once the user has prompted. EVD-023 | Verified. EVD-012 |
+
+## What the adapters and the broker must do
+
+**All harnesses**
+
+- The adapter reconnects by itself, and sends a random instance ID and its start time each time.
+- Blank `POSTAL_SOCKET` in the agent's shell (DEC-003): `CLAUDE_ENV_FILE` from a `SessionStart` hook in Claude,
+  `shell_environment_policy` in Codex, `process.env` in pi.
+- A notice names the mail and the tool that reads it. Codex ignored or denied notices that looked like test text.
+
+**Claude and Codex hooks**
+
+- A hook event belongs to the main session if it is `SessionStart` or `UserPromptSubmit`, has no `agent_id`, and has a
+  `transcript_path` that contains its `session_id`. Without the last condition, a Codex `/review` takes the user's notice.
+- The hook reports a notice after writing it, and then exits at once. If the harness cuts it off after the report, the notice is
+  lost and the broker cannot see that (DEC-002).
+
+**Codex**
+
+- Set `mcp_lazy_stdio_startup = false` under `[features]`. Otherwise the launch cannot be woken after a conversation switch until
+  the agent happens to call a postal tool. `required = true` on the server also works, but then a broken adapter stops Codex from
+  starting.
+- A wake names its conversation, so any live adapter can deliver it (DEC-004). A sub-agent or a reviewer that calls a postal tool
+  gets an adapter of its own, which is then the newest one.
+- The broker keeps each launch's conversation across its own restart.
+- `codex queue` exits 0 even when no turn will follow. "Accepted" is all that the broker can claim.
+
+**pi**
+
+- The extension makes a turn ID in `before_agent_start`.
+- It sets its own time limit there, because pi waits for a slow handler without one.
+
+## Not shown
+
+- Codex's other internal threads, such as automatic approval review, were not started.
+- Whether Claude or Codex behaves the same on another version.

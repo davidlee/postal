@@ -18,7 +18,14 @@ exempt (`config/src/mcp_types.rs:333`).
 **Corrects EVD-003**, which saw a new MCP child "at the moment of each switch". Probable reason: the SL-001 stub offered no tools, so
 there was no tool list to cache.
 
-**Cost.** Codex waits for a required server at start-up, and may refuse to start if it fails. The adapter must start and answer
-without a broker. The stub does.
+**Two ways to prevent it.** Both were tried with a working adapter, and then with a broken one (`codex exec` on the host, server command
+`false`):
 
-**Supports:** attachment replacement, Codex: verified with `required = true`; without it, the launch becomes unreachable.
+| setting | after a switch | broken adapter |
+|---|---|---|
+| `[mcp_servers.postal] required = true` | adapter at once, wakes work | Codex does not start: "required MCP servers failed to initialize" |
+| `[features] mcp_lazy_stdio_startup = false` | the same: codex-13-rewind, 74 ms after `SessionEnd`; codex-13-newlate, at the switch. Each then had wakes work, three of three and two of two after the prompt | Codex starts and answers |
+
+The feature covers all of the user's stdio servers: each starts with every conversation, as it would without a cached tool list.
+
+**Supports:** attachment replacement, Codex: verified with either setting. With neither, the launch becomes unreachable.

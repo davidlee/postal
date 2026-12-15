@@ -3,7 +3,7 @@ version = 1
 
 id = 24
 slug = "codex-lazy-adapter"
-title = "After a conversation switch Codex starts no MCP server until a tool call, unless the server is marked required"
+title = "After a conversation switch Codex starts no MCP server until a tool call, unless lazy start is off or the server is required"
 record_kind = "evidence"
 status = "captured"
 created = "2026-12-15"
@@ -11,7 +11,7 @@ updated = "2026-12-15"
 tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
-datum = "In codex-cli 0.177.3, after a rewind, /new, /fork or /resume, the new conversation's stdio MCP server starts only when the agent first calls one of its tools. The old server exits, at once after a rewind and otherwise once the old conversation has been idle for 60 s, so the launch has no adapter and cannot be woken. With required = true on the server, its adapter connects when the switch happens, and wakes work."
+datum = "In codex-cli 0.177.3, after a rewind, /new, /fork or /resume, the new conversation's stdio MCP server starts only when the agent first calls one of its tools. The old server exits, at once after a rewind and otherwise once the old conversation has been idle for 60 s, so the launch has no adapter and cannot be woken. With the feature mcp_lazy_stdio_startup off, or required = true on the server, its adapter connects when the switch happens, and wakes work. A required server that fails stops Codex from starting; with the feature off it does not."
 provenance = "experiment"
 confidence = "high"
 
