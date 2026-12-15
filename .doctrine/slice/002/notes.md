@@ -105,18 +105,40 @@ Tasks 1 to 8 of `plan.md` are done. Nothing looks release-blocking so far.
   prompt must report a failure; then prompt and wake again. Allow 10 s for a wake, and wait 60 s before calling one failed.
 - A command run through `cmd` blocks if no broker reads the FIFO. Put `timeout` around driving scripts.
 
+## 2026-12-16: Codex trials, the ruling and cleanup done
+
+Tasks 9 to 12 of `plan.md` are done, except that the user still has to log out of both scratch homes.
+
+- **Codex** (EVD-023 to EVD-030): verified, except the conversation switch. `isMain` was wrong for `/review` and is corrected (EVD-027).
+- **The table** is `docs/harness-capabilities.md`. Two cells are unsupported: pi's turn identity, and Codex's conversation switch. The
+  user accepted both mitigations. Nothing is release-blocking.
+- **Ruled by the user:** `required = true` for the Codex postal server, not `mcp_lazy_stdio_startup = false`. The adapter must therefore
+  start without a broker or a socket; the stub does (EVD-024, last check, `$SCRATCH/out/cx12.sh`).
+- **Brief §4, §6 to §10** are changed to match, and DEC-002 to DEC-004 carry their evidence.
+- **Cleanup:** `flake.nix` is reverted, `jsh` starts without the probe variables, the stub broker is stopped, and the empty mount points
+  in the jails' shared home are gone. `$SCRATCH` is kept.
+
+**For step 3 (socket protocol):**
+
+- Messages carry the conversation ID, and an adapter sends its instance ID and start time on each connection.
+- The broker stores each launch's current conversation.
+- Before a Codex session's first prompt there is no conversation to wake. How its wake is recorded is not decided: `waiting`, or three
+  failed attempts.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · isolation, pi and Claude trials done · 2162992
+fresh-as-of: 2026-12-16 · all trials, the ruling and cleanup done · 0b5c122
 
 ### Produced
 - Research round, `design.md`, DEC-002 to DEC-004, RV-005, `plan.md`.
-- Probe code and scripts in `spikes/`. EVD-011 to EVD-022.
+- Probe code and scripts in `spikes/`. EVD-011 to EVD-030.
+- `docs/harness-capabilities.md`, and the changes to `docs/brief-v0.1.md`.
 
 ### Learned
-- In EVD-011 to EVD-022. The points that matter for the brief are listed in the section above.
+- In EVD-011 to EVD-030, and in the table's section on what the adapters and the broker must do.
 
 ### Open
-- `plan.md` tasks 9 to 12: Codex trials, the table, the user's ruling, the brief and decisions, cleanup.
-- DEC-002 and DEC-003 hold for pi and Claude; Codex is untested. DEC-004 is mostly a Codex question.
-- `docs/brief-v0.1.md` §4 (who blanks the variable, newest adapter wins) and §6 (accepted notices) may need a change.
+- The user logs out of both scratch homes.
+- How to record a wake for a Codex session that has not been prompted yet (step 3 design; section above).
+- Not tried: Codex's automatic approval review thread (EVD-027).
+- The slice has not been audited or closed.
