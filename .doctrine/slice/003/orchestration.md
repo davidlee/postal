@@ -221,6 +221,6 @@ log, and a list of design texts that were edited. Do not start the audit.
 ## Rulings
 
 - 2026-12-16: the user accepted the design, and asked for this sketch after reading the summary of the plan.
-- The plan and this sketch: not explicitly accepted yet.
+- 2026-12-16: the user accepted the plan and this sketch, with one Codex checkpoint (`gpt-6.2-sol`, high, after PHASE-12) and commits straight to `main`, not pushed.
 
 ## Run log

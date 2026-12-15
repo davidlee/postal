@@ -59,7 +59,8 @@ The user accepted all six sections and the design on 2026-12-16, and closed RV-0
 
 The plan has twelve phases (`plan.toml`, reasons in `plan.md`). Phase 12 runs between 7 and 8.
 
-**Next:** `/phase-plan` for PHASE-01, then `/execute`.
+**Next:** `/super-orchestrator`, as sketched in `orchestration.md`. Plan and sketch accepted by the user on 2026-12-16. The pi sandbox for this project
+still needs `quotient allow` from the user, and then a probe.
 
 `STALE` beside RV-007 in the run's status only means that the design changed after the ledger opened. RV-005 shows the same, and SL-002 locked.
 
