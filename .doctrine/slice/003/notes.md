@@ -348,6 +348,9 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-05: only directories that the broker creates get mode 0700; an existing one keeps its mode. Decided.
 - PHASE-05: a file name that is not valid UTF-8 is a bad file without its name and time. Decided.
 - PHASE-04 and 05: the sub-orchestrator rewrote the workers' tests and code for length after each run, and the negative controls ran on the rewritten code. Decided.
+- Seat, after charter C: `processes` and `runtime-files` read by hand. Only ESRCH gives `:no-process`. Deletion names three things, follows no link, and
+  ends at the first failure, so the registration goes last.
+- Seat, after charter C: the store has no function that lists the live launches. The check needs one, so PHASE-07 adds it. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
