@@ -24,6 +24,22 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 - Governance: brief Q23 says avoid `--resume`; slice probe 3 tests with and without. CHR-001's
   "identity in the end hook" has no probe.
 
+## 2026-12-15 — design triage (explore.triage)
+
+- **Constraining governance:** DEC-001 (socket per launch = identity), CON-001 (no reliance on end
+  events; idle ≠ awaiting approval), CHR-001 (done list), RV-001 F-4/F-5/F-9/F-11, zmux CON-003
+  (hand checks → EVD). No ADR/POL/STD/SPEC.
+- **Open questions (shaping):** Claude probe candidates and order (scope add: inbox socket,
+  `asyncRewake`); stub broker runtime and wire format; Codex `--resume` treatment; jpi socket bind
+  method; probe-5 coverage (end-hook identity, interrupt events); real-account use for Claude;
+  EVD granularity.
+- **Risks:** Claude inbox line format undocumented (may need reverse-engineering, or prove
+  unusable); channel dev flag needs an interactive confirmation; Codex 10 s poll latency and
+  `Interrupted` skip; probes on the real Claude account touch real config and quota.
+- **Assumptions:** source-level findings in research.md hold at runtime on this host; a scratch
+  jpi via `makeJailedAgent { extraOptions }` builds without editing `jailed-agents.nix`.
+- **Shaping decisions so far:** none locked.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-15 · design (pre-research) · 255bbd3

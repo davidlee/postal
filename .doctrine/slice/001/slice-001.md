@@ -47,22 +47,33 @@ flags, confinement, method and observed turn behaviour.
 1. **Stub broker.** A minimal socket listener that logs connections and messages and can push a
    wake hint to a connected adapter. No Postgres and no durable state. It runs on the host, with
    one socket per probe launch (the DEC-001 shape).
-2. **Claude.** Probe the following on an idle host Claude Code:
-   - (a) a stub stdio MCP channel server: does a channel notification start a turn?
-   - (b) if (a) fails or is gated, a `Stop` hook that waits for mail and returns
+2. **Claude.** Probe each of these on an idle host Claude Code (design inq-2):
+   - (a) the cross-session inbox socket: the stub MCP server, a child of Claude, posts to its
+     own session's `CLAUDE_CODE_MESSAGING_SOCKET`. The message line format is undocumented;
+     find it or record it as unusable;
+   - (b) an `asyncRewake` hook that waits on the broker and exits 2;
+   - (c) a stub stdio MCP channel server (`--dangerously-load-development-channels`);
+   - (d) only if (a)–(c) all fail: a `Stop` hook that waits for mail and returns
      `decision: block`. Record the hook timeout and the effect on zmx `state`.
 
-   Record whether a busy session queues the message or is interrupted by it.
+   Record whether a busy session queues the message or is interrupted by it. Sessions run on
+   the real account with a scratch `CLAUDE_CONFIG_DIR` (inq-7).
 3. **Codex.** `codex queue --thread <id>` against an idle `--no-daemon` TUI:
    - run it from the host shell, and from a stub stdio MCP server that Codex spawns;
    - record which `CODEX_HOME` it needs;
-   - record whether the idle TUI starts a turn, with and without `--resume`.
+   - record whether the idle TUI starts a turn, and how long pickup takes. Primary run: no
+     daemon, no `--resume`. Variants: (i) a shared daemon running, no `--resume`; (ii)
+     `--resume` with no daemon. Never `--resume` with a daemon running (inq-4, brief Q23);
+   - record whether an Esc-interrupted thread still wakes.
 4. **pi under jpi.** A stub extension calls `sendMessage` with `triggerTurn` when the stub
    broker pushes. Test an idle agent and a busy one (queued or steering?).
 5. **Cross-harness.** For each harness, record:
    - whether a hook or event reports a conversation switch (`/resume`, `/clear`, or the
      equivalent) with the new ID;
-   - whether an Esc interrupt fires any end event;
+   - which session ID the end event reports (Claude/Codex `Stop`, pi `agent_settled`), as
+     CHR-001's "identity in the end hook";
+   - whether an Esc interrupt fires the interrupt event (Claude/Codex `Interrupt`, pi
+     `agent_settled.aborted`), which ID it carries, and whether any end event also fires;
    - whether a socket bound into a jpi jail can be reached from inside it;
    - whether that socket can be reached from Codex's shell sandbox (`workspace-write`).
 
@@ -71,8 +82,9 @@ flags, confinement, method and observed turn behaviour.
 - The broker, the schema, Postgres, the journal and the CLI (CHR-002 and later slices).
 - Production adapters. The stubs are thrown away. They may live under `spikes/` and are not a
   design.
-- Changing nix-config launchers. Jail probes use a scratch launch, or an `extraOptions` bind,
-  without committing launcher changes. If that proves impossible, `/consult` first.
+- Changing nix-config launchers. The jpi probe binds the socket directory through a minimal
+  postal `flake.nix` (`dev-tools` with `devEnv.mounts`, inq-5); nothing in `~/flakes` changes.
+  If that proves impossible, `/consult` first.
 - pox, Codex or Claude in jails beyond what Phase 5's reachability check needs, and quotient
   workers.
 - PTY injection. It is noted as the Claude fallback (CHR-001) but not built here.
@@ -82,7 +94,8 @@ flags, confinement, method and observed turn behaviour.
 Affected surface:
 
 - `spikes/`: the stub broker, stub MCP servers and the pi extension (throwaway).
-- `.doctrine/knowledge/evidence/`: one EVD per probe result.
+- `flake.nix` (postal): minimal `dev-tools` with the probe socket mount (inq-5).
+- `.doctrine/knowledge/evidence/`: one EVD per independently citable result, about 11 (inq-8).
 - `.doctrine/slice/001/research/`: the research artefact.
 - Scratch homes (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, pi home) under the session scratchpad,
   never the real ones, except where a probe needs the real account (Claude channels). Record
@@ -98,10 +111,11 @@ Risks:
 
 Open questions:
 
-- Can a jpi jail take an extra socket bind without editing `jailed-agents.nix`
-  (`extraOptions` at the call site, or a dev-env override)?
-- Does Codex's shell sandbox permit `connect()` on a bound AF_UNIX socket? If not, Codex sends
-  through MCP only.
+- ~~Can a jpi jail take an extra socket bind without editing `jailed-agents.nix`?~~ Yes, via the
+  project's `devEnv.mounts` (research.md, inq-5). The probe confirms it.
+- Does Codex's shell sandbox permit `connect()` on a bound AF_UNIX socket? Source says no
+  (seccomp denies `connect`; research.md CX9). MCP servers run unsandboxed (CX10). The probe
+  confirms it.
 
 Done when every probe in 2–5 has an EVD record with a clear result (works / does not work /
 gated, with the reason), and CHR-001's questions are answered or explicitly marked unanswerable
