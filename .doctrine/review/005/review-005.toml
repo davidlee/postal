@@ -17,12 +17,17 @@ act = "conclude"
 role = "raiser"
 note = "One pi review pass over all six design sections, checked against the research, harness docs and probe code. Eleven findings, all answered. The fixes were not re-checked by the raiser."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Each fix checked in the probes and in the trial evidence at the SL-002 audit."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-002"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "§3/§4 pending-mail stalls"
 detail = """[pi review, as reported: Blocker — §3/§4 pending-mail stalls.] The design assumes the harness kills a hook at 3 s, but neither existing Claude settings nor Codex's default has a 3 s `UserPromptSubmit` timeout. Claude defaults to 30 s (`local-docs/claude-2026-10-26/hooks.md:414,1480`; `claude-web-2026-12-15/hooks.md:1568`), Codex to 600 s (`local-docs/codex-2026-10-26/hooks.md:183`); `spikes/claude/settings-inbox.json` has no `timeout`. The 5 s stalls therefore finish normally: `before` gets a result, `after` keeps the notice, and both tests misprobe DEC-002. *Verified.* **Fix:** set `"timeout": 3` on both notice hooks and verify the kill in the tests."""
@@ -45,9 +50,14 @@ response = """
 Correct for Claude, wrong for Codex. The scratch Codex config and mkhome.sh already set a 3 s timeout. The Claude settings set none, so its 30 s default applied and neither stall would have been cut off. Design section 3 now requires 3 s in both configurations, and the pending-mail row in section 4 passes only if the harness is seen to cut the hook off.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "3 s in claude/settings.json and mkhome.sh; both harnesses were seen to cut the hook off (EVD-018, EVD-025)"
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "§3/§4 broker restart and late start"
 detail = "[pi review, as reported: Major — §3/§4 broker restart and late start.] Broker holds the conversation only in memory and Codex MCP hello carries no session (`design §3`; research CX2/EVD-003). Thus after restart/late broker, a Codex wake has no session and the stub reports failure by design, contradicting “a wake then works” in both rows. *Verified (internal + source).* **Fix:** prompt once after reconnect to emit a `main` event before waking, or restrict the wake assertion to Claude/pi and record Codex’s no-session failure."
@@ -70,9 +80,14 @@ response = """
 Correct. The stub broker forgets the conversation on restart, and a late broker misses the hook events sent before it. Section 4 now has Codex prompt once before the wake that must work, and also sends a wake before that prompt, which must report a failure. Claude and pi do not need the conversation to wake, so their rows are unchanged.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "both wakes run: failure before the prompt, turn after it (EVD-023)"
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "§4 pending-mail notice, Claude"
 detail = "[pi review, as reported: Major — §4 pending-mail notice, Claude.] Pass requires the marker “in the turn’s context in the transcript”, but Claude docs say `UserPromptSubmit` stdout/`additionalContext` produces no visible transcript entry and that delivery is confirmed in the debug log, while another paragraph says injected text is saved in the session transcript (`local-docs/claude-2026-10-26/hooks.md:1520` vs `:1150`). Assuming the marker is in the session file can give a false negative; accepting the hook result alone gives a false positive. *Verified (docs conflict).* **Fix:** run Claude with debug logging and define the exact evidence field checked, or make the model echo the notice marker as a control."
@@ -95,9 +110,14 @@ response = """
 The two passages do not conflict: one is about the screen, the other about the session file. Checked on this host: Claude 2.1.346 session files hold attachment entries of type hook_additional_context with hookEvent UserPromptSubmit. The observation that the design did not name its evidence is right. Section 4 now names that entry, and also requires the model to quote the marker. Debug logging is not needed.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "hook_additional_context entry seen and the marker quoted (EVD-018)"
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "§4 socket isolation and nested trial, Codex"
 detail = "[pi review, as reported: Major — §4 socket isolation and nested trial, Codex.] Codex shell commands cannot reach the socket with sandbox network off (EVD-006, `record-006.md`). The design enables network only for the nested trial, so `isolate.sh` in `jcx` fails step 1 for a sandbox reason, not isolation. It also never says how network access is turned on in the scratch config. *Verified.* **Fix:** add `[sandbox_workspace_write] network_access = true` to the scratch Codex config for all `jcx` shell trials, or run isolation through a network-enabled path."
@@ -120,9 +140,14 @@ response = """
 The isolation part is wrong. isolate.sh runs through the harness shell command, and Codex 0.177.3 runs that with SandboxType::None and a disabled permission profile (core/src/tasks/user_shell.rs), so network access does not affect it. The nested-trial part is right: the design never said how the sandbox was opened. Network access alone would not have been enough, because a nested codex also writes to its home. Section 2 now starts jailed Codex with danger-full-access and approval policy never, as the user's own jailed Codex is configured. The host start keeps the defaults.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "trial.sh sets both; jcx isolation and nested control ran (EVD-011, EVD-030)"
+
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "§4 nested-session control"
 detail = "[pi review, as reported: Major — §4 nested-session control.] “Same probe configuration” is not carried by bare `claude -p` or `pi -p`: Claude's probe MCP/settings are CLI flags (`spikes/trial.sh:25-38`) and pi's extension is loaded with `-e`. If the nested command omits them, the control also emits no `hello`, and “no hello from nested” passes vacuously. *Verified.* **Fix:** specify the exact nested commands with the same `-e`, `--strict-mcp-config`, `--mcp-config` and `--settings` flags, and fail the trial unless the control hello arrives."
@@ -145,9 +170,14 @@ response = """
 Half right. The trial could not pass vacuously, because the design already required the control to connect. The commands were unspecified, and a bare claude -p or pi -p would have failed that control. Sections 2 and 4 now define trial.sh HARNESS --nested, which uses the probe flags of the outer session and leaves POSTAL_SOCKET as it finds it. A failed control makes the trial void.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "all three controls connected (EVD-016, EVD-022, EVD-030)"
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "§3/§4 turn identity"
 detail = "[pi review, as reported: Major — §3/§4 turn identity.] `spikes/hook.ts:21` sends `turn: input.turn_id`, but Claude hooks use `prompt_id` (`claude-web-2026-12-15/hooks.md:782`; `local-docs/.../hooks.md:733`), so Claude turn IDs would be empty. For pi the extension mints an ID on every `before_agent_start` (research PI1/X6), so “each turn has an ID that differs” passes even though the harness provides none. *Verified.* **Fix:** map `turn` per harness (`prompt_id` for Claude, `turn_id` for Codex), record whether the ID came from harness or adapter, and do not let a minted pi ID satisfy the row."
@@ -170,9 +200,14 @@ response = """
 Correct. hook.ts reads only turn_id, and Claude sends prompt_id. Section 3 now maps the ID per harness, with a test, and pi sends none. The turn identity row counts only an ID that comes from the harness. Section 5 already predicted unsupported for pi.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "hook.ts maps prompt_id and turn_id; pi recorded as unsupported (EVD-014)"
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "§4 main-session trial / brief §10 Q4"
 detail = "[pi review, as reported: Major — §4 main-session trial / brief §10 Q4.] Sub-agents may start their MCP server lazily (research CX7, `core/src/session/mcp_runtime.rs:409`). Merely starting a sub-agent can show no adapter although one would spawn on tool use; the row would falsely answer “no own adapter”. *Verified (research/source).* **Fix:** have the sub-agent and `/review` call `postal_probe` (forcing lazy MCP startup), then check for `hello`/events; also state how memories are enabled in the scratch config."
@@ -195,9 +230,14 @@ response = """
 Correct. Codex gives every sub-agent thread, including the reviewer, the DeferCachedServers startup policy (core/src/session/mcp_runtime.rs). Section 4 now has the sub-agent and the reviewer call postal_probe, and records it as not shown if the reviewer cannot. It also gives the two settings that turn memories on. The memory thread has no MCP servers, so it makes no call.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "sub-agent and reviewer each called postal_probe and got an adapter (EVD-027)"
+
 [[finding]]
 id = "F-8"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "§3/§4 stall sequence"
 detail = "[pi review, as reported: Major/minor — §3/§4 stall sequence.] A `before` notice gets no result and “stays queued until a result reports it written”; running the `after` case on the same launch would re-deliver the old before-stall notice. *Verified (internal).* **Fix:** use a fresh launch per stall, or state that a new `notice` replaces an unresulted one."
@@ -218,9 +258,14 @@ response = """
 Correct. The queued notice would also have stalled again on each later prompt. Section 3 now applies the stall to the first delivery only. The trial is before, a plain prompt, then after, on one launch. The plain prompt must get the notice, so the sequence also shows redelivery.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "before, plain prompt, after: redelivered once (EVD-018, EVD-025)"
+
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "§2/§6 pi isolation"
 detail = "[pi review, as reported: Minor/major — §2/§6 pi isolation.] Pi runs with the jail’s real shared `~/.pi/agent` and writes session files there; the user’s settings, extensions and default model can affect results, and trial state enters real config. Pi supports `--agent-dir`, `--session-dir` and `-ne` (`pi-1.10.0/docs/cli.md:98-102,200`; `environment-variables.md:81-82`). *Verified.* **Fix:** isolate via `--agent-dir`/`--session-dir` plus `-ne` (keeping `-e`), or explicitly record and accept the contamination."
@@ -241,9 +286,14 @@ response = """
 Accepted in part. The jailed pi settings load 18 packages, including a context-paging extension that can change what the trials read, so section 2 now starts pi with -ne and the explicit probe. A separate agent directory is not used: the jail binds its gateway models file at the default path, and a new directory would miss it. Session files stay in the jail's shared home, as in SL-001, under the folder for the empty trial repository.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "trial.sh starts pi with -ne -e"
+
 [[finding]]
 id = "F-10"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "§4 isolation identity"
 detail = "[pi review, as reported: Minor — §4 isolation identity.] Step 1 only requires that `/run/postal/probe.sock` connects; it never ties that hello to the expected launch in the broker log. If both jails were mounted to the same launch directory, every check would still pass. *Verified (design).* **Fix:** require broker-log hellos under `iso-1` and `iso-2` from the respective jails, or use distinct harness labels/markers."
@@ -264,9 +314,14 @@ response = """
 Correct. Section 4 step 1 now requires the broker log to show the hello under the jail's own launch.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "log shows each hello under its own launch (EVD-011)"
+
 [[finding]]
 id = "F-11"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "§2/§3 scratch Codex config"
 detail = "[pi review, as reported: Minor — §2/§3 scratch Codex config.] `spikes/codex/mkhome.sh:12-16` refuses to overwrite the existing SL-001 `config.toml`; §6 only lists `spikes/codex/*`. Without hand-migrating `$SCRATCH/codex-home/config.toml`, Codex keeps `POSTAL_PROBE_SOCKET`/state, old hooks, and no `shell_environment_policy`. *Verified.* **Fix:** add the scratch `config.toml` migration to setup and first check 2."
@@ -286,6 +341,11 @@ disposition = "fix-now"
 response = """
 Correct. mkhome.sh refuses to replace the SL-001 file. Section 2 now moves that file aside and runs the script again. Codex then asks again for trust in the folder and the hooks, which section 6 states.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "config.toml has the new variable, hooks and shell_environment_policy"
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

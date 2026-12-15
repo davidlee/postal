@@ -139,7 +139,8 @@ instances in turn.
 - **Probe tool.** The shared MCP server offers one tool, `postal_probe`. It returns the request's `_meta` and logs it as an event.
   Codex puts the thread ID there.
 - **Main session.** `isMain(input)` in `hook.ts` is the rule under test: `SessionStart` or `UserPromptSubmit`, with no `agent_id`
-  and a non-null `transcript_path`. The full payload is still logged, so a wrong answer is visible.
+  and a `transcript_path` that contains the `session_id`. The full payload is still logged, so a wrong answer is visible. The rule first
+  asked only for a non-null `transcript_path`; the trials showed that a Codex `/review` passes that (EVD-027).
 - **Turn ID.** The hook sends the harness's own ID as `turn`: `prompt_id` in Claude, `turn_id` in Codex. pi has none, so its
   extension leaves `turn` out.
 - **More hooks.** Claude and Codex also log `SubagentStart` and `SubagentStop`.
@@ -190,7 +191,7 @@ already blank.
 - a wake to `#conn` reaches only that connection;
 - a wake carries the session of the last `main` event, and none after a restart;
 - a Claude payload gives its `prompt_id` as `turn`, and a Codex payload its `turn_id`;
-- `isMain` rejects a payload with `agent_id` and one with a null `transcript_path`;
+- `isMain` rejects a payload with `agent_id`, one with a null `transcript_path`, and one whose `transcript_path` is another thread's;
 - `ask` gets the queued notice; it is offered again, without the stall, if no result came, and not after one did;
 - the hook prints valid `additionalContext`, then reports; with `stall: "before"` and a kill, it reports nothing;
 - with `POSTAL_SOCKET` empty, neither hook nor MCP server connects, and the MCP server still answers `initialize`.

@@ -125,20 +125,25 @@ Tasks 9 to 12 of `plan.md` are done, except that the user still has to log out o
 - Before a Codex session's first prompt there is no conversation to wake. How its wake is recorded is not decided: `waiting`, or three
   failed attempts.
 
+## 2026-12-16: audit (RV-006)
+
+The evidence, the table and the brief match the raw log and the ruling. Six findings, none a blocker, all closed. RV-005 is verified too.
+One design edit (section 3, main-session rule) and one correction note (EVD-003). The logout is CHR-006.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-16 · all trials, the ruling and cleanup done · 0b5c122
+fresh-as-of: 2026-12-16 · audited, reconciled, closing · the commit that adds this line
 
 ### Produced
 - Research round, `design.md`, DEC-002 to DEC-004, RV-005, `plan.md`.
 - Probe code and scripts in `spikes/`. EVD-011 to EVD-030.
 - `docs/harness-capabilities.md`, and the changes to `docs/brief-v0.1.md`.
+- Audit and reconciliation: RV-006. Minted: CHR-006.
 
 ### Learned
 - In EVD-011 to EVD-030, and in the table's section on what the adapters and the broker must do.
 
 ### Open
-- The user logs out of both scratch homes.
+- CHR-006: the user logs out of both scratch homes.
 - How to record a wake for a Codex session that has not been prompted yet (step 3 design; section above).
 - Not tried: Codex's automatic approval review thread (EVD-027).
-- The slice has not been audited or closed.

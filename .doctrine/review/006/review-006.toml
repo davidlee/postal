@@ -1,0 +1,162 @@
+id    = 6
+slug  = "audit-of-sl-002-evidence-table-and-brief-against-the-raw-trial-log"
+title = "Audit of SL-002: evidence, table and brief against the raw trial log"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "reconciliation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "EVD-011 to EVD-030 against the raw broker log; the table, brief and decisions against the ruling; RV-005 fixes; cleanup."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-002"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "Design section 3 gives a main-session rule that failed in the trials"
+detail = "Expected: isMain needs a non-null transcript_path. Observed: that rule accepts a Codex /review, which took the user's notice (EVD-027). hook.ts, its test, the table and the brief have the corrected rule; design.md section 3 and its test list do not."
+disposition = "design-wrong"
+response = "Reconciliation brief item 1: design.md section 3 takes the corrected rule."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Reconciliation brief item 1: design.md section 3 takes the corrected rule."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "nit"
+title = "Design section 4: step 4 of the quick switch back was not run"
+detail = "Expected: step 1 repeated with thread_unload_delay_secs = 0. Observed: dropped. Going back to conversation A started a new adapter, so there was no reused adapter for the setting to remove (EVD-029)."
+disposition = "tolerated"
+response = "Low priority by the user's instruction, and the problem that it was meant to fix did not occur. EVD-029 says that it was dropped."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Low priority by the user's instruction, and the problem that it was meant to fix did not occur. EVD-029 says that it was dropped."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "EVD-003 still states what EVD-024 corrects"
+detail = "EVD-003 says that a new MCP child connected at the moment of each switch. EVD-024 shows that by default none starts until a tool call. Only EVD-024 says so; a reader of EVD-003 is misled."
+disposition = "fix-now"
+response = "A correction note is added to EVD-003, pointing to EVD-024."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A correction note is added to EVD-003, pointing to EVD-024."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "Mechanical conformance is unavailable: no phases and no recorded deltas"
+detail = "slice conformance and the phase rollup have nothing to read. Checked by hand instead: every path changed from ca3e341 to 609303b is inside the slice's selectors, and no commit touches flake.nix."
+disposition = "tolerated"
+response = "The user asked for no formal plan or phases. The manual check covers the same question."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The user asked for no formal plan or phases. The manual check covers the same question."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "Both scratch homes are still logged in"
+detail = "Design section 6 requires the user to have logged out. At the audit, codex login status says logged in and claude-home/.credentials.json exists."
+disposition = "follow-up"
+response = "Only the user can log out. Recorded as CHR-006. It does not affect any result."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "Only the user can log out. Recorded as CHR-006. It does not affect any result."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "nit"
+title = "Brief section 4 has two sentences that the user's ruling did not spell out"
+detail = "They are: the broker prefers the adapter whose process started last, and a request with no conversation ID counts as the current conversation's."
+disposition = "aligned"
+response = "Both follow from DEC-004: the broker alone chooses the adapter, and the ID is present only where the harness supplies one. Start time as the order is EVD-029's finding. The user is told at close."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "aligned"
+response = "Both follow from DEC-004: the broker alone chooses the adapter, and the ID is present only where the harness supplies one. Start time as the order is EVD-029's finding. The user is told at close."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

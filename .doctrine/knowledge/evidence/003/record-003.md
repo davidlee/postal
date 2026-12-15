@@ -17,6 +17,9 @@ Launches codex-3 (boundaries) and codex-4 (approval dialog).
 switch. A new MCP child connected at the moment of each switch, but it does not know its thread id. The old child stayed
 connected for 60 s.
 
+**Corrected by EVD-024 (2026-12-15).** By default Codex starts no new MCP child at a switch until the agent calls one of its tools. The child seen
+here probably started because this stub offered no tools.
+
 **Extra threads.** At 04:17:49 a memory-consolidation thread fired `SessionStart` and `UserPromptSubmit` on the launch
 socket and replaced the saved thread id. Its `transcript_path` was null and its `cwd` was under `memories_v2`. The memory
 feature was on through the leaked `~/.codex` project config.
