@@ -14,6 +14,16 @@ sbcl := "sbcl --noinform --non-interactive --eval '(require :asdf)'"
 default:
   @just --list
 
+# install the TypeScript tools; package-lock.json is committed
+[group('dev')]
+deps:
+  @npm ci
+
+# format the TypeScript and JSON
+[group('dev')]
+fmt:
+  @biome format --write .
+
 # -- checks --
 
 # run the broker's tests, starting the dev database if need be
@@ -22,10 +32,29 @@ test:
   @dev-db up
   @eval "$(dev-db env)" && {{sbcl}} --eval '(asdf:test-system "postal-broker")'
 
+# lint both languages
+[group('check')]
+lint: lint-lisp lint-ts
+
 # recompile the broker from scratch; any warning, style warnings included, fails
 [group('check')]
 lint-lisp:
   @{{sbcl}} --load broker/scripts/lint.lisp
+
+# eslint, zero warnings
+[group('check')]
+lint-ts:
+  @npx eslint . --max-warnings 0
+
+# typecheck the TypeScript
+[group('check')]
+typecheck:
+  @npx tsc --noEmit
+
+# fail when `just fmt` would change a file
+[group('check')]
+fmt-check:
+  @biome format .
 
 # -- database: a throwaway PostgreSQL for development and tests --
 

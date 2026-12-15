@@ -1,0 +1,19 @@
+{
+  "name": "postal",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Project mail for zmux: adapters and CLI",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "eslint": "10.13.0",
+    "eslint-plugin-import-x": "4.17.1",
+    "eslint-plugin-unicorn": "78.0.0",
+    "eslint-plugin-unused-imports": "4.4.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.2"
+  }
+}

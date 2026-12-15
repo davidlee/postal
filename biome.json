@@ -1,0 +1,15 @@
+{
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "linter": { "enabled": false },
+  "files": {
+    "includes": [
+      "client/**",
+      "*.js",
+      "*.json",
+      "!package-lock.json",
+      "!.mcp.json",
+      "!!**/.direnv",
+      "!!**/.doctrine"
+    ]
+  }
+}

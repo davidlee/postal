@@ -17,6 +17,17 @@ spikes/    throwaway probes from SL-001; not linted
   query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
 - **Formatter:** none chosen yet.
 
+## TypeScript
+
+- **Setup:** `just deps` once, and again when `package-lock.json` changes.
+- **Runtime:** Node 24 runs `.ts` files directly, so there is no build step.
+- **Lint** (`just lint-ts`) is typescript-eslint's strict rules with zero warnings, copied from malebolge. `just typecheck`
+  runs `tsc --noEmit`.
+- **Formatter:** Biome (`just fmt`), from the flake. npm's Biome binary does not start on NixOS.
+- **Test runner:** not set up. The spikes use `node --test`; settle it with the first code in `client/`.
+
+`just lint` covers both languages.
+
 ## Dev database
 
 `dev-db`, from the dev-envs shell, runs a throwaway PostgreSQL 18 cluster under `/tmp/postal/db`, reached only through its own

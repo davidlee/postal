@@ -94,3 +94,5 @@
 /.claude/skills/worktree
 /.pi/agents/dispatch-worker.md
 # <<< doctrine managed
+
+node_modules/
