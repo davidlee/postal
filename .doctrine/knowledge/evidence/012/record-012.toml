@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 12
+slug = "pi-jailed-wake-and-reconnect"
+title = "pi in jpi: wakes work when idle, busy, after a broker restart and after a late broker start"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In pi 1.10.0 under jpi, an extension that reconnects every 500 ms survives a broker restart and a late broker start with the same instance ID and no pi restart, and wakes then work. Idle wakes start a turn in about 1 ms. A followUp wake sent during a command reaches the model after the running work ends."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "ADR-001"

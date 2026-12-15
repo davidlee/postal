@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 16
+slug = "pi-nested"
+title = "A nested pi finds no socket when the extension blanks the variable"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In pi 1.10.0 under jpi, the extension blanks POSTAL_SOCKET in its own process, the agent's shell sees it empty, and a nested pi -p with the same extension does not connect. With the variable set back, the nested pi connects and would pass for the main session."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-003"

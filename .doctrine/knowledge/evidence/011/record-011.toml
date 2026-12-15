@@ -1,0 +1,40 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 11
+slug = "jail-socket-isolation"
+title = "In each jail, only its own launch's socket can be reached"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "With two jails running at once, jpi, jcl and jcx each reached their own launch's socket at /run/postal/probe.sock and no other: the host paths of four live sockets, human and admin included, failed with ENOENT, and a search of the file system found only the jail's own."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "ADR-001"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-001"

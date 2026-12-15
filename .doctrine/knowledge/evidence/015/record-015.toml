@@ -1,0 +1,40 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 15
+slug = "pi-switch"
+title = "pi replaces the adapter at once on new, resume and fork, and never has two"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In pi 1.10.0 under jpi, /new, /resume and /fork each close the old extension's connection and open a new one within 45 ms, with a new instance and the new session ID, before any prompt. A wake sent 30 s later reaches the new conversation. Two adapters are never alive together."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-001"
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "DEC-004"

@@ -51,7 +51,7 @@ export default function (pi: any) {
 
   pi.on("before_agent_start", async (event: any) => {
     const message = event.messageType === "custom" ? event.message : undefined;
-    send("before_agent_start", { messageType: event.messageType, message }, true);
+    send("before_agent_start", { messageType: event.messageType, message, keys: Object.keys(event) }, true);
     if (!kept.postalSocket) return;
     const notice = await asker.ask();
     if (!notice?.wake_id) return;

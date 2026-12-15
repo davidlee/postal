@@ -3,14 +3,29 @@ S=${SCRATCH:-$HOME/.local/state/postal-spikes} LOG=${SCRATCH:-$HOME/.local/state
 SPIKES=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 nap() { timeout "$1" tail -f /dev/null || true; }
 
+# -- zmx --
+# session <name> <command...>: run it in a new zmx session with none of this agent's harness variables. It returns when
+# the session ends, so run it in the background. The FIFO is a stdin that never ends.
+session() {
+  local name=$1; shift
+  [[ -p $S/stdin ]] || mkfifo -m 600 "$S/stdin"
+  env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" SHELL="$SHELL" PATH="$PATH" LANG="$LANG" \
+    TERM=xterm-256color COLORTERM=truecolor XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+    script -qfc "stty rows 50 cols 120; zmx attach $name $(printf '%q ' "$@")" /dev/null <> "$S/stdin" > /dev/null 2>&1
+}
+# start <session> <harness> <launch> [--host] [args]: a trial
+start() { local name=$1; shift; session "$name" "$SPIKES/trial.sh" "$@"; }
+
 # -- broker: reads commands from a FIFO, prints to broker.out --
 broker_up() {
   mkdir -p "$S/run"
   [[ -p $S/broker.in ]] || mkfifo -m 600 "$S/broker.in"
   setsid node "$SPIKES/broker.ts" <> "$S/broker.in" >> "$S/broker.out" 2>&1 &
-  echo $! > "$S/broker.pid"; nap 0.5
+  disown
+  nap 1.5
 }
-broker_down() { kill "$(cat "$S/broker.pid")"; while kill -0 "$(cat "$S/broker.pid")" 2> /dev/null; do nap 0.1; done; }
+broker_pid() { pgrep -f "^node $SPIKES/broker.ts"; }
+broker_down() { kill "$(broker_pid)"; while broker_pid > /dev/null; do nap 0.1; done; }
 cmd() { echo "$*" > "$S/broker.in"; nap 0.4; tail -1 "$S/broker.out"; }
 
 # -- log --
@@ -37,15 +52,6 @@ ev() {
 }
 
 # -- session --
-# start <session> <harness> <launch> [--host] [args]: a trial in zmx with none of this agent's harness variables.
-# It returns when the session ends, so run it in the background. The FIFO is a stdin that never ends.
-start() {
-  local session=$1; shift
-  [[ -p $S/stdin ]] || mkfifo -m 600 "$S/stdin"
-  env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" SHELL="$SHELL" PATH="$PATH" LANG="$LANG" \
-    TERM=xterm-256color COLORTERM=truecolor XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
-    script -qfc "stty rows 50 cols 120; zmx attach $session $SPIKES/trial.sh $(printf '%q ' "$@")" /dev/null <> "$S/stdin" > /dev/null 2>&1
-}
 keys() { zmx send "$1" "$2"; }                                        # raw keys, such as $'\e'
 say() { zmx send "$1" "$2"; nap 0.6; zmx send "$1" $'\r'; }           # text, then Enter by itself
 screen() { zmx history --screen "$1" | grep -v '^[[:space:]⠀-⣿]*$' | tail -"${2:-25}"; }
