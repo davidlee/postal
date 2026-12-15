@@ -247,6 +247,42 @@ Controls on `broker/store.lisp` and the migration, each restored byte for byte, 
   - The store has no function that lists the live launches yet. The check needs one.
 - **For PHASE-08:** `connect` takes a socket directory only. `open-store` connects, takes the lock and migrates, in that order.
 
+### PHASE-05, 2026-12-16
+
+Gate on the final tree: exit 0, 6 s. Core suite 1276 checks, broker suite 212. The broker suite ran six times in a row without a failure on the final tree, and
+before the repairs of RV-014 once in pi's sandbox, where pid 1 is our own process.
+
+Controls on `broker/runtime-files.lisp` and `broker/processes.lisp`, restored byte for byte (the same SHA-256 afterwards):
+
+| Control | Caught by |
+|---|---|
+| The registration deleted before the directory | `an-occupied-directory-keeps-its-registration` |
+| Links followed when opening | `a-link-is-not-followed`, `a-linked-launch-directory-is-not-followed`, `a-linked-lock-file-is-refused` |
+| The socket deleted by its path instead of in the open directory | `a-linked-launch-directory-is-not-followed` |
+| The directory deleted with what is in it | `an-occupied-directory-keeps-its-registration` |
+| A missing directory taken as a failure | `an-interrupted-deletion-is-finished` |
+| The open waits for a named pipe; any kind of file read | `a-named-pipe-is-skipped`, `a-directory-is-no-registration` |
+| One octet too many accepted | `a-large-file-is-refused` |
+| No lock taken | `one-broker-for-each-directory` |
+| The modes left to the umask; modes of existing directories changed | `modes-ignore-the-umask`, `existing-directories-are-left-alone` |
+| A fallback directory; dot files reported | `there-is-no-fallback-directory`, `registered-launches-are-listed` |
+| EPERM taken for a missing process | `a-process-of-another-user-is-not-absent` (on the host only) |
+| A large pid cut down to 31 bits | `a-pid-that-no-process-can-have-is-not-absent` |
+| The stat read as UTF-8 | `a-name-may-hold-any-octets` |
+| ESRCH taken for another failure | `a-cleared-away-process-is-gone` |
+
+- **Read by hand:** `:no-process` comes from one place, `signal-result`, for ESRCH only. Three calls delete: `unlinkat` of `postal.sock` in the open directory of the
+  launch, `rmdir` of that directory, `unlink` of the registration. Nothing else in the broker deletes a file.
+- **The stat is decoded as Latin-1.** Linux cuts a process name after 15 octets, also inside a character, so a name in UTF-8 can become invalid by itself.
+  Decoded as UTF-8, such a launch would be unknown for good and never get a socket.
+- **For PHASE-07:**
+  - A bad file's time has whole seconds, and a file system may use an inode again at once. A file that is corrected and broken again within a second can look the
+    same. So forget what was logged about a launch's file as soon as a check finds it good or gone.
+  - `registered-launches` gives the launches with a file and the bad names. `read-registration` gives the bad content. An error of `registered-launches` means that the
+    directory itself cannot be read.
+  - `delete-launch-files` returns the reason when something remains, and never signals for a failed system call.
+- **For PHASE-08:** keep the descriptor that `take-directory-lock` returns, and never open `broker.lock` anywhere else.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -264,6 +300,9 @@ Controls on `broker/store.lisp` and the migration, each restored byte for byte, 
 | PHASE-04 red (169) | implement, $0.13 | Right cases. Half of the tests file was an imitation of the store (`apply-fact`). Rewritten at about two thirds of the length. |
 | PHASE-04 green (171) | implement, $0.09 | Correct. It used internal functions of the driver, and a failure other than an error left the connection open. Rewritten. |
 | PHASE-04 judgement (172) | judgement, $0.11 | RV-013: 8 findings. The best one: no test failed when a migration's number was recorded in a second transaction. |
+| PHASE-05 red (173) | implement, $0.16 | All cases, but twice too long, with a raw system call to write a name that `sh` can write. Both test files rewritten. |
+| PHASE-05 green (174) | implement, $0.17 | Stopped at 60 requests without an answer. The tests passed, but a second short read would have overwritten the first, and the buffer was not pinned. Rewritten. |
+| PHASE-05 review (175) | review, $0.11 | RV-014: 10 findings. The one on `errno` was plausible and wrong: SBCL saves it. The best one: `/postal` was refused as a runtime directory. |
 
 ## Autonomy log
 
@@ -301,6 +340,14 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-04: the three facts that change a row signal an error when the launch has no row or has retired, instead of changing nothing. Decided.
 - PHASE-04: `schema_migrations` holds the number only. A badly named `.sql` file and two files with one number are errors. A missing migration with a lower number than a recorded one is applied. The design does not name these cases. Decided.
 - PHASE-04: the connection goes over a Unix socket only. PHASE-08 reads the `PG*` variables and can add more if it needs to. Decided.
+- PHASE-05: the socket is deleted with `unlinkat` in the launch's directory, opened without following a link. With a plain path, a link in place of that directory would lead to another launch's socket. Decided.
+- PHASE-05: a launch's directory that is itself a link is not deleted, and its registration stays. The problem is reported like an occupied directory. Decided.
+- PHASE-05: `/proc/PID/stat` is decoded as Latin-1, so a name in any octets is read. `conclude` is unchanged. Decided.
+- PHASE-05: a pid outside 1 to 2^31-1 gives `:failed` without a call, so such a launch stays unknown. Decided.
+- PHASE-05: `launch-directory` and `*socket-name*` are added to `core/launch-id`, so that the paths of a launch have one source. Decided.
+- PHASE-05: only directories that the broker creates get mode 0700; an existing one keeps its mode. Decided.
+- PHASE-05: a file name that is not valid UTF-8 is a bad file without its name and time. Decided.
+- PHASE-04 and 05: the sub-orchestrator rewrote the workers' tests and code for length after each run, and the negative controls ran on the rewritten code. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

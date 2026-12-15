@@ -1,0 +1,269 @@
+id    = 14
+slug  = "code-review-of-sl-003-phase-05-runtime-files-and-processes"
+title = "code review of SL-003 PHASE-05: runtime files and processes"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "pi-review"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Every path to :no-process and to a deletion, the lock, descriptors, errors that leave the modules, seven mutations, the tests' dependence on the machine. pi-review raised; the sub-orchestrator recorded the findings, checked SBCL's source for F-1, and verified the repairs by control runs."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "The same pass, with F-9 and F-10 settled."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-05"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "A failed call's errno is read only after the return to Lisp"
+detail = "processes.lisp and runtime-files.lisp: sb-posix reads errno after the call. If a signal between the two changed EPERM to ESRCH, a live launch would retire; ENOTEMPTY to ENOENT would delete the registration of a directory that remains. The reviewer cites a FIXME in SBCL's interrupt.c, line 1347. Read, not triggered."
+disposition = "tolerated"
+response = "Checked in SBCL 2.6.9's interrupt.c. Both of its handlers save and restore errno: SAVE_ERRNO and RESTORE_ERRNO for deferrable signals, and low_level_handle_now_handler for the others, the signal that stops a thread for garbage collection included. The FIXME is about a Lisp function that signals an error when the stack runs out, and that never continues. errno belongs to the thread."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Checked in SBCL 2.6.9's interrupt.c. Both of its handlers save and restore errno: SAVE_ERRNO and RESTORE_ERRNO for deferrable signals, and low_level_handle_now_handler for the others, the signal that stops a thread for garbage collection included. The FIXME is about a Lisp function that signals an error when the stack runs out, and that never continues. errno belongs to the thread."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read in the source by the sub-orchestrator. No defect."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "POSTAL_RUNTIME_DIR=/postal is refused as unset, and / falls through to the other variable"
+detail = "runtime-files.lisp, runtime-directory compared the result with /postal to find out that nothing was set. Inspected. Raised as major."
+disposition = "fix-now"
+response = "Each variable is now tested itself. The test has the case /postal."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Each variable is now tested itself. The test has the case /postal."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "There-is-no-fallback-directory covers it; the control with a fallback still fails it."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "A link in place of the registration file is not tested for deletion"
+detail = "runtime-files-test.lisp: only the socket was a link. Inspected."
+disposition = "fix-now"
+response = "The test is now a-links-target-is-not-deleted and replaces both files by links."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The test is now a-links-target-is-not-deleted and replaces both files by links."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read; the gate is green."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "No test fails when the stat is read before the signal"
+detail = "processes.lisp, observe. Inspected."
+disposition = "tolerated"
+response = "Only a process that ends between the two calls shows the order, and a test cannot time that. Either order gives gone only for ESRCH or for another start time, and both are true then. The docstring gives the reason for the order."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Only a process that ends between the two calls shows the order, and a test cannot time that. Either order gives gone only for ESRCH or for another start time, and both are true then. The docstring gives the reason for the order."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "One short read, a failing lstat, and the close after a refused lock have no test"
+detail = "runtime-files.lisp. Inspected."
+disposition = "tolerated"
+response = "A regular file on a local disk gives no short read, and a broker that is refused the lock exits. The code for all three is there and was read."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "A regular file on a local disk gives no short read, and a broker that is refused the lock exits. The code for all three is there and was read."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "read-file-string may stop at a short read"
+detail = "processes.lisp, stat. Inspected."
+disposition = "tolerated"
+response = "READ-SEQUENCE on a file stream returns less than it was asked for at the end of the file only. A text that was cut off gives no start time, so it is unknown."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "READ-SEQUENCE on a file stream returns less than it was asked for at the end of the file only. A text that was cut off gives no start time, so it is unknown."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "registered-launches lets errors of the directory itself escape"
+detail = "runtime-files.lisp: opendir, readdir, and an lstat that fails with anything but ENOENT."
+disposition = "tolerated"
+response = "Then no file in the directory can be read. That is a failure of the whole check and not a bad file."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Then no file in the directory can be read. That is a failure of the whole check and not a bad file."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted. Passed on to PHASE-07."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "The path of a name that is not valid UTF-8 is made up"
+detail = "runtime-files.lisp: the report says (not valid UTF-8), and gives the inode without a time."
+disposition = "tolerated"
+response = "Lisp cannot hold the name. The inode tells two such files apart."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Lisp cannot hold the name. The inode tells two such files apart."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "The test for EPERM depends on who owns pid 1"
+detail = "processes-test.lisp. Run in the sandbox, where pid 1 is our own."
+disposition = "tolerated"
+response = "It expects EPERM on the host and a delivered signal in the sandbox, and it ran in both. The gate runs on the host, where the control that takes EPERM for a missing process fails it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "It expects EPERM on the host and a delivered signal in the sandbox, and it ran in both. The gate runs on the host, where the control that takes EPERM for a missing process fails it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "nit"
+title = "The pid -1 is missing among those that cannot be"
+detail = "processes-test.lisp. The spec names it."
+disposition = "fix-now"
+response = "Added."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Added."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read."
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

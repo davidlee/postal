@@ -4,7 +4,7 @@
   (:use #:cl)
   (:import-from #:postal-broker/core/fields
                 #:ascii-digit-p #:ascii-letter-p #:digits-p)
-  (:export #:parse-launch-id #:socket-path
+  (:export #:parse-launch-id #:socket-path #:launch-directory #:*socket-name*
            #:launch-id #:launch-id-text #:launch-id-name #:launch-id-pid))
 
 (in-package #:postal-broker/core/launch-id)
@@ -30,11 +30,17 @@
                     (find character "._-")))
               string)))
 
-(defun socket-path (id runtime-directory)
-  "Where the launch's socket is, with one slash after RUNTIME-DIRECTORY."
-  (format nil "~A/launches/~A/postal.sock"
+(defparameter *socket-name* "postal.sock"
+  "The socket's name in its launch's directory.")
+
+(defun launch-directory (id runtime-directory)
+  "The directory that a jail mounts, with one slash after RUNTIME-DIRECTORY."
+  (format nil "~A/launches/~A"
           (string-right-trim "/" runtime-directory)
           (launch-id-text id)))
+
+(defun socket-path (id runtime-directory)
+  (format nil "~A/~A" (launch-directory id runtime-directory) *socket-name*))
 
 (defun socket-path-fits-p (id runtime-directory)
   (<= (length (sb-ext:string-to-octets (socket-path id runtime-directory)

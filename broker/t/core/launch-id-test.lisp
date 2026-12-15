@@ -23,6 +23,12 @@
     (is (string= "/tmp/x/launches/a@1-2/postal.sock"
                  (socket-path id "/tmp/x/")))))
 
+(test the-socket-is-in-the-launchs-directory
+  (let ((id (parse-launch-id "a@1-2" "/tmp/x")))
+    (is (string= "/tmp/x/launches/a@1-2" (launch-directory id "/tmp/x/")))
+    (is (string= (format nil "~A/~A" (launch-directory id "/tmp/x") *socket-name*)
+                 (socket-path id "/tmp/x")))))
+
 (test an-unsafe-name-is-refused
   (dolist (text (list "../../x"
                      "../../x@1-2"

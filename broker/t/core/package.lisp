@@ -5,8 +5,8 @@
   (:import-from #:postal-broker/core/fields
                 #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p)
   (:import-from #:postal-broker/core/launch-id
-                #:parse-launch-id #:socket-path #:launch-id
-                #:launch-id-text #:launch-id-name #:launch-id-pid)
+                #:parse-launch-id #:socket-path #:launch-directory #:*socket-name*
+                #:launch-id #:launch-id-text #:launch-id-name #:launch-id-pid)
   (:import-from #:postal-broker/core/process
                 #:make-process-identity #:make-observation
                 #:stat-start-ticks #:conclude)

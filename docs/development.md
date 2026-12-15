@@ -24,6 +24,8 @@ spikes/    throwaway probes from SL-001; not linted
   while a query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
 - **Migrations** are `broker/migrations/NNNN-name.sql`, applied in order when a store opens. Each runs in one transaction with its number.
   Never change one that has been applied. Do not write an empty statement (`;;`): Postmodern ignores what follows it.
+- **Test helpers** (`broker/t/`): `with-temporary-directory` and `with-process` clean up after a failed test too. `with-lisp-process` starts
+  another Lisp that loads the broker. `wait-until` waits for a condition, with a limit; no test sleeps for a fixed time.
 - **Formatter:** none chosen yet.
 
 ## TypeScript

@@ -2,7 +2,21 @@
   (:use #:cl #:fiveam)
   (:import-from #:postal-broker/core/tests #:run-suite-or-fail)
   (:import-from #:postal-broker/core/launch-id
-                #:parse-launch-id #:launch-id #:launch-id-text)
+                #:parse-launch-id #:launch-id-text
+                #:launch-directory #:socket-path)
+  (:import-from #:postal-broker/core/fields #:uuid-p)
+  (:import-from #:postal-broker/core/process
+                #:make-process-identity #:conclude #:stat-start-ticks)
+  (:import-from #:postal-broker/core/registration
+                #:parse-registration #:registration-run)
+  (:import-from #:postal-broker/runtime-files
+                #:runtime-directory #:create-runtime-directories
+                #:take-directory-lock #:directory-in-use
+                #:bad-file-path #:bad-file-inode
+                #:bad-file-modified #:bad-file-reason
+                #:registered-launches #:read-registration #:delete-launch-files)
+  (:import-from #:postal-broker/processes
+                #:observe #:boot #:pid-namespace)
   (:import-from #:postal-broker/core/decide
                 #:stored-launch-boot #:stored-launch-pid-namespace
                 #:stored-launch-start-ticks #:stored-launch-run
