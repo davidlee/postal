@@ -1,0 +1,20 @@
+# RSK-001: A jailed sender can wake an unjailed agent: host acts on jail input
+
+Raised as RV-001 F-8.
+
+**Risk.** In the briefs, jailed and unjailed orchestrators are peers (brief-full Q1), and direct
+sends wake the recipient by default (brief-v0.1 §4). When a jailed agent wakes an unjailed one,
+possibly in auto mode, the unjailed agent starts a model turn with host tools and the jail's text
+in its context. zmux RFC-001 R6 says nothing a jail sends may make the host act, except deliver
+text. zmux jails exist because agents are not fully trusted (zmux DEC-021). So a wake is prompt
+injection across the jail boundary.
+
+**Status.** Accepted for now by the user, 2026-12-15. Tracked, not mitigated.
+
+**Mitigations to weigh later:**
+- Mark the jail origin in the wake hint and inbox framing. rhizome wraps peer text and marks it
+  untrusted.
+- Make jail→unjailed sends quiet: deliver without waking.
+- Gate wakes on the recipient's permission mode.
+
+**Related:** RV-001 (F-8), RFC-001, zmux RFC-001 (R6), zmux DEC-021.

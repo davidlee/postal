@@ -1,0 +1,419 @@
+id    = 1
+slug  = "design-review-of-the-postal-briefs-against-zmux-rfc-001-and-sl-001"
+title = "Design review of the postal briefs against zmux RFC-001 and SL-001"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "docs/brief-full.md and docs/brief-v0.1.md (as staged 2026-12-15) against zmux RFC-001 + appendix, SL-001 design.md, zmux backlog/knowledge (DEC-013/014/021, EVD-014/015/017/019, ISS-005/006, RSK-001, IMP-009/011/013/014, CON-005), ~/flakes/agents jail and relay nix, host PostgreSQL auth, codex 0.177.3 queue help."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "RFC-001"
+
+[[finding]]
+id = "F-1"
+status = "open"
+severity = "major"
+title = "Jails have no ZMX_SESSION; env-derived clientID cannot work and is self-asserted"
+detail = """
+Brief: v0.1 §2 and brief-full Q1 ("The adapter takes clientID from the ZMX-derived launch environment"; "Share a restricted socket within a project jail").
+
+Evidence:
+- Inside a real zmux jail, ZMX_SESSION is unset and /run/user/1000/zmx is absent (zmux EVD-014, IMP-009). The jail reaches its own session only through the zmx-state relay. The host listener holds $ZMX_SESSION and the jail never names it (~/flakes/agents/zmx-state-relay.nix).
+- zmux has no "project jail". Each jcl/jcx/jpi/pox launch is its own bubblewrap instance (~/flakes/agents/jailed-agents.nix).
+- Even where present, an env-derived clientID is self-asserted. The brief concedes that peers can impersonate one another.
+
+Consequence: the identity source the brief names doesn't exist in jails. The shared-socket model is weaker than what zmux already ships. zmux RFC-001's design space asks for jail safety "from the abstraction, not bolted-on checks" and lists "a socket per jail, bound to one identity".
+
+Suggested direction: a per-launch endpoint (see the next finding). The socket is the identity, so no clientID is passed and impersonation is structurally impossible.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "open"
+severity = "major"
+title = "Use per-launch endpoints (launch-relay pattern) instead of a shared project socket"
+detail = """
+Evidence: ~/flakes/agents/launch-relay.nix already implements a host listener per launch. It runs under setpriv --pdeathsig TERM, serves a socket in a mktemp 0700 directory, and binds only that directory read-only into the one jail. The zmx-state relay and quotient-relay use it. The listener knows $ZMX_SESSION. The jail holds only a capability to speak as itself.
+
+Proposal: the launcher starts a postal relay (or a broker-issued per-launch socket) bound to the launch's identity. The identity is the zmx instance handle NAME@PID-CREATED from zmux SL-001, plus the project key. It is bound into the jail at a fixed path (e.g. /run/postal/sock). Host (unjailed) launches get the same shape, so every caller has one code path. This replaces the shared project endpoint and the model-supplied clientID. It removes the "accidents only" caveat for the jail boundary.
+
+Placement: under zmux ADR-003/DEC-011 this binding belongs in nix-config flakes/agents beside launch-relay, not in zmux. zmux supplies identity only (zmx-new --identity, labels, the instance handle).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "open"
+severity = "major"
+title = "Jail with /run/postgresql is a DB superuser: make the passwordless-login gate concrete"
+detail = """
+Brief: v0.1 §2 "Verify the jail cannot reach the host's passwordless database login"; brief-full "Proposed direction".
+
+Evidence (checked 2026-12-15 on this host):
+- PostgreSQL 18.7, NixOS-managed. pg_hba: `local all all peer`, and host 127.0.0.1/::1 use md5.
+- Role david has rolsuper = t.
+- Jails run as the host UID, so peer auth maps a jail process to david, a superuser.
+- jailed-agents.nix has an option `exposePostgres` (default false) that binds /run/postgresql read-write into the jail (postgresOptions, `try-readwrite "/run/postgresql"`).
+- Network-on jails share the host netns (zmux RSK-001), but TCP needs a password.
+
+Make the verification concrete as acceptance criteria:
+(1) exposePostgres = false for every jail that gets a postal endpoint, asserted by a nix check;
+(2) no PGPASSWORD, .pgpass or PG* env in the jail;
+(3) a release test: from a jail, psql over the unix socket and over 127.0.0.1 both fail.
+Consider a dedicated non-superuser broker role, so a broker bug isn't superuser either.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "open"
+severity = "major"
+title = "codex queue may not wake a --no-daemon TUI; who runs it, on which CODEX_HOME, is unspecified"
+detail = """
+Brief: v0.1 §6 step 1 and brief-full Q23 candidate 1 ("Codex queue by thread UUID under the existing --no-daemon wrapper").
+
+Evidence:
+- `codex queue --help` (codex-cli 0.177.3): "--resume: After queueing, try to resume the thread on the local daemon or selected --remote server". The idle pickup path goes through a daemon.
+- Agent Intercom's Codex wake (app-server + `codex queue --thread`) refuses --no-daemon (zmux DEC-013; SL-001 research Thread 4).
+- --no-daemon is required. On the shared daemon, hooks run with ZMX_SESSION unset and stdout /dev/null, so hooks cannot be tied to a session (zmux EVD-015).
+
+Inference: whether an idle --no-daemon TUI picks up a queued message is unknown, and failure is plausible. Treat it as the leading risk for Codex-as-recipient (grade A), and name the fallback in advance.
+
+Gap: the brief doesn't say which process runs `codex queue`, or against which CODEX_HOME. A jailed Codex uses a persisted jail home. A host-side broker running it acts on jail state, which strains zmux RFC-001's R6. An adapter running it in the jail needs a push channel. One candidate (inference): Codex's stdio MCP server already runs inside the jail and outside Codex's command sandbox. It can hold the broker connection and invoke `codex queue` locally.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "open"
+severity = "major"
+title = "End-of-turn hooks are unreliable (Esc fires no Stop); budget reset and availability depend on them"
+detail = """
+Brief: brief-full Q18 ("Assume every harness supplies an end-of-turn hook"), Q15/Q20 budget reset, v0.1 §3 footer "At every end hook".
+
+Evidence:
+- zmux EVD-014: Esc during a streamed Claude response gives no event in 70 s and no Stop (state stays `working`). Esc on a dialog gives no Stop.
+- Codex has a separate Interrupt hook (zmux harness/codex/hooks.json). pi uses agent_settled (harness/pi/zmx-state.ts).
+
+Consequences:
+(1) After an interrupt, the discretionary send never resets, so the agent stays at zero credit until some later Stop.
+(2) No footer.
+(3) Availability stays "busy" for an idle agent, which blocks wakes (Q23 grade A fails).
+
+Also: zmux maps both PermissionRequest and Stop to state=blocked (harness/claude/settings.json). "Idle" and "waiting on an approval dialog" are indistinguishable from that label. Waking into a pending permission dialog is a distinct, unsafe case.
+
+Ask: specify the budget reset and availability so they don't rely on Stop alone, e.g. reset on the next UserPromptSubmit as well. Keep idle and awaiting-approval separate in the availability model.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "open"
+severity = "major"
+title = "Project ID is a basename and collides; postal makes it an authority key"
+detail = """
+Brief: brief-full "Proposed direction" (one database across projects, scope by project); Q4 mutual project links; v0.1 §2.
+
+Evidence: zmux's project ID is the sanitised basename of the repository's main directory (zmux DEC-014; SL-001 design "Names and labels"). Two unrelated repositories with the same basename get the same project ID. DEC-014 accepted that only because the cost was a shared hcom mailbox directory.
+
+In postal, project identity carries authority: scope checks, discovery and mutual links. A basename collision would merge authority domains.
+
+Ask: define a stable project key (e.g. git common-dir realpath, or a launcher-issued ID) as the authority key. Keep the zmux `project` label as a display alias. State what happens when a repo moves or a worktree is re-added (admin names can change; SL-001 design notes identifiers can shift for later sessions).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "open"
+severity = "minor"
+title = "Footer from end-hook stdout is not visible; reuse zmux advertise/label path"
+detail = """
+Brief: v0.1 §3 "At every end hook print a local footer even without a tool call"; brief-full Q9/Q11.
+
+Evidence (zmux EVD-015 and SL-001):
+- Codex hooks on the shared daemon have stdout /dev/null.
+- /dev/tty fails from a hook. The terminal is reachable via /proc/$PPID/fd/1 (replays as OSC 2) or `zmx print` to an attached client.
+- Claude Stop-hook stdout is not shown in the transcript view.
+- zmux already advertises session state and role as zmx labels and window titles (harness/advertise.sh; zmx-state), including from jails via the relay.
+
+Ask: render the footer through zmux's existing advertise/title path, or a zmx label that zp shows, rather than a new hook stdout channel. Declarations like role are a natural fit for the existing `role=` label.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "blocker"
+title = "Jail-to-host wake is host action on jail input; needs a ruling and a mechanism (R6)"
+detail = """
+Brief: brief-full Q1 (jailed and unjailed orchestrators are peers); v0.1 §2 "Treat mail as untrusted text"; §4 direct sends wake by default.
+
+zmux RFC-001 R6: "Nothing a jail sends makes the host act, except deliver text." zmux DEC-021's premise: "hcom trusts every agent, and jails exist because agents are not fully trusted."
+
+A wake into an unjailed orchestrator, possibly in auto mode, starts a model turn with host tools and the jail's text in context. That is the host acting on jail input: prompt injection across the boundary the jail exists to enforce. "Treat as untrusted" is stated as policy with no mechanism.
+
+Needs a user ruling, then a mechanism:
+- may a jailed sender wake an unjailed recipient at all, or only deliver quietly?
+- if yes, must the wake hint and inbox framing mark the jail origin? (e.g. rhizome's untrusted-peer wrapping, per zmux RFC-001 appendix)
+- does the recipient's permission mode matter?
+"""
+disposition = "tolerated"
+response = "User ruling 2026-12-15: acceptable for now. Noted and tracked as RSK-001 (likelihood medium, impact high), with candidate mitigations: jail-origin marking, quiet jail-to-unjailed delivery, a permission-mode gate."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "User ruling 2026-12-15: acceptable for now. Noted and tracked as RSK-001 (likelihood medium, impact high), with candidate mitigations: jail-origin marking, quiet jail-to-unjailed delivery, a permission-mode gate."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "blocker"
+title = "Release gate is unreachable for Claude if channels fail; PTY fallback was dropped"
+detail = """
+Brief: v0.1 §1 release contract (all six pairings; the recipient must wake or the pairing fails); §2 "Grant no ... arbitrary input injection"; Q23 candidate 2 (Claude custom channel).
+
+zmux RFC-001: Claude idle wake without a PTY depends on research-preview channels (--dangerously-load-development-channels, plus org enablement). Whether that works on a personal account is RFC Next #1, unprobed. RFC-001 kept a fallback: a PTY route for host Claude only, kept out of jails (R6), or next-prompt delivery.
+
+The briefs drop the PTY fallback, and grade B still requires the recipient to wake. If channels fail, Claude-as-recipient fails three pairings and v0.1 cannot ship.
+
+Ask:
+(1) run the channels probe before any other v0.1 work;
+(2) record in advance what v0.1 does if it fails: a host-only PTY wake for unjailed Claude, or a relaxed gate.
+Unverified candidate (inference): a Claude Stop hook that waits for mail and returns decision:block. It keeps the turn open, conflicts with zmx `state` semantics (finding 5) and needs a hook timeout. Worth one probe.
+"""
+disposition = "follow-up"
+route = "probe"
+response = "User ruling 2026-12-15: run a round of harness spikes early (CHR-001), before the persistence and vertical slices. If Claude's spike fails, the fallback is a PTY wake for unjailed host Claude only, kept out of jails per zmux RFC-001, or a relaxed gate for Claude as recipient. Decide after the spike."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+route = "probe"
+response = "User ruling 2026-12-15: run a round of harness spikes early (CHR-001), before the persistence and vertical slices. If Claude's spike fails, the fallback is a PTY wake for unjailed host Claude only, kept out of jails per zmux RFC-001, or a relaxed gate for Claude as recipient. Decide after the spike."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "open"
+severity = "minor"
+title = "Adopt SL-001 instance handle NAME@PID-CREATED as launch identity and retirement evidence"
+detail = """
+Brief: Q2/Q30 and v0.1 §6 "Resolve during implementation: reliable host evidence of launch retirement".
+
+Evidence: zmux SL-001 already defines a launch-instance identity, the handle NAME@PID-CREATED. `zmx list` reports pid and created per session. A joining client changes neither, and any later session under the same name has a different pair (zmux EVD-019; SL-001 design "The launch handle"). Session numbers are "one above the highest in use", so names are reused, the hazard the brief guards against. The handle is read host-side, so it doesn't depend on PIDs being visible to the caller (zmux RFC-001 R4).
+
+Ask: adopt the handle as the launch-instance ID. Define retirement as "host-side zmx list no longer shows this pid+created", or explicit launcher close. Drop it from the open list.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "open"
+severity = "minor"
+title = "pi runs only jailed (jpi/pox); pox socket bind and pi launcher scope unstated"
+detail = """
+Evidence: zmux SL-001 design (Host launchers): bare `pi` has no host function; pi runs jailed (jpi via jailed-agents.nix, or pox via nushell/mod/pi-dev). pox mounts a tmpfs over /run/user/<uid> and needs its own relay (zmux IMP-011). quotient pi workers are non-interactive (zmux RFC-001's open question; brief defers workers to v0.2).
+
+So every pi pairing in the release contract is a jailed pi, and pox and jpi bind sockets differently. The brief's pi adapter (extension, sendMessage/triggerTurn) must ship in the jail closure and reach the endpoint at a jail-visible path.
+
+Ask: state which pi launcher(s) v0.1 supports, and add the pox socket bind to scope or exclude pox.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-12"
+status = "open"
+severity = "major"
+title = "No migration or coexistence plan with hcom and SL-001 artefacts"
+detail = """
+Brief: silent on coexistence with hcom.
+
+Current state (zmux SL-001, shipped): host claude/codex run through hcom-run via ZMX_NEW_RUNNER; hcom-env derives HCOM_DIR; the zmux terminal preset uses zmx-new --detach/--close; the zsh hcom() wrapper; ISS-006 stopgap (Codex escalates hcom out of its sandbox).
+
+Ask: a migration section covering:
+- coexistence: two wake mechanisms in one Claude/Codex session (hcom PTY plus postal channel/queue). Do they collide?
+- which mailbox agent instructions and skills point at during the overlap;
+- reuse: ZMX_NEW_RUNNER is the existing seam for a postal host shim;
+- retirement: which SL-001 artefacts go. --detach/--close only exist for hcom's peer opening, which postal drops (zmux RFC-001 R5).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-13"
+status = "open"
+severity = "major"
+title = "Human principal and R9 surfaces (Emacs, zp, CON-005) missing from v0.1"
+detail = """
+zmux RFC-001 R9: a human sends and reads from a shell, Emacs and zp, inside or outside a zmx session (zmux IMP-014), line-oriented (zmux CON-005).
+
+Brief: v0.1 ships only a Janet CLI. Emacs and zp appear in brief-full constraints but not in the v0.1 contract. Nothing says what identity or endpoint a human uses. The per-launch endpoint model (finding 2) gives humans none, and "administration on a host-only endpoint" is a different authority. CON-005 (line-oriented default, JSON only behind a flag, complete names not IDs) isn't mentioned.
+
+Ask: define the human principal (a host-only human endpoint with a fixed identity?). State CON-005 as a CLI requirement. Either put Emacs/zp in v0.1 or record the R9 cut explicitly.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-14"
+status = "open"
+severity = "minor"
+title = "pgrx extension needs NixOS system config and superuser; 'Nix pins PostgreSQL' is false"
+detail = """
+Brief: Q24/Q25 (pgrx extension), v0.1 §2 "Nix: packages, migrations, service configuration", §6 step 2 "Pin compatible PostgreSQL, pgrx".
+
+Evidence: the database is the system PostgreSQL 18.7 instance on NixOS, not a Nix-pinned user cluster.
+
+Consequences:
+- installing a pgrx extension needs a NixOS system-config change (services.postgresql.extensions or equivalent) and superuser CREATE EXTENSION. That is outside the home repo and needs a system rebuild.
+- "Nix pins PostgreSQL" is false for production; only the test cluster is pinned.
+- the pgrx release must support PG 18 (not checked).
+- the broker (user service) and the database (system service) have independent lifecycles across upgrades.
+Ask: say so explicitly, or drop the extension from v0.1 (see the scope finding).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-15"
+status = "open"
+severity = "major"
+title = "v0.1 scope far exceeds RFC R1-R10 (journal, observations, budgets, links, three languages)"
+detail = """
+zmux RFC-001 aims for "as simple as possible while meeting R1–R10" and lists deliberate exclusions, adding things only when a need appears.
+
+v0.1 release scope beyond R1–R10:
+- a general event journal: one global order across all applications, named streams, consecutive revisions, expected-revision checks, a Rust/pgrx extension, replay without the mailbox tables (Q5–Q7, Q25–Q29). Five of ten fault tests exercise it;
+- mandatory harness turn observations independent of mail (fault test "Harness turn without mail");
+- the full budget system: reply credits, allowance requests, return-wake allowances (Q15–Q20);
+- mutual project links (cross-project was an open question in R1);
+- three implementation languages (Common Lisp, Janet, Rust) plus each harness's own adapter, against R2's "cheap to add a harness".
+
+Suggest: v0.1 = relational mailbox (immutable messages, deliveries, acks as plain tables; pending derived by view; LISTEN/NOTIFY as wake hint). Keep the request-ID retry check and short transactions. Move the journal to its own later slice, driven by a named consumer. Keep the budget to a single fixed per-turn cap until loops are observed.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-16"
+status = "open"
+severity = "minor"
+title = "Group and broadcast deferral regresses hcom behaviour and R1"
+detail = """
+zmux RFC-001 R1: address peers by short name, by worktree group, or by broadcast.
+Brief: group and broadcast delivery deferred (v0.1 §7; brief-full candidate deferrals).
+
+hcom (current, zmux SL-001) provides @<identifier>- worktree groups and project broadcast, and agents use them. Deferring both regresses working behaviour.
+
+Ask: either keep a minimal quiet group/broadcast send in v0.1 (Q14 already says group mail never wakes, so it needs no wake policy), or record the cut in zmux RFC-001.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-17"
+status = "open"
+severity = "minor"
+title = "brief-full and brief-v0.1 disagree on v0.1 scope"
+detail = """
+| Topic | brief-full.md | brief-v0.1.md |
+|---|---|---|
+| Mutual project links | "Keep mutual links as explicit pairs if needed for first use" | required; "Unlinked project" is a release fault test |
+| Limit increases | candidate deferral | `request allowance` is a v0.1 operation (§3, §4) |
+| Footer | "elaborate footer formatting" deferred | full footer spec (populated fields, highlights) in §3 |
+| Trace / observations | "broad trace collection" deferred | turn observation is a release check (§5, §6) |
+
+Ask: settle each, and make v0.1 the single source for release scope.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-18"
+status = "open"
+severity = "nit"
+title = "zmux RFC-001 R8 and Next #2 need updating to match the briefs"
+detail = """
+zmux RFC-001 R8: "Delivery is once (not lost, not duplicated), including across a WM restart."
+Brief (Q3, v0.1 §4): mailbox delivery is committed once; presentation to the model is at-least-once/uncertain; "No exactly-once claim for model turns."
+
+The brief is right. RFC R8 promises something no wake mechanism can deliver.
+
+Ask (zmux side): amend R8 to separate mailbox delivery (exactly once) from presentation (at least once, uncertainty recorded). Record that postal lives outside zmux, which settles zmux RFC-001 Next #2 and retains ADR-001, as a DEC in zmux. Raised here so the briefs and the RFC are reconciled together.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
