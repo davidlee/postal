@@ -1,6 +1,6 @@
-# Intercom v0.1 · Implementation specification
+# Postal v0.1 · Implementation specification
 
-14 December 2026 · Local Linux deployment · Q numbers refer to intercom-brief.md. This document stands alone. Acceptance criteria describe work to verify.
+14 December 2026 · Local Linux deployment · Q numbers refer to brief-full.md. This document stands alone. Acceptance criteria describe work to verify.
 
 ## 1. Release contract
 
