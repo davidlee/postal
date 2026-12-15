@@ -10,6 +10,10 @@ export CL_SOURCE_REGISTRY := justfile_directory() + "/broker/"
 
 sbcl := "sbcl --noinform --non-interactive --eval '(require :asdf)'"
 
+# Seconds the whole gate may take (POL-001). Over budget is reported, not failed:
+# a busy machine runs slower.
+gate-budget := "30"
+
 # list the recipes
 default:
   @just --list
@@ -28,7 +32,9 @@ fmt:
 
 # everything that must be green (POL-001); `doctrine check gate` runs it
 [group('check')]
-gate: prove test
+gate:
+  @just prove test && t=$SECONDS && \
+    echo "gate: $t s, $( ((t > {{gate-budget}})) && echo OVER || echo within) its {{gate-budget}} s budget"
 
 # the same, under the name `doctrine check commit` runs
 alias check := gate
