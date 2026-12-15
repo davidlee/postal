@@ -1,22 +1,6 @@
-# a few float-related improvements it'd be nice to have in the backlog:
-  - float / pin have identifiable chrome
-  - minimise-in-place (for floating / vertically stacking windows) - double click titlebar
-  - intelligent / positional float re-attachment heuristic (TBD what that means)
-  - floats: move / resize to extent commands (e.g. sceen edges / ratios) v0 a few float-related improvements it'd be nice to have in the backlog:
-  - float / pin have identifiable chrome
-  - minimise-in-place (for floating / vertically stacking windows) - double click titlebar
-  - intelligent / positional float re-attachment heuristic (TBD what that means)
- a few float-related improvements it'd be nice to have in the backlog:
-  - float / pin have identifiable chrome
-  - minimise-in-place (for floating / vertically stacking windows) - double click titlebar
-  - intelligent / positional float re-attachment heuristic (TBD what that means)
-  - floats: move / resize to extent commands (e.g. sceen edges / ratios)
+# Intercom v0.1 · Implementation specification
 
-14 a few float-related improvements it'd be nice to have in the backlog:
-  - float / pin have identifiable chrome
-  - minimise-in-place (for floating / vertically stacking windows) - double click titlebar
-  - intelligent / positional float re-attachment heuristic (TBD what that means)
-  - floats: move / resize to extent commands (e.g. sceen edges / ratios) December 2026 · Local Linux deployment · Q numbers refer to brief.md. This document stands alone. Acceptance criteria describe work to verify.
+14 December 2026 · Local Linux deployment · Q numbers refer to intercom-brief.md. This document stands alone. Acceptance criteria describe work to verify.
 
 ## 1. Release contract
 
