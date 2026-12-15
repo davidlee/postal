@@ -56,6 +56,20 @@ locked. pi has not re-checked the fixes.
 **No further review pass.** It would mostly re-check trial mechanics: whether the nested commands run in each jail, and whether
 the harness cuts off a slow hook. The first checks, the probe tests and the controls show those directly and at less cost.
 
+## 2026-12-15: probes built, first checks done (times UTC)
+
+- Probe code and scripts are committed; `node --test spikes/` gives 25 passes. The SL-001 `rewake`, `stop-block` and `channel`
+  variants are removed, because each needed its own copy of the new hook and socket rules.
+- **Design choices made here:** the hook asks for mail only when `isMain` is true, so a sub-agent's prompt cannot take the notice.
+- **First check 1:** an agent can drive a jailed pi through zmx, including `!` commands.
+- **First check 2:** `jpi` and `jcl` start, and each adapter's `hello` arrives (Claude's hook too), with no login. Codex starts no MCP
+  server before its sign-in, so its own adapter start waits for the login. Shown for `jcx` without one, through `codex sandbox`: the
+  mounts, the forwarded variables, the blank `POSTAL_SOCKET` in its shell, and the stub's connection.
+- pi's `-ne` keeps the gateway model and loads only the probe extension.
+- **Isolation, `jpi` (iso-1) with `jcl` (iso-2):** both pass, host controls good before and after. The one unreadable directory is
+  `/run/systemd/resolve/netif`. Still to run: `jcl` with `jcx`.
+- To drive: in Claude's two start-up dialogs the default answer is No; press Down, then Enter.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-15 · design locked · 32c9817
