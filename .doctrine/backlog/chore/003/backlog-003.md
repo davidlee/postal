@@ -7,4 +7,5 @@ SL-001's throwaway probes (RV-004 F-6). Before the first production code, add a 
 
 Worked directly from this chore, with the user's agreement, without a slice. `just gate` runs the format check, typecheck, both
 lints and the tests. `just check` is an alias for it, so `doctrine check gate` and `doctrine check commit` agree. `just prove`
-runs the static checks alone. POL-001 (every check passes before code is committed) is the policy.
+runs the static checks alone. POL-001 (every check passes before code is committed) is the policy, accepted by the user
+2026-12-15 with time budgets for the gate and the unit tests.
