@@ -20,8 +20,8 @@ launch        zmx instance NAME@PID-CREATED; proved by its own socket; fixed for
 relay's sockets sit in `/run/user/<uid>`, and every unjailed process runs as that user, so it can open any launch's socket.
 For unjailed launches this prevents mix-ups, not impersonation. The choice is unchanged.
 
-**Added 2026-12-15** (user, CHR-002). In v0.1 the launcher wraps unjailed harnesses in `bwrap`, which hides the other sockets.
-This stops casual misuse, but a process started outside the wrapper can still open them.
+**Added 2026-12-15** (user, CHR-002). The launcher passes the socket's path in an environment variable, jailed or not. The
+variable locates the socket. The broker still takes the sender from the socket, so no identity comes from the environment.
 
 ## Addressing
 

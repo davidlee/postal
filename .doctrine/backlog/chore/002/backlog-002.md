@@ -134,3 +134,30 @@ that subfolder. Two consequences, inferred and not tested:
 - The parent can open its children's sockets, so it can speak as them.
 - A jail mounts its socket directory read-only, so something on the host must create the subfolder. A request on the parent's
   own socket could do that and register the child, without the admin socket.
+
+## Second Astra review and close (2026-12-15)
+
+Verdict: start building against this revision. The user locked the brief after the changes below. They replace rulings 1 (how the
+socket is hidden) and 7 in the table above, and the rule for stranded notices under "Chosen while drafting".
+
+| Finding | Ruling |
+|---|---|
+| The unjailed `bwrap` wrapper costs more than it gives | Dropped (user). The launcher sets `POSTAL_SOCKET`. Harness wrappers unset it for nested sessions, and the CLI refuses to run when it is set. |
+| F12 an old adapter reconnects and becomes the newest | Accepted. Order of first connection decides, and survives a broker restart. Step 2 tests whether Codex reuses an old MCP server, which would break this rule. |
+| F13 a wake result arrives after the mail was read | Accepted, with both tests |
+| F14 quiet messages get replies that wake | Accepted for group and broadcast. A first reply to a quiet direct message still wakes: the sender may have gone idle waiting. Stranded notices follow the same rule. |
+| F15 a turn-start report is not a notice | Accepted |
+| F16 late registration | Accepted as a release check. The mechanism is for step 3. |
+| Capability table as the exit from step 2 | Accepted (SL-002) |
+
+**Build order.** Agent tools without wakes move forward to step 4, so that real harnesses are used early. Wakes and the send cap
+become one step.
+
+**For the step 3 design.** The launcher owns the per-launch directory and the broker owns the socket in it. The adapter tolerates
+a missing socket. A registration file on the host, outside the mounted directory, would let the broker rebuild its registrations
+at startup.
+
+**For the step 5 design.** Model wakes as a pure function from state and event to new state and effects, separate from sockets, SQL
+and harnesses. Test it with generated interleavings.
+
+**Still to do elsewhere.** The proposed R1 and R9 text for zmux RFC-001, above, has not been applied.

@@ -52,18 +52,17 @@ terminal. A *delivery* is one message to one recipient.
 | PostgreSQL | SQL | Messages, deliveries, acknowledgements |
 
 **Identity (DEC-001).** Each launch has its own socket, and the broker takes the sender from the socket. No client supplies a
-sender, and nothing comes from the environment: an adapter finds its socket at one fixed path, jailed or not. What the socket
-proves depends on the caller:
+sender. The launcher sets `POSTAL_SOCKET` to the socket's path, jailed or not. The variable only locates the socket; it is
+never taken as proof of who is sending. What the socket proves depends on the caller:
 
 - **Jailed:** only its own launch's socket directory is mounted in the jail, so it can speak only as that launch. Any process
   in the jail can do so.
-- **Unjailed:** the launcher runs the harness under a light `bwrap`. It leaves the host file system in place, mounts the
-  launch's own socket directory at the fixed path, and hides the human socket, the admin socket and those of other launches.
-  This prevents mix-ups and casual misuse, not deliberate impersonation: an agent can still start a process outside the
-  wrapper, for example through the user's systemd manager. `sudo` does not work inside it.
+- **Unjailed:** every host process runs as the same user and can open any socket, including the human and admin ones. This
+  prevents mix-ups, not deliberate impersonation.
 
-The human and admin sockets are never bound into a jail. The human runs the CLI outside agent sessions. A message from `human`
-is never an approval.
+The human and admin sockets are never bound into a jail. A message from `human` is never an approval. The CLI refuses to run
+when `POSTAL_SOCKET` is set, so that an agent does not send as `human` by accident. The human therefore runs it outside agent
+sessions.
 
 **Launcher and admin socket.** The launcher registers a launch, can repeat that safely, and retires it. An agent always starts,
 even if postal is unavailable, but without a registration it has no messaging. It can be registered later, when the broker is
@@ -94,14 +93,15 @@ Four lifecycles are separate, and an event in one implies nothing about the othe
 | Conversation | Harness | The user switches conversation |
 | Turn | Harness | It ends, is interrupted, or another starts |
 
-A launch has one current attachment, and the newest wins. A late disconnect from an old one changes nothing. This happens in
-practice: Codex keeps its old MCP server connected for 60 s after a switch (EVD-003). Hooks use short connections that do not
-affect presence.
+A launch has one current attachment, and the newest wins. Newest means the adapter process that first connected latest.
+Reconnecting does not make an adapter newer, also after a broker restart. A late disconnect from an old one changes nothing, and
+its conversation reports and claims are ignored. Overlaps happen in practice: Codex keeps its old MCP server connected for 60 s
+after a switch (EVD-003). Hooks use short connections that do not affect presence.
 
 Only the launch's main session may attach or report turns. A nested session, such as a `codex exec` that the agent starts,
-inherits the same mounts. Without a rule it would replace the main attachment, and leave the launch disconnected when it
-exits. The `claude`, `codex` and `pi` wrappers therefore hide the socket from a nested session. One started without its
-wrapper is not covered. Codex's background threads need a separate answer (§10).
+inherits `POSTAL_SOCKET`. Without a rule it would replace the main attachment, and leave the launch disconnected when it exits.
+The `claude`, `codex` and `pi` wrappers therefore unset the variable if it is already set when they start. A session started
+without its wrapper is not covered. Codex's background threads need a separate answer (§10).
 
 | Launch state | Behaviour |
 |---|---|
@@ -171,8 +171,8 @@ called `ack` or `reply`. Neither means understood or done. A delivery is `pendin
 retired first).
 
 **Stranded notice.** When a launch retires, postal sends one notice for each message it leaves stranded, to that message's
-sender. The notice wakes the sender, unless the message was quiet. It is acknowledged like other mail, but cannot be replied
-to, and a stranded notice produces no further notice.
+sender. The notice wakes the sender if the message was sent directly, quiet or not. It is acknowledged like other mail, but
+cannot be replied to, and a stranded notice produces no further notice. Several notices share one hint, like any other mail.
 
 **Wake status** is separate, and never claims that a turn started:
 
@@ -201,6 +201,11 @@ there because a harness can accept a hint and start no turn. It lets later mail 
 A read or a turn-start notice counts only for the mail it covered. A `waiting` wake for that mail becomes `unneeded`. Anything
 that arrives later still gets its wake. Mail that was seen but not acknowledged does not cause another.
 
+- **Order does not matter.** Coverage stands whenever the result of a wake attempt arrives. If the agent has already read the
+  mail, a late `requested` leaves no outstanding hint, and a late failure causes no retry.
+- **A turn-start report alone covers nothing.** A notice counts once the adapter reports that the harness accepted it for the
+  named deliveries. Whether the model acted on it is not claimed.
+
 Three attempts and 10 minutes are starting values to tune.
 
 | Harness | Wake | Known limits |
@@ -212,9 +217,14 @@ Three attempts and 10 minutes are starting values to tune.
 Each adapter hides its wake method from the broker. If Claude's inbox socket stops working, the development channel also
 works (EVD-010), but it needs a warning accepted by hand at startup.
 
-**What wakes.** A direct message, unless quiet. The first reply to a delivery, if that delivery was not itself a reply.
-A stranded notice for a message that was not quiet. Everything else is quiet, and the sender is told so. This stops two
-agents from waking each other indefinitely by replying.
+**What wakes.** Only these:
+
+- A direct message, unless quiet.
+- The first reply to a direct message, quiet or not. Quiet means "do not interrupt you", not "do not wake me".
+- A stranded notice for a direct message.
+
+Everything else is quiet, including replies to replies and to group or broadcast messages, and the sender is told so. This stops
+two agents from waking each other indefinitely by replying.
 
 To continue an exchange, such as asking for a second review, send a new message that names the earlier one. It wakes the
 recipient and counts towards the cap.
@@ -247,8 +257,8 @@ launch that has not retired. Group mail is one message with several deliveries. 
 transaction for each accepted request. Retiring a launch and writing its stranded notices is also one transaction.
 
 These must also survive a broker restart: launch registrations and retirements, each launch's directory fields and cap,
-request IDs with their results, the current turn and its sends, and wakes with their attempts. Attachments do not survive;
-adapters reconnect.
+request IDs with their results, the current turn and its sends, the order in which adapters first connected, and wakes with
+their attempts. Connections do not survive; adapters reconnect.
 
 1. Read and validate the whole request before opening a transaction. No transaction waits on a client, agent or wake.
 2. Look up the sender and request ID, before any other check. An identical retry returns the first result. The same
@@ -287,8 +297,8 @@ turn. A wake command that succeeds proves nothing by itself.
 2. After a launch retires, its socket cannot act for a launch that reuses its name.
 3. After a broker restart, each socket still maps to its own launch.
 
-With two unjailed launches, neither sees the other's socket, the human socket or the admin socket. In both cases, a nested
-harness started through its wrapper cannot reach the launch's socket, and the main session stays connected.
+For unjailed launches, each adapter uses its own launch's socket, and the CLI refuses to run inside an agent session. Jailed or
+not, a nested harness started through its wrapper does not connect, and the main session stays connected.
 
 **Faults.** All run against stub harnesses (R10):
 
@@ -304,12 +314,17 @@ harness started through its wrapper cannot reach the launch's socket, and the ma
 | A background thread reports a turn or a conversation | The cap, the hint and the conversation claims are unchanged |
 | A session rewinds or forks, then starts a new turn | It starts with a full cap |
 | Mail arrives while a wake attempt is in progress | No second attempt starts until the first has a result |
+| Mail is read, then its wake is reported `requested` | No outstanding hint for that mail. Later mail gets its wake at once. |
+| Mail is read, then its wake is reported as having no effect | No retry |
+| The adapter fails between the turn start and its notice | The mail still gets its wake |
 | Mail is read while its wake is `waiting` | No wake. The status is `unneeded`. |
 | A wake attempt has no effect | Retried, then `failed` after three attempts |
 | A hint is accepted but no turn starts | After the time limit, later mail still gets a wake |
 | Mail arrives while the recipient reads its inbox | It is in that read, or it still gets its wake |
 | Sender stops reading its socket after commit | The recipient is still woken |
 | New attachment connects, then the old one disconnects | The launch stays connected |
+| An old adapter reconnects after a newer one, also across a broker restart | The newer one stays current |
+| Broker starts after a jailed harness is already running | It gets messaging, with no harness restart and no new mount |
 | Repeated reconnects | At most one hint for the same mail |
 | Two sends race for the last one under the cap | One accepted. The other leaves nothing behind. |
 | Two replies to one delivery race | One is free and may wake. The other is quiet and counts towards the cap. |
@@ -323,21 +338,24 @@ harness started through its wrapper cannot reach the launch's socket, and the ma
 | Sender in a private PID namespace | No other launch's state changes |
 | Interrupted turn with no end report | The next turn starts with a full cap |
 | A client stalls mid-request, or a wake hangs | No open transaction. Other mail flows. |
-| Reply to a reply | Delivered quietly, and the sender is told |
+| Reply to a reply, or to a group or broadcast message | Delivered quietly, and the sender is told |
+| First reply to a quiet direct message | It wakes the sender |
 
 ## 9. Build order
 
 1. **Foundations.** Flake, linters, check gate, test database and first governance (CHR-004, CHR-003).
-2. **Jail trials.** Claude and Codex have only been woken on the host. Repeat the wakes, and the turn and conversation
-   reports, from their jails through a mounted launch socket. Check socket isolation at the same time. Also try the unjailed
-   wrapper, with `ssh` (root-owned files appear as `nobody` inside it) and Codex's own sandbox. If any of these fails, return
-   to the scope before building on it.
-3. **Launches and attachments.** The unjailed wrapper, registration, retirement and reconnection, with stub harnesses.
-4. **Mailbox and CLI.** Send, inbox, reply and ack, then `queues` and `tail`.
-5. **Wakes.** Dispatch and recovery, with stub harnesses.
-6. **Turn accounting.** The send cap.
-7. **Adapters.** Claude and Codex, then pi, then the six pairings.
-8. **Group and broadcast addressing.** Nothing earlier depends on it.
+2. **Jail trials (SL-002).** Claude and Codex have only been woken on the host. Repeat the wakes, and the turn and conversation
+   reports, from their jails through a mounted launch socket. Check socket isolation at the same time. The result is a table of
+   capabilities for each harness. Every cell is verified, unsupported with an accepted mitigation, or release-blocking. If one
+   blocks the release, return to the scope before building on it. Steps 1 and 2 can run in parallel.
+3. **Launches and attachments.** The socket protocol, registration, retirement and reconnection, with stub harnesses.
+4. **Mailbox, CLI and agent tools.** Send, inbox, reply and ack, then `queues` and `tail`, then the agent tools in the real
+   harnesses, without wakes. This is the first usable version: the human prompts an agent to check its mail. Daily use needs the
+   production database role (CHR-005).
+5. **Wakes and send cap.** Dispatch, recovery and turn accounting, with stub harnesses. They belong together because both depend
+   on turn starts.
+6. **Wakes in the real adapters.** Claude and Codex, then pi, then the six pairings.
+7. **Group and broadcast addressing, and the footer.** Nothing earlier depends on them.
 
 Each step brings its own fault checks. The remaining release checks run at the end.
 
@@ -350,6 +368,7 @@ Each step brings its own fault checks. The remaining release checks run at the e
 | Can each adapter show pending mail at the start of a turn? | Step 2 |
 | Do Codex's background threads start MCP servers of their own? One could become the current attachment. | Step 2 |
 | Does each harness report a new turn ID after a rewind or fork? Does pi supply a turn ID at all? | Step 2 |
+| Does switching back to a conversation in Codex within 60 s reuse its old MCP server? If so, the rule for the newest attachment would leave the launch with the wrong one. | Step 2 |
 | Who registers a launch later, when the broker is back? In the existing relay the launcher has by then become the jail process. | Step 3 design |
 | Does the launcher's relay or the broker open the launch socket, and how is a retired launch detected? | Step 3 design |
 | Socket protocol: format, version, size limits, matching replies to requests, and the wake timeout (Codex takes up to 10 s) | Step 3 design |
