@@ -21,15 +21,16 @@ but are not a base for this code.
 | Question | Answer |
 |---|---|
 | What is a launch when its session holds a shell? | One launch per zmx session instance (DEC-005) |
-| Who registers a launch, who opens its socket, and how is a retired launch detected? | The launcher writes a file. The broker opens the socket and polls `zmx list` (DEC-006). |
+| Who registers a launch, who opens its socket, and how is a retired launch detected? | The launcher writes a file. The broker opens the socket, and watches the session's process in `/proc` (DEC-006). |
 | Can agents misuse those files? | Five rules close the accidental cases (DEC-009) |
 | Socket protocol | JSON lines; additions keep the version (DEC-007) |
 | A request that names no conversation (RV-006 F-6) | An error. Claude, whose tool calls carry no ID, says `current` (DEC-008). |
 | A wake for a Codex session that has had no prompt | Stays `waiting`. Built in step 5 (DEC-010). |
 | Transactions | One at a time (DEC-011) |
+| How the broker is layered | A pure core decides. The broker commits, then acts (DEC-012). |
 | Tests | Mostly unit tests, shared protocol examples, and a few end-to-end tests |
 
-The rule for choosing between live adapters (brief §4: the one whose process started last) stays inside the broker (DEC-004). A wake does not
+The rule for choosing between live adapters (brief §4: the one whose process started last, among those of the launch's latest run) stays inside the broker (DEC-004). A wake does not
 depend on it: in Codex, an older adapter, a newer one and a sub-agent's all reached the current conversation (EVD-027, EVD-029).
 
 **To build**
@@ -39,7 +40,8 @@ depend on it: in Codex, an older adapter, a newer one and a sub-agent's all reac
 - **Launch lifecycle:** register, register again safely, retire. A reused name is a new launch and inherits nothing.
 - **Attachments:** connect, disconnect, reconnect, several at once. A launch is connected while it has at least one. Hook connections
   do not count.
-- **Current conversation:** stored for each launch, and set only by the main session.
+- **Current conversation:** stored for each launch, and set only by the main session of the launch's latest run. A *run* is one start of a
+  harness in the launch.
 - **Client library** (TypeScript): connects in the background, reconnects, and treats a missing or blank `POSTAL_SOCKET` as no socket.
   It brings the first TypeScript tests into the gate.
 - **Protocol agreement:** tests that the Lisp and TypeScript sides accept the same messages (ADR-002).
@@ -55,6 +57,7 @@ depend on it: in Codex, an older adapter, a newer one and a sub-agent's all reac
 | A new attachment connects, then the old one disconnects | The launch stays connected |
 | An old conversation's adapter reconnects after a newer one, also across a broker restart | The current conversation is unchanged |
 | A background thread reports a conversation | The current conversation is unchanged |
+| An earlier run reports a conversation late (added by RV-007) | The current conversation is unchanged |
 | A name is reused | The old socket cannot act for the new launch |
 | Sender in a private PID namespace | No launch changes state |
 | A client stalls mid-request | No open transaction, and other clients are served |
@@ -76,19 +79,19 @@ depend on it: in Codex, an older adapter, a newer one and a sub-agent's all reac
 
 **Risks**
 
-- The jail binds the socket's directory when it starts. If that directory is missing then, or is replaced later, the jail never sees
-  the socket. This limits who can create it and when.
-- The existing relay (`~/flakes/agents/launch-relay.nix`) removes its directory when the launcher ends. Postal must survive a broker
-  restart, so the same lifetime may not fit.
-- The launcher replaces itself with the jail process, so nothing of it remains to register a launch later.
-- The protocol is written twice, in two languages.
+- A launch that is retired by mistake cannot come back. The broker retires one only when its process has ended, and does nothing when it
+  cannot tell.
+- A jail keeps the directory that it mounted at its start. If the broker replaced that directory, the jail would never see the socket again.
+  The broker therefore never creates or replaces it, also not across a restart.
+- The launcher depends on the text output of `zmx list`, checked with zmx 1.0.2. If it changes, new runs have no messaging.
+- The protocol is written twice, in two languages. Shared examples test that both sides agree.
 - The gate has a 30 s budget (POL-001), and these tests start processes.
 
 **Assumptions**
 
-- A launch's process and its creation time, as zmx gives them, identify it on the host (DEC-001). To check in research: what zmx
-  exposes, and how the broker would see that a launch has gone.
-- The Lisp libraries needed for Unix sockets and JSON are in nixpkgs. Not checked.
+- The process that zmx starts for a session is gone within a second of the session's end, and not before. Tried with zmx 1.0.2: `zmx kill`, a
+  killed daemon, a hung daemon, and a shell that exits with and without a background job.
+- The broker runs on the host, in the same PID namespace as the launchers. Elsewhere it retires nothing.
 
 **Done when** the design questions are answered in brief §10, the checks above pass in `just gate` against stub harnesses, and what
 the real launchers must do is written down.

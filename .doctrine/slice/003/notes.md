@@ -4,16 +4,6 @@ Durable per-slice scratchpad — tracked in git. The place to lift anything from
 disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 `rm -rf` before the slice close-out audit harvests it.
 
-## Harvest
-<!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: <yyyy-mm-dd> · <PHASE-NN | stage> · <head-commit>
-
-### Produced
-
-### Learned
-
-### Open
-
 ## 2026-12-16: scoped
 
 **User's rulings:**
@@ -63,45 +53,42 @@ Tested with a scratch directory laid out as in DEC-006:
 DEC-005 to DEC-011. Tests (inq-10): shared protocol examples, mostly unit tests and few end-to-end tests. JSON Schema stays in reserve (user).
 The gate takes 3 s today, run as `nix develop -c just gate`. Outside the dev shell it fails, because `biome` is missing.
 
-## 2026-12-16: for the draft
+## 2026-12-16: status and next steps
 
-**Status.** The user accepted sufficiency on 2026-12-16, and the run is at `drafting`. All six sections are drafted and wait for the user.
-The run is now at `reviewing`, and RV-007 is this pass's ledger.
+The user accepted all six sections and the design on 2026-12-16, and closed RV-007 as conducted. The design run is `locked` (revision 56).
 
-**Next, in order** (user, 2026-12-16):
+**Next:** the plan (`plan.md`, `plan.toml`), then `/phase-plan` for its first phase.
 
-1. pi checks the changes from its second review. The user runs it.
-2. A fresh session runs the Codex review on RV-007. Proposed: `gpt-6.2-sol`, high effort. The user has been told that `gpt-6.3-astra` now
-   replaces `gpt-6.2-astra`, their "strongest" tier.
-3. Before the lock: bring `slice-003.md` in line with the design. Its risks and assumptions are older than DEC-005 to DEC-012.
-
-**Proposed sections:** overview and boundaries; launch lifecycle and files; protocol; broker structure and tables; TypeScript client library;
-tests and code impact. Show the first two to the user before the rest. One outside review follows, then a plan with phases.
-
-**Ideas not yet shown to the user. They are proposals, not decisions:**
-
-- The registration file holds a random run ID, so that starting the same harness again in one session still counts as a new registration and
-  clears the conversation.
-- The registration file names the launcher's zmx directory, and the broker lists that one. Otherwise a mismatch looks as if every launch had gone.
-- The broker derives the launch ID from the file name and checks it, instead of trusting the file's content.
-- `hello` says whether the adapter's wakes need a conversation ID (DEC-010).
-- Listen backlog 128. An adapter retries on `EAGAIN`, as on a missing socket.
-- How to run the broker as a user service is not designed. Daily use starts at step 4, with CHR-005.
-
-**Brief v0.1 sentences to change:**
-
-- §3: the launcher registers, repeats and retires through the admin socket (DEC-006).
-- §4: harness and confinement last for the launch (DEC-005). "The launcher closes it" ends a launch (DEC-006). A request with no ID counts as
-  the current conversation's (DEC-008).
-- §4: Codex wakes before the first prompt stay `waiting` (DEC-010; perhaps §6).
-- §7: wake dispatch mentions LISTEN/NOTIFY. With one process and one connection (DEC-011), check whether it is still needed.
-- §9: IMP-001 comes between steps 3 and 4. §10: the three "Step 3 design" rows.
-
-**To check:** whether pi's extension can put its conversation ID on a tool call. Not tested.
+`STALE` beside RV-007 in the run's status only means that the design changed after the ledger opened. RV-005 shows the same, and SL-002 locked.
 
 **Sharp edge in `doctrine design apply`:** a top-level `acceptance` records `design-accepted`. When disposing a question, put `acceptance` inside
 `dispose` for a new record, and leave it out otherwise. In one batch, a node cannot need another that sorts after it as text (`inq-10` before
 `inq-9`).
+
+## 2026-12-16: Codex review, and the end of polling zmx
+
+- `gpt-6.2-sol` verified F-1 to F-4, raised F-5 to F-12 and withdrew F-6. All seven that remain held up when checked against zmx's source or
+  the design.
+- **User's ruling on F-9:** the broker watches the session's process instead of polling `zmx list`. DEC-006 and DEC-009 are amended. The zmx
+  behaviour noted elsewhere in this file now matters to the launcher only.
+- **`zmx list` can delete a live socket** (zmx 1.0.2, scratch `ZMX_DIR`). A socket that was bound and not yet listening was refused, shown as
+  `status=cleaning up`, and deleted. zmx's `createSocket` binds and then listens, so a starting session passes through that state. Not reported upstream.
+- **Process against session** (scratch `ZMX_DIR`): `zmx kill` and a killed daemon end both at once. A hung daemon leaves the process running.
+  `exec` keeps the pid and start ticks.
+  If the shell exits while a background job ignores the hangup, the session stays listed and the ended process keeps its pid (state `Z`). zmx
+  clears it away 0.5 s after the session ends. So the pid disappears only after the session has.
+- For 26 real sessions the process started within 1 s of zmx's `created`.
+- "No sessions found" goes to stderr, with exit 0.
+- **Second round:** F-5 and F-7 to F-12 verified. F-13 to F-20 raised, against the new rules. F-17 and F-20 are accepted as limits.
+- **The session's process can be the launcher itself:** in `flakes.1` it is the `bwrap` that the launcher became.
+- Linux 7.3.8: an ended, unreaped process has state `Z` and 1 thread; one whose first thread ended while another works has `Z` and 2.
+
+## 2026-12-16: is another review pass needed? (written after RV-007 concluded)
+
+No. Four Codex rounds raised 16 findings (F-5 to F-20), and the last two rounds raised none. The parts that changed most, retirement and
+the run ID, were each attacked after they changed. What is left is better tested in code than argued about: that `/proc` reads, the
+advisory lock and the directory handle behave from SBCL as the design says. A further pass would be worth it if the plan changes how a launch
+is retired, or when step 5 builds wakes on the preferred adapter.
 
 ## 2026-12-16: drafting
 
@@ -129,16 +116,16 @@ tests and code impact. Show the first two to the user before the rest. One outsi
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-16 · design run at `reviewing` · the commit that adds this line
+fresh-as-of: 2026-12-16 · design locked · the commit that adds this line
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
-- DEC-005 to DEC-012. IMP-001. `design.md`.
+- DEC-005 to DEC-012. IMP-001. `design.md`. RV-007.
 
 ### Learned
 - In the research file, and in the sections above on the design run and on misuse of the files.
 
 ### Open
-- The steps under "Next, in order" above, then the user's acceptance.
-- The proposals and the pi check in "For the draft" above.
+- The step under "Next" above.
+- Whether pi's extension can put its conversation ID on a tool call. Not tested. Needed for step 4.
 - IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.

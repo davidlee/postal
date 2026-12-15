@@ -8,9 +8,616 @@ title = "design review of SL-003"
 facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
 raiser    = "raiser"
 responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Reviewed all six sections of the SL-003 working-tree design, including its uncommitted changes, against the RV-007 brief, AGENTS.md, the slice scope and notes, launch decisions DEC-001 and DEC-003 through DEC-012, architecture decisions ADR-001 and ADR-002, check policy POL-001, and the v0.1 release brief. Used the harness capability table and spike code, slice research and recorded trials, installed Postmodern and jzon source, a read-only Node JSON check, and tagged zmx 1.0.2 source, including the actual list call path, output streams and socket cleanup. Independently verified F-1 through F-4. Traced registration and reports across run changes, retirement and restart, name reuse across zmx directories, check timing, connection and database ownership, wire compatibility for steps 4 and 5, and test oracles. Withdrew F-6 after confirming the real CLI supplies a present empty caller name. Raised F-5 and F-7 through F-12. This is design and source review evidence. No live zmx, jail, broker, or database trial was run."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Second pass over all sections of the current working-tree SL-003 design and git diff, the slice scope, AGENTS.md, the RV-007 brief and responses, the amended registration and protocol decisions DEC-006, DEC-007 and DEC-009, governing DEC-001, DEC-003, DEC-005 and DEC-011, real-launcher follow-up IMP-001, the v0.1 release brief, and the recorded trials under Codex review, and the end of polling zmx. Replayed the original falsifiers for F-5 and F-7 through F-12 and verified each at design level. Traced the ordered proc and request tables, startup, the process identity against the persistent launch key, current-run authority, client fallback, the launcher ancestry check, source of zmx timestamps and PTY ownership, and the PostgreSQL lock scope. Compared tagged zmx source, Linux proc and time namespace source, systemd-nspawn boot ID source, and PostgreSQL advisory lock documentation. Used only disposable child processes to verify that a zombie thread-group leader can have a functioning worker and that a forkpty child ignoring SIGHUP can outlive closure of the PTY master. Raised F-13 through F-20. No broker, real launcher, zmx session, service or database trial was run. The user’s choice to replace broker zmx polling stands."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Third pass against the current working-tree SL-003 design, slice-003 scope, DEC-006 registration and retirement, DEC-007 socket protocol, RV-007 responses and recorded trials. Independently replayed F-13 through F-20, including the ordered namespace, boot, process-existence and stat checks, run publication and hello ordering, old-run requests and current-run adapter selection. Verified F-14 through F-20, accepting the stated time-namespace, orphan-process and launch-key-collision limits. Contested F-13 on the Linux non-leader exec interleaving using proc stat, exec and task-exit source. A disposable check of 400 non-leader execs confirmed that the exec replacement preserves PID and start ticks, but did not sample the transient stat state. No new finding was raised. No running zmx session, service, or database was exercised. The known unresolved design blocker is process-exit confirmation before destructive retirement."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Cumulative design review of the current working-tree SL-003 design and its changes against the RV-007 brief, AGENTS.md, slice scope, decisions DEC-001 and DEC-003 through DEC-012 (including amended registration, retirement and wire contracts), ADR-001, ADR-002, POL-001, launcher follow-up IMP-001, the v0.1 brief and the recorded trials in SL-003 notes. Across the pass examined registration and trusted launcher ancestry, name and process identity, retirement and restart ordering, mounted directory continuity, database ownership and migrations, attachment and run authority, preferred adapter eligibility, wire compatibility, and test oracles. Used tagged zmx 1.0.2 source, Linux proc and exec source, PostgreSQL lock documentation, local library source and earlier disposable process and JSON checks where relevant. In the final replay checked design sections 2 and 6 and the process and lifecycle tables against DEC-006, slice-003.md and the recorded reaping trial. Removing task state and thread count from the decision closes the stable zombie-leader and non-leader exec cases, while retaining unknown for an unreadable observation. F-1 through F-5 and F-7 through F-20 are verified, including the already accepted time-namespace, orphan-process and handle-collision limits. F-6 was withdrawn after source verification. No new finding or remaining design blocker. This is design-level verification. No live zmx session, service, database or broker test was run for the final replay."
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-003"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "decide cannot know whether an effect opened the socket"
+detail = "Raised by pi, recorded by the responder. Section 4 made the open socket part of the memory that decide returns, but the socket is opened after the commit and can fail. Either the flag is wrong, or the broker sets it outside the core."
+disposition = "fix-now"
+route = "review"
+response = "No flag is kept. The broker asks socket-server whether the socket is open, each time. Only the check thread opens and closes these sockets. Differs from the proposed repair, which recorded the outcome of each effect."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "No flag is kept. The broker asks socket-server whether the socket is open, each time. Only the check thread opens and closes these sockets. Differs from the proposed repair, which recorded the outcome of each effect."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in design §4, lines 339–343 and 375–376. The core receives a socket observation from socket-server. The check thread owns open and close, and a failed open remains observable on the next check. No pre-commit decision records a successful open."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "The zmx limit claims too much"
+detail = "Raised by pi, recorded by the responder. Section 2 said that no launch is retired by mistake if zmx changes its wording. A change to only some session lines could make a live launch look missing."
+disposition = "fix-now"
+route = "review"
+response = "The limit now says that such a change could retire a live launch, and to check the format at each zmx upgrade. The example given was already safe: a line with the name and no pid is unknown whatever its status says. The table and a core test now say so."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "The limit now says that such a change could retire a live launch, and to check the format at each zmx upgrade. The example given was already safe: a line with the name and no pid is unknown whatever its status says. The table and a core test now say so."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in design §2, lines 146–158 and 187–193, and §6, line 523. A recognized name without a PID is unknown and resets the miss streak. The upgrade limit now explicitly allows partial output changes to cause false retirement. This verifies the correction to the claim about changed format."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "No home for what was already logged"
+detail = "Raised by pi, recorded by the responder. Section 2 logs a bad file once for each inode and modification time, but section 4 does not say where that is remembered."
+disposition = "fix-now"
+route = "review"
+response = "Section 4 names it: the broker remembers it outside state, because no decision depends on it. A restart logs the problems again."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "Section 4 names it: the broker remembers it outside state, because no decision depends on it. A restart logs the problems again."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in design §4, lines 379–383. The process-local broker owns log suppression keyed by path, inode and modification time. The core does not use it, and a restart can log the same problem again."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "nit"
+title = "Start-up check leaves the zmx answer unstated"
+detail = "Raised by pi, recorded by the responder. The table in section 4 works at start-up only if the answer counts as unknown."
+disposition = "fix-now"
+route = "review"
+response = "Sections 2 and 4 now say that the answer counts as unknown."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "Sections 2 and 4 now say that the answer counts as unknown."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in design §2, lines 182–184, and §4, lines 347–359 and 375–376. The first check supplies unknown for every launch. That permits run updates, socket recovery and retired-file cleanup without counting a miss or activating a waiting registration."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "blocker"
+title = "Reports can restore the previous run’s conversation after it is cleared"
+detail = "Design §2 (lines 171–176) clears the conversation when the launcher publishes a new run. Design §3 (lines 224–241) gives hello and reports no run ID, and §4 (lines 349–373) keeps attachments and accepts reports without a run check. Inference: a valid main-session report from run A can already be queued on its connection when the check or run B’s hello installs B and clears the conversation. When A’s report gets the lock it restores A’s conversation under B’s facts. A delayed fresh hook hello from A also reads B’s file and cannot identify itself as A. This crosses the run boundary even if no newer report has arrived. The test at lines 536 and 550 covers the new hook going first and an old hello alone. Add a launcher-issued run ID to the handshake and fence conversation writes at commit against the active run. Test an old in-flight report and a delayed old hello. Multiple attachments may still share the launch mailbox."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The launcher passes the run ID to the harness as POSTAL_RUN, and hello must carry it, for hooks as well as adapters. The connection keeps it. The broker refuses a conversation from any run but the stored one with old-run, judged under the state lock, so a queued report and a delayed hook are both covered (sections 2, 3 and 4, core test in section 6). An adapter of an earlier run stays attached: two harnesses in one launch still share its mailbox, which is an accepted limit. DEC-007 is amended, because it lists what hello carries.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The launcher passes the run ID to the harness as POSTAL_RUN, and hello must carry it, for hooks as well as adapters. The connection keeps it. The broker refuses a conversation from any run but the stored one with old-run, judged under the state lock, so a queued report and a delayed hook are both covered (sections 2, 3 and 4, core test in section 6). An adapter of an earlier run stays attached: two harnesses in one launch still share its mailbox, which is an accepted limit. DEC-007 is amended, because it lists what hello carries.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design §2 lines 183–191, §3 lines 246–256 and §4 lines 378–393 close the original failure after the run switch has been applied. Both roles carry their launcher run, the connection keeps it, and the report checks it under the state lock before writing. A queued report or a newly connected old hook cannot restore the old conversation once the new run is stored. Section 6 line 548 covers both connections."
+
+[[finding]]
+id = "F-6"
+status = "withdrawn"
+severity = "blocker"
+title = "The broker’s zmx invocation emits session lines the parser rejects"
+detail = "Design §2 (lines 142–158) unsets ZMX_SESSION and accepts only the two-space and arrow prefixes. In zmx 1.0.2, src/util.zig, writeSessionLine and its test use no prefix when current_session is absent. An ordinary host poll therefore emits lines beginning directly with name=. Inference: an otherwise healthy nonempty listing is unreadable to the specified parser, so no waiting registration becomes live and a restarted broker can keep obsolete rows live. Design §6 tests the arrow and has fake zmx print a controlled file, which can reproduce the same mistaken prefix assumption. Accept and test the bare prefix with real-output fixtures. Source: https://github.com/neurosnap/zmx/blob/v1.0.2/src/util.zig#L539-L640"
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "withdraw"
+role = "raiser"
+note = "Retracted after tracing the actual call. zmx 1.0.2 src/socket.zig getSeshNameFromEnv returns an empty slice when ZMX_SESSION is unset. src/main.zig list passes that slice directly to writeSessionLine, as a present optional value. For nonempty session names the formatter then emits two spaces. The formatter test for a null caller is real, but that branch does not describe the broker invocation."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "The runtime lock does not enforce one broker per database"
+detail = "Design §2 (lines 59–72 and 182–184) lets a development broker use a different runtime directory, locks only that directory, and then connects and migrates. Section 4 (lines 325–337, 405–438) assumes one mutex around all reads and writes and gives the database no runtime ownership key. Inference: two brokers given distinct runtime roots and the same database both pass their locks. On first startup they can race migration. With an existing database, both can make lifecycle decisions over the same launch rows with independent miss counts and socket maps. A retirement by the second broker can leave the first broker’s listener in place because the retired check only deletes files. Bind an exclusive database owner to the runtime root or require and enforce a distinct database for a second broker. Test two roots using the same database."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The broker takes a PostgreSQL advisory lock on its database before it applies migrations, and exits if another broker has it. The lock ends with the one database connection, and a broker that loses that connection exits. broker.lock stays, for two brokers on one directory with different databases. Section 2 has the rule and the start order; section 6 has a test with two directories and one database.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The broker takes a PostgreSQL advisory lock on its database before it applies migrations, and exits if another broker has it. The lock ends with the one database connection, and a broker that loses that connection exits. broker.lock stays, for two brokers on one directory with different databases. Section 2 has the rule and the start order; section 6 has a test with two directories and one database.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design §2 lines 71–73 and 197–198 requires a connection-held PostgreSQL advisory lock before migrations and retains the runtime lock. Section 4 lines 459–465 keeps one connection and exits on loss. Section 6 line 560 puts two roots on the same database and requires the second to exit before migration."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "major"
+title = "One slow zmx directory delays socket recovery for healthy directories"
+detail = "Design §2 (lines 142–154, 167–170 and 187–190) and §4 (lines 429–438) specify one check thread that first polls every zmx directory and gives each invocation up to 5 s. SL-003 notes (lines 33–37 and 79–82) observed 1 s for one unreachable session and a hang for an uncreatable directory. Inference: a healthy directory can already have a positive result, but a timeout in an unrelated directory delays applying it and opening or recovering the socket past the stated roughly one-second window and the hook’s one-second budget (§5, lines 487–490). Several slow directories stack their timeouts if polled serially. Apply a directory’s result as it completes and keep slow directory polls from setting the cadence for healthy ones. A test should hold one poll and require a healthy launch to become reachable before it returns."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, and settled by the answer to F-9. The broker no longer runs zmx list, so no directory can delay another. The check reads /proc, which does not wait for another process. No concurrent polling was added.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, and settled by the answer to F-9. The broker no longer runs zmx list, so no directory can delay another. The check reads /proc, which does not wait for another process. No concurrent polling was added.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design §2 lines 159–175 and §4 lines 343–350 and 451–460 remove the full-list subprocess and directory-by-directory preflight from the broker check. A stalled zmx directory can no longer delay healthy-directory socket recovery through that path."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "blocker"
+title = "A zmx poll can unlink the socket of a live replacement session"
+detail = "Design §2 (lines 142–163) relies on zmx list for retirement and treats a cleaning-up line as unknown. The zmx 1.0.2 source shows an additional side effect: src/util.zig get_session_entries calls cleanupStaleSocket after ConnectionRefused, and src/socket.zig deletes by name without checking the socket inode. The normal create path in src/client.zig can also clean and recreate a refused socket. Inferred schedule: a Postal poll probes a stale socket and gets ConnectionRefused. Before its cleanup runs, normal zmx creation replaces that name with a live listener. The poll then unlinks the replacement’s zmx socket. If the replacement has already registered with Postal, later polls can report two misses and retire it too. The unknown verdict on the first list does not prevent either unlink. Require a polling path that cannot remove zmx sockets, or an upstream guarantee that covers replacement. Confirm with a controlled old-socket/new-socket interleaving in a disposable environment. Sources: https://github.com/neurosnap/zmx/blob/v1.0.2/src/util.zig#L52-L83 https://github.com/neurosnap/zmx/blob/v1.0.2/src/socket.zig#L81-L86 https://github.com/neurosnap/zmx/blob/v1.0.2/src/client.zig#L57-L88"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, and confirmed by a trial in a scratch zmx directory. There is a more ordinary schedule than the one in the finding: createSocket binds and then listens, so a poll between the two is refused and deletes the socket of a session that is only starting. The user decided on 2026-12-16 that the broker watches the session process in /proc instead. The registration names it by boot, PID namespace and start ticks, with the pid from the launch ID. Another PID namespace counts as unknown, so a broker in a jail retires nothing. DEC-006 and DEC-009 are amended. Trials: the process ends with zmx kill and with a killed daemon, and stays when the daemon hangs. Remaining limits, in section 2: the launcher still runs zmx list once for each harness start, and a background job can keep a session listed after its process has ended.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, and confirmed by a trial in a scratch zmx directory. There is a more ordinary schedule than the one in the finding: createSocket binds and then listens, so a poll between the two is refused and deletes the socket of a session that is only starting. The user decided on 2026-12-16 that the broker watches the session process in /proc instead. The registration names it by boot, PID namespace and start ticks, with the pid from the launch ID. Another PID namespace counts as unknown, so a broker in a jail retires nothing. DEC-006 and DEC-009 are amended. Trials: the process ends with zmx kill and with a killed daemon, and stays when the daemon hangs. Remaining limits, in section 2: the launcher still runs zmx list once for each harness start, and a background job can keep a session listed after its process has ended.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design §2 lines 159–175 and 203–209 and §4 lines 330–336 and 343–350 remove the broker’s mutating list probe. The only remaining zmx list call belongs to launch discovery, and §2 explicitly bounds and records its residual start-time risk. The scratch trial in notes lines 78–79 supports the reason for the change."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "The restart tests can pass after replacing a jail’s mounted directory"
+detail = "Design §2 (lines 71–72, 122 and 167–170) requires the same directory object to survive broker restart. Scope slice-003.md requires late connection with no new mount, while the §6 end-to-end rows (design lines 542–552) only say that the adapter connects and launches keep their sockets. Inference: an unjailed stub following the path reconnects successfully even if the broker deletes and recreates the directory. A jail with its old bind mount would still see the old directory. Pin the pre-start directory for the assertion, or assert device and inode continuity with an open directory descriptor from before the broker starts. This can catch the regression without adding a real harness to the gate."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The tests for a broker restart and for a late broker compare device and inode with a handle that the test holds open from before the broker starts. Holding it also stops the inode from being reused. Section 6.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The tests for a broker restart and for a late broker compare device and inode with a handle that the test holds open from before the broker starts. Holding it also stops the inode from being reused. Section 6.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design §6 lines 578–589 now requires both restart and late-start tests to compare device and inode against a directory handle held from before broker start. Replacing the directory can no longer pass merely because an unjailed adapter follows the pathname."
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "blocker"
+title = "A launcher can bind another launch’s socket when zmx directories share a name"
+detail = "Design §2 (lines 91, 119–125) takes the launch name from ZMX_SESSION, resolves it in the launcher’s current zmx directory, and mounts the resulting launch directory into the jail. The design supports more than one zmx directory (lines 142–144). In zmx 1.0.2 src/cfg.zig socketDir uses the current ZMX_DIR, and src/main.zig list passes the name from ZMX_SESSION to the formatter, which marks a matching name without verifying the caller’s ancestry. Inference: two independent zmx directories have the same session name. A shell in the first changes its zmx environment to work with the second, then starts a harness. Lookup returns the second directory’s valid instance, so the launcher overwrites its registration and can mount its socket into the first launch’s jail. The socket then authenticates the wrong launch under ADR-001, the per-launch socket rule. Bind the instance to trusted launch context before mutable shell environment can redirect discovery, or fail open without Postal when the launcher cannot establish that binding. Test identical names in two zmx directories and a mismatched launcher context. Sources: https://github.com/neurosnap/zmx/blob/v1.0.2/src/cfg.zig https://github.com/neurosnap/zmx/blob/v1.0.2/src/main.zig#L826-L852 https://github.com/neurosnap/zmx/blob/v1.0.2/src/util.zig#L588-L598"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The launcher takes a line of zmx list only if its name is ZMX_SESSION and its pid is an ancestor of the launcher. Otherwise the harness starts without postal. This also covers a shell that carries the variables of another session, for example below a tmux server. Section 2, step 2, and a stub launcher test with the same name in two directories. The real launchers must do the same (IMP-001, which points to section 2).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The launcher takes a line of zmx list only if its name is ZMX_SESSION and its pid is an ancestor of the launcher. Otherwise the harness starts without postal. This also covers a shell that carries the variables of another session, for example below a tmux server. Section 2, step 2, and a stub launcher test with the same name in two directories. The real launchers must do the same (IMP-001, which points to section 2).
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design §2 lines 129–140 now requires both the name match and that the candidate PID be an ancestor of the launcher. Redirecting only the zmx directory to a different same-name session therefore cannot mount the other socket. Section 6 lines 571–574 requires the mismatched case to start without messaging."
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "minor"
+title = "The fake listing can hide where zmx reports an empty directory"
+detail = "Design §2 (lines 146–154) counts a successful empty-directory listing as evidence of absence. The §6 fake zmx prints a fixture file (lines 510–511) without saying which stream represents an empty listing. In zmx 1.0.2 src/main.zig list writes session rows to stdout and the no-sessions diagnostic to stderr while returning success. Inference: a wrapper that reads stdout only can pass a fake that prints both cases to stdout. On the host it treats the last session’s departure as unknown on every poll and leaves the launch live indefinitely. Specify the subprocess result as exit status plus the two streams, and test the final-session case with empty stdout and the real diagnostic on stderr. Source: https://github.com/neurosnap/zmx/blob/v1.0.2/src/main.zig#L826-L852"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted as an observation, and settled by the answer to F-9. A trial confirmed that the text goes to stderr with exit 0. The broker no longer reads the list. For the launcher, an empty list and a list without its session mean the same: it starts the harness without postal. The fake zmx now serves only the stub launcher, and the end-to-end tests retire a launch by ending a real process.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted as an observation, and settled by the answer to F-9. A trial confirmed that the text goes to stderr with exit 0. The broker no longer reads the list. For the launcher, an empty list and a list without its session mean the same: it starts the harness without postal. The fake zmx now serves only the stub launcher, and the end-to-end tests retire a launch by ending a real process.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design §2 lines 159–168 and §6 lines 534–539 remove listing output from the retirement path. A launcher only needs a positive matching line. Empty stdout leaves it without a candidate, regardless of the stderr diagnostic."
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "blocker"
+title = "The retirement table treats a zombie thread-group leader as an ended process"
+detail = "Design §2 lines 159–168 retires on state Z or X in /proc/PID/stat alone, and §6 line 545 tests only the ordinary ended-process case. Read-only check on Linux 7.3.8 with a short-lived child: the main thread called pthread_exit while a worker waited on a pipe. The parent read state=Z, num_threads=2 from /proc/PID/stat, then the worker responded through the pipe. Inference: a session process that execs a multithreaded program can look gone while that program is still running, causing irreversible retirement and socket unlink. Require evidence that the whole thread group has exited. A process pidfd can distinguish these states if opened after validating the intended process identity. Add a live-worker zombie-leader check as well as the real zombie check."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, with a simpler repair than before. The process state and the thread count are no longer used at all, so no reading of Z or X can retire a launch. Gone now needs ESRCH from the null signal, another start time, or another boot. A process that has ended and is not yet reaped counts as present. That delays nothing that matters: zmx reaps its child only after the session has ended. A trial with zmx 1.0.2 showed the pid disappear 0.5 s after the session left zmx list, with and without a background job that held the terminal. An exec by another thread keeps the pid and the start time, as your own probe showed. This also removes a limit: postal no longer retires a launch whose session zmx still lists. Your two smaller remarks are done: ESRCH is named, and the slice summary ranks adapters within the latest run.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted and reproduced: state Z with 2 threads while a worker runs, against Z with 1 thread for a real zombie. State Z or X now means gone only with no more than one thread (field 20). No pidfd: the stat line that the broker reads anyway settles it. Table in section 2, core test in section 6.
+"""
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = "Section 2 lines 166–170 and section 6 lines 558–560 cover a stable zombie leader with a working sibling, but the one-stat rule can still retire a live process during a non-leader exec. Linux fs/exec.c de_thread transfers the original PID and start time to the execing sibling and releases the old leader. A proc read that already obtained the old task can print Z or X for that task. fs/proc/array.c do_task_stat samples state separately from the thread count and leaves that count at zero if the old task loses its sighand before the count is sampled (kernel/exit.c __exit_signal clears it). The stat record can therefore meet the current no-more-than-one-thread condition while the original PID now belongs to the running exec replacement. This is a source-derived interleaving, not a runtime reproduction. Require process-level confirmation before acting on Z/X, or leave this case Unknown until definitive disappearance or replacement. Sources: https://github.com/torvalds/linux/blob/master/fs/proc/array.c https://github.com/torvalds/linux/blob/master/fs/exec.c https://github.com/torvalds/linux/blob/master/kernel/exit.c"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, with a simpler repair than before. The process state and the thread count are no longer used at all, so no reading of Z or X can retire a launch. Gone now needs ESRCH from the null signal, another start time, or another boot. A process that has ended and is not yet reaped counts as present. That delays nothing that matters: zmx reaps its child only after the session has ended. A trial with zmx 1.0.2 showed the pid disappear 0.5 s after the session left zmx list, with and without a background job that held the terminal. An exec by another thread keeps the pid and the start time, as your own probe showed. This also removes a limit: postal no longer retires a launch whose session zmx still lists. Your two smaller remarks are done: ESRCH is named, and the slice summary ranks adapters within the latest run.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified at design level. Section 2 lines 159–176 checks PID namespace before the boot, treats only ESRCH as missing-PID evidence, treats missing or unreadable stat as unknown, and compares start ticks without using state or thread count. A stat record for the replaced task during non-leader exec cannot cause retirement merely because it shows Z or X. An unreaped child with matching identity stays present, explicitly covered by section 6 lines 555–560. The recorded zmx 1.0.2 trial in notes lines 80–83 observed reaping about half a second after the session ended in the background-job case, so the simpler rule avoids false retirement there too. DEC-006 lines 15–23 requires evidence that the process is gone and separately preserves the orphan-process limit. The slice scope follows the same process-based rule. Timing prose could distinguish the recorded reaping delay from the next broker poll and qualify its ordinary-case assumption, but neither changes the operative rule."
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "blocker"
+title = "Untrusted proc views can turn a live process into Gone"
+detail = "Design §2 lines 95–105 and 159–171 assumes the boot token and start_ticks are comparable and that a matching /proc/self/ns/pid is enough to interpret an absent PID. Linux fs/proc/array.c applies the reading task’s time-namespace boot offset to stat field 22. A restart in a different time namespace can therefore report a different start time for the same live process, with unchanged boot and PID namespace. Linux fs/proc/base.c also returns ENOENT for hidden live PIDs with hidepid=2, so a restricted proc view can hit the missing-PID row instead of Unknown. The table even takes boot mismatch before validating the observation context. systemd-nspawn supplies a container-local boot_id, so a containerized broker that reaches the host data can interpret it as a host reboot despite a foreign PID namespace. Require a trusted full host proc view before destructive evidence, and state how the launcher and broker normalize or qualify tick and boot comparisons. Retire genuine prior-boot rows only from a confirmed host view. Check hidden PIDs and foreign boot, time and PID views. Sources: https://github.com/torvalds/linux/blob/master/fs/proc/array.c https://github.com/torvalds/linux/blob/master/include/linux/time_namespace.h https://github.com/torvalds/linux/blob/master/fs/proc/base.c https://github.com/systemd/systemd/blob/main/src/nspawn/nspawn.c"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted in three parts. The PID namespace is now judged before the boot, so a container with its own boot ID gives unknown. A missing pid is judged by kill with signal 0, which hidepid does not affect; a process that exists and is missing from /proc is unknown. Both have core tests. A broker in a time namespace of its own is an accepted limit, named in section 2: nothing here starts one that way, and a later optional field could close it. On the host, both namespaces are the initial ones and /proc has no hidepid.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted in three parts. The PID namespace is now judged before the boot, so a container with its own boot ID gives unknown. A missing pid is judged by kill with signal 0, which hidepid does not affect; a process that exists and is missing from /proc is unknown. Both have core tests. A broker in a time namespace of its own is an accepted limit, named in section 2: nothing here starts one that way, and a later optional field could close it. On the host, both namespaces are the initial ones and /proc has no hidepid.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design section 2 lines 159–170 now checks a foreign PID namespace before the boot token and uses the null-signal existence check before treating a hidden or missing stat file as Unknown. Only a genuine process-not-found result (ESRCH, not EPERM) satisfies the absence row. Section 6 lines 558–559 exercises the foreign-boot/foreign-PID combination and hidden live PID. The separately tolerated time-namespace limit at line 214 correctly states the false-retirement cost, and the existing process metadata leaves room to qualify the observation later."
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "major"
+title = "Older attachments have no eligibility rule for current-run operations"
+detail = "Design §2 lines 183–189 and §4 lines 378–393 keep an earlier run’s attachment for shared mailbox operations and prefer the most recently started adapter without checking its run. Section 3 lines 250–261 reserves the run and explicit current conversation selector. Inference for steps 4 and 5: after switching from suspended run A to run B, A can be the only connected adapter (or reconnect with a later-started process) and still be selected for a wake intended for B. A delayed old Claude claim using explicit current can also land under B’s claims if the future handler checks only the selector and launch. Sharing a mailbox does not settle authority for those operations. Extend the current-run rule to claims, turn reports and wake eligibility while leaving mailbox access shared. Test a suspended old run with an adapter still attached and a new run with no eligible adapter."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. Section 3 now states one rule: only the latest run speaks for the launch. It covers conversation reports here, and claims, requests that say current, and turn reports in steps 4 and 5, with the error old-run. Section 4: only an adapter of the stored run can be preferred, so there may be none and a wake waits. An earlier run keeps the launch connected and shares the mailbox. Core test added.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. Section 3 now states one rule: only the latest run speaks for the launch. It covers conversation reports here, and claims, requests that say current, and turn reports in steps 4 and 5, with the error old-run. Section 4: only an adapter of the stored run can be preferred, so there may be none and a wake waits. An earlier run keeps the launch connected and shares the mailbox. Core test added.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design section 3 lines 266–272 extends the stored-run rule to conversation-dependent operations and leaves the mailbox shared. Section 4 lines 393–405 checks the connection's run before applying a report and filters adapters to the stored run before ordering by started. Section 6 lines 562–564 covers the old-only attachment with no preferred adapter."
+
+[[finding]]
+id = "F-16"
+status = "verified"
+severity = "major"
+title = "The ancestry guard excludes the launcher when it is the session process"
+detail = "Design §2 lines 129–140 requires the listed PID to be an ancestor of the launcher. The normal zmux zmx-new entry point execs zmx attach with the requested argv (pkgs/zmx-new/zmx-new.sh lines 473–475). zmx 1.0.2 forks its PTY once and execs that command in the PTY child (src/daemonize.zig lines 84 and 99–134). That is the PID zmx publishes (src/loop.zig lines 864 and 1155). Inference: if users start the launcher directly as the zmx command, or exec it from the tracked session shell, the launcher is the recorded process and is not its own ancestor. The harness starts but never gets Postal. Accept the launcher’s own verified process identity as well as a strict ancestor. Test direct exec and retain the wrong-directory test. Sources: https://github.com/neurosnap/zmx/blob/v1.0.2/src/daemonize.zig#L84-L134 https://github.com/neurosnap/zmx/blob/v1.0.2/src/loop.zig"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, and confirmed on a running session whose process is the bwrap that its launcher became. The pid may be that of the launcher itself or of an ancestor. Section 2, step 2, and a stub launcher test that starts it as the session command. The test with two directories stays.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted, and confirmed on a running session whose process is the bwrap that its launcher became. The pid may be that of the launcher itself or of an ancestor. Section 2, step 2, and a stub launcher test that starts it as the session command. The test with two directories stays.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design section 2 lines 129–140 now accepts the launcher PID itself or an ancestor after a name match. Section 6 lines 587–591 keeps both direct-session startup and the wrong-directory case. This repairs the forkpty exec case without allowing an unrelated PID by name alone."
+
+[[finding]]
+id = "F-17"
+status = "verified"
+severity = "major"
+title = "A dead zmx daemon can leave the watched process alive indefinitely"
+detail = "Design §1 line 7 models a launch as a zmx session instance, and §2 lines 159–175 assumes the watched foreground process ends with the session. The notes at lines 80–82 show this for the commands tried. In zmx 1.0.2 src/daemonize.zig lines 53–85 and 99–134, the tracked process is a forkpty child, with no parent-death signal in that path. In a disposable forkpty check, a session process that ignored SIGHUP responded through a separate pipe after the parent closed the PTY master. Inference: if the real zmx daemon crashes without cleanup, such a process can outlive its zmx session and stay Present indefinitely. This is the inverse of the accepted case where the first process dies and a background job keeps the session listed. Decide whether an orphaned session process intentionally keeps the Postal launch, or add read-only evidence for confirmed daemon death. Include the crash case in the stated limits or test obligation. Source: https://github.com/neurosnap/zmx/blob/v1.0.2/src/daemonize.zig#L53-L134"
+disposition = "tolerated"
+route = "review"
+response = """
+Tolerated, and now a stated limit in section 2 and in DEC-006. The process decides, not the session. A harness that survives a zmx crash can still use its socket, so keeping its launch is the safe side. It ends when the process does. The claim that the process ends with its session now says in every ordinary case.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+route = "review"
+response = """
+Tolerated, and now a stated limit in section 2 and in DEC-006. The process decides, not the session. A harness that survives a zmx crash can still use its socket, so keeping its launch is the safe side. It ends when the process does. The claim that the process ends with its session now says in every ordinary case.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified as tolerated. Design section 2 lines 212–213 and the registration and retirement decision DEC-006 lines 15–24 now make the process lifetime controlling even when the daemon crashes and the process survives hangup. A record can remain live as long as that process, which accurately states the cost. The observed disposable PTY-child behavior supports the limit."
+
+[[finding]]
+id = "F-18"
+status = "verified"
+severity = "minor"
+title = "The hello rules disagree about which fields hooks send"
+detail = "Decision DEC-007 (the accepted socket protocol), record-007.md lines 5–12, requires the instance ID and start time in every hello. Design §3 lines 246–253 requires them for adapters and refuses them for hooks. A hook following the accepted decision would get bad-message from a broker following the design and would never set the conversation. State the role-specific rules identically in both places and use a hook hello example that exercises them."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The design is right: a hook is not an attachment, so it has no instance or start time. DEC-007 now says so for each role.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. The design is right: a hook is not an attachment, so it has no instance or start time. DEC-007 now says so for each role.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design section 3 lines 254–261 and socket protocol decision DEC-007 line 8 agree that both roles carry the protocol version, role and run, and only adapters carry instance and started. The original contradiction is gone."
+
+[[finding]]
+id = "F-19"
+status = "verified"
+severity = "minor"
+title = "The run-change text gives two different answers for hello"
+detail = "Design §5 line 523 says that only a report changes the conversation and that an old adapter’s reconnect cannot change it. Sections 2 and 4, lines 183–189 and 378–390, deliberately make any hello apply the latest registration and clear the conversation, even an old adapter’s hello. Inference: publish run B while A’s conversation is stored, then make A’s adapter reconnect before B’s hook and the periodic check. The request table clears A’s conversation; the client section promises it remains unchanged. State that the file’s application can clear it and use the old-reconnect test at line 584 only when the stored run stays the same."
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. Section 5 now says that only a report sets the conversation, and that a hello can make the broker notice a new run, which clears it. The end-to-end test says in the same run.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Accepted. Section 5 now says that only a report sets the conversation, and that a hello can make the broker notice a new run, which clears it. The end-to-end test says in the same run.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design section 5 lines 535–536 now distinguishes reporting a conversation from clearing one when hello observes a new registration. This agrees with the request table at lines 393–398. Section 6 line 601 explicitly limits the old-adapter reconnect oracle to the same run."
+
+[[finding]]
+id = "F-20"
+status = "verified"
+severity = "major"
+title = "Retirement can delete a live registration whose zmx handle collides"
+detail = "Design §2 lines 104–115 and §4 lines 366–375 and 425–446 use the boot, namespace and start ticks to distinguish processes, but key rows, registration files and socket directories only by NAME@PID-CREATED. zmx 1.0.2 sets created from realtime rounded to whole seconds (src/loop.zig lines 677–683). Inference: a later boot that repeats wall time before clock sync can recreate the same session name and PID in the same wall-clock second. The new launcher writes a valid new-boot registration and prepares its jail directory under the old key. The broker then evaluates the old live row as Gone and deletes those names, or a retained retired row immediately does the same. The strong process identity detects the collision, but the cleanup still acts on the new instance. At minimum refuse a mismatched key without touching the new registration and directory. Decide how to make the public handle collision-free across boots if that launch must be reachable. Test two distinct process identities under the same printed zmx handle. Source: https://github.com/neurosnap/zmx/blob/v1.0.2/src/loop.zig#L677-L683"
+disposition = "tolerated"
+route = "review"
+response = """
+Tolerated, and now a stated limit in section 2. It needs the same name, the same pid and the same wall-clock second after a reboot, so the clock must go back. The cost is that this one launch has no messaging until its session is started again. A guard could be added later without a change to files or protocol.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+route = "review"
+response = """
+Tolerated, and now a stated limit in section 2. It needs the same name, the same pid and the same wall-clock second after a reboot, so the clock must go back. The cost is that this one launch has no messaging until its session is started again. A guard could be added later without a change to files or protocol.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified as tolerated. Design section 2 lines 215–216 describes the exact cross-boot tuple collision and its user-facing cost of no messaging for the colliding launch. The retained launch key cannot revive old mail, and the strong process identity already stored would permit a future guard against deleting files that identify the other process."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
