@@ -263,6 +263,10 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, after charter A: both points on jzon are settled. The exponent guard stands, because the design already makes `1e400` `bad-json`. Slow digit
   runs are accepted: they hold one thread and no lock. PHASE-06 and PHASE-08 must not let closing or stopping wait for a thread that is parsing. Decided.
 - Seat, after charter A: `core/process` read by hand against the design's retirement table. Six rows, same order, three that return `:gone`.
+- Seat, after charter B: `core/decide` read by hand against both tables of design section 4. One clause gives `launch-retired`, and only for `:gone`.
+- Seat, after charter B: RV-012 F-7 (a close that fails after the retirement is committed) needs no change to the design's table. PHASE-06 makes closing a
+  launch's socket total: whatever a system call answers, the server forgets the socket and wakes its threads, and reports a problem without
+  signalling. PHASE-07 tests that the files are still deleted after a failed close. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
