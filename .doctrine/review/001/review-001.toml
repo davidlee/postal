@@ -27,7 +27,7 @@ ref   = "RFC-001"
 
 [[finding]]
 id = "F-1"
-status = "open"
+status = "verified"
 severity = "major"
 title = "Jails have no ZMX_SESSION; env-derived clientID cannot work and is self-asserted"
 detail = """
@@ -42,14 +42,26 @@ Consequence: the identity source the brief names doesn't exist in jails. The sha
 
 Suggested direction: a per-launch endpoint (see the next finding). The socket is the identity, so no clientID is passed and impersonation is structurally impossible.
 """
+disposition = "design-wrong"
+response = "Resolved by DEC-001 (user, 2026-12-15): address by launch; per-launch socket from the launcher is the identity (no env-derived client ID); launch ID is the zmx instance handle NAME@PID-CREATED; discovery may be stale; guarded sends bounce. CHR-002 carries it into the briefs."
 
 [[finding.turn]]
 act = "raise"
 role = "raiser"
 
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Resolved by DEC-001 (user, 2026-12-15): address by launch; per-launch socket from the launcher is the identity (no env-derived client ID); launch ID is the zmx instance handle NAME@PID-CREATED; discovery may be stale; guarded sends bounce. CHR-002 carries it into the briefs."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-2"
-status = "open"
+status = "verified"
 severity = "major"
 title = "Use per-launch endpoints (launch-relay pattern) instead of a shared project socket"
 detail = """
@@ -59,9 +71,21 @@ Proposal: the launcher starts a postal relay (or a broker-issued per-launch sock
 
 Placement: under zmux ADR-003/DEC-011 this binding belongs in nix-config flakes/agents beside launch-relay, not in zmux. zmux supplies identity only (zmx-new --identity, labels, the instance handle).
 """
+disposition = "design-wrong"
+response = "Resolved by DEC-001 (user, 2026-12-15): address by launch; per-launch socket from the launcher is the identity (no env-derived client ID); launch ID is the zmx instance handle NAME@PID-CREATED; discovery may be stale; guarded sends bounce. CHR-002 carries it into the briefs."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Resolved by DEC-001 (user, 2026-12-15): address by launch; per-launch socket from the launcher is the identity (no env-derived client ID); launch ID is the zmx instance handle NAME@PID-CREATED; discovery may be stale; guarded sends bounce. CHR-002 carries it into the briefs."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -279,7 +303,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-10"
-status = "open"
+status = "verified"
 severity = "minor"
 title = "Adopt SL-001 instance handle NAME@PID-CREATED as launch identity and retirement evidence"
 detail = """
@@ -289,9 +313,21 @@ Evidence: zmux SL-001 already defines a launch-instance identity, the handle NAM
 
 Ask: adopt the handle as the launch-instance ID. Define retirement as "host-side zmx list no longer shows this pid+created", or explicit launcher close. Drop it from the open list.
 """
+disposition = "design-wrong"
+response = "Resolved by DEC-001 (user, 2026-12-15): address by launch; per-launch socket from the launcher is the identity (no env-derived client ID); launch ID is the zmx instance handle NAME@PID-CREATED; discovery may be stale; guarded sends bounce. CHR-002 carries it into the briefs."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Resolved by DEC-001 (user, 2026-12-15): address by launch; per-launch socket from the launcher is the identity (no env-derived client ID); launch ID is the zmx instance handle NAME@PID-CREATED; discovery may be stale; guarded sends bounce. CHR-002 carries it into the briefs."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]

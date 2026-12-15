@@ -1,0 +1,35 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 1
+slug = "address-by-launch-discovery-may-be-stale-guarded-sends-bounce"
+title = "Address by launch; discovery may be stale; guarded sends bounce"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context      = "A zmux launch (zmx session instance) can switch conversations in place (/resume, /clear), so launch and conversation identities diverge. Discovery by declared attributes can return a launch whose work has since moved on. RV-001 F-1, F-2, F-10."
+choice       = "Address by launch. Each launch gets its own broker socket from its launcher; the socket is the identity. Discovery returns launches and may be stale. A send may carry guards on the recipient's declarations; a guard that fails bounces the mail to the sender, who decides what to do next."
+alternatives = ["Address by conversation: follows intent, but depends on reliable conversation IDs from every harness, and mail can wait indefinitely.",
+  "Shared project socket with an env-derived client ID (the original brief): self-asserted, and jails have no ZMX_SESSION."]
+rationale    = "The launch is the only identity the host can prove (the per-launch socket, as in zmx-state-relay/launch-relay). Guards let a sender say what it meant without the broker re-routing (brief Q8: never silently expand a stale address)."
+consequences = ["Launch ID is the zmx instance handle NAME@PID-CREATED (zmux SL-001); retirement is host-side absence of that pid+created, or explicit launcher close.",
+  "Declarations split into launch facts (project, worktree, harness, confinement; persist) and conversation claims (refs, task, summary, conversation ID; cleared on /resume and /clear).",
+  "Guards are checked at send and while the mail is pending; once fetched or acked, mail never bounces.",
+  "Guards are equality on a declared field or membership in refs, ANDed; no selector language.",
+  "A bounce reports the failed guard and the recipient's current value.",
+  "Humans need a separate host-only endpoint (open: RV-001 F-13)."]
+decided_by   = "user"
+decided_on   = "2026-12-15"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = ["zmux EVD-014 / IMP-009: jails have no ZMX_SESSION", "~/flakes/agents/launch-relay.nix: per-launch socket bound into one jail", "zmux EVD-019: pid+created identify one zmx session instance"]
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
