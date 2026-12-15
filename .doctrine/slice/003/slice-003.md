@@ -43,7 +43,7 @@ have only one. The rule only makes the choice predictable, so it can stay, insid
 
 **To build**
 
-- **Broker** (Common Lisp): a process that serves the launch and admin sockets, and stores launches in PostgreSQL. This brings the first
+- **Broker** (Common Lisp): a process that serves the launch sockets, and stores launches in PostgreSQL. This brings the first
   schema and migrations.
 - **Launch lifecycle:** register, register again safely, retire. A reused name is a new launch and inherits nothing.
 - **Attachments:** connect, disconnect, reconnect, several at once. A launch is connected while it has at least one. Hook connections
@@ -70,6 +70,7 @@ have only one. The rule only makes the choice predictable, so it can stay, insid
 
 ## Non-Goals
 
+- The admin socket. Launches are registered by file (DEC-006), so its only use is `postal cap` (step 5).
 - Messages, the human socket, the CLI, agent tools and role, refs and summary claims (step 4).
 - Sending wakes, turn reports and the send cap (step 5). The protocol must leave room for them.
 - Real adapters (steps 4 and 6).

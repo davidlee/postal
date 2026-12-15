@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 6
+slug = "register-by-file-retire-by-zmx-list"
+title = "A launch is registered by a file that its launcher writes, and retired when zmx no longer lists it"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "The jail launcher replaces itself with the jail process, so nothing of it remains to register a launch when the broker comes back. zmx has no events. A jail sees a socket that appears later in a directory mounted at launch (EVD-012)."
+choice = "Registration by file only. The broker opens the socket and polls zmx list for retirement."
+alternatives = ["Admin socket, with a file as fallback: registration is immediate, but there are two paths to build and test, and the fallback rarely runs"]
+rationale = "One path, whether the broker is up or down."
+consequences = ["A new launch can wait up to about a second for its socket", "The admin socket is left with postal cap only, so it moves out of SL-003", "A launcher cannot retire a launch explicitly"]
+decided_by = "user"
+decided_on = "2026-12-16"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-003"
