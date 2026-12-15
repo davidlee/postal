@@ -20,9 +20,12 @@ decided_by = "user"
 decided_on = "2026-12-15"
 
 [evidence]                      # free-text citations (supports / contradicts / notes)
-supports    = []
+supports    = [
+  "EVD-027: a wake through a sub-agent's adapter still reached the main conversation",
+  "EVD-029: wakes through either of two adapters reached the current conversation",
+]
 contradicts = []
-notes       = []
+notes       = ["EVD-028: until the next prompt the broker knows only the old conversation after a switch in Codex."]
 
 [relationships]                 # verb-written edges (set by doctrine supersede)
 supersedes    = []   # record ids this one replaces (set by doctrine supersede)

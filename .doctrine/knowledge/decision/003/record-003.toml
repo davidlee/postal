@@ -20,9 +20,13 @@ decided_by = "user"
 decided_on = "2026-12-15"
 
 [evidence]                      # free-text citations (supports / contradicts / notes)
-supports    = []
+supports    = [
+  "EVD-016: pi",
+  "EVD-022: Claude",
+  "EVD-030: Codex",
+]
 contradicts = []
-notes       = []
+notes       = ["Nested runs were jailed. On the host only the blank variable was checked and only for Codex (EVD-030)."]
 
 [relationships]                 # verb-written edges (set by doctrine supersede)
 supersedes    = []   # record ids this one replaces (set by doctrine supersede)

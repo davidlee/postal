@@ -20,9 +20,13 @@ decided_by = "user"
 decided_on = "2026-12-15"
 
 [evidence]                      # free-text citations (supports / contradicts / notes)
-supports    = []
+supports    = [
+  "EVD-013: pi, the notice is in a model request",
+  "EVD-018: Claude, written in time and then in the transcript",
+  "EVD-025: Codex, the same",
+]
 contradicts = []
-notes       = []
+notes       = ["A hook that is cut off after it reports loses the notice, and the broker cannot see that (EVD-018 and EVD-025). It must exit at once."]
 
 [relationships]                 # verb-written edges (set by doctrine supersede)
 supersedes    = []   # record ids this one replaces (set by doctrine supersede)

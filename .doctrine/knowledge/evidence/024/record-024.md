@@ -28,4 +28,8 @@ there was no tool list to cache.
 
 The feature covers all of the user's stdio servers: each starts with every conversation, as it would without a cached tool list.
 
+**Required, with no broker** (`codex exec` on the host, `required = true`, 14:19 to 14:20 UTC). Codex started and answered in all three
+cases: the socket path did not exist, `POSTAL_SOCKET` was blank, and it was unset. Control: the server command `false`, exit 1. So a
+required adapter is safe if it answers Codex first and connects to the broker in the background, as the stub does.
+
 **Supports:** attachment replacement, Codex: verified with either setting. With neither, the launch becomes unreachable.

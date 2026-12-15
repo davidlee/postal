@@ -12,7 +12,8 @@ What Claude Code, Codex and pi do inside their jails, as far as postal depends o
 starting MCP servers was read in its source.
 
 **Verdicts.** *Verified*: seen working in the jail, with a control. *Unsupported*: does not work, but a named mitigation keeps the
-v0.1 release contract. *Release-blocking*: only a change to the v0.1 scope fixes it. No cell is release-blocking.
+v0.1 release contract. *Release-blocking*: only a change to the v0.1 scope fixes it. No cell is release-blocking. The user accepted
+both unsupported cells on 2026-12-16.
 
 | capability | Claude Code | Codex | pi |
 |---|---|---|---|
@@ -21,7 +22,7 @@ v0.1 release contract. *Release-blocking*: only a change to the v0.1 scope fixes
 | **Arrival while busy** | Verified. Joins the running turn after the current command. EVD-017 | Verified. Starts its own turn after the running one. EVD-023 | Verified. Reaches the model after the running work. EVD-012 |
 | **Turn identity**: a new ID from the harness for every turn | Verified, `prompt_id`. EVD-019 | Verified, `turn_id`. EVD-026 | **Unsupported.** pi has none; the extension makes one. EVD-014 |
 | **Main session** told apart from background work | Verified. EVD-020 | Verified, with the rule below. EVD-027 | Verified. pi has no background sessions of its own. EVD-016 |
-| **Attachment replacement** at a conversation switch | Verified. One adapter serves every conversation. EVD-021 | Verified, **only with lazy start off**. EVD-024 | Verified. The old one closes first. EVD-015 |
+| **Attachment replacement** at a conversation switch | Verified. One adapter serves every conversation. EVD-021 | Verified, **only if the postal server is `required`**. EVD-024 | Verified. The old one closes first. EVD-015 |
 | **Old adapter reconnecting** after a broker restart | Does not arise. EVD-021 | Verified. The start time tells them apart. EVD-029 | Does not arise. EVD-015 |
 | **Conversation switch** reported | Verified, at once. EVD-021 | **Unsupported.** Only at the next prompt. EVD-028 | Verified, at once. EVD-015 |
 | **Pending-mail notice** at a turn start | Verified. EVD-018 | Verified. EVD-025 | Verified, and pi can confirm it. EVD-013 |
@@ -47,11 +48,14 @@ v0.1 release contract. *Release-blocking*: only a change to the v0.1 scope fixes
 
 **Codex**
 
-- Set `mcp_lazy_stdio_startup = false` under `[features]`. Otherwise the launch cannot be woken after a conversation switch until
-  the agent happens to call a postal tool. `required = true` on the server also works, but then a broken adapter stops Codex from
-  starting.
+- Set `required = true` on the postal server, and leave its `startup_readiness` at the default. Otherwise Codex delays the adapter
+  after a conversation switch, and the launch cannot be woken until the agent happens to call a postal tool.
+- A required adapter that fails stops Codex from starting. The adapter therefore answers Codex first and connects to the broker in the
+  background, also when the broker is down or `POSTAL_SOCKET` is blank or unset (EVD-024).
 - A wake names its conversation, so any live adapter can deliver it (DEC-004). A sub-agent or a reviewer that calls a postal tool
   gets an adapter of its own, which is then the newest one.
+- After `/new`, `/fork` or `/resume`, the conversation on screen cannot be woken until the next prompt. An earlier wake can run an unseen
+  turn in the old conversation, which can read and acknowledge the mail. Mail still pending is mentioned at that prompt (EVD-028).
 - The broker keeps each launch's conversation across its own restart.
 - `codex queue` exits 0 even when no turn will follow. "Accepted" is all that the broker can claim.
 

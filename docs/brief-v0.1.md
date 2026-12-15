@@ -89,19 +89,33 @@ Four lifecycles are separate, and an event in one implies nothing about the othe
 | Lifecycle | Reported by | Ends when |
 |---|---|---|
 | Launch | Launcher and host | The launcher closes it, or its process has gone |
-| Attachment: the adapter connection that receives wakes | Broker | It disconnects, or a newer one replaces it |
+| Attachment: an adapter's connection | Broker | It disconnects |
 | Conversation | Harness | The user switches conversation |
 | Turn | Harness | It ends, is interrupted, or another starts |
 
-A launch has one current attachment, and the newest wins. Newest means the adapter process that first connected latest.
-Reconnecting does not make an adapter newer, also after a broker restart. A late disconnect from an old one changes nothing, and
-its conversation reports and claims are ignored. Overlaps happen in practice: Codex keeps its old MCP server connected for 60 s
-after a switch (EVD-003). Hooks use short connections that do not affect presence.
+A launch has one current conversation: the one that its main session reported last. It can have several attachments, and is connected
+while it has at least one. In Codex they overlap: an old adapter stays for about 60 s after a switch, and a sub-agent or a `/review`
+that calls a postal tool gets its own (EVD-027, EVD-028). Being the newest therefore does not make an adapter the right one (DEC-004):
 
-Only the launch's main session may attach or report turns. A nested session, such as a `codex exec` that the agent starts,
-inherits `POSTAL_SOCKET`. Without a rule it would replace the main attachment, and leave the launch disconnected when it exits.
-The `claude`, `codex` and `pi` wrappers therefore unset the variable if it is already set when they start. A session started
-without its wrapper is not covered. Codex's background threads need a separate answer (§10).
+- **Wakes** name the current conversation, and any live adapter can deliver them. The broker alone chooses which. It prefers the one
+  whose process started last, so a reconnect does not change the order.
+- **Claims** are judged by the conversation ID on the request, not by the adapter that carried it. A claim from any other conversation is
+  ignored. Where a harness supplies no ID, the request counts as the current conversation's.
+
+Hooks use short connections that do not affect presence.
+
+Only the launch's main session may report turns and conversations. For Claude and Codex, a hook event belongs to the main session if it
+is `SessionStart` or `UserPromptSubmit`, has no `agent_id`, and has a `transcript_path` that contains its `session_id`. Without the last
+condition, a Codex `/review` takes the notice meant for the main conversation (EVD-027).
+
+A nested session, such as a `codex exec` that the agent starts, must stay off the launch's socket. `POSTAL_SOCKET` is therefore blank
+in the shell that the agent's commands run in, which covers wrappers and bare binaries, jailed or not (DEC-003). Adapters treat a blank
+value as no socket. The CLI treats it as set, and still refuses to run. [The capability table](harness-capabilities.md) says how each
+harness does it.
+
+**Starting the adapter.** An adapter starts successfully even if the broker is down or it has no socket, and keeps trying to connect in
+the background. In Codex the postal server is marked `required = true`. Otherwise Codex delays it after a conversation switch, and the
+launch cannot be woken. The cost is that a broken adapter stops Codex from starting (EVD-024).
 
 | Launch state | Behaviour |
 |---|---|
@@ -121,7 +135,7 @@ Group and broadcast recipients are fixed when the message is accepted, and exclu
 
 **Directory fields.** Launch facts come from the launcher and last for the launch: name, project, worktree, harness,
 confinement. Conversation claims come from the agent: role, refs (opaque task references), summary. They are cleared when the
-harness reports a new conversation. Codex reports that only at the next prompt (EVD-003), so the list shows the age of each
+harness reports a new conversation. Codex reports that only at the next prompt (EVD-028), so the list shows the age of each
 claim, and no routing depends on one.
 
 ## 5. Operations
@@ -192,7 +206,8 @@ have worked. After a broker restart, `waiting` wakes are dispatched and `attempt
 `failed` or `uncertain` is shown at the recipient's next turn.
 
 **The hint.** A wake carries a fixed hint to read the inbox, never peer text. One hint covers all the mail waiting when it is
-sent. At the start of any turn, the adapter also tells the agent if mail is pending.
+sent. At the start of every turn, the adapter also tells the agent if mail is pending, even if an earlier notice named the same mail.
+A notice can be lost without the broker knowing (EVD-018, EVD-025).
 
 A launch has one hint at a time. While one is `attempting`, or `requested` and outstanding, later mail is `waiting`. A requested
 hint stops being outstanding when the agent reads its inbox or is told at a turn start, or after 10 minutes. The time limit is
@@ -203,15 +218,16 @@ that arrives later still gets its wake. Mail that was seen but not acknowledged 
 
 - **Order does not matter.** Coverage stands whenever the result of a wake attempt arrives. If the agent has already read the
   mail, a late `requested` leaves no outstanding hint, and a late failure causes no retry.
-- **A turn-start report alone covers nothing.** A notice counts once the adapter reports that the harness accepted it for the
-  named deliveries. Whether the model acted on it is not claimed.
+- **A turn-start report alone covers nothing.** A notice counts once the adapter reports it for the named deliveries. In Claude and
+  Codex, the hook reports after it has written the notice well inside its time limit, and then exits at once. In pi, the extension
+  reports once the notice is in a model request (DEC-002). Whether the model acted on it is not claimed.
 
 Three attempts and 10 minutes are starting values to tune.
 
 | Harness | Wake | Known limits |
 |---|---|---|
 | Claude Code | Its MCP server posts to the session's inbox socket. About 65 ms (EVD-007). | Claude's message format is undocumented, so check the wake on each Claude update. A hint sent mid-turn joins that turn. |
-| Codex | Its MCP server runs `codex queue`. 8 to 10 s (EVD-001). | After Esc, the hint waits until the user's next turn ends, though the command succeeds. Accepted. |
+| Codex | Its MCP server runs `codex queue`. 1 to 10 s (EVD-023). | After Esc, the hint waits until the user's next turn ends, though the command succeeds. Accepted.<br>After `/new`, `/fork` or `/resume`, the conversation on screen cannot be woken until the next prompt. An earlier hint goes to the old conversation: it runs an unseen turn there, which can read and acknowledge mail, or after about 60 s idle does nothing. Mail still pending is mentioned at that prompt. Accepted (EVD-028). |
 | pi (jpi) | Its extension calls `sendMessage` with `triggerTurn` and `followUp`. About 10 ms (EVD-002). | None found. |
 
 Each adapter hides its wake method from the broker. If Claude's inbox socket stops working, the development channel also
@@ -239,10 +255,11 @@ owner    ── send "fixed, please recheck" ▶ reviewer   wakes; follows up th
 running (`postal cap`), for example for an orchestrator with more than three peers. Agents have no tool to change it. The
 first reply to each delivery is free, as are acknowledgements. A group or broadcast message counts once. The human has no cap.
 
-The count resets when the main session reports the start of a turn whose ID is not the current one. It does not wait for an end
+The count resets when the main session reports the start of a turn whose ID is not the current one. pi has no turn ID, so its extension
+makes one at each turn start (EVD-014). It does not wait for an end
 report, because an interrupted turn may send none (CON-001). These do not reset it: a repeated report of the current turn, a
 hint that joins a running Claude turn, a reconnect, or a broker restart. Reports from Codex's own background threads, which use
-the same socket (EVD-003), must not reset it either.
+the same socket, must not reset it either; the main-session rule (§4) rejects them.
 
 A late report of an earlier turn can reset the count and allow a few extra sends. That is accepted. Rejecting every turn ID seen
 before could leave a rewound or forked session unable to send. The cap limits cost; it is not a security control, because the
@@ -257,8 +274,9 @@ launch that has not retired. Group mail is one message with several deliveries. 
 transaction for each accepted request. Retiring a launch and writing its stranded notices is also one transaction.
 
 These must also survive a broker restart: launch registrations and retirements, each launch's directory fields and cap,
-request IDs with their results, the current turn and its sends, the order in which adapters first connected, and wakes with
-their attempts. Connections do not survive; adapters reconnect.
+request IDs with their results, the current conversation, the current turn and its sends, and wakes with their attempts. Without the
+conversation, Codex cannot be woken until the next prompt (EVD-023). Connections do not survive. Adapters reconnect, and send their
+start time again.
 
 1. Read and validate the whole request before opening a transaction. No transaction waits on a client, agent or wake.
 2. Look up the sender and request ID, before any other check. An identical retry returns the first result. The same
@@ -298,7 +316,7 @@ turn. A wake command that succeeds proves nothing by itself.
 3. After a broker restart, each socket still maps to its own launch.
 
 For unjailed launches, each adapter uses its own launch's socket, and the CLI refuses to run inside an agent session. Jailed or
-not, a nested harness started through its wrapper does not connect, and the main session stays connected.
+not, a nested harness started from the agent's shell does not connect, through its wrapper or not, and the main session stays connected.
 
 **Faults.** All run against stub harnesses (R10):
 
@@ -323,7 +341,9 @@ not, a nested harness started through its wrapper does not connect, and the main
 | Mail arrives while the recipient reads its inbox | It is in that read, or it still gets its wake |
 | Sender stops reading its socket after commit | The recipient is still woken |
 | New attachment connects, then the old one disconnects | The launch stays connected |
-| An old adapter reconnects after a newer one, also across a broker restart | The newer one stays current |
+| An old conversation's adapter reconnects after a newer one, also across a broker restart | Wakes still reach the current conversation |
+| An adapter of a sub-agent or an old conversation sends a claim | The launch's claims are unchanged |
+| An adapter starts with the broker down, or with no socket | It answers its harness, which starts normally |
 | Broker starts after a jailed harness is already running | It gets messaging, with no harness restart and no new mount |
 | Repeated reconnects | At most one hint for the same mail |
 | Two sends race for the last one under the cap | One accepted. The other leaves nothing behind. |
@@ -347,7 +367,8 @@ not, a nested harness started through its wrapper does not connect, and the main
 2. **Jail trials (SL-002).** Claude and Codex have only been woken on the host. Repeat the wakes, and the turn and conversation
    reports, from their jails through a mounted launch socket. Check socket isolation at the same time. The result is a table of
    capabilities for each harness. Every cell is verified, unsupported with an accepted mitigation, or release-blocking. If one
-   blocks the release, return to the scope before building on it. Steps 1 and 2 can run in parallel.
+   blocks the release, return to the scope before building on it. Steps 1 and 2 can run in parallel. Trials finished 2026-12-16: nothing
+   blocks the release, and [the table](harness-capabilities.md) has the results.
 3. **Launches and attachments.** The socket protocol, registration, retirement and reconnection, with stub harnesses.
 4. **Mailbox, CLI and agent tools.** Send, inbox, reply and ack, then `queues` and `tail`, then the agent tools in the real
    harnesses, without wakes. This is the first usable version: the human prompts an agent to check its mail. Daily use needs the
@@ -363,13 +384,18 @@ Each step brings its own fault checks. The remaining release checks run at the e
 
 | Question | Settle in |
 |---|---|
-| How does the Codex adapter tell the user's thread from its background threads? | Step 2 |
-| What does a wake do after `/new` or `/resume` in Codex, before the next prompt reports the new thread? | Step 2 |
-| Can each adapter show pending mail at the start of a turn? | Step 2 |
-| Do Codex's background threads start MCP servers of their own? One could become the current attachment. | Step 2 |
-| Does each harness report a new turn ID after a rewind or fork? Does pi supply a turn ID at all? | Step 2 |
-| Does switching back to a conversation in Codex within 60 s reuse its old MCP server? If so, the rule for the newest attachment would leave the launch with the wrong one. | Step 2 |
 | Who registers a launch later, when the broker is back? In the existing relay the launcher has by then become the jail process. | Step 3 design |
 | Does the launcher's relay or the broker open the launch socket, and how is a retired launch detected? | Step 3 design |
 | Socket protocol: format, version, size limits, matching replies to requests, and the wake timeout (Codex takes up to 10 s) | Step 3 design |
 | Can refs and summary reach zmux's labels from inside a jail? The existing relay carries only `state`. | Step 7 design |
+
+**Answered by the jail trials (step 2).** Details are in [the capability table](harness-capabilities.md).
+
+| Question | Answer |
+|---|---|
+| How does the Codex adapter tell the user's thread from its background threads? | By the main-session rule in §4 (EVD-027). Automatic approval review was not tried. |
+| What does a wake do after `/new` or `/resume` in Codex, before the next prompt? | It goes to the old conversation (§6, EVD-028). |
+| Can each adapter show pending mail at the start of a turn? | Yes (EVD-013, EVD-018, EVD-025). |
+| Do Codex's background threads start MCP servers of their own? | A sub-agent and a `/review` do, when they call a postal tool. The memories thread did not (EVD-027). |
+| Does each harness report a new turn ID after a rewind or fork? | Claude and Codex do (EVD-019, EVD-026). pi has no turn ID, so its extension makes one (EVD-014). |
+| Does switching back to a conversation in Codex within 60 s reuse its old MCP server? | No. It starts a new one (EVD-029). |
