@@ -226,7 +226,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-7"
-status = "open"
+status = "verified"
 severity = "minor"
 title = "Footer from end-hook stdout is not visible; reuse zmux advertise/label path"
 detail = """
@@ -240,9 +240,21 @@ Evidence (zmux EVD-015 and SL-001):
 
 Ask: render the footer through zmux's existing advertise/title path, or a zmx label that zp shows, rather than a new hook stdout channel. Declarations like role are a natural fit for the existing `role=` label.
 """
+disposition = "follow-up"
+response = "User 2026-12-15: render the footer and declarations through zmux's existing advertise/label path (advertise.sh, zmx labels such as role=, window title), not hook stdout. Folded into CHR-002."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "User 2026-12-15: render the footer and declarations through zmux's existing advertise/label path (advertise.sh, zmx labels such as role=, window title), not hook stdout. Folded into CHR-002."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -346,7 +358,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-11"
-status = "open"
+status = "verified"
 severity = "minor"
 title = "pi runs only jailed (jpi/pox); pox socket bind and pi launcher scope unstated"
 detail = """
@@ -356,9 +368,21 @@ So every pi pairing in the release contract is a jailed pi, and pox and jpi bind
 
 Ask: state which pi launcher(s) v0.1 supports, and add the pox socket bind to scope or exclude pox.
 """
+disposition = "follow-up"
+response = "User 2026-12-15: v0.1 supports jailed pi via jpi only. pox needs its own socket bind (zmux IMP-011) and is deferred. Folded into CHR-002; CHR-001 spikes pi under jpi."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "User 2026-12-15: v0.1 supports jailed pi via jpi only. pox needs its own socket bind (zmux IMP-011) and is deferred. Folded into CHR-002; CHR-001 spikes pi under jpi."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -555,7 +579,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-18"
-status = "open"
+status = "verified"
 severity = "nit"
 title = "zmux RFC-001 R8 and Next #2 need updating to match the briefs"
 detail = """
@@ -566,9 +590,21 @@ The brief is right. RFC R8 promises something no wake mechanism can deliver.
 
 Ask (zmux side): amend R8 to separate mailbox delivery (exactly once) from presentation (at least once, uncertainty recorded). Record that postal lives outside zmux, which settles zmux RFC-001 Next #2 and retains ADR-001, as a DEC in zmux. Raised here so the briefs and the RFC are reconciled together.
 """
+disposition = "aligned"
+response = "Done in zmux c.f. commit above: RFC-001 R8 amended (mailbox delivery once, presentation at least once); DEC-022 records postal outside zmux, ADR-001 stands."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "aligned"
+response = "Done in zmux c.f. commit above: RFC-001 R8 amended (mailbox delivery once, presentation at least once); DEC-022 records postal outside zmux, ADR-001 stands."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]

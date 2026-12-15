@@ -27,6 +27,10 @@ new v0.1 is scoped more aggressively against zmux RFC-001 R1–R10.
   superuser and PG 18 support requirements.
 - **Groups and broadcast (F-16).** Keep a minimal quiet group/broadcast send, or record the R1
   cut.
+- **Footer (F-7).** Render through zmux's advertise/label path (`advertise.sh`, zmx labels,
+  the window title), not hook stdout.
+- **pi launchers (F-11).** v0.1 supports jailed pi via jpi only. pox is deferred because it
+  needs its own socket bind (zmux IMP-011).
 - **Brief disagreements (F-17).** v0.1 becomes the single source for release scope.
 
 **Order.** After the CHR-001 spikes, which decide what wake v0.1 can promise per harness.

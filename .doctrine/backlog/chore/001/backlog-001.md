@@ -11,7 +11,7 @@ For each harness, as a recipient and from a jail where relevant, establish:
 - **Codex.** Does `codex queue --thread` start an idle turn in a `--no-daemon` TUI? Which process
   runs it, against which `CODEX_HOME`, and from where: the host, or the in-jail stdio MCP server?
 - **pi.** Does `sendMessage` with `triggerTurn` start an idle turn? Does it steer a busy turn?
-  Check under jpi and under pox.
+  Check under jpi (v0.1 supports jpi only; pox deferred, RV-001 F-11).
 - **For all three:** does a hook report a conversation switch (`/resume`, `/clear`, or the
   equivalent) with the new conversation ID? DEC-001 depends on it to clear conversation claims.
   Also: identity in the end hook, whether an Esc interrupt fires an end event
