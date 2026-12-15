@@ -11,7 +11,7 @@ updated = "2026-12-15"
 tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
-statement     = "Postal must not rely on a harness end-of-turn event to reset per-turn state, render the footer, or mark an agent idle. An interrupt can end a turn without one."
+statement = "Postal must not rely on a harness's normal end-of-turn event alone to reset per-turn state, render the footer, or mark an agent idle. An interrupt can end a turn without one. An adapter must handle the harness's interrupt report as well as its end event, and must still recover if neither arrives."
 source        = "technical"             # canon | adr | external | technical | legal | compatibility | operator
 applies_to    = ["budget reset", "turn-end footer", "availability", "wake eligibility"]
 waiver_reason = ""
@@ -19,7 +19,7 @@ waived_by     = ""
 waived_on     = ""
 
 [evidence]                      # free-text citations (supports / contradicts / notes)
-supports    = ["zmux EVD-014: Esc during a streamed Claude response, no event in 70 s and no Stop; Esc on a dialog, no Stop", "zmux harness/claude/settings.json: PermissionRequest and Stop both map to state=blocked"]
+supports    = ["EVD-003, EVD-009: Esc in Codex 0.177.3 and Claude Code 2.1.346 fires Interrupt and no Stop", "zmux EVD-014 (Claude Code 2.1.310): Esc during a streamed Claude response, no event in 70 s and no Stop; Esc on a dialog, no Stop", "zmux harness/claude/settings.json: PermissionRequest and Stop both map to state=blocked"]
 contradicts = []
 notes       = []
 

@@ -119,7 +119,7 @@ exit 10; a listener that never accepts, exit 11 (`spikes/reach.test.ts` covers a
 **For the trials:** in Claude variant (b), a turn started by hand leaves the previous waiter alive, so
 check `ls` before each wake. The README says so.
 
-## 2026-12-15 — PHASE-02 in progress: all trials done, cleanup pending
+## 2026-12-15 — PHASE-02 in progress: all trials done
 
 Versions: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.346. Times are UTC. The evidence records (EVDs) are
 written from this section; the index is at its end. Row numbers are from the design section 7 table. The raw log is
@@ -214,6 +214,15 @@ The records hold the results: EVD-007 (inbox), EVD-008 (`asyncRewake`), EVD-009 
 | 7, 8, 9 | EVD-009, EVD-003, EVD-004 |
 | 10, 11 | EVD-005, EVD-006 |
 
+### Cleanup
+
+- Both scratch homes are logged out. The real Claude credentials are unchanged. `flake.nix` has no diff.
+- **The scratch directory is kept**, against EX-5 and VA-2, by the user's instruction not to delete what may help the design.
+- The useful part is copied to `research/raw/trials/` (local, gitignored, 3.5 MB; see its README): the broker log with full
+  hook payloads, the Claude and Codex transcripts, the `codex queue` database and the scripts that drove the sessions.
+- To drive a harness TUI as an agent: start it with `env -i`, since the agent's shell exports live Claude and hcom variables;
+  send the text, pause, then send Enter by itself (`helpers/drive.sh`).
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-15 · PHASE-02, mid-phase · the commit that adds this line
@@ -228,8 +237,8 @@ fresh-as-of: 2026-12-15 · PHASE-02, mid-phase · the commit that adds this line
 - Harness wake facts are in `research/research.md` (local, gitignored). Those the probes tested are now EVD-001 to EVD-010.
 
 ### Open
-- DEC-001 — Codex's own background threads report on the launch socket, and its switches surface only at the next prompt.
-- CON-001 — all three harnesses now report Esc with their own event, and none fires its normal end hook (Claude, Codex). Its Claude evidence is out of date; rewording is the user's call.
-- CHR-001 — the questions this slice's probes answer.
+- DEC-001 — its claims are cleared on `/resume` and `/clear`, but Codex reports those only at the next prompt, and its own
+  background threads report on the launch socket. The adapter design must settle this.
+- CON-001 — reworded with the trial evidence; adapters must handle the interrupt report too.
 - RV-001 F-9 — Claude fallback decision: not due, three idle-wake paths work.
-- CHR-002 — waits on this slice. RSK-001, RSK-002 — carried.
+- CHR-002 — no longer waits on the trials. RSK-001, RSK-002 — carried.
