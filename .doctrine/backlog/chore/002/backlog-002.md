@@ -99,3 +99,38 @@ processes share one user and can open any launch's socket. DEC-001 and the brief
 
 **User's notes on the first draft.** A quiet reply to a reply is fine: an agent can check its inbox. Three sends is a starting
 value to tune, set per session. The broker gets its own database user (CHR-005).
+
+## Check of the revision against the review (2026-12-15)
+
+Every finding had reached the brief. The new wake and attachment text left nine gaps. The user accepted the changes below, now
+in `docs/brief-v0.1.md`.
+
+| # | Gap | Ruling | Section |
+|---|---|---|---|
+| 1 | A nested session (`codex exec`) could replace the main attachment (F8) | Only the main session attaches. Harness wrappers hide the socket from nested sessions. | §4 |
+| 2 | Failed and lost wakes could strand an idle recipient (F3) | Three attempts if there was no effect; never repeat `uncertain`; a hint stops blocking after 10 minutes | §6 |
+| 3 | An idle sender was not told that its mail was stranded | One notice from postal, which wakes it | §6 |
+| 4 | No status for an attempt in progress (F2) | `attempting`, which blocks a second attempt | §6 |
+| 5 | Nothing cancelled the wake for mail already read (F2) | `unneeded` | §6 |
+| 6 | The brief rejected late turn reports but stored no turn history (F7) | Any turn ID other than the current one resets the cap (user). Rejecting old IDs could stop a rewound or forked session from sending. | §6 |
+| 7 | An unjailed adapter had no way to find its socket | The launcher wraps unjailed harnesses in `bwrap` (user's proposal): same fixed path, other sockets hidden | §3 |
+| 8 | No owner for late registration (F11) | Open question for step 3 | §10 |
+| 9 | Reply to a retired sender was undefined | Rejected whole; the agent uses `ack` | §5 |
+
+**Wrapper trial.** `bwrap` 0.13.1 on the host, with dummy files in place of sockets. The launch's own directory was readable at
+the fixed path. The others were hidden, also through a host process's `/proc/<pid>/root`. Unmounting the cover was refused. A
+nested `bwrap` could hide the launch's own directory. The user's systemd manager was still reachable, so this is not a security
+boundary. Losing `sudo` inside is accepted: it already fails there without a terminal (user).
+
+**Chosen while drafting, not ruled on.** A stranded notice is quiet if the original message was quiet, so that one retirement
+does not wake senders over group mail.
+
+**Found while drafting.** The wrapper hides the admin socket, so an agent that starts new launches, as an orchestrator may,
+cannot register them directly. Out of v0.1: the user starts the orchestrators in the primary use (user, 2026-12-15). A harness
+that an agent starts gets no socket, so v0.1 need not tell a nested session from a new launch.
+
+**Idea for later (user):** scope a child's access to a subfolder of its parent's socket directory. The child's mount shows only
+that subfolder. Two consequences, inferred and not tested:
+- The parent can open its children's sockets, so it can speak as them.
+- A jail mounts its socket directory read-only, so something on the host must create the subfolder. A request on the parent's
+  own socket could do that and register the child, without the admin socket.
