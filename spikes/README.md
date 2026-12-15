@@ -10,6 +10,7 @@ mail arrives. The design is `.doctrine/slice/001/design.md`; section numbers bel
 | `hook.ts` | Claude and Codex hook: `log`, `rewake`, `stop-block` |
 | `mcp.ts` | the stdio MCP server shared by both MCP stubs |
 | `claude/`, `codex/`, `pi/` | per-harness stub and fixtures |
+| `trial.sh` | starts a Codex or Claude trial from any terminal, with its whole environment |
 | `reach.ts` | one bounded connection attempt: exit 0 reached, 10 error, 11 no answer in 5 s |
 
 Tests: `node --test spikes/`
@@ -67,7 +68,7 @@ rebuilt. Until the edit is reverted, no postal jail starts without `POSTAL_PROBE
 # broker: open pi-1
 cd $POSTAL_REPO
 export POSTAL_PROBE_SOCKDIR=$POSTAL_PROBE_ROOT/pi-1 POSTAL_PI_DELIVER=followUp   # or steer
-jpi -e /workspace/postal/spikes/pi/postal-probe.ts
+direnv exec . jpi -e /workspace/postal/spikes/pi/postal-probe.ts   # a plain jpi may be the old build
 ```
 
 Before the first trial, check that the log shows the extension's `hello`. This also settles whether
@@ -95,11 +96,13 @@ Before the first trial, check that the log shows the extension's `hello`. This a
 
 ```sh
 $POSTAL_REPO/spikes/codex/mkhome.sh          # once, before the login
-export CODEX_HOME=$SCRATCH/codex-home
-codex login                                  # once
+CODEX_HOME=$SCRATCH/codex-home codex login   # once
 # broker: open codex-1
-launch codex-1; cd $SCRATCH/work; codex --no-daemon
+$POSTAL_REPO/spikes/trial.sh codex codex-1
 ```
+
+`trial.sh` starts in `$SCRATCH/clean`, its own git repo. Where the project root is `$HOME`, Codex also reads
+the real `~/.codex/config.toml` as project config.
 
 Record the hook trust question, and approve it by hand. Finish one turn before the first wake: the
 thread id is saved only when a turn starts. Check that the log shows a `hello` from the stub
@@ -126,24 +129,18 @@ whether Codex declined, asked for approval, failed before `started`, or printed 
 ## 3. Claude, on the host (§3)
 
 ```sh
-export CLAUDE_CONFIG_DIR=$SCRATCH/claude-home
-cd $SCRATCH/work; claude                     # once: /login, then exit
+CLAUDE_CONFIG_DIR=$SCRATCH/claude-home claude   # once: /login, then exit
 ```
 
-Check that the credentials file is in `$CLAUDE_CONFIG_DIR` and that `~/.claude` is unchanged.
-For each variant: broker `open <launch>`, then `launch <launch>; cd $SCRATCH/work`, then:
+Check that the credentials file is in `$SCRATCH/claude-home` and that `~/.claude` is unchanged.
+For each variant, broker `open <launch>`, then:
 
 ```sh
-S=$POSTAL_REPO/spikes/claude
-# (a) inbox: wake <launch> mcp ping
-POSTAL_STUB_MODE=inbox claude --strict-mcp-config --settings $S/settings-inbox.json --mcp-config $S/mcp.json
-# (b) asyncRewake: wake <launch> hook-wake ping
-claude --strict-mcp-config --settings $S/settings-rewake.json
-# (c) channel: wake <launch> mcp ping
-POSTAL_STUB_MODE=channel claude --strict-mcp-config --settings $S/settings-channel.json --mcp-config $S/mcp.json \
-  --dangerously-load-development-channels server:postal
-# (d) only if (a)-(c) all fail: wake <launch> hook-wake ping
-claude --strict-mcp-config --settings $S/settings-stop-block.json
+T=$POSTAL_REPO/spikes/trial.sh
+$T inbox <launch>        # (a) wake <launch> mcp ping
+$T rewake <launch>       # (b) wake <launch> hook-wake ping
+$T channel <launch>      # (c) wake <launch> mcp ping
+$T stop-block <launch>   # (d) only if (a)-(c) all fail: wake <launch> hook-wake ping
 ```
 
 For each of (a)-(c): an idle wake, a busy wake (during `timeout 60 tail -f /dev/null`), then a second
@@ -154,7 +151,7 @@ idle wake.
   launch.
 - (c): accept the startup confirmation by hand, and record its text.
 - (d): has its own procedure in §3. Run it inside a zmx session, with
-  `~/dev/zmux/harness/claude/settings.json` copied to `$CLAUDE_CONFIG_DIR/settings.json` so that
+  `~/dev/zmux/harness/claude/settings.json` copied to `$SCRATCH/claude-home/settings.json` so that
   zmx `state` is reported.
 
 Boundary session (§6), variant (a), new launch: `/clear`, then `/resume` of the first session; Esc

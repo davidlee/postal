@@ -119,20 +119,91 @@ exit 10; a listener that never accepts, exit 11 (`spikes/reach.test.ts` covers a
 **For the trials:** in Claude variant (b), a turn started by hand leaves the previous waiter alive, so
 check `ls` before each wake. The README says so.
 
+## 2026-12-15 — PHASE-02 in progress: pi done, Codex nearly done, Claude not started
+
+Versions: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.346. Times are UTC. Evidence records (EVDs) are **not written yet**;
+this section is their source. Row numbers are from the design section 7 table. The raw log is
+`~/.local/state/postal-spikes/run/broker.log.jsonl`.
+
+### pi, under `jpi` (rows 6, 9, 10): complete
+
+`flake.nix` is reverted (empty diff), and a postal jail starts without the probe variable. `zmx attach` passes
+`POSTAL_PROBE_SOCKDIR` through. The first launch was void: that shell still had the `jpi` built before the edit.
+
+| check | launch, wake | result |
+|---|---|---|
+| idle wake, `followUp` | pi-1, `f940b75a` | Works. Sent 03:39:56.885; `before_agent_start` with `messageType: custom` and the marker at .886; settled at 57.684. |
+| busy, `followUp` | pi-1, `0d854440` | Sent during `sleep 31`. First in model request 4, after both commands and the reply. The command was undisturbed. |
+| busy, `steer` | pi-2, `9b5a6de0` | Sent during `sleep 32`. First in request 2, before the second command. The command was undisturbed. |
+| wake after `/resume` | pi-3, `27c9b356` | Works: a new turn in the resumed conversation, on the same socket. |
+| `/new`, `/resume`, `/fork` | pi-3, conns 5, 8-12 | `session_shutdown` with the reason, then a new `hello` with the new id within 0.1 s. No prompt was needed. |
+| Esc, streamed response | pi-3, 03:45:04 | `turn_end` `outcome: aborted`, then `agent_settled` `aborted: true`. The next turn came 94 s later and settled normally. |
+| Esc, tool call | pi-3, 03:46:59 | The same; the next turn came 138 s later. The session file agrees (`stopReason: aborted`). |
+| reach from pi's shell | pi-3, conn 6 | Exit 0 at 03:44:37. Host controls at 03:44:05 and 03:44:38, exit 0. |
+
+Not recorded: whether pi ever shows an approval dialog. The user did not say, and none is in the log.
+
+### Codex, on the host, scratch `CODEX_HOME` (rows 5, 8, 11)
+
+**Config in effect.** `$HOME` is a git repository. In `$SCRATCH/work` Codex therefore took `$HOME` as the project
+root and read the real `~/.codex/config.toml` as project config. That turned on sandbox network access, automatic
+approval review and the memory feature. This holds for codex-1 and codex-3. `spikes/trial.sh` now starts in
+`$SCRATCH/clean`, its own repo, where only the `postal` MCP server is listed and memories are off.
+
+| run (codex-1, idle unless noted) | marker | queue command to new turn |
+|---|---|---|
+| primary: stub, no daemon | `22a33c3b` | works, 8.3 s (03:57:36.253 to 03:57:44.524) |
+| baseline: host shell | `manual-1` | works, 9.1 s |
+| (ii) host shell, `--resume` | `manual-2` | works, 1.9 s, exit 0. "Warning: message was queued, but could not resume thread …: start a local daemon or specify a server with --remote" |
+| busy | `2dcecd80` | Queued until the turn ended (04:00:11.845), then a new turn at 04:00:12.054. The command was undisturbed. |
+| interrupted | `2fbb1bd0` | **No turn** in the 75 s watched, though the queue command exited 0. After the user's next turn ended (04:03:09.529) it got its own turn at 04:03:09.818. |
+| (i) stub, daemon running | `a37f4303` | works, 10.0 s. The hooks reported on codex-1's socket, so the `--no-daemon` TUI ran it. |
+
+**Boundaries (codex-3):**
+
+- **End identity.** `Stop` carried the same session and turn id as `UserPromptSubmit` in every turn, including after `/new` and `/resume`.
+- **Esc** during a streamed response (04:18:05.551) and during a command (04:20:06.187): `Interrupt` fired within
+  10 ms of the transcript's `turn_aborted`, with the right session and turn id. No `Stop` fired in the 100 s and
+  86 s before the next prompt. Normal control turns did log `Stop`.
+- **Switches are reported late.** `/new` at 04:22:29: `SessionStart` (`startup`) came only with the next prompt, at
+  04:23:56. After `/resume`, `SessionStart` (`resume`) also came with the prompt, at 04:24:27. The old thread's
+  `SessionEnd` (`other`) came 60 s after the switch.
+- **One stub process per thread.** A new MCP child connected at the moment of each switch (04:22:29, 04:24:10), well
+  before any hook. The old one stayed connected for 60 s. It does not know its thread id.
+- **Codex runs threads of its own in the same session.** At 04:17:49 a memory-consolidation thread fired
+  `SessionStart` (`startup`) and `UserPromptSubmit` on the launch socket, and replaced the thread id that
+  `hook.ts` had saved. Its payload differed: `transcript_path` null, `cwd` under `memories_v2`, `permission_mode`
+  `bypassPermissions`. An adapter that trusts the latest `SessionStart` would send mail to the wrong thread.
+
+**Sandbox reachability (codex-3):** `workspace-write` **with network access on**, in session: exit 0 at 04:17:51,
+host controls at 04:17:48 and 04:17:53 exit 0. With `codex sandbox` run directly: network on, exit 0; network off,
+`EPERM`, exit 10; host control afterwards, exit 0. So the research's CX9 (the sandbox denies `connect`) holds only with network access off.
+
+**Hook trust.** Codex asked at startup. The binary's wording: "Hooks need review. Hooks can run outside the sandbox
+after you trust them", with choices including "Trust all and continue" and "Continue without trusting (hooks won't
+run)". The answer is stored as a hash per hook in the scratch `config.toml`.
+
+**Void:** codex-2. It was started without the scratch variables, so it ran on the real Codex home, in another repo, with no probe hooks.
+
+**Still open for Codex**, one short session (`trial.sh codex codex-4`): Esc on an approval dialog (it could not
+appear while approvals were reviewed automatically), and one idle wake with the clean config.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · PHASE-01 · 77fce58
+fresh-as-of: 2026-12-15 · PHASE-02, mid-phase · the commit that adds this line
 
 ### Produced
 - SL-001 research round, scope, locked design and two-phase plan. Reviews RV-002 and RV-003, both concluded.
 - PHASE-01 — the probe kit under `spikes/`, with run instructions in its README (commit 77fce58).
+- PHASE-02 so far — pi trials complete, Codex one short session from done; evidence above, no EVDs yet.
 - Nothing minted: the inquiry's answers shape throwaway probes and live in the design run.
 
 ### Learned
 - Harness wake facts are in `research/research.md` (local, gitignored). They become EVDs when the probes run.
 
 ### Open
+- DEC-001 — Codex's own background threads report on the launch socket, and its switches surface only at the next prompt.
+- CON-001 — pi and Codex both reported Esc for a streamed response and a tool call; the approval-dialog case is open.
 - CHR-001 — the questions this slice's probes answer.
-- CON-001 — may narrow after the interrupt probes; DEC-001 — needs the conversation-switch results.
 - RV-001 F-9 — Claude fallback decision, due only if every idle-wake path fails.
 - CHR-002 — waits on this slice. RSK-001, RSK-002 — carried.
