@@ -19,8 +19,11 @@ spikes/    throwaway probes from SL-001; not linted
   Each file is one package with an explicit export list.
 - **Tests** use FiveAM. `just test-core` runs the core's tests in a Lisp that loads nothing else of ours. `just test` starts
   the dev database and runs the rest.
-- **PostgreSQL** is reached through Postmodern. Each thread needs its own connection. A notification that arrives while a
-  query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
+- **PostgreSQL** is reached through Postmodern. The broker's threads share one connection, which holds the database's lock, and only one
+  thread may use it at a time. A new thread has no current connection: `with-store-transaction` binds it. A notification that arrives
+  while a query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
+- **Migrations** are `broker/migrations/NNNN-name.sql`, applied in order when a store opens. Each runs in one transaction with its number.
+  Never change one that has been applied. Do not write an empty statement (`;;`): Postmodern ignores what follows it.
 - **Formatter:** none chosen yet.
 
 ## TypeScript
@@ -45,5 +48,5 @@ fail when a kind has no file or a file is in no known place.
 `dev-db`, from the dev-envs shell, runs a throwaway PostgreSQL 18 cluster under `/tmp/postal/db`, reached only through its own
 Unix socket. `just db-up`, `db-psql`, `db-reset` and the other `db-*` recipes wrap it.
 
-Each test that needs a database wraps its body in `with-test-database`, which creates one, connects to it and drops it
-afterwards. Tests never touch the host's PostgreSQL. The helper will also run migrations once there is a schema.
+Each test that needs a database wraps its body in `with-test-database`, which creates one, opens a store on it, migrations
+included, and drops it afterwards. Tests never touch the host's PostgreSQL.

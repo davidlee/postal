@@ -220,6 +220,33 @@ Sixteen controls on the final code, with 1.5 s before and after each edit. Both 
   - The lists that `decide` returns may be literal constants. Do not change them in place.
   - An error that `read-request` returns is no input of `decide`. The broker answers it and closes by `closes-connection-p`.
 
+### PHASE-04, 2026-12-16
+
+Gate on the final tree: exit 0, 5 s. Core suite 1274 checks, broker suite 100.
+
+Controls on `broker/store.lisp` and the migration, each restored byte for byte, with 1.3 s before and after each edit:
+
+| Control | Caught by |
+|---|---|
+| The lock taken after the migrations | `a-locked-database-is-not-migrated` |
+| A migration's statements outside the transaction; no transaction at all | `a-failed-migration-leaves-nothing` |
+| The number recorded after the transaction | `a-migration-that-cannot-be-recorded-leaves-nothing` |
+| `*database*` not bound | `another-thread-can-use-the-store` |
+| The connection left open after a failure | `a-store-that-fails-to-open-frees-the-lock` |
+| A newer database accepted; files in the wrong order; two files with one number | `a-newer-database-is-refused`, `migrations-run-in-order`, `migration-files-have-a-number-of-their-own` |
+| A retired row changed | `a-retired-launch-keeps-its-row` |
+| A new run changes `registered_at` | `a-new-run-keeps-the-first-registration-time` |
+| A null conversation read as a value; start ticks clamped | `each-fact-is-read-back` |
+| The check on `conversation_at` removed | `the-launches-table-has-its-constraints` |
+
+- **Postmodern:** it sends NIL as `false`, and reads null as `:null`. One call executes one statement only, so `pomo:read-queries` splits a migration. It
+  ignores what follows an empty statement (`;;`).
+- **For PHASE-07:**
+  - `with-store-transaction` around `read-launch`, `decide` and `store-fact`. If its body handles a database error itself and returns, PostgreSQL rolls
+    back at the commit and nothing signals. So let database errors leave the body.
+  - The store has no function that lists the live launches yet. The check needs one.
+- **For PHASE-08:** `connect` takes a socket directory only. `open-store` connects, takes the lock and migrates, in that order.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -234,6 +261,9 @@ Sixteen controls on the final code, with 1.5 s before and after each edit. Both 
 | PHASE-03 red, requests (161) | implement, $0.07 | Good. Its helper was tested with the socket open only. Shortened afterwards. |
 | PHASE-03 green (163) | implement, $0.04 | Correct at the first attempt. Repeated conditions, checks that can never fail, 15 unused exports. Rewritten at two thirds of the length. |
 | PHASE-03 review (165, 167) | review, $0.12 | RV-012: 9 findings. The best one: a stored process with a pid of its own could retire a live launch. The second pass covered the repairs. |
+| PHASE-04 red (169) | implement, $0.13 | Right cases. Half of the tests file was an imitation of the store (`apply-fact`). Rewritten at about two thirds of the length. |
+| PHASE-04 green (171) | implement, $0.09 | Correct. It used internal functions of the driver, and a failure other than an error left the connection open. Rewritten. |
+| PHASE-04 judgement (172) | judgement, $0.11 | RV-013: 8 findings. The best one: no test failed when a migration's number was recorded in a second transaction. |
 
 ## Autonomy log
 
@@ -267,6 +297,10 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, after charter B: RV-012 F-7 (a close that fails after the retirement is committed) needs no change to the design's table. PHASE-06 makes closing a
   launch's socket total: whatever a system call answers, the server forgets the socket and wakes its threads, and reports a problem without
   signalling. PHASE-07 tests that the files are still deleted after a failed close. Decided.
+- PHASE-04: a store is the Postmodern connection itself, without a struct around it. `open-store` connects, locks and migrates, so that the order is in one place. Decided.
+- PHASE-04: the three facts that change a row signal an error when the launch has no row or has retired, instead of changing nothing. Decided.
+- PHASE-04: `schema_migrations` holds the number only. A badly named `.sql` file and two files with one number are errors. A missing migration with a lower number than a recorded one is applied. The design does not name these cases. Decided.
+- PHASE-04: the connection goes over a Unix socket only. PHASE-08 reads the `PG*` variables and can add more if it needs to. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

@@ -35,17 +35,19 @@
 
 (defsystem "postal-broker"
   :description "The postal broker: identity, routing, delivery and wakes."
-  :depends-on ("postmodern")
-  ;; No code yet: it starts with launches and attachments (docs/brief-v0.1.md §9).
-  :components ()
+  :depends-on ("postmodern" "postal-broker/core")
+  :serial t
+  :components ((:file "store"))
   :in-order-to ((test-op (test-op "postal-broker/tests"))))
 
 (defsystem "postal-broker/tests"
   :description "Broker tests. They need the dev database: run them with `just test`."
-  :depends-on ("postal-broker" "postal-broker/core/tests" "fiveam")
+  :depends-on ("postal-broker" "postal-broker/core/tests" "fiveam" "sb-posix")
   :pathname "t/"
   :serial t
   :components ((:file "package")
+               (:file "temporary-directory")
                (:file "test-database")
-               (:file "test-database-test"))
+               (:file "test-database-test")
+               (:file "store-test"))
   :perform (test-op (o c) (symbol-call :postal-broker/tests :run-suite)))

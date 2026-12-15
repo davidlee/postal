@@ -15,9 +15,8 @@
                  (current-database))))
     (with-test-database ()
       (is (string/= first (current-database)))
-      (is (zerop (pomo:query "select count(*) from pg_tables
-                              where schemaname = 'public'"
-                             :single))))))
+      (is (equal 0 (pomo:query "select count(*) from launches" :single)))
+      (is (not (pomo:table-exists-p "leftover"))))))
 
 (test a-test-database-is-dropped-after-use
   (let ((name (with-test-database ()
