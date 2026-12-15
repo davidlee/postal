@@ -1,0 +1,67 @@
+# postal: see `just --list`, and docs/development.md.
+set shell := ["bash", "-uc"]
+
+# Names the throwaway cluster and its database (`dev-db`, from dev-envs).
+export DEV_DB_NAME := "postal"
+
+# ASDF finds only the broker here. No trailing colon: the Nix sbcl wrapper
+# prepends its own registry and already inherits the default.
+export CL_SOURCE_REGISTRY := justfile_directory() + "/broker/"
+
+sbcl := "sbcl --noinform --non-interactive --eval '(require :asdf)'"
+
+# list the recipes
+default:
+  @just --list
+
+# -- checks --
+
+# run the broker's tests, starting the dev database if need be
+[group('check')]
+test:
+  @dev-db up
+  @eval "$(dev-db env)" && {{sbcl}} --eval '(asdf:test-system "postal-broker")'
+
+# recompile the broker from scratch; any warning, style warnings included, fails
+[group('check')]
+lint-lisp:
+  @{{sbcl}} --load broker/scripts/lint.lisp
+
+# -- database: a throwaway PostgreSQL for development and tests --
+
+# start the dev database; idempotent
+[group('db')]
+db-up:
+  @dev-db up
+
+# stop it
+[group('db')]
+db-down:
+  @dev-db down
+
+# report where it is, or exit 1 when down
+[group('db')]
+db-status:
+  @dev-db status
+
+# throw the cluster away and start a fresh one
+[group('db')]
+db-reset:
+  @dev-db reset
+
+# open psql; arguments pass through: just db-psql -c 'select 1'
+[group('db')]
+[positional-arguments]
+db-psql *args:
+  @dev-db psql "$@"
+
+# shell exports for your own tooling: eval "$(just db-env)"
+[group('db')]
+db-env:
+  @dev-db env
+
+# follow the server log
+[group('db')]
+[no-exit-message]
+db-log:
+  @dev-db log

@@ -1,0 +1,26 @@
+# Development
+
+The flake supplies the tools, and `just --list` shows the recipes.
+
+```
+broker/    Common Lisp: the broker and its tests (ASDF system `postal-broker`)
+client/    TypeScript: the adapters and the CLI
+spikes/    throwaway probes from SL-001; not linted
+```
+
+## Common Lisp
+
+- **Libraries** come from nixpkgs: add them to `lispLibs` in `flake.nix` and to `broker/postal-broker.asd`.
+- **Lint** (`just lint-lisp`) recompiles our own files and fails on any warning, style warnings included.
+- **Tests** use FiveAM. `just test` starts the dev database and runs them.
+- **PostgreSQL** is reached through Postmodern. Each thread needs its own connection. A notification that arrives while a
+  query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
+- **Formatter:** none chosen yet.
+
+## Dev database
+
+`dev-db`, from the dev-envs shell, runs a throwaway PostgreSQL 18 cluster under `/tmp/postal/db`, reached only through its own
+Unix socket. `just db-up`, `db-psql`, `db-reset` and the other `db-*` recipes wrap it.
+
+Each test that needs a database wraps its body in `with-test-database`, which creates one, connects to it and drops it
+afterwards. Tests never touch the host's PostgreSQL. The helper will also run migrations once there is a schema.
