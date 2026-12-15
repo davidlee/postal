@@ -20,7 +20,7 @@ its boundaries:
   shell sandbox.
 
 **In the slice:** a stub broker on the host; one Unix socket per probe launch (DEC-001); per-harness
-stubs (stdio MCP servers, hook scripts, a pi extension); a minimal postal `flake.nix` so the real
+stubs (stdio MCP servers, hook scripts, a pi extension); a temporary mount in postal's `flake.nix` so the real
 `jpi` jail can see a probe socket; about 11 EVD records.
 
 **Not in the slice:** the real broker, schema, Postgres, CLI or adapters; PTY injection; Claude or
@@ -356,9 +356,9 @@ and hide a failure (brief Q23).
 <!-- doctrine:section sec-5 -->
 ## 5. pi probe (jpi)
 
-**Postal flake** (inq-5). A minimal `flake.nix` at postal's root exposes
-`packages.x86_64-linux.dev-tools`: a `buildEnv` holding nothing beyond what pi already has,
-with
+**Postal flake** (inq-5). Postal's `flake.nix` already exposes `packages.<system>.dev-tools`, from the
+dev-envs template, and its `nixpkgs` already matches the dev-envs pin. For the pi trials, set two
+keys in its `passthru.devEnv`:
 
 ```nix
 passthru.devEnv = {
@@ -372,8 +372,10 @@ passthru.devEnv = {
   jail starts (`~/flakes/dev-envs/dev-env.nix:115`).
 - The jail starts with a cleared environment. `hostEnv` forwards the named host variables
   (`dev-envs/flake.nix:93`), which is how `POSTAL_PI_DELIVER` reaches pi.
-- Pin the flake's `nixpkgs` to the revision dev-envs uses, because dev-envs refuses a mismatch
-  (`dev-envs/flake.nix:522`).
+- **The edit is temporary and is never committed.** dev-envs adds the mount to every postal jail
+  (`jpi`, `jcl`, `jcx`, `jsh`), and `bwrap` refuses an empty source path. While the mount is there,
+  no postal jail starts unless `POSTAL_PROBE_SOCKDIR` is set. Make the edit just before the pi
+  trials. Revert it after the last `jpi` check (section 6, check 1).
 - A read-only bind of the socket's *directory* follows `launch-relay.nix` and the satan-mcp
   binds.
 
@@ -553,12 +555,12 @@ home set) and delete `$SCRATCH`.
 <!-- doctrine:section sec-8 -->
 ## 8. Code impact and verification
 
-All code is throwaway probe code under `spikes/`, plus the postal flake. No production path
+All code is throwaway probe code under `spikes/`, plus a temporary edit to the postal flake. No production path
 changes.
 
 | path | change |
 |---|---|
-| `flake.nix`, `flake.lock` | new: minimal `dev-tools` with `devEnv.mounts` and `devEnv.hostEnv` (§5), nixpkgs pinned to dev-envs' revision |
+| `flake.nix` | temporary, never committed: `devEnv.mounts` and `devEnv.hostEnv` for the pi trials (§5) |
 | `spikes/wire.ts` | new: line types, `connect`, `lines` (§2) |
 | `spikes/wire.test.ts` | new: framing, routing and lifecycle tests (§2) |
 | `spikes/broker.ts` | new: stdin-driven broker, per-launch sockets, `broker.log.jsonl` (§2) |
@@ -572,13 +574,13 @@ changes.
 | `spikes/README.md` | new: launch commands, run order for each probe, and the cleanup (§7) |
 | `.doctrine/knowledge/evidence/` | new: the EVD records, with reviewed excerpts (§7) |
 
-Design-target selectors: `flake.nix`, `flake.lock`, `spikes/`.
+Design-target selectors: `flake.nix`, `spikes/`.
 
 **Verification.**
 
 - `node --test spikes/` passes. It runs the wire, routing and lifecycle tests in §2.
-- `nix flake check` passes, and `nix eval .#dev-tools.passthru.devEnv` shows the mount and the
-  forwarded variable.
+- While the flake edit is in place, `nix eval .#dev-tools.passthru.devEnv` shows the mount and the
+  forwarded variable. After the pi trials, `git diff flake.nix` is empty and `jsh` starts.
 - Node's type stripping does not type-check. A `tsc --noEmit` run is optional, because the code
   is throwaway, and the repo has no linter yet.
 - The probes are the real verification. The slice is done when every EVD in §7 exists with a

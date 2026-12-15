@@ -63,12 +63,19 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
   location in inq-7). It will hold live credentials until the design section 7 cleanup.
 - Claude Code 2.1.346's Bash tool refuses a foreground `sleep`; `timeout N tail -f /dev/null` runs.
 
+## 2026-12-15 — planned
+
+- Two light phases: build the probe kit, then run the trials (`plan.md`). The user chose this shape.
+- Planning found that postal's `flake.nix` already exists, and that a committed probe mount would
+  stop every postal jail from starting. The design was reopened, corrected (RV-003) and relocked.
+- Unverified, check before the first pi trial: `POSTAL_PROBE_SOCKDIR` passes through `zmx-new`.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · design (reviewed) · RV-002
+fresh-as-of: 2026-12-15 · planned, PHASE-01 not started · the commit that adds plan.toml
 
 ### Produced
-- SL-001 research round, scope update and design draft (commits a68b8c5..e362f84).
+- SL-001 research round, scope, locked design and two-phase plan. Reviews RV-002 and RV-003, both concluded.
 - Nothing minted: the inquiry's answers shape throwaway probes and live in the design run.
 
 ### Learned

@@ -1,0 +1,52 @@
+id    = 3
+slug  = "design-review-of-sl-001"
+title = "design review of SL-001"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Postal flake premise only, checked against the tree, dev-envs and bwrap on this host. One finding, integrated."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-001"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "The probe mount, if committed, stops every postal jail from starting"
+detail = """
+Sections 5 and 8 add devEnv.mounts to postal's flake as a lasting change and call the flake new. flake.nix and flake.lock already exist (commit 7cb02c6), with nixpkgs at the dev-envs pin. dev-envs adds project mounts to every postal jail, and bwrap refuses an empty source path ("--ro-bind does not take an empty path argument", run on this host). With POSTAL_PROBE_SOCKDIR unset, jpi, jcl, jcx and jsh would all fail to start.
+"""
+disposition = "fix-now"
+route = "review"
+response = "Fixed in sections 1, 5 and 8 and in the slice scope. The mount is a temporary, uncommitted edit, made just before the pi trials and reverted after the last jpi check."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = "Fixed in sections 1, 5 and 8 and in the slice scope. The mount is a temporary, uncommitted edit, made just before the pi trials and reverted after the last jpi check."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-read the three sections and the slice scope against the finding."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

@@ -1,0 +1,62 @@
+# Implementation plan for SL-001 — the authored, durable phase plan.
+#
+# This is the single source of each phase's objective, criteria, verification,
+# and links. Runtime status lives separately under .doctrine/state/ (phase
+# tracking) — never record progress here. Hand-edit freely: the tool reads this
+# file but does not rewrite it.
+schema  = "doctrine.plan.overview"
+version = 1
+slice   = "SL-001"
+
+# Canonical spec/requirement links — cite ids, never restate what they say. The
+# plan reader does not model these yet, so nothing downstream consumes them.
+[specs]
+primary       = []
+collaborators = []
+
+[requirements]
+targets      = []
+dependencies = []
+
+[[phase]]
+id        = "PHASE-01"
+name      = "Build the probe kit"
+objective = "Build the stub broker and every harness stub in design sections 2-6, and show each one talks to the broker, so that a trial failure points at the harness and not at our code."
+entrance_criteria = [
+  { id = "EN-1", text = "The SL-001 design is locked." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "Every spikes/ path in the design section 8 table exists. No change to flake.nix." },
+  { id = "EX-2", text = "Without any harness login, each stub and each hook.ts mode has been run by hand against a live broker, and the broker log shows its hello. The wake-capable ones received a wake." },
+  { id = "EX-3", text = "reach.ts returns 0, 10 and 11 for a live socket, a missing socket and a socket that never accepts in time." },
+  { id = "EX-4", text = "spikes/README.md gives the launch command and run order for every trial, the temporary flake edit, and the cleanup." },
+]
+verification = [
+  { id = "VT-1", expects = "node --test spikes/ passes: framing, routing and lifecycle as listed in design section 2", test_file = "spikes/wire.test.ts", keywords = ["dispatch_failed", "malformed", "close"], waived = false },
+  { id = "VA-1", expects = "EX-2 and EX-3 shown by quoted broker log lines and exit codes in the slice notes." },
+]
+specs             = []
+requirements      = []
+
+[[phase]]
+id        = "PHASE-02"
+name      = "Run the trials"
+objective = "Run the pi, Codex and Claude trials with the user at the keyboard, and record each result as evidence (design section 7)."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-01 is complete." },
+  { id = "EN-2", text = "The user is available to log in, start sessions, press Esc and answer dialogs." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "pi trials and the jpi reachability check are done, and the temporary flake.nix edit is reverted straight after them." },
+  { id = "EX-2", text = "Codex runs, boundary checks and sandbox reachability check are done." },
+  { id = "EX-3", text = "Claude variants (a)-(c) and boundary checks are done. Variant (d) has run only if (a)-(c) all failed." },
+  { id = "EX-4", text = "Every row of the design section 7 table has an evidence record with a verdict, or a stated reason for its absence. Committed excerpts were read for private content." },
+  { id = "EX-5", text = "CHR-001's questions are answered or marked unanswerable on this host. Both scratch homes are logged out and the scratch directory is deleted." },
+]
+verification = [
+  { id = "VH-1", expects = "The user watched each live trial and agrees with the recorded verdicts." },
+  { id = "VA-1", expects = "Each 'works' verdict quotes the marker in a new turn; each negative names its positive control and its observation window." },
+  { id = "VA-2", expects = "git diff flake.nix is empty, a postal jail starts, and the scratch directory is gone." },
+]
+specs             = []
+requirements      = []

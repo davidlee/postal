@@ -82,8 +82,8 @@ flags, confinement, method and observed turn behaviour.
 - The broker, the schema, Postgres, the journal and the CLI (CHR-002 and later slices).
 - Production adapters. The stubs are thrown away. They may live under `spikes/` and are not a
   design.
-- Changing nix-config launchers. The jpi probe binds the socket directory through a minimal
-  postal `flake.nix` (`dev-tools` with `devEnv.mounts`, inq-5); nothing in `~/flakes` changes.
+- Changing nix-config launchers. The jpi probe binds the socket directory through a
+  temporary, uncommitted `devEnv.mounts` entry in postal's `flake.nix` (inq-5); nothing in `~/flakes` changes.
   If that proves impossible, `/consult` first.
 - pox, Codex or Claude in jails beyond what probe 5's reachability check needs, and quotient
   workers.
@@ -94,7 +94,7 @@ flags, confinement, method and observed turn behaviour.
 Affected surface:
 
 - `spikes/`: the stub broker, stub MCP servers and the pi extension (throwaway).
-- `flake.nix` (postal): minimal `dev-tools` with the probe socket mount (inq-5).
+- `flake.nix` (postal): the probe socket mount, for the pi trials only, then reverted (inq-5).
 - `.doctrine/knowledge/evidence/`: one EVD per independently citable result, about 11 (inq-8).
 - `.doctrine/slice/001/research/`: the research artefact.
 - Scratch homes (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, pi home) under `~/.local/state/postal-spikes`,
