@@ -70,12 +70,62 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
   stop every postal jail from starting. The design was reopened, corrected (RV-003) and relocked.
 - Unverified, check before the first pi trial: `POSTAL_PROBE_SOCKDIR` passes through `zmx-new`.
 
+## 2026-12-15 — PHASE-01: probe kit built (77fce58)
+
+`node --test spikes/`: 9 pass, 0 fail. A one-off `tsc --strict` run (borrowed compiler) was clean. The
+repo has no linter, and `doctrine check gate` cannot run: the `justfile` has no `gate` recipe.
+`flake.nix`, `~/.claude`, `~/.codex` and `~/.local/state/postal-spikes` were not touched.
+
+**EX-2, hand run against a live broker, no logins** (temp root; log trimmed to `conn dir line`):
+
+```
+hook-log    1 in  hello claude hook        → event SessionStart; state file holds the session id; exit 0
+hook-log    2 in  hello codex hook         → event Stop; exit 0
+rewake      3 in  hello claude hook-wake   → armed {"by":"Stop","pid":1911886}
+rewake      3 out wake 1fdb1251            → result "rewake by Stop, exit 2"; stderr "[postal:1fdb1251] ping"
+stop-block  5 in  hello claude hook-wake   → armed; wake 8ca6f99e → {"decision":"block","reason":"[postal:8ca6f99e] ping"}
+inbox       7 in  hello claude mcp         → wake 416e0198 → result ok "posted, auth=sent" (fake inbox got both lines)
+inbox-unset 8 in  hello claude mcp         → result ok:false "CLAUDE_CODE_MESSAGING_SOCKET is not set"
+channel     9 in  hello claude mcp         → wake 0b532d37 → notifications/claude/channel on stdout
+codex      10 in  hello codex mcp          → wake 25530073 → queue_invoked → result ok:false, "exit":1
+pi         11 in  hello pi extension       → idle wake 424b0e83: before_agent_start custom, context request 1
+pi         11 out wake fb25f192 (busy)     → steer: first seen in context request 2
+pi         12 in  hello pi extension       → after new_session: reason "new", new session id; wake 00226109 ran a turn
+```
+
+Both waiting modes also exit 0 at their deadline, and `stop-block` exits 0 at once when
+`stop_hook_active` is true.
+
+**What that does and does not show:**
+
+- Real pi 1.10.0 on the host ran the extension in RPC mode, with a fake local model. It is not the
+  `jpi` trial.
+- The real `codex queue` ran, and failed as expected because the thread id was made up. Codex accepted the
+  generated `config.toml` under `--strict-config`, but no hook has been fired by Codex yet.
+- Claude itself never ran. The inbox test posted to a fake socket.
+
+**EX-3, `reach.ts`:** live socket `connected, hello sent`, exit 0; missing socket `error ENOENT`,
+exit 10; a listener that never accepts, exit 11 (`spikes/reach.test.ts` covers all three).
+
+**Differences from the design text, none of which change what a trial proves:**
+
+- `spikes/mcp.ts` is an extra file: the MCP server code that both stubs share.
+- `reach.ts` exits 0 only when the broker closes its end in reply. The kernel completes `connect()` on
+  a listening socket that never accepts, so a bare connect would report success.
+- `connect` and `lines` in `wire.ts` take an optional error callback, and `close` returns a promise.
+- The waiting hook modes take `--wait <seconds>`, set just under each hook's `timeout`.
+- The broker also logs `malformed` and `error` lines.
+
+**For the trials:** in Claude variant (b), a turn started by hand leaves the previous waiter alive, so
+check `ls` before each wake. The README says so.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · planned, PHASE-01 not started · the commit that adds plan.toml
+fresh-as-of: 2026-12-15 · PHASE-01 · 77fce58
 
 ### Produced
 - SL-001 research round, scope, locked design and two-phase plan. Reviews RV-002 and RV-003, both concluded.
+- PHASE-01 — the probe kit under `spikes/`, with run instructions in its README (commit 77fce58).
 - Nothing minted: the inquiry's answers shape throwaway probes and live in the design run.
 
 ### Learned
