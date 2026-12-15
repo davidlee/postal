@@ -216,6 +216,9 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-02: an example's directory gives its kind and, for an invalid request, its code. The file is the raw message, so that it can also hold text that is not JSON. Decided.
 - PHASE-02: the sub-orchestrator wrote the examples from a script instead of a Sonnet worker: the brief would have been as long as the files. Decided.
 - PHASE-02: a long run of digits makes jzon slow (300,000 digits took 3 s), so a 1 MiB line can keep one connection's thread busy for a while. Not limited: the design names no such limit, and no lock is held while a line is parsed. Reported to the seat.
+- Seat, after charter A: both points on jzon are settled. The exponent guard stands, because the design already makes `1e400` `bad-json`. Slow digit
+  runs are accepted: they hold one thread and no lock. PHASE-06 and PHASE-08 must not let closing or stopping wait for a thread that is parsing. Decided.
+- Seat, after charter A: `core/process` read by hand against the design's retirement table. Six rows, same order, three that return `:gone`.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
