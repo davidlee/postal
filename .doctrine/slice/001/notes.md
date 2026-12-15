@@ -40,16 +40,32 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
   jpi via `makeJailedAgent { extraOptions }` builds without editing `jailed-agents.nix`.
 - **Shaping decisions so far:** none locked.
 
+## 2026-12-15 — design drafted
+
+- `design.md` sections 1-9 drafted through the managed design run; commits 2b5c880, e362f84.
+- The user relayed three external Codex review passes as pasted text and screenshots. They are
+  integrated, but they are not on a review ledger and not recorded in the run.
+- The last pass (e362f84) has not been re-read by the user or Codex. It includes two additions
+  beyond that review: Esc is probed in CON-001's own cases (streamed response, approval dialog),
+  and `spikes/reach.ts` for the reachability checks.
+- Surprise: Node's `server.close()` leaves accepted connections able to send (reported by the
+  reviewer, host Node 26), so the stub broker destroys them on `close`.
+- User steer on the stubs: cheapest option, agent decides.
+- No code yet, so no test or gate run.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-15 · design (pre-research) · 255bbd3
+fresh-as-of: 2026-12-15 · design (drafted, pre-review) · e362f84
 
 ### Produced
-- Pre-slice (2026-12-15): RFC-001, RV-001 (done), DEC-001, CON-001, RSK-001, RSK-002, CHR-001, CHR-002; zmux b2934a8 (RFC-001 R8, DEC-022).
+- SL-001 research round, scope update and design draft (commits a68b8c5..e362f84).
+- Nothing minted: the inquiry's answers shape throwaway probes and live in the design run.
 
 ### Learned
-- Host facts behind RV-001 F-19 (PG peer auth → superuser; jailed-agents `exposePostgres`) live in RV-001 F-3/F-19 detail.
+- Harness wake facts are in `research/research.md` (local, gitignored). They become EVDs when the probes run.
 
 ### Open
-- CHR-001 questions (this slice). Slice-scope open questions: jpi extra bind without editing jailed-agents.nix; Codex sandbox AF_UNIX connect.
-- RSK-001, RSK-002 (accepted, tracked). CHR-002 waits on this slice.
+- CHR-001 — the questions this slice's probes answer.
+- CON-001 — may narrow after the interrupt probes; DEC-001 — needs the conversation-switch results.
+- RV-001 F-9 — Claude fallback decision, due only if every idle-wake path fails.
+- CHR-002 — waits on this slice. RSK-001, RSK-002 — carried.
