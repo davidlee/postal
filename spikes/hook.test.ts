@@ -8,8 +8,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isMain } from "./hook.ts";
 import { setup, until } from "./testing.ts";
 
-const claude = { session_id: "s1", transcript_path: "/t.jsonl", prompt_id: "p1", hook_event_name: "UserPromptSubmit" };
-const codex = { session_id: "s1", transcript_path: "/t.jsonl", turn_id: "t1", hook_event_name: "UserPromptSubmit" };
+const claude = { session_id: "s1", transcript_path: "/t-s1.jsonl", prompt_id: "p1", hook_event_name: "UserPromptSubmit" };
+const codex = { session_id: "s1", transcript_path: "/t-s1.jsonl", turn_id: "t1", hook_event_name: "UserPromptSubmit" };
 
 /** Run a probe script with the given stdin, as a harness would. */
 function run(t: TestContext, script: string, args: string[], input: string, env: Record<string, string>) {
@@ -34,6 +34,8 @@ test("isMain: only a main-session start or prompt, from a thread with a transcri
   assert.equal(isMain({ ...claude, hook_event_name: "Stop" }), false);
   assert.equal(isMain({ ...claude, agent_id: "a1" }), false);
   assert.equal(isMain({ ...codex, transcript_path: null }), false);
+  // A Codex reviewer reports the session's ID, but its own thread's transcript.
+  assert.equal(isMain({ ...codex, transcript_path: "/t-reviewer.jsonl" }), false);
 });
 
 test("hook: the harness's own turn ID and the main flag reach the broker", async (t) => {

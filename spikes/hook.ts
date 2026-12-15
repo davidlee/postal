@@ -17,8 +17,11 @@ type Input = {
 const STALL_MS = 5000; // longer than the 3 s timeout in both hook configurations
 
 /** The rule under test: does this event belong to the conversation that the user sees? */
-export const isMain = ({ hook_event_name: name, agent_id, transcript_path }: Partial<Input>) =>
-  (name === "SessionStart" || name === "UserPromptSubmit") && !agent_id && !!transcript_path;
+export const isMain = ({ hook_event_name: name, agent_id, transcript_path, session_id }: Partial<Input>) =>
+  (name === "SessionStart" || name === "UserPromptSubmit") &&
+  !agent_id &&
+  !!session_id &&
+  !!transcript_path?.includes(session_id); // a Codex reviewer has the session's ID, but its own transcript
 
 const print = (message: object) =>
   new Promise<void>((resolve) => process.stdout.write(JSON.stringify(message), () => resolve()));
