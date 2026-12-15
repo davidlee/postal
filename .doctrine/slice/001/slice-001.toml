@@ -22,6 +22,18 @@ intent = "scope-relevant"
 selector = ".doctrine/slice/001/**"
 intent = "scope-relevant"
 
+[[selector]]
+selector = "flake.nix"
+intent = "design-target"
+
+[[selector]]
+selector = "flake.lock"
+intent = "design-target"
+
+[[selector]]
+selector = "spikes/"
+intent = "design-target"
+
 [[relation]]
 label = "references"
 role = "originates_from"
