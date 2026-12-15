@@ -1,0 +1,28 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 1
+slug = "end-of-turn-hooks-are-not-guaranteed-an-interrupt-can-end-a-turn-with-no-end-event"
+title = "End-of-turn hooks are not guaranteed: an interrupt can end a turn with no end event"
+record_kind = "constraint"
+status = "active"
+created = "2026-12-15"
+updated = "2026-12-15"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+statement     = "Postal must not rely on a harness end-of-turn event to reset per-turn state, render the footer, or mark an agent idle. An interrupt can end a turn without one."
+source        = "technical"             # canon | adr | external | technical | legal | compatibility | operator
+applies_to    = ["budget reset", "turn-end footer", "availability", "wake eligibility"]
+waiver_reason = ""
+waived_by     = ""
+waived_on     = ""
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = ["zmux EVD-014: Esc during a streamed Claude response, no event in 70 s and no Stop; Esc on a dialog, no Stop", "zmux harness/claude/settings.json: PermissionRequest and Stop both map to state=blocked"]
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)

@@ -17,6 +17,11 @@ act = "conclude"
 role = "raiser"
 note = "docs/brief-full.md and docs/brief-v0.1.md (as staged 2026-12-15) against zmux RFC-001 + appendix, SL-001 design.md, zmux backlog/knowledge (DEC-013/014/021, EVD-014/015/017/019, ISS-005/006, RSK-001, IMP-009/011/013/014, CON-005), ~/flakes/agents jail and relay nix, host PostgreSQL auth, codex 0.177.3 queue help."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Second pass 2026-12-15: recorded user rulings on F-5, F-6, F-12, F-15; F-3 re-raised as blocker F-19."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "RFC-001"
 
@@ -61,7 +66,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-3"
-status = "open"
+status = "withdrawn"
 severity = "major"
 title = "Jail with /run/postgresql is a DB superuser: make the passwordless-login gate concrete"
 detail = """
@@ -84,6 +89,11 @@ Consider a dedicated non-superuser broker role, so a broker bug isn't superuser 
 [[finding.turn]]
 act = "raise"
 role = "raiser"
+
+[[finding.turn]]
+act = "withdraw"
+role = "raiser"
+note = "Re-raised as a blocker (F-19) at the user's direction, 2026-12-15. The content is unchanged."
 
 [[finding]]
 id = "F-4"
@@ -109,7 +119,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-5"
-status = "open"
+status = "verified"
 severity = "major"
 title = "End-of-turn hooks are unreliable (Esc fires no Stop); budget reset and availability depend on them"
 detail = """
@@ -128,14 +138,26 @@ Also: zmux maps both PermissionRequest and Stop to state=blocked (harness/claude
 
 Ask: specify the budget reset and availability so they don't rely on Stop alone, e.g. reset on the next UserPromptSubmit as well. Keep idle and awaiting-approval separate in the availability model.
 """
+disposition = "tolerated"
+response = "User ruling 2026-12-15: acceptable, recorded as constraint CON-001 (do not rely on end-of-turn events for budget reset, footer or idle availability). CHR-001 probes it per harness."
 
 [[finding.turn]]
 act = "raise"
 role = "raiser"
 
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "User ruling 2026-12-15: acceptable, recorded as constraint CON-001 (do not rely on end-of-turn events for budget reset, footer or idle availability). CHR-001 probes it per harness."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-6"
-status = "open"
+status = "verified"
 severity = "major"
 title = "Project ID is a basename and collides; postal makes it an authority key"
 detail = """
@@ -147,9 +169,21 @@ In postal, project identity carries authority: scope checks, discovery and mutua
 
 Ask: define a stable project key (e.g. git common-dir realpath, or a launcher-issued ID) as the authority key. Keep the zmux `project` label as a display alias. State what happens when a repo moves or a worktree is re-added (admin names can change; SL-001 design notes identifiers can shift for later sessions).
 """
+disposition = "tolerated"
+response = "User ruling 2026-12-15: accepted for now, managed around. Tracked as RSK-002 (likelihood low, impact medium), with a stable-key fix noted for when it is needed."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "User ruling 2026-12-15: accepted for now, managed around. Tracked as RSK-002 (likelihood low, impact medium), with a stable-key fix noted for when it is needed."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -279,7 +313,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-12"
-status = "open"
+status = "verified"
 severity = "major"
 title = "No migration or coexistence plan with hcom and SL-001 artefacts"
 detail = """
@@ -293,9 +327,21 @@ Ask: a migration section covering:
 - reuse: ZMX_NEW_RUNNER is the existing seam for a postal host shim;
 - retirement: which SL-001 artefacts go. --detach/--close only exist for hcom's peer opening, which postal drops (zmux RFC-001 R5).
 """
+disposition = "aligned"
+response = "User 2026-12-15: hcom is not in use (not fit for purpose), so there is no coexistence or migration to plan. The briefs are right to say nothing about it."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "aligned"
+response = "User 2026-12-15: hcom is not in use (not fit for purpose), so there is no coexistence or migration to plan. The briefs are right to say nothing about it."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -339,7 +385,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-15"
-status = "open"
+status = "verified"
 severity = "major"
 title = "v0.1 scope far exceeds RFC R1-R10 (journal, observations, budgets, links, three languages)"
 detail = """
@@ -354,9 +400,21 @@ v0.1 release scope beyond R1–R10:
 
 Suggest: v0.1 = relational mailbox (immutable messages, deliveries, acks as plain tables; pending derived by view; LISTEN/NOTIFY as wake hint). Keep the request-ID retry check and short transactions. Move the journal to its own later slice, driven by a named consumer. Keep the budget to a single fixed per-turn cap until loops are observed.
 """
+disposition = "follow-up"
+response = "User ruling 2026-12-15: the current v0.1 brief becomes v0.2; a more aggressively scoped v0.1 is authored. Tracked as CHR-002, sequenced after the CHR-001 spikes."
 
 [[finding.turn]]
 act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "User ruling 2026-12-15: the current v0.1 brief becomes v0.2; a more aggressively scoped v0.1 is authored. Tracked as CHR-002, sequenced after the CHR-001 spikes."
+
+[[finding.turn]]
+act = "verify"
 role = "raiser"
 
 [[finding]]
@@ -409,6 +467,32 @@ Brief (Q3, v0.1 §4): mailbox delivery is committed once; presentation to the mo
 The brief is right. RFC R8 promises something no wake mechanism can deliver.
 
 Ask (zmux side): amend R8 to separate mailbox delivery (exactly once) from presentation (at least once, uncertainty recorded). Record that postal lives outside zmux, which settles zmux RFC-001 Next #2 and retains ADR-001, as a DEC in zmux. Raised here so the briefs and the RFC are reconciled together.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding]]
+id = "F-19"
+status = "open"
+severity = "blocker"
+title = "Jail with /run/postgresql is a DB superuser: make the passwordless-login gate concrete"
+detail = """
+Brief: v0.1 §2 "Verify the jail cannot reach the host's passwordless database login"; brief-full "Proposed direction".
+
+Evidence (checked 2026-12-15 on this host):
+- PostgreSQL 18.7, NixOS-managed. pg_hba: `local all all peer`, and host 127.0.0.1/::1 use md5.
+- Role david has rolsuper = t.
+- Jails run as the host UID, so peer auth maps a jail process to david, a superuser.
+- jailed-agents.nix has an option `exposePostgres` (default false) that binds /run/postgresql read-write into the jail (postgresOptions, `try-readwrite "/run/postgresql"`).
+- Network-on jails share the host netns (zmux RSK-001), but TCP needs a password.
+
+Make the verification concrete as acceptance criteria:
+(1) exposePostgres = false for every jail that gets a postal endpoint, asserted by a nix check;
+(2) no PGPASSWORD, .pgpass or PG* env in the jail;
+(3) a release test: from a jail, psql over the unix socket and over 127.0.0.1 both fail.
+Consider a dedicated non-superuser broker role, so a broker bug isn't superuser either.
 """
 
 [[finding.turn]]
