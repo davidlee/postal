@@ -24,3 +24,13 @@ fresh-as-of: <yyyy-mm-dd> · <PHASE-NN | stage> · <head-commit>
 
 **Adapter choice:** the SL-002 evidence answers it (scope, "Choosing between live adapters"). The user has not objected to keeping the rule
 inside the broker.
+
+## 2026-12-16: research round
+
+`research/research.md` (local, gitignored). What the design must deal with:
+
+- **Late registration:** the jail launcher replaces itself with `bwrap`, so a record of the launch must outlive it. It can create and mount
+  the launch's directory while the broker is down, and the broker opens the socket in it later (EVD-012).
+- **Retirement:** poll `zmx list` (4 ms). zmx has no events. A failed call retires nothing.
+- **A session can hold a shell** that runs several harnesses in turn. The brief's definition of a launch does not cover that. The user rules.
+- **Listen backlog:** 16 refused half of 50 simultaneous clients with `EAGAIN`; 128 served them all.
