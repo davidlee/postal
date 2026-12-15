@@ -1,0 +1,55 @@
+;;;; Reading a JSON object from octets.
+
+(defpackage #:postal-broker/core/json
+  (:use #:cl)
+  (:local-nicknames (#:jzon #:com.inuoe.jzon))
+  (:export #:read-object))
+
+(in-package #:postal-broker/core/json)
+
+(defun surrogate-p (character)
+  (<= #xD800 (char-code character) #xDFFF))
+
+(defun valid-text-p (value)
+  "True when no string in the JSON value VALUE, keys included, holds half of a
+surrogate pair. jzon refuses a lone first half, but not a lone second half."
+  (typecase value
+    (string (notany #'surrogate-p value))
+    (vector (every #'valid-text-p value))
+    (hash-table (loop for key being the hash-keys of value using (hash-value item)
+                      always (and (valid-text-p key) (valid-text-p item))))
+    (t t)))
+
+(defun exponent-length (octets start)
+  "The digits of the exponent that starts at START, less its sign and leading zeros."
+  (flet ((skip (position bytes)
+           (or (position-if-not (lambda (byte) (find byte bytes)) octets :start position)
+               (length octets))))
+    (let ((first (skip start #.(map 'vector #'char-code "+-0"))))
+      (- (skip first #.(map 'vector #'char-code "0123456789")) first))))
+
+(defun huge-exponent-p (octets)
+  "True when a number in the JSON text OCTETS has an exponent of four digits or more.
+None of our fields can hold one, but jzon computes the power of ten before it finds
+that out, which can take minutes and all of the memory. Outside strings, only a number has a
+digit after an e."
+  (loop with in-string = nil
+        with index = 0
+        while (< index (length octets))
+        do (case (code-char (aref octets index))
+             (#\" (setf in-string (not in-string)))
+             (#\\ (incf index))
+             ((#\e #\E) (when (and (not in-string)
+                                 (> (exponent-length octets (1+ index)) 3))
+                        (return t))))
+           (incf index)))
+
+(defun read-object (octets)
+  "The JSON object that OCTETS hold, as an EQUAL hash table, or NIL when they are
+anything but one object in valid UTF-8. Any condition raised by the reader counts:
+jzon raises an arithmetic error for 1e400."
+  (let ((value (handler-case (unless (huge-exponent-p octets) (jzon:parse octets))
+                 (serious-condition () nil))))
+    (and (hash-table-p value)
+         (valid-text-p value)
+         value)))

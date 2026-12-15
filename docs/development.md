@@ -5,7 +5,7 @@ that changes code (POL-001, the check gate). `just prove` is the part that needs
 The gate prints its time against its budget.
 
 ```
-broker/    Common Lisp: the broker and its tests (ASDF system `postal-broker`)
+broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
 spikes/    throwaway probes from SL-001; not linted
 ```
@@ -14,7 +14,10 @@ spikes/    throwaway probes from SL-001; not linted
 
 - **Libraries** come from nixpkgs: add them to `lispLibs` in `flake.nix` and to `broker/postal-broker.asd`.
 - **Lint** (`just lint-lisp`) recompiles our own files and fails on any warning, style warnings included.
-- **Tests** use FiveAM. `just test` starts the dev database and runs them.
+- **The core** (`broker/core/`, system `postal-broker/core`) is pure: no files, clock, sockets or database. It depends only on jzon.
+  Each file is one package with an explicit export list.
+- **Tests** use FiveAM. `just test-core` runs the core's tests in a Lisp that loads nothing else of ours. `just test` starts
+  the dev database and runs the rest.
 - **PostgreSQL** is reached through Postmodern. Each thread needs its own connection. A notification that arrives while a
   query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
 - **Formatter:** none chosen yet.

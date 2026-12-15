@@ -1,0 +1,63 @@
+;;;; Field rules and character classes shared by the core modules.
+
+(defpackage #:postal-broker/core/fields
+  (:use #:cl)
+  (:export #:field-problem #:uuid-p #:uuid #:clean-string-p
+           #:ascii-digit-p #:ascii-letter-p #:ascii-lower-case-p #:digits-p))
+
+(in-package #:postal-broker/core/fields)
+
+(defun ascii-digit-p (character)
+  "DIGIT-CHAR-P would also accept the digits of other scripts."
+  (char<= #\0 character #\9))
+
+(defun ascii-lower-case-p (character)
+  (char<= #\a character #\z))
+
+(defun ascii-letter-p (character)
+  "ALPHA-CHAR-P would also accept the letters of other scripts."
+  (or (ascii-lower-case-p character)
+      (char<= #\A character #\Z)))
+
+(defun digits-p (string)
+  "True for one or more ASCII digits and nothing else."
+  (and (plusp (length string))
+       (every #'ascii-digit-p string)))
+
+(defun lower-case-hex-p (character)
+  (or (ascii-digit-p character)
+      (char<= #\a character #\f)))
+
+(defun uuid-p (value)
+  "Lower case only: PostgreSQL returns lower case, and one UUID must never look
+like two."
+  (and (stringp value)
+       (= (length value) 36)
+       (loop for character across value
+             for index from 0
+             always (if (member index '(8 13 18 23))
+                        (char= character #\-)
+                        (lower-case-hex-p character)))))
+
+(deftype uuid ()
+  '(satisfies uuid-p))
+
+(defun control-character-p (character)
+  "True for the characters of Unicode's category Cc."
+  (let ((code (char-code character)))
+    (or (< code 32) (<= 127 code 159))))
+
+(defun clean-string-p (value)
+  "True for a string without control characters."
+  (and (stringp value)
+       (notany #'control-character-p value)))
+
+(defun field-problem (object rules)
+  "The first problem with the JSON object OBJECT, as a string, or NIL. Each rule
+is a list of a field's name and the predicate that its value must satisfy."
+  (loop for (name predicate) in rules
+        do (multiple-value-bind (value present-p) (gethash name object)
+             (cond ((not present-p)
+                    (return (format nil "missing field: ~A" name)))
+                   ((not (funcall predicate value))
+                    (return (format nil "bad value in field: ~A" name)))))))

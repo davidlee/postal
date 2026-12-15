@@ -33,7 +33,7 @@ fmt:
 # everything that must be green (POL-001); `doctrine check gate` runs it
 [group('check')]
 gate:
-  @just prove test && t=$SECONDS && \
+  @just prove test-core test && t=$SECONDS && \
     echo "gate: $t s, $( ((t > {{gate-budget}})) && echo OVER || echo within) its {{gate-budget}} s budget"
 
 # the same, under the name `doctrine check commit` runs
@@ -48,6 +48,11 @@ prove: fmt-check typecheck lint
 test:
   @dev-db up
   @eval "$(dev-db env)" && {{sbcl}} --eval '(asdf:test-system "postal-broker")'
+
+# run the pure core's tests in a Lisp of its own, without a database
+[group('check')]
+test-core:
+  @{{sbcl}} --eval '(asdf:test-system "postal-broker/core")'
 
 # lint both languages
 [group('check')]

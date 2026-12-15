@@ -1,0 +1,78 @@
+(in-package #:postal-broker/core/tests)
+(in-suite :core)
+
+(test a-launch-id-round-trips
+  (dolist (entry '(("postal.2@1707857-1797296380" "postal.2" 1707857)
+                   ("a-1-2@3-4" "a-1-2" 3)
+                   ("Postal_X.9@00123-00045" "Postal_X.9" 123)
+                   ("0abc@0-0" "0abc" 0)))
+    (destructuring-bind (text expected-name expected-pid) entry
+      (multiple-value-bind (id reason) (parse-launch-id text "/tmp/x")
+        (declare (ignore reason))
+        (is (typep id 'launch-id))
+        (is (string= text (launch-id-text id)))
+        (is (string= expected-name (launch-id-name id)))
+        (is (eql expected-pid (launch-id-pid id)))
+        (is (string= (concatenate 'string "/tmp/x/launches/" text "/postal.sock")
+                     (socket-path id "/tmp/x")))))))
+
+(test socket-path-has-one-slash-after-the-directory
+  (let ((id (parse-launch-id "a@1-2" "/tmp/x")))
+    (is (string= "/tmp/x/launches/a@1-2/postal.sock"
+                 (socket-path id "/tmp/x")))
+    (is (string= "/tmp/x/launches/a@1-2/postal.sock"
+                 (socket-path id "/tmp/x/")))))
+
+(test an-unsafe-name-is-refused
+  (dolist (text (list "../../x"
+                     "../../x@1-2"
+                     ".hidden@1-2"
+                     "a b@1-2"
+                     "@1-2"
+                     "a@b@1-2"
+                     "a/b@1-2"
+                     "a:b@1-2"
+                     (concatenate 'string (chars 233) "@1-2")
+                     "a@-2"
+                     "a@"
+                     "a@1-"
+                     "a-1-2"
+                     "a@12"
+                     "a@1-2x"
+                     (concatenate 'string "a@" (chars 1633) "-2")
+                     (concatenate 'string "a@1-" (chars 1633))
+                     (concatenate 'string "a@1-2" (chars 10))
+                     ""))
+    (multiple-value-bind (id reason) (parse-launch-id text "/tmp/x")
+      (is (null id))
+      (is (stringp reason))
+      (is (plusp (length reason))))))
+
+(test a-socket-path-over-107-bytes-is-refused
+  (let* ((id "a@1-2")
+         (base "/tmp/")
+         (dir-80 (concatenate 'string base (make-string 75 :initial-element #\x)))
+         (dir-81 (concatenate 'string base (make-string 76 :initial-element #\x)))
+         (slash-81 (concatenate 'string base (make-string 75 :initial-element #\x)
+                                "/")))
+    (multiple-value-bind (parsed reason) (parse-launch-id id dir-80)
+      (declare (ignore reason))
+      (is (not (null parsed)))
+      (is (= 107 (length (socket-path parsed dir-80)))))
+    (is (null (parse-launch-id id dir-81)))
+    (multiple-value-bind (parsed reason) (parse-launch-id id slash-81)
+      (declare (ignore reason))
+      (is (not (null parsed)))
+      (is (= 107 (length (socket-path parsed slash-81))))
+      (is (null (search "//" (socket-path parsed slash-81)))))
+    (let* ((char (code-char 233))
+           (under (concatenate 'string base
+                               (make-string 37 :initial-element char) "x"))
+           (over (concatenate 'string base
+                              (make-string 38 :initial-element char))))
+      (is (= 43 (length under)))
+      (is (= 43 (length over)))
+      (multiple-value-bind (parsed reason) (parse-launch-id id under)
+        (declare (ignore reason))
+        (is (not (null parsed))))
+      (is (null (parse-launch-id id over))))))

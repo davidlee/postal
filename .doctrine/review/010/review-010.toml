@@ -1,0 +1,168 @@
+id    = 10
+slug  = "code-review-of-sl-003-phase-01-the-cores-first-modules"
+title = "code review of SL-003 PHASE-01: the core's first modules"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "pi-judgement"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "pi judgement run run-20261215T222753060Z-155-7061427e22d0 over the whole phase, each finding checked by the sub-orchestrator, who also read core/process line by line"
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-01"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "Irregular spacing in a stat line shifts the field count"
+detail = "stat-start-ticks did not check the separators: '1707857 (postal)S 1004 ...' read field 23 as field 22, so conclude said :gone instead of :unknown."
+disposition = "fix-now"
+response = "Field 2 must be the parenthesis alone and no field may be empty; otherwise NIL, which is unknown. Six more checks in an-unreadable-stat-is-unknown."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Field 2 must be the parenthesis alone and no field may be empty; otherwise NIL, which is unknown. Six more checks in an-unreadable-stat-is-unknown."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Control: without the check, an-unreadable-stat-is-unknown fails six times."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "nit"
+title = "The docstring of stat-start-ticks claimed more than the code did"
+detail = "It said NIL when STAT does not have the field whole; untrue for F-1's input."
+disposition = "fix-now"
+response = "Rewritten with F-1."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Rewritten with F-1."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "Test helpers repeat SBCL's and jzon's functions"
+detail = "utf8-octets and json-string were written by hand in broker/t/core/package.lisp."
+disposition = "fix-now"
+response = "They call sb-ext:string-to-octets and jzon:stringify."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "They call sb-ext:string-to-octets and jzon:stringify."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read; suite green."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "nit"
+title = "Unused exports in core/process"
+detail = "process-identity and observation, the types, are exported and nobody imports them."
+disposition = "fix-now"
+response = "Removed. PHASE-03 exports what it needs."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Removed. PHASE-03 exports what it needs."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Read."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "nit"
+title = "lint.lisp says load-time redefinition notices"
+detail = "record-warning ignores every redefinition warning."
+disposition = "tolerated"
+response = "The sentence predates this phase. The forced recompilation follows a load, so the notices come from redefinition, which the sentence means."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The sentence predates this phase. The forced recompilation follows a load, so the notices come from redefinition, which the sentence means."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "Five mutations that the tests would pass"
+detail = "A UUID with a hyphen among the digits, ':' in a name, an empty project refused, strings in arrays refused, and start ticks compared modulo 2^32."
+disposition = "fix-now"
+response = "A check for each of the first four. The fifth is contrived and is left."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A check for each of the first four. The fifth is contrived and is left."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Suite: 511 checks."
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

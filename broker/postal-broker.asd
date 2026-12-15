@@ -1,5 +1,31 @@
 ;;;; postal-broker.asd
 
+(defsystem "postal-broker/core"
+  :description "The pure core of the postal broker."
+  :depends-on ("com.inuoe.jzon")
+  :pathname "core/"
+  :serial t
+  :components ((:file "json")
+               (:file "fields")
+               (:file "launch-id")
+               (:file "process")
+               (:file "registration"))
+  :in-order-to ((test-op (test-op "postal-broker/core/tests"))))
+
+(defsystem "postal-broker/core/tests"
+  :description "Tests of the pure core. They need no database."
+  :depends-on ("postal-broker/core" "fiveam")
+  :pathname "t/core/"
+  :serial t
+  :components ((:file "package")
+               (:file "json-test")
+               (:file "fields-test")
+               (:file "launch-id-test")
+               (:file "process-test")
+               (:file "registration-test"))
+  :perform (test-op (o c)
+             (symbol-call :postal-broker/core/tests :run-suite-or-fail :core)))
+
 (defsystem "postal-broker"
   :description "The postal broker: identity, routing, delivery and wakes."
   :depends-on ("postmodern")
@@ -9,7 +35,7 @@
 
 (defsystem "postal-broker/tests"
   :description "Broker tests. They need the dev database: run them with `just test`."
-  :depends-on ("postal-broker" "fiveam")
+  :depends-on ("postal-broker" "postal-broker/core/tests" "fiveam")
   :pathname "t/"
   :serial t
   :components ((:file "package")

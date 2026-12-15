@@ -149,9 +149,47 @@ Started from 8d75abb with a clean tree. Both forms were already approved. The sa
 - pi keys last as long as the server and other sessions use them. Give each key a prefix of its own.
 - Background tasks are on. A spawned agent wakes its parent by a notification.
 
+### PHASE-01, 2026-12-16
+
+Gate on the final tree: exit 0, 4 s. Core suite 511 checks, broker suite 7.
+
+| Control (file restored byte for byte, checked with `cmp`) | Caught by |
+|---|---|
+| The namespace row moved below the boot row | `another-pid-namespace-is-unknown` |
+| State `Z` counted as gone | `an-ended-process-not-cleared-away-is-present` |
+| Fields counted from the first `)` | `a-process-name-may-hold-parentheses` |
+| Spacing of the stat line not checked; a line cut off in field 22 accepted | `an-unreadable-stat-is-unknown` |
+| An unused variable added to the core | `just lint-lisp` exits 1 |
+| A `pomo:` symbol added to the core | `just test-core` exits 1: the package does not exist |
+| The check on exponents removed | `a-huge-exponent-is-refused-at-once` hangs (stopped after 100 s) |
+
+- **`conclude` read by hand:** three clauses return `:gone`, in the order of the design's table. Bad input from a caller signals an error. An
+  irregular or cut-off stat line is unknown.
+- **jzon 1.1.4 can be made to hang by one short line.** It computes 10 to the exponent before it finds a number too large: `1e10000000` took 48 s.
+  `core/json` refuses exponents of four digits or more first. A long run of digits is slow too: 300,000 digits took 3 s.
+- jzon refuses a lone first half of a surrogate pair but accepts a lone second half. `core/json` refuses both. Of two equal keys, the last wins, as in JavaScript.
+- **ASDF misses an edit made in the same second as the last build.** A control that breaks and restores a file quickly then tests the wrong
+  code. Wait over a second before and after each edit. `just lint-lisp` always recompiles.
+
+### Review passes and pi runs
+
+| Run | Profile, cost | Outcome |
+|---|---|---|
+| PHASE-01 red (152) | implement, $0.11 | Good. One helper was tested with strings instead of characters. Repetitive process tests, rewritten by the sub-orchestrator. |
+| PHASE-01 green (154) | implement, $0.05 | Correct, but wordy: rewritten at about two thirds of the length. |
+| PHASE-01 judgement (155) | judgement, $0.09 | RV-010: 6 findings, one of them a real false "gone" |
+
 ## Autonomy log
 
 One line for each decision: phase, what, why, tier (decided, deferred or escalated).
+
+- PHASE-01: UUIDs are accepted in lower case only. PostgreSQL returns lower case, and one run or boot must never look like two. Decided.
+- PHASE-01: "letters" and "digits" mean ASCII. Any digits are accepted for the pid and the time, leading zeros included, and an ID prints as the text that was parsed. Decided.
+- PHASE-01: `pid_namespace` and `start_ticks` go from 0 to 2^63-1, because the design stores them as bigint. Decided.
+- PHASE-01: control characters are Unicode's category Cc, which includes 127 to 159. Decided.
+- PHASE-01: an empty `project` is accepted: the design gives only an upper limit, and `/` outside a repository has an empty name. Decided.
+- PHASE-01: a number with an exponent of four digits or more makes the text unreadable, before jzon sees it. The design already refuses `1e400`. Decided.
+- PHASE-01: `core/json` and `core/fields` are added to the design's core modules, so that registrations and the protocol share one reader and one set of rules. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
