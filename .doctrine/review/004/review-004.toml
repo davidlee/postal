@@ -1,0 +1,164 @@
+id    = 4
+slug  = "audit-of-sl-001-evidence-records-against-the-raw-trial-log"
+title = "Audit of SL-001: evidence records against the raw trial log"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "reconciliation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Design sections 2 to 9, plan criteria, slice notes and phase sheets; EVD-001 to EVD-010 compared with the raw broker log (markers, times, ids, event order); CON-001 and CHR-001 answers; slice conformance; node tests and VT-1; logouts, flake history and a credential search. Code quality was left out at the user's request, because the code is throwaway.
+"""
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-001"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "design-target selectors: expected to match the delivered probe code; `spikes/` matches nothing"
+detail = "`doctrine slice conformance 1` reports 54 undeclared, 2 undelivered, 0 conformant. `doctrine slice selector doctor 1` flags `spikes/` as unmatched: it is a literal path, not a glob. `flake.nix` is undelivered by design, since design section 8 says the edit is never committed (confirmed: its only commit is 7cb02c6). The evidence directory is in the section 8 table but only has a scope-relevant selector. The other undeclared paths are record bookkeeping (notes, slice metadata, CHR-001, CON-001)."
+disposition = "design-wrong"
+response = "The registry is wrong, not the delivery. Reconciliation brief, item 1: correct the selectors with `doctrine slice selector`, and mirror the list in design section 8."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "The registry is wrong, not the delivery. Reconciliation brief, item 1: correct the selectors with `doctrine slice selector`, and mirror the list in design section 8."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "Scratch directory: expected deleted (PHASE-02 EX-5, VA-2; design section 7); it is kept by the user's decision"
+detail = "`~/.local/state/postal-spikes` still exists. The user agreed to keep it on 2026-12-15 (notes.md, Cleanup). Checked: neither scratch home holds a credentials file, and a search of the directory and of `research/raw/trials/` for token-shaped strings matched only Claude's bundled plugin files. `spikes/README.md` section 4 still told the reader to delete the directory, and design section 7 still says so."
+disposition = "design-wrong"
+response = "README section 4 is corrected in this audit. Reconciliation brief, item 2: design section 7. The plan criteria stay as written; EX-5 and VA-2 are met except for this agreed exception."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "README section 4 is corrected in this audit. Reconciliation brief, item 2: design section 7. The plan criteria stay as written; EX-5 and VA-2 are met except for this agreed exception."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "nit"
+title = "EVD-001 `manual-2`: expected a delay backed by a recorded start time; the table gave 1.9 s beside 'not logged'"
+detail = "The phase sheet holds the same 1.9 s with no start time. The Codex queue database has no row left for it. The turn itself is confirmed at 03:58:14.442 in the broker log and the transcript, so the verdict does not depend on the delay."
+disposition = "fix-now"
+response = "The EVD-001 row now says the figure was noted during the trial and cannot be checked."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The EVD-001 row now says the figure was noted during the trial and cannot be checked."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "nit"
+title = "Design and scope text: expected to match what was done; four statements lag"
+detail = "(a) The design section 8 table omits `spikes/mcp.ts`, `spikes/trial.sh` and `spikes/reach.test.ts`. (b) Design section 9 says the CON-001 revision is separate from this slice; it was reworded in af4e982 with the user's agreement. (c) slice-001.md still lists the Codex sandbox question as open with 'source says no'; EVD-006 shows it depends on network access. (d) Design section 4 starts Codex in a scratch working directory; that let Codex read the real `~/.codex/config.toml` as project config, so later runs used `$SCRATCH/clean`, its own git repo."
+disposition = "design-wrong"
+response = "Reconciliation brief, items 3 to 6."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Reconciliation brief, items 3 to 6."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "nit"
+title = "EVD-006 direct `codex sandbox` runs: expected a host control before and after (design section 6); only the after control is claimed"
+detail = "Design section 6 calls a check void without both controls. EVD-006 discloses the gap. The two in-session runs (codex-3 network on, codex-4 network off) have both controls in the broker log: 04:17:48 and 04:17:53, 04:36:36 and 04:36:42."
+disposition = "tolerated"
+response = "The verdict rests on the two fully controlled in-session runs. The direct runs only agree with them, and the record says which controls they lack."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The verdict rests on the two fully controlled in-session runs. The direct runs only agree with them, and the record says which controls they lack."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "`doctrine check gate`: expected to run; the justfile has no `gate` recipe"
+detail = "`doctrine check gate` fails with 'justfile does not contain recipe `gate`'. `node --test spikes/` passes (9 of 9) and `doctrine slice verify-vt 1` passes VT-1. The repo has no linter."
+disposition = "follow-up"
+response = "Throwaway probe code does not need a gate, but production code does. Captured as CHR-003."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "Throwaway probe code does not need a gate, but production code does. Captured as CHR-003."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

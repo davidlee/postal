@@ -167,5 +167,7 @@ Only after every evidence record is written and its excerpts are read for privat
 CLAUDE_CONFIG_DIR=$SCRATCH/claude-home claude      # /logout, then exit
 CODEX_HOME=$SCRATCH/codex-home codex logout
 git -C $POSTAL_REPO diff --stat flake.nix          # must be empty
-rm -rf $SCRATCH                                    # live credentials and raw logs
 ```
+
+Keep `$SCRATCH`: the user chose to keep it for the adapter design. Once logged out it holds no live
+credentials, but it does hold raw logs and full transcripts. Delete it only when the user asks.
