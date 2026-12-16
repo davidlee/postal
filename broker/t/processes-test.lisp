@@ -85,22 +85,27 @@
 ;;; Another PID namespace
 
 (defun conclusions-in-a-pid-namespace (&key own-proc)
-  "The pid of the first process of a new PID namespace, and what it concludes about itself and about
-a pid that nobody has there any more."
+  "The pid of the first process of a new PID namespace, and what it concludes about itself, about
+another running process and about a pid that nobody has there any more."
   (call-in-pid-namespace
    (lambda ()
-     (flet ((conclusion-for (pid)
-              ;; In any /proc that shows the reader, /proc/self is the reader.
-              (conclusion (make-process-identity
-                           :pid pid :boot (boot) :pid-namespace (pid-namespace)
-                           :start-ticks (stat-start-ticks (stat-line "self")))
+     (flet ((conclusion-for (pid stat)
+              (conclusion (make-process-identity :pid pid :boot (boot) :pid-namespace (pid-namespace)
+                                                 :start-ticks (stat-start-ticks stat))
                           pid)))
-       (list (sb-posix:getpid) (conclusion-for (sb-posix:getpid)) (conclusion-for 1000))))
+       ;; In any /proc that shows the reader, /proc/self is the reader.
+       (with-process (other "sh" "-c" "read -r stat < /proc/self/stat; echo \"$stat\"; read -r line")
+         (list (sb-posix:getpid)
+               (conclusion-for (sb-posix:getpid) (stat-line "self"))
+               (conclusion-for (sb-ext:process-pid other) (hear other))
+               (conclusion-for 1000 (stat-line "self"))))))
    :own-proc own-proc))
 
 (test the-proc-of-another-pid-namespace-tells-nothing
-  (is (equal '(1 (:unknown) (:gone :process-ended)) (conclusions-in-a-pid-namespace)))
-  (is (equal '(1 (:present) (:gone :process-ended)) (conclusions-in-a-pid-namespace :own-proc t))))
+  (is (equal '(1 (:unknown) (:unknown) (:gone :process-ended))
+             (conclusions-in-a-pid-namespace)))
+  (is (equal '(1 (:present) (:present) (:gone :process-ended))
+             (conclusions-in-a-pid-namespace :own-proc t))))
 
 (test an-unreadable-status-tells-nothing
   (with-process (process "sleep" "60")
