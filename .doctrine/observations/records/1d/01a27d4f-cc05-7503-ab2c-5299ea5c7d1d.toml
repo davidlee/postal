@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a27d4f-cc05-7503-ab2c-5299ea5c7d1d"
+recorded_at = "2026-12-16T05:25:11.301241457Z"
+kind = "friction"
+summary = "Two test helpers with one name load without a warning"
+detail = "A new await-no-connection in broker/t/test-threads.lisp was replaced by an older one in socket-server-test.lisp that looks only at launch a@1-2. Its wait passed at once. just lint-lisp does not count redefinition warnings, because a forced recompilation gives them for every definition. Now noted in docs/development.md."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

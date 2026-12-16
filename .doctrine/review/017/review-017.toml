@@ -1,0 +1,300 @@
+id    = 17
+slug  = "code-review-of-sl-003-phase-12-the-requests"
+title = "Code review of SL-003 PHASE-12: the requests"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two pi passes, a review at max thinking and a judgement after its repairs, over the requests, their tests and the helpers. 39 controls in copies of the tree, 50 runs in a row, runs on a busy machine and the gate on the final code."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-12"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "No test notices a detach that succeeded and is kept for a repeat"
+detail = "Without (setf detached t) each closed connection stays on the list of failed detaches for ever, and all request tests pass (tried in a copy)."
+disposition = "fix-now"
+response = "an-adapter-attaches-and-detaches and a-failed-detach-is-done-by-the-next-check now look at the list. Two controls fail them."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "an-adapter-attaches-and-detaches and a-failed-detach-is-done-by-the-next-check now look at the list. Two controls fail them."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "The order of repeated detaches and checks is not tested"
+detail = "Moving detach-again after the launches passes every test, though the docstring said that it comes first."
+disposition = "tolerated"
+response = "Either order ends in the same state, because a detach and a check of one launch do not depend on each other. The docstring no longer promises an order."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Either order ends in the same state, because a detach and a check of one launch do not depend on each other. The docstring no longer promises an order."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "The effect :close-connection could do nothing"
+detail = "answer already ends the connection for every error that closes one, so nothing shows the difference."
+disposition = "tolerated"
+response = "Not observable. The effect is kept because decide asks for it, and it goes through end-connection."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Not observable. The effect is kept because decide asks for it, and it goes through end-connection."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "The log line of a failed effect could name another effect"
+detail = "The test looked only for the launch and the failure."
+disposition = "fix-now"
+response = 'The test asks for "answer failed". A control fails it.'
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = 'The test asks for "answer failed". A control fails it.'
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "A hello that is answered retired sets the local run"
+detail = "change-by-request returns NIL for it as for an accepted one. No report can follow, because the connection has ended, but the comment on RUN said otherwise."
+disposition = "fix-now"
+response = "The comment says what happens. The code stays: decide answers, and a second test of the answer outside it would repeat a rule of the core."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The comment says what happens. The code stays: decide answers, and a second test of the answer outside it would repeat a rule of the core."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "Nothing shows that a client of another version attaches nothing"
+detail = "The test looked only at the error and the end."
+disposition = "fix-now"
+response = "an-unsupported-version-closes-the-connection counts the attachments when the answer is given."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "an-unsupported-version-closes-the-connection counts the attachments when the answer is given."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "nit"
+title = "A test picks its set-up from the list of failures"
+detail = "a-failed-request-changes-nothing asked whether the whole list had read-registration."
+disposition = "fix-now"
+response = "It asks whether the line is the hello."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "It asks whether the line is the hello."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "major"
+title = "No test notices when a failed detach is kept without the state lock"
+detail = "Second pass. A push without the lock, or a list that is read and cleared in two holds of it, can lose a detach that fails at the same moment, and its attachment stays. Both passed every test."
+disposition = "fix-now"
+response = "a-failed-detach-is-kept-under-the-state-lock holds the lock while a detach fails, and a control fails it. The list is taken with one shiftf in one hold; that was read, not tested, because no test can stop a thread between two steps that do not exist."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-failed-detach-is-kept-under-the-state-lock holds the lock while a detach fails, and a control fails it. The list is taken with one shiftf in one hold; that was read, not tested, because no test can stop a thread between two steps that do not exist."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "A check that waits for the state lock has not yet come to its file"
+detail = "await-at-state-lock can be satisfied by the first lock that a check takes."
+disposition = "tolerated"
+response = "That proves what the tests need: the second thread waits while the first holds the lock. That a check reads the file under the lock is shown by the pair check and hello, where the check is the first, and by the-path-keeps-its-order."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "That proves what the tests need: the second thread waits while the first holds the lock. That a check reads the file under the lock is shown by the pair check and hello, where the check is the first, and by the-path-keeps-its-order."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "The same conversation reported again has no test in the broker"
+detail = "Only the core tests that row of the table."
+disposition = "fix-now"
+response = "a-hook-can-bring-the-new-run reports it twice and compares the row, its time included."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-hook-can-bring-the-new-run reports it twice and compares the row, its time included."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "minor"
+title = "The time limits that make-broker passes on are not tested"
+detail = "A wrong wiring would pass."
+disposition = "fix-now"
+response = "make-broker hands its keys to make-socket-server as they are, so the defaults stand in one place. a-silent-client-is-asked-for-a-hello sets one. too-long and the 65th connection need no setting and are tested in socket-server-test."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "make-broker hands its keys to make-socket-server as they are, so the defaults stand in one place. a-silent-client-is-asked-for-a-hello sets one. too-long and the 65th connection need no setting and are tested in socket-server-test."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "nit"
+title = "The first failure of a detach is recognised by the word failed only"
+detail = "In one of the three cases the line is the server's own report."
+disposition = "fix-now"
+response = "Each case names its line."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Each case names its line."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

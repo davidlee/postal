@@ -1,4 +1,5 @@
-;;;; The broker: the one path for every change to a launch, and the check, its first user.
+;;;; The broker: the one path for every change to a launch, and its two users: the clients'
+;;;; requests and the check.
 ;;;;
 ;;;; The state lock covers the store's connection and the memory, so changes happen one after
 ;;;; another. Nothing under it waits for a client, opens or closes a socket, or deletes a file. Each
@@ -10,7 +11,11 @@
   (:import-from #:postal-broker/core/launch-id #:launch-id-text #:parse-launch-id)
   (:import-from #:postal-broker/core/process #:process-identity-pid #:conclude)
   (:import-from #:postal-broker/core/decide
-                #:make-state #:make-check #:decide #:process-to-check #:names-another-process-p)
+                #:make-state #:make-check #:decide #:process-to-check #:names-another-process-p
+                #:make-hello-received #:make-report-received #:make-connection-closed)
+  (:import-from #:postal-broker/core/protocol
+                #:read-request #:request-id #:hello #:hello-run
+                #:protocol-error #:make-protocol-error)
   (:import-from #:postal-broker/store
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p)
   (:import-from #:postal-broker/runtime-files
@@ -19,7 +24,8 @@
                 #:delete-launch-files)
   (:import-from #:postal-broker/processes #:observe)
   (:import-from #:postal-broker/socket-server
-                #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket)
+                #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
+                #:next-line #:answer #:end-connection)
   (:export #:make-broker #:change-launch #:check-launches))
 
 (in-package #:postal-broker/broker)
@@ -29,7 +35,8 @@
 
 (defstruct (broker (:constructor %make-broker (store directory log)) (:predicate nil) (:copier nil))
   "MEMORY maps the text of a launch ID to the launch's attachments, if it has any. PROBLEMS holds
-the keys of what the last check found wrong; only the check uses it."
+the keys of what the last check found wrong; only the check uses it. UNDETACHED lists the launch ID
+and the connection of each detach that failed."
   (store nil :read-only t)
   (directory nil :type string :read-only t)
   (log nil :type function :read-only t)
@@ -37,7 +44,8 @@ the keys of what the last check found wrong; only the check uses it."
   (lock (sb-thread:make-mutex :name "postal state") :read-only t)
   (log-lock (sb-thread:make-mutex :name "postal log") :read-only t)
   (memory (make-table) :type hash-table :read-only t)
-  (problems (make-table) :type hash-table))
+  (problems (make-table) :type hash-table)
+  (undetached '() :type list))
 
 (defmacro with-state-lock ((broker) &body body)
   `(sb-thread:with-mutex ((broker-lock ,broker)) ,@body))
@@ -64,21 +72,18 @@ the keys of what the last check found wrong; only the check uses it."
                   unless (eq key :launch)
                     collect key and collect (log-value value)))))
 
-(defun make-broker (store directory handler log &key (hello-limit 5) (answer-limit 5))
-  "A broker on STORE and the runtime directory DIRECTORY, without any open socket. HANDLER is
-called with the broker, a launch ID and a connection, in that connection's own thread. LOG is
-called with one line of text, from any thread, but never twice at once. A change that logs a
-fact calls it with the state lock held, so it should not wait. See MAKE-SOCKET-SERVER for the
-limits."
+(defun make-broker (store directory log &rest limits)
+  "A broker on STORE and the runtime directory DIRECTORY, without any open socket. LOG is called
+with one line of text, from any thread, but never twice at once. A change that logs a fact calls
+it with the state lock held, so it should not wait. LIMITS are keys of MAKE-SOCKET-SERVER."
   (let ((broker (%make-broker store directory log)))
     (setf (broker-server broker)
-          (make-socket-server directory
-                              (lambda (launch-id connection)
-                                (funcall handler broker launch-id connection))
-                              (lambda (launch-id text)
-                                (log-line broker
-                                          (format nil "~A: ~A" (launch-id-text launch-id) text)))
-                              :hello-limit hello-limit :answer-limit answer-limit))
+          (apply #'make-socket-server directory
+                 (lambda (launch-id connection)
+                   (serve-requests broker launch-id connection))
+                 (lambda (launch-id text)
+                   (log-line broker (format nil "~A: ~A" (launch-id-text launch-id) text)))
+                 limits))
     broker))
 
 ;;; The path
@@ -108,7 +113,9 @@ limits."
       (ecase (first effect)
         (:open-socket (open-launch-socket (broker-server broker) launch-id))
         (:close-socket (close-launch-socket (broker-server broker) launch-id))
-        (:delete-files (delete-launch-files (broker-directory broker) launch-id)))
+        (:delete-files (delete-launch-files (broker-directory broker) launch-id))
+        (:answer (answer (second effect) (third effect)) nil)
+        (:close-connection (end-connection (second effect)) nil))
     (error (condition) (princ-to-string condition))))
 
 (defun change-launch (broker launch-id make-input)
@@ -129,17 +136,97 @@ a list of (name . reason) for the effects that failed."
           when reason
             collect (cons (first effect) reason))))
 
-;;; The check. NOTE is a function of a key and a text, for a problem that may last.
+;;; Problems. NOTE is a function of a key and a text: the key tells the check whether the problem
+;;; is the same as before.
+
+(defun log-note (broker)
+  "The NOTE of a connection, which logs every problem."
+  (lambda (key text)
+    (declare (ignore key))
+    (log-line broker text)))
+
+(defun note-launch (note kind launch reason)
+  "LAUNCH is the text of its ID."
+  (funcall note (list kind launch) (format nil "~A: ~(~A~) failed: ~A" launch kind reason)))
+
+;;; The requests. RUN is the run that the connection's own hello named, or NIL before one has gone
+;;; along the path. A hello that the path refuses, because the launch has retired, ends the
+;;; connection.
+
+(defun request-input (broker launch-id connection run request)
+  "A function for CHANGE-LAUNCH. Each hello reads the launch's file, a report does not."
+  (if (typep request 'hello)
+      (lambda (state)
+        (declare (ignore state))
+        (make-hello-received connection request
+                             (values (read-registration (broker-directory broker) launch-id))))
+      (constantly (make-report-received connection run request))))
+
+(defun internal-error (broker launch-id condition &optional request)
+  "The error that answers REQUEST, or a line that gave none. Only the log has the details."
+  (log-line broker (format nil "~A: a request failed: ~A" (launch-id-text launch-id) condition))
+  (make-protocol-error :internal "the broker failed to do this"
+                       (and request (request-id request))))
+
+(defun change-by-request (broker launch-id connection run request)
+  "Take REQUEST along the path, which also answers it. Return NIL, or the error that is still to be
+sent because the request failed and changed nothing. When only an effect fails, the change stays,
+and the client sees the connection end."
+  (handler-case (change-launch broker launch-id
+                               (request-input broker launch-id connection run request))
+    (error (condition)
+      (internal-error broker launch-id condition request))
+    (:no-error (failures)
+      (loop for (effect . reason) in failures
+            do (note-launch (log-note broker) effect (launch-id-text launch-id) reason)
+               (end-connection connection)))))
+
+(defun serve-line (broker launch-id connection run line)
+  "Answer LINE, and return RUN as it is for the next one."
+  (let* ((request (handler-case (read-request line (and run t))
+                    (error (condition) (internal-error broker launch-id condition))))
+         (refusal (if (typep request 'protocol-error)
+                      request
+                      (change-by-request broker launch-id connection run request))))
+    (cond (refusal (answer connection refusal) run)
+          ((typep request 'hello) (hello-run request))
+          (t run))))
+
+(defun detach-connection (broker launch-id connection note)
+  "Any connection can be detached, attached or not, and more than once. When it fails, for whatever
+reason, the next check does it again, so that no attachment outlives its connection for long."
+  (let ((detached nil))
+    (unwind-protect
+         (handler-case (progn (change-launch broker launch-id
+                                             (constantly (make-connection-closed connection)))
+                              (setf detached t))
+           (error (condition)
+             (note-launch note :detach (launch-id-text launch-id) condition)))
+      (unless detached
+        (with-state-lock (broker)
+          (push (list launch-id connection) (broker-undetached broker)))))))
+
+(defun detach-again (broker note)
+  (loop for (launch-id connection) in (with-state-lock (broker)
+                                        (shiftf (broker-undetached broker) '()))
+        do (detach-connection broker launch-id connection note)))
+
+(defun serve-requests (broker launch-id connection)
+  "What a connection's thread does. However it ends, the connection is detached."
+  (unwind-protect
+       (loop with run = nil
+             for line = (next-line connection)
+             while line
+             do (setf run (serve-line broker launch-id connection run line)))
+    (detach-connection broker launch-id connection (log-note broker))))
+
+;;; The check
 
 (defun note-bad-file (note bad-file)
   (funcall note
            (list :file (bad-file-path bad-file)
                  (bad-file-inode bad-file) (bad-file-modified bad-file))
            (format nil "bad file ~A: ~A" (bad-file-path bad-file) (bad-file-reason bad-file))))
-
-(defun note-launch (note kind launch reason)
-  "LAUNCH is the text of its ID."
-  (funcall note (list kind launch) (format nil "~A: ~(~A~) failed: ~A" launch kind reason)))
 
 (defun conclusion (state registration)
   "The values of CONCLUDE, now, about the process of PROCESS-TO-CHECK and no other. The pid that is
@@ -200,14 +287,16 @@ error goes on."
 
 (defun check-launches (broker)
   "Check each launch that is live or has a registration file. Only one thread may do this, again
-and again: it alone opens and closes the launches' sockets. A problem is logged when the last
-check did not find it, so one that lasts is logged once, and again after it was repaired. An error
-leaves this function when the store can no longer be used."
+and again: it alone opens and closes the launches' sockets. Each detach
+that failed is done again too. A problem is logged when the last check did not find it, so one that
+lasts is logged once, and again after it was repaired. An error leaves this function when the
+store can no longer be used."
   (let ((problems (make-table)))
     (flet ((note (key text)
              (unless (or (gethash key problems) (gethash key (broker-problems broker)))
                (log-line broker text))
              (setf (gethash key problems) t)))
+      (detach-again broker #'note)
       (dolist (launch-id (remove-duplicates (append (live-launch-ids broker #'note)
                                                     (registered-launch-ids broker #'note))
                                             :key #'launch-id-text :test #'string=))

@@ -32,6 +32,9 @@ spikes/    throwaway probes from SL-001; not linted
   waits in a system call (its numbers are for x86-64).
 - **Injected failures:** `call-with-wrapper` replaces a function of another module while a test runs. `with-broker` gives a broker with a directory, a
   database and a log of its own. Show that the failure was reached, by its message for example.
+- **Order of threads:** `with-held-call` stops the first thread that calls a function, until `release`. `await-at-state-lock` proves that a thread waits for the
+  state lock. Inside `with-broker` the current connection is an observer, because the broker's own may be in use by another thread.
+- **A helper's name** must be new: two definitions with one name load without a warning, and the later one wins for all tests.
 - **Formatter:** none chosen yet.
 
 ## TypeScript

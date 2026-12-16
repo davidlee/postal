@@ -10,7 +10,8 @@
   (:import-from #:postal-broker/core/registration
                 #:parse-registration #:registration-run)
   (:import-from #:postal-broker/core/protocol
-                #:make-hello #:make-report-conversation #:hello-result #:answer-line)
+                #:make-hello #:make-report-conversation #:hello-result #:answer-line
+                #:read-request)
   (:import-from #:postal-broker/core/attachments #:attachment-connection)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:open-launch-socket #:close-launch-socket
@@ -27,7 +28,8 @@
                 #:stored-launch-boot #:stored-launch-pid-namespace
                 #:stored-launch-start-ticks #:stored-launch-run
                 #:stored-launch-conversation #:stored-launch-retired-p
-                #:make-check #:make-hello-received #:make-report-received #:make-connection-closed)
+                #:make-check #:make-hello-received #:make-report-received #:make-connection-closed
+                #:decide)
   (:import-from #:postal-broker/store
                 #:connect #:open-store #:database-in-use #:close-store
                 #:migrate #:newer-database #:with-store-transaction

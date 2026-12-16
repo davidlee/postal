@@ -5,134 +5,6 @@
 ;;;; no compiler can have inlined, and its message in the log or in the error proves that it was
 ;;;; reached.
 
-(defparameter *run* "5f0c6a52-8f0e-4b7e-9a55-0d5b7c1f2f5e")
-(defparameter *new-run* "22222222-2222-4222-8222-222222222222")
-
-;;; The broker
-
-(defun server (broker)
-  (postal-broker/broker::broker-server broker))
-
-(defun state-lock-held-p (broker)
-  (sb-thread:holding-mutex-p (postal-broker/broker::broker-lock broker)))
-
-(defun wait-for-the-end (broker launch-id connection)
-  "A handler that answers nothing."
-  (declare (ignore broker launch-id))
-  (loop while (next-line connection)))
-
-(defun call-with-broker (work &key (handler #'wait-for-the-end) (watch-log (constantly nil)))
-  (with-runtime-directory (directory)
-    (with-test-database (store)
-      (let* ((log (make-notes))
-             (broker (make-broker store directory handler
-                                  (lambda (line)
-                                    (note line log)
-                                    (funcall watch-log line)))))
-        (unwind-protect (funcall work broker directory log)
-          (dolist (id (open-launches (server broker)))
-            (close-launch-socket (server broker) id))
-          (wait-until (lambda () (null (threads-of "")))))))))
-
-(defmacro with-broker ((broker directory log &rest settings) &body body)
-  "Evaluate BODY with a broker on a runtime directory and a database of its own. LOG is bound to the
-notes of its log. Postmodern's current connection is the broker's."
-  `(call-with-broker (lambda (,broker ,directory ,log)
-                       (declare (ignorable ,directory ,log))
-                       ,@body)
-                     ,@settings))
-
-(defun check (broker log)
-  "Do one check, and return the lines that it logged, oldest first."
-  (setf (car log) '())
-  (check-launches broker)
-  (reverse (car log)))
-
-(defun logged-p (line &rest texts)
-  "Whether LINE has each of TEXTS."
-  (every (lambda (text) (search text line)) texts))
-
-;;; Launches
-
-(defun register (directory name &key (pid (sb-posix:getpid)) (run *run*) (project "postal")
-                                  (later 0))
-  "Write the registration of NAME@PID-1, a process that runs, and make the launch's directory.
-With LATER, the file names a process that started that many ticks after it. Return the ID."
-  (let ((id (parse-launch-id (format nil "~A@~D-1" name pid) directory)))
-    (write-file (registration-path directory id)
-                (format nil "{\"version\": 1, \"run\": ~S, \"boot\": ~S, \"pid_namespace\": ~D,
-                              \"start_ticks\": ~D, \"project\": ~S, \"worktree\": \"/tmp/a b\",
-                              \"harness\": \"claude\", \"confinement\": \"jailed\"}"
-                        run (boot) (pid-namespace)
-                        (+ later (stat-start-ticks (stat-line pid))) project))
-    (unless (exists-p (launch-directory id directory))
-      (sb-posix:mkdir (launch-directory id directory) #o700))
-    id))
-
-(defun make-live (broker directory name &rest settings)
-  "A launch that a check has registered. The socket is open."
-  (let ((id (apply #'register directory name settings)))
-    (check-launches broker)
-    (unless (socket-open-p (server broker) id)
-      (error "~A is not live." name))
-    id))
-
-(defun make-ended (broker directory name)
-  "A live launch whose process has ended since the last check."
-  (with-process (process "sleep" "60")
-    (make-live broker directory name :pid (sb-ext:process-pid process))))
-
-(defun live-p (id)
-  (let ((stored (read-launch id)))
-    (and stored (not (stored-launch-retired-p stored)))))
-
-(defun retired-p (id)
-  (let ((stored (read-launch id)))
-    (and stored (stored-launch-retired-p stored))))
-
-(defun snapshot (broker directory &rest ids)
-  "All that a change of the launches could change. The server's own object stands for an open
-socket, so another socket shows too."
-  (loop for id in ids
-        collect (list (row id)
-                      (gethash (launch-id-text id) (postal-broker/broker::broker-memory broker))
-                      (launch-socket (server broker) id)
-                      (remaining-files directory id))))
-
-;;; Injected failures
-
-(defparameter *failure* "the injected failure")
-
-(defun call-with-failing-commit (work)
-  "Call WORK while PostgreSQL itself refuses each commit that changed a launch."
-  (pomo:execute (format nil "create or replace function fail() returns trigger language plpgsql as
-                             $$ begin raise exception '~A'; end $$" *failure*))
-  (pomo:execute "create constraint trigger fail after insert or update on launches
-                 deferrable initially deferred for each row execute function fail()")
-  (unwind-protect (funcall work)
-    (pomo:execute "drop trigger fail on launches")))
-
-(defun call-with-failure (failure work)
-  "Call WORK while FAILURE fails: :COMMIT, or a function, after it has done its work."
-  (if (eq failure :commit)
-      (call-with-failing-commit work)
-      (call-with-wrapper failure
-                         (lambda (function &rest arguments)
-                           (apply function arguments)
-                           (error *failure*))
-                         work)))
-
-(defun call-with-notes-of-calls (names make-note work)
-  "Call WORK while each call of a function in NAMES first calls MAKE-NOTE with its name and
-arguments."
-  (if names
-      (call-with-wrapper (first names)
-                         (lambda (function &rest arguments)
-                           (apply make-note (first names) arguments)
-                           (apply function arguments))
-                         (lambda () (call-with-notes-of-calls (rest names) make-note work)))
-      (funcall work)))
-
 ;;; The path
 
 (defun due-change (change broker directory)
@@ -155,21 +27,6 @@ arguments."
           (is (equal before (snapshot broker directory id)) "~A, ~A" change failure)
           (is (= 1 (length (check broker log))) "the change was due")
           (is (not (equal before (snapshot broker directory id)))))))))
-
-(defun hello (run)
-  (make-hello *request-id* run :adapter "11111111-1111-4111-8111-111111111111" 1 :any))
-
-(defun say-hello (broker directory id connection run)
-  "Take the path as a request does."
-  (change-launch broker id
-                 (lambda (state)
-                   (declare (ignore state))
-                   (make-hello-received connection (hello run)
-                                        (values (read-registration directory id))))))
-
-(defun connections-in-memory (broker id)
-  (mapcar #'attachment-connection
-          (gethash (launch-id-text id) (postal-broker/broker::broker-memory broker))))
 
 (test a-failure-before-the-commit-keeps-the-memory
   (dolist (failure '(read-launch read-registration store-fact :commit))
@@ -217,18 +74,16 @@ arguments."
 (defun steps-of-check (change)
   "What a check that makes CHANGE does, in order, each with whether the state lock was held. The log
 also says whether another connection can see the fact."
-  (let ((steps (make-notes)) (the-broker nil) (column nil) (launch nil) (database nil))
+  (let ((steps (make-notes)) (the-broker nil) (column nil) (launch nil))
     (flet ((note-step (name &rest more)
              (note (list* name (state-lock-held-p the-broker) more) steps)))
       (with-broker (broker directory log
                     :watch-log (lambda (line)
                                  (declare (ignore line))
                                  (when the-broker
-                                   (note-step 'log (with-connection (database)
-                                                     (and (column launch column) :seen))))))
+                                   (note-step 'log (and (column launch column) :seen)))))
         (setf launch (due-change change broker directory)
               column (if (eq change :retirement) :retired-at :registered-at)
-              database (pomo:query "select current_database()" :single)
               the-broker broker)
         (call-with-notes-of-calls
          '(live-launches read-launch read-registration observe store-fact
@@ -274,19 +129,17 @@ also says whether another connection can see the fact."
 ;;; Which launches live
 
 (test a-present-launch-is-registered-and-served
-  (with-broker (broker directory log :handler (lambda (broker id connection)
-                                                (declare (ignore broker))
-                                                (echo id connection)))
+  (with-broker (broker directory log)
     (let ((id (register directory "a")))
       ;; A new thread has no current connection.
       (sb-thread:join-thread (sb-thread:make-thread (lambda () (check-launches broker))))
       (is (live-p id))
       (with-client (client (socket-path id directory))
-        (is (served-p client "before"))
+        (is (greeted-p client))
         (let ((before (snapshot broker directory id)))
           (is (null (check broker log)))
           (is (equal before (snapshot broker directory id))))
-        (is (served-p client "after"))))))
+        (is (equal "bad-message" (code-of (exchange client (hello-line)))) "the same connection")))))
 
 (test a-gone-launch-is-retired
   (with-broker (broker directory log)
@@ -511,11 +364,12 @@ the function NAME, and logs nothing. Lost means for good, so the broker can do n
                         (if (equal loss '(store-fact))
                             (make-ended broker directory "c")
                             (make-live broker directory "c"))))
-             (database (pomo:query "select current_database()" :single))
              (before (apply #'snapshot broker directory ids)))
-        (apply #'check-loses-the-store broker log (backend) loss)
-        (with-connection (database)
-          (is (equal before (apply #'snapshot broker directory ids)) "~A" loss))
+        (apply #'check-loses-the-store broker log
+               (let ((pomo:*database* (postal-broker/broker::broker-store broker)))
+                 (backend))
+               loss)
+        (is (equal before (apply #'snapshot broker directory ids)) "~A" loss)
         (signals cl-postgres:database-error (check-launches broker))
         (is (null (car log)))))))
 
@@ -674,12 +528,13 @@ the function NAME, and logs nothing. Lost means for good, so the broker can do n
       (is (= 3 (length (car log)))))))
 
 (test a-report-of-the-server-is-logged
-  (with-broker (broker directory log :handler (lambda (broker id connection)
-                                                (declare (ignore broker id connection))
-                                                (error *failure*)))
+  (with-broker (broker directory log)
     (let ((id (make-live broker directory "a")))
       (setf (car log) '())
-      (with-client (client (socket-path id directory))
-        (is (eq :end (receive client))))
+      (call-with-failure 'next-line
+                         (lambda ()
+                           (with-client (client (socket-path id directory))
+                             (send-line client "{}")
+                             (is (eq :end (receive client))))))
       (is (= 1 (length (car log))))
       (is (logged-p (first (car log)) (launch-id-text id) *failure*)))))

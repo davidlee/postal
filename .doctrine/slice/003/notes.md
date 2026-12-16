@@ -388,6 +388,59 @@ Gate on the final tree: exit 0, 12 s. Core suite 1276 checks, broker suite 681. 
     Let the check end, and only then close the sockets: a check that still runs would open them again.
   - A log that blocks stops every change, because facts are logged under the state lock.
 
+### PHASE-12, 2026-12-16
+
+Gate on the final tree: exit 0, 15 s. Core suite 1276 checks, broker suite 903. On the final code the broker suite passed 50 times in a row (571 s), and 4 more times (6 before the last test edits) with 128 busy loops on the machine's 32 processors.
+While another session loaded all processors, the gate took 29 and 39 s.
+
+**How a connection lives:** the accept thread gives it a thread, which runs `serve-requests`. Each line goes through `read-request`. A `hello` or a report then takes `change-launch`, whose effects answer it. The run of an accepted `hello` is a variable of that
+thread. However the thread leaves, `detach-connection` takes the same path last.
+
+39 controls on the final `broker/broker.lisp` and `broker/socket-server.lisp`. Each ran in a copy of the tree below the scratchpad, so the repository's files never changed (same SHA-256 before and after). Each failed the whole broker suite:
+
+| Control | Caught by |
+|---|---|
+| The file read before the lock | `a-replaced-file-never-loses-to-the-older-run` |
+| The memory replaced before the commit | `a-failed-request-changes-nothing` |
+| The file read, or applied, for a report as well | `a-report-does-not-read-the-file` |
+| The file not read for a hook; not read for an adapter | `a-hook-can-bring-the-new-run`; `a-failed-request-changes-nothing` |
+| The stored run used in place of the connection's | `a-report-of-an-earlier-run-answers-old-run` |
+| No detach; none after an error; the launch's newest connection detached instead | `an-adapter-attaches-and-detaches`, `a-connection-detaches-however-it-ends`, `a-late-detach-removes-only-its-own-attachment` |
+| A failed detach not kept; kept only after an `error`; lost when it fails again; not logged; not done by the check; the memory changed without the path | `a-failed-detach-is-done-by-the-next-check` |
+| A failed detach kept without the lock | `a-failed-detach-is-kept-under-the-state-lock` |
+| A detach that succeeded is kept; the list never emptied | `an-adapter-attaches-and-detaches`, `a-failed-detach-is-done-by-the-next-check` |
+| `internal` with the condition's text; without the `id`; not logged; closing the connection; a bug in `read-request` not caught | `a-bug-answers-internal` |
+| An answer sent under the lock | `answers-are-sent-without-the-state-lock` |
+| A failed answer ignored; answered `internal`; not logged; logged under another name | `an-answer-that-fails-undoes-nothing` |
+| A client that has left counted as a failure | `a-client-that-leaves-early-is-no-failure` |
+| A refused `hello` counts; one answered `internal` counts; every connection counts as greeted | `a-refused-hello-does-not-count`, `a-bug-answers-internal` |
+| A second `hello` accepted; the run forgotten after a report | `a-second-hello-changes-nothing`; `a-report-of-an-earlier-run-answers-old-run` |
+| `end-connection` without effect; the value of `answer` taken for a reason; the limits not passed on | `a-connection-detaches-however-it-ends`; most request tests; `a-silent-client-is-asked-for-a-hello` |
+
+**Interleavings** (the open follow-up RV-016 F-13). Each has a test that stops one thread at a known step and proves with SBCL's own record that the other waits for the state lock, where one must:
+
+| Interleaving | Test |
+|---|---|
+| A request waits for the lock while its launch retires | `a-request-that-waits-while-its-launch-retires` |
+| A `hello` attaches just before the retirement | `an-adapter-that-attaches-just-before-the-retirement` |
+| A line read before the close, handled after it | `a-line-read-before-the-close-is-handled-after-it`, for a retired and for a live launch |
+| A socket opened again while a connection of the old one has not detached; an adapter that reconnects before its old connection has | `a-late-detach-removes-only-its-own-attachment` |
+| Two readers of two versions of the file | `a-replaced-file-never-loses-to-the-older-run`, for two `hello`s, a `hello` and then a check, and a check and then a `hello` |
+
+An attachment cannot be added after its detach: only the connection's own thread attaches it, and that thread detaches it last.
+
+- **When the detach fails,** it is logged, and the connection is kept on a list. Each check takes that list and tries again, along the same path, also for a launch that has retired. Without the database the next check ends the broker. Until then the attachment stays, for a second or so.
+- **Tests that used a thread and the broker's own database connection at once** would have mixed two queries on it. So the current connection inside `with-broker` is now an observer, which sees only what is committed.
+- **Two helpers with one name load without a warning.** A second `await-no-connection` made a new test pass its wait at once. Lint does not count redefinitions.
+- **For PHASE-08:**
+  - `(make-broker store directory log &key hello-limit answer-limit)`: there is no handler any more. The keys go to `make-socket-server`, where the defaults are.
+  - A connection thread can be in a change, or waiting for the lock, when the sockets close. It finishes that change and then detaches, which is one more transaction. So after `close-launch-socket` the store may still be in use: closing it at once makes those threads log failures. Take the state lock before closing the store, or just exit.
+  - A failed detach at the end of the broker needs nothing: the memory goes with the process.
+- **For PHASE-09:**
+  - `internal` leaves the connection open and changes nothing; the same request can be sent again. After an `internal` answer to `hello`, say `hello` again before anything else.
+  - `retired` may not arrive: when the launch's sockets are closed first, the client sees only the end. A connection can also end without an answer to a request that was carried out. Sending a report again is harmless.
+  - A `bad-message` answer to `hello` leaves the connection open, without a time limit, but any other request then gets `hello-required` and the end.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -414,6 +467,10 @@ Gate on the final tree: exit 0, 12 s. Core suite 1276 checks, broker suite 681. 
 | PHASE-07 red, part 1 (184) | implement, $0.16 | Right cases, no false start. 363 lines for half of the tests, each state built by hand. The second half was not delegated. Both halves written by the sub-orchestrator in 600 lines. |
 | PHASE-07 green (186) | implement, $0.10 | Its tests passed, but it listed the live launches **without the state lock**, which no test noticed. One function of 100 lines. It treated the unknown effects as done. Rewritten; a test now sees the lock. |
 | PHASE-07 review (187, 188) | review, $0.21 | RV-016. The first pass found no way to retire a live launch, and four wrong implementations that the tests accepted, all real. The second pass covered the repairs and found two more gaps in the tests. 16 findings in all. |
+| PHASE-12 red (189) | implement, $0.09 | Right cases at the first attempt, in 229 lines. One wrong count of log lines. The interleavings were written by the sub-orchestrator; all made shorter. |
+| PHASE-12 green (191) | implement, $0.15 | Correct, and it found two wrong tests, rightly. Wordy: conditions handled in three places, two helpers used once. A failed detach was kept only for two kinds of exit. Rewritten. |
+| PHASE-12 review (192) | review, $0.14 | RV-017, first pass: 7 findings, no defect in the code. The best one: a detach that succeeded could be kept for ever. |
+| PHASE-12 judgement (193) | judgement, $0.12 | RV-017, second pass, after the repairs: 5 findings. The best one: no test saw the list of failed detaches change without the lock. |
 
 ## Autonomy log
 
@@ -488,6 +545,15 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, after charter E: when the registrations cannot be listed, a live launch whose own process has ended still retires. The evidence is the process and
   the stored row, not the listing. Decided.
 - Seat, after charter E: a directory that outlives a launch without a registration file is accepted. It is empty of meaning, and a reboot clears it. Decided.
+- PHASE-12: a connection that was answered `internal` stays open, as the table says, and a `hello` answered so was not accepted. Decided.
+- PHASE-12: when the launch's sockets are closed before the answer `retired` is written, the client sees only the end. The request has attached and changed nothing. Decided.
+- PHASE-12: an effect that fails after the commit, such as an answer, is logged and ends the connection, because a part of the line may have been sent. Decided.
+- PHASE-12: every connection detaches through the path, also a hook's, so that no rule about who attaches stands outside the core. It costs one query for each connection. Decided.
+- PHASE-12: a detach that fails is kept and repeated by each check until it succeeds. The design does not name the case. Decided.
+- PHASE-12: `make-broker` has no handler argument any more, and hands its limits to `make-socket-server`. Decided.
+- PHASE-12: the shared test helpers are in `test-threads.lisp`, `test-clients.lisp` and `test-broker.lisp`. The current connection in `with-broker` is an observer. Decided.
+- PHASE-12: controls run in copies of the tree, several at once, instead of in the repository. Decided.
+- PHASE-12: the sub-orchestrator wrote the tests of the interleavings and rewrote the worker's code. The runs, the controls and the review used that code. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

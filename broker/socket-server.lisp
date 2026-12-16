@@ -22,7 +22,7 @@
                 #:local-socket #:socket-file-descriptor #:socket-bind #:socket-listen
                 #:socket-accept #:socket-send #:socket-shutdown #:socket-close)
   (:export #:make-socket-server #:open-launch-socket #:close-launch-socket
-           #:socket-open-p #:open-launches #:next-line #:answer))
+           #:socket-open-p #:open-launches #:next-line #:answer #:end-connection))
 
 (in-package #:postal-broker/socket-server)
 
@@ -140,6 +140,10 @@ if it can. Without a deadline there is no limit."
         until (= sent (length octets))
         always (wait-until-usable connection :output deadline)))
 
+(defun end-connection (connection)
+  "Make NEXT-LINE return NIL from now on. Only the connection's own thread may call this."
+  (setf (connection-ended connection) t))
+
 (defun answer (connection answer)
   "Send ANSWER, a result or error of the protocol, and return true while the connection goes on.
 It ends with an error that closes connections, and when the client has left or takes too long.
@@ -149,7 +153,7 @@ connection's own thread may call this."
                       (unless-client-left (write-octets connection (octets-of answer)))
                       (not (and (typep answer 'protocol-error) (closes-connection-p answer))))))
     (unless goes-on
-      (setf (connection-ended connection) t))
+      (end-connection connection))
     goes-on))
 
 ;;; Lines
@@ -209,7 +213,7 @@ after it. Only the connection's own thread may call this."
                     (answer connection (make-protocol-error
                                         :hello-required "no message arrived in time")))
                    ((not (receive connection))
-                    (setf (connection-ended connection) t))))))
+                    (end-connection connection))))))
 
 ;;; Which sockets are open
 

@@ -1,37 +1,6 @@
 (in-package #:postal-broker/tests)
 (in-suite :broker)
 
-;;;; FiveAM loses a check that runs in another thread. So handlers and other threads only take
-;;;; notes, and the test's own thread checks them.
-
-(defun make-notes ()
-  (list nil))
-
-(defun note (item notes)
-  (sb-ext:atomic-push item (car notes)))
-
-(defun await-semaphore (semaphore)
-  (or (sb-thread:wait-on-semaphore semaphore :timeout 10)
-      (error "A semaphore was not signalled.")))
-
-;;; Threads and descriptors
-
-(defun threads-of (launch &optional (kind ""))
-  "The server's threads for the launch ID LAUNCH, or for every launch when it is empty."
-  (flet ((of-launch-p (thread)
-           (let ((name (or (sb-thread:thread-name thread) "")))
-             (and (eql 0 (search (format nil "postal ~A" kind) name))
-                  (search launch name :from-end t)))))
-    (remove-if-not #'of-launch-p (sb-thread:list-all-threads))))
-
-(defun blocked-in-p (thread call)
-  "Whether the kernel has THREAD waiting in the system call CALL."
-  (let ((number (ecase call (:poll 7) (:accept 43) (:futex 202)))) ; x86-64
-    (eql 0 (search (format nil "~D " number)
-                   (ignore-errors
-                    (uiop:read-file-line (format nil "/proc/self/task/~D/syscall"
-                                                 (sb-thread::thread-os-tid thread))))))))
-
 (defun await-blocked (kind call &optional (count 1))
   "Wait until a@1-2 has COUNT threads of KIND, and each waits in CALL."
   (wait-until (lambda ()
@@ -104,9 +73,6 @@ time limits are longer than any wait of a test, so that none ends by them unless
   `(sb-thread:with-mutex ((postal-broker/socket-server::socket-server-lock ,server))
      ,@body))
 
-(defun descriptor-of (socket)
-  (sb-bsd-sockets:socket-file-descriptor socket))
-
 (defun break-listener (server id)
   "Make the listener's descriptor one of /dev/null, so that each system call on it fails from now
 on. The accept thread, which already waits in one, keeps the real socket until that returns."
@@ -116,61 +82,7 @@ on. The accept thread, which already waits in one, keeps the real socket until t
                                         (launch-socket server id))))
     (sb-posix:close null)))
 
-;;; Clients
-
-(defun connect-client (path)
-  "It never waits: when the queue is full, the connection is refused."
-  (let ((client (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
-    (handler-bind ((error (lambda (condition)
-                            (declare (ignore condition))
-                            (sb-bsd-sockets:socket-close client))))
-      (setf (sb-bsd-sockets:non-blocking-mode client) t)
-      (sb-bsd-sockets:socket-connect client path)
-      (sb-bsd-sockets:socket-make-stream client :input t :external-format :utf-8 :timeout 10)
-      client)))
-
-(defun close-client (client)
-  (sb-bsd-sockets:socket-close client :abort t))
-
-(defmacro with-open-client ((client form) &body body)
-  `(let ((,client ,form))
-     (unwind-protect (progn ,@body)
-       (close-client ,client))))
-
-(defmacro with-client ((client path) &body body)
-  `(with-open-client (,client (connect-client ,path)) ,@body))
-
-(defun call-with-clients (count path work)
-  (let ((clients '()))
-    (unwind-protect (progn (loop repeat count do (push (connect-client path) clients))
-                           (funcall work clients))
-      (mapc #'close-client clients))))
-
-(defmacro with-clients ((clients count path) &body body)
-  `(call-with-clients ,count ,path (lambda (,clients) ,@body)))
-
-(defun send (client text)
-  "Send TEXT, and return true unless the server closed the connection first."
-  (loop with octets = (sb-ext:string-to-octets text :external-format :utf-8)
-        with sent = 0
-        while (< sent (length octets))
-        do (let ((count (handler-case
-                            (sb-bsd-sockets:socket-send
-                             client (subseq octets sent (min (length octets) (+ sent 65536)))
-                             nil :nosignal t :dontwait t)
-                          (sb-bsd-sockets:socket-error () (return nil)))))
-             (cond (count (incf sent count))
-                   ((not (sb-sys:wait-until-fd-usable (descriptor-of client) :output 10 nil))
-                    (error "The server reads nothing."))))
-        finally (return t)))
-
-(defun send-line (client text)
-  (send client (format nil "~A~%" text)))
-
-(defun receive (client)
-  "The next line, or what there is of it before the end, or :END."
-  (handler-case (values (read-line (sb-bsd-sockets:socket-make-stream client) nil :end))
-    (sb-int:simple-stream-error () :end)))     ; reset, because the server left octets unread
+;;; Served clients
 
 (defun answered-p (client text)
   (equal (receive client) (text (answer-line (text-result text)))))
@@ -178,11 +90,6 @@ on. The accept thread, which already waits in one, keeps the real socket until t
 (defun served-p (client text)
   (and (send-line client text)
        (answered-p client text)))
-
-(defun refused-p (client code)
-  "Whether CLIENT gets the error CODE and then the end."
-  (and (search (format nil "\"code\":~S" code) (receive client))
-       (eq :end (receive client))))
 
 ;;; Opening and closing
 
@@ -203,13 +110,6 @@ on. The accept thread, which already waits in one, keeps the real socket until t
         (is (/= stale (inode path))))
       (with-client (client path)
         (is (served-p client "after a socket"))))))
-
-(defun call-with-wrapper (name wrapper work)
-  "Call WORK while a call of the function NAME calls WRAPPER with that function and its
-arguments instead."
-  (sb-int:encapsulate name 'test wrapper)
-  (unwind-protect (funcall work)
-    (sb-int:unencapsulate name 'test)))
 
 (test the-socket-mode-ignores-the-umask
   (with-socket-server (server directory id)
@@ -351,9 +251,6 @@ arguments instead."
 
 ;;; Limits
 
-(defun await-no-connection ()
-  (wait-until (lambda () (null (threads-of "a@1-2" "connection")))))
-
 (defun check-64-fit (path)
   (with-clients (clients 64 path)
     (is (every (lambda (client) (served-p client "one of 64")) clients))
@@ -398,10 +295,13 @@ left the thread."
         (check-64-fit path)))
     (is (= 80 (length (car reports))) "each failure of the handler, and nothing else")))
 
+(defun limits (server)
+  "For the first line, and for an answer."
+  (list (postal-broker/socket-server::socket-server-hello-limit server)
+        (postal-broker/socket-server::socket-server-answer-limit server)))
+
 (test the-limits-are-five-seconds-by-default
-  (let ((server (make-socket-server "/nowhere" #'echo #'list)))
-    (is (= 5 (postal-broker/socket-server::socket-server-hello-limit server)))
-    (is (= 5 (postal-broker/socket-server::socket-server-answer-limit server)))))
+  (is (equal '(5 5) (limits (make-socket-server "/nowhere" #'echo #'list)))))
 
 (test a-silent-client-is-closed
   (with-socket-server (server directory id :hello-limit 0.5)
