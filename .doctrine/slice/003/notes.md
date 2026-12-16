@@ -692,6 +692,62 @@ One more passed and is equivalent: `LC_ALL` set in the launcher's own environmen
   - An agent's shell must have `POSTAL_SOCKET` blank **also when its harness had none**. Otherwise a harness that a nested agent starts finds it unset, and registers over the main session's run. DEC-003 does not say this. Not tried with the real harnesses.
   - Node leaves SIGPIPE and SIGXFSZ ignored in what it starts with `execve`. A launcher in shell does not.
 
+### PHASE-11, 2026-12-16
+
+Gate on the final code: exit 0, 17 s three times, load average about 7 to 9. Core suite 1291 checks, broker tests 1065, client 54 tests, all as before. `tests/`: 58 tests, 8 of them new, 4 s alone and 5 s in the gate.
+On the final code `just test-e2e` passed 50 times in a row (240 s, load 6 to 20) and 6 times with 128 busy loops on 32 processors (load 80 to 137, 27 to 31 s each).
+
+**The seven cases** are the first seven tests of `tests/end-to-end.test.ts`, in other words one for each row of design section 6. An eighth covers "New run" and "An earlier run speaks late" of section 2.
+
+| Case | What the test looks at |
+|---|---|
+| A broker restarts | Once after SIGTERM (exit 0), once after SIGKILL. The whole rows of two live launches before and after, also of one without a registration file. Their directories by device and inode, their sockets from inside those. A report over each socket. Two launches that ended meanwhile retire. The row of one that had retired stays the same, though its old file is back. |
+| A broker starts after the harness | A second run in a directory made by the first, held open since then. The state of the same harness, a report that it made before, the row, and a report through the held directory |
+| The broker down, or no socket | The time to the first state and the end of a hook: before any broker, with a broker that hangs, after a crash, and with a blank `POSTAL_SOCKET` |
+| A new attachment, then the old one disconnects | The attachments in the broker's memory. Then the same adapter again, whose old connection ends late |
+| An old conversation's adapter reconnects | The whole row after a broken connection and after a crash |
+| A name is reused | Once with a running broker, once with a stopped one. The old directory has no links, its socket answers nobody, the old adapter never connects again. The new row has no conversation, and the old row does not change. |
+| A client stalls halfway | Three silent clients, one of them after its `hello`. Others of the same and of another launch are served, PostgreSQL has no open transaction. Then the half line gets its end and its answer. |
+
+- **Being connected cannot be seen from outside:** no message and no log line says it. `tests/broker.lisp` is loaded before the start script, keeps what `make-broker` returns, and answers the test's questions over standard input. The shipped program has no part of it.
+- **Never stop a broker with SIGSTOP in a test.** It does not see the end of its input, so it outlives a test run that is killed. Four killed runs left four of them. `Broker.hang` holds the state lock inside the process instead.
+- **The hook's own limit of 1 s** is too short for a test that expects its report to arrive. The tests' own hooks get 8 s.
+- **A restart waits for PostgreSQL:** `startBroker` waits until the scratch database has no connection, and so no lock.
+
+**Leftovers (VA-1).** After each control below, so after some 100 failed runs, and after a whole gate with a test made to fail: no broker, database or directory. A run killed in the middle (SIGKILL to the runner or to the test's process, SIGINT, SIGTERM): no
+process is left (one child of the fake `zmx` for 20 s at most), but the directories and databases of the tests that were running are, 2 or 3 of each. Not repaired: whoever deletes them later has to know that no other run uses them. `just db-reset` drops the databases.
+
+**Controls,** each in a copy of the final tree: 53 changes, 52 caught, seen to fail at the assertion that is about them:
+
+| Control | Caught by |
+|---|---|
+| The broker deletes and makes the launch directory again, or moves it away first | `a broker restarts`, `a broker starts after the harness` |
+| The stub does | `a broker starts after the harness`, and others |
+| All files deleted on stop; only the socket; exit 1; a stop that retires | `a broker restarts` |
+| A restart that retires live launches, forgets them, clears conversations, touches times, revives the retired; a stale socket kept; no socket opened; a missing file that retires | `a broker restarts` |
+| No retirement; launches that ended under an earlier broker kept; a retired one's file kept | `a broker restarts`, `a name is reused` |
+| A directory left or moved away by the retirement; connections left open | `a name is reused` |
+| A detach that removes all adapters, the newest, or all of one instance; no detach; one adapter at a time | `a new attachment connects…` |
+| An old run may report; a new run that keeps the conversation, is not noticed, or retires the launch; one run ID for all | `a new run starts without…` |
+| A `hello` that clears the conversation; an adapter that reports again by itself when it reconnects | `an old conversation's adapter reconnects` |
+| A reused name that inherits the conversation, is the old launch, or shares reports | `a name is reused` |
+| Connections served one after another; a line read under the state lock or in a transaction; a stalled client dropped | `a client stalls halfway…` |
+| Each socket leads to the first launch | `a broker restarts` |
+| An adapter that never reconnects, gives up at once or after three attempts, or has a new instance each time; an early report that fails | five or more, among them `a broker starts after the harness` |
+| A slow start; a hook with three times its limit, or none; a blank `POSTAL_SOCKET` as unset | `an adapter starts with the broker down…` |
+| A launcher that registers only when a broker has run | `a broker starts after the harness` |
+
+One more passes and is equivalent here: retirement only while the socket is open. The first check after a restart then opens the socket and the second retires. The core's tests see it.
+
+**The brief (EX-4, VA-2):** the six rows, and nothing else. The wake timeout is in DEC-007 (30 s) and not in the design. Text that contradicts the decisions, and that no row covers, is left as it is, **for the audit:**
+
+| `docs/brief-v0.1.md` | What contradicts it |
+|---|---|
+| §4: a conversation ends when "the user switches conversation"; the current one is "the one that its main session reported last"; claims are "cleared when the harness reports a new conversation" | A new run clears the conversation, and from step 4 the claims (DEC-005, design section 2). |
+| §4, Wakes: "any live adapter can deliver them … prefers the one whose process started last" | Only adapters of the stored run are preferred (design section 4). |
+| §8: "An adapter of a sub-agent or an old conversation sends a claim: unchanged" | DEC-008 accepts that a Claude sub-agent's claim looks like the main session's. |
+| §4: "On reconnect the agent gets one hint for mail whose wake is still waiting" | A Codex session before its first prompt gets none (DEC-010). |
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -741,6 +797,11 @@ One more passed and is equivalent: `LC_ALL` set in the launcher's own environmen
 | PHASE-10 judgement (222) | judgement, $0.09 | RV-023, first pass: 12 wrong launchers that the tests accepted, all tried. Ten of them became tests. |
 | PHASE-10 review (224) | review, $0.19 | RV-023, second pass: 5 findings, all real. Two tests could fail by chance, which 50 runs had not shown. |
 | PHASE-10 launcher (Claude Sonnet) | about 100k tokens | Correct at the first attempt: afterwards only checks became stricter (paths, git's message, the stat line, the harness's path). It found that bash adds variables, rightly, and left the tests alone. |
+| PHASE-11 red (225) | implement, $0.26 | Stopped at 60 requests without an answer, while shortening. All eight cases, right in substance. An old adapter that had reported nothing itself, results that nobody checked, and six helper classes. Rewritten, with a relay in place of two of them. |
+| PHASE-11 judgement (227) | judgement, $0.15 | RV-024, first pass: every half sentence of the table has an assertion. 12 wrong versions that pass, each caught by another suite. |
+| PHASE-11 review (228) | review, $0.20 | RV-024, first pass: 5 findings. The best one: a test that a busy machine could cancel. |
+| PHASE-11 brief (229) | judgement, $0.06 | The best one for its price: DEC-007 settles the wake timeout, which the sub-orchestrator had called open. Found the texts that still contradict a decision. |
+| PHASE-11 review (230) | review, $0.17 | RV-024, second pass: 4 findings. One child of the fake `zmx` could outlive a killed run. |
 
 ## Autonomy log
 
@@ -900,19 +961,30 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-10: the limit and the place of `/proc` are arguments of a function and not of the program. Decided.
 - PHASE-10: Sonnet wrote the launcher, because real ones will be modelled on it. The sub-orchestrator rewrote the worker's tests. Decided.
 - PHASE-10: whether agents' shells blank `POSTAL_SOCKET` when their harness had none: left to IMP-001. Deferred, reported to the seat.
+- PHASE-11: an eighth test covers a new run and a late report of the earlier one, because the charter's controls name them and no row of the table does. Decided.
+- PHASE-11: the attachments are read from the broker's memory by a file that only the tests load. Nothing of it is in the shipped program. Decided.
+- PHASE-11: the limit for one test of `test-e2e` is 60 s instead of 20 s. Each wait keeps its own limit of 8 s. Decided.
+- PHASE-11: `test-e2e` compiles first, because its brokers start side by side and would write the same compiled files. Decided.
+- PHASE-11: a killed test run leaves its directories and databases, but no process (RV-023 F-6, RV-024 F-1). Tolerated, reported to the seat.
+- PHASE-11: the answer on the wake timeout comes from DEC-007, because the design does not give it. Decided.
+- PHASE-11: the real launchers stand in step 3 of the brief's build order, as "between steps 3 and 4", so that the numbers that other texts use stay. Decided.
+- PHASE-11: four places in the brief contradict a decision, and no row of the design's table covers them (list above). Not edited. Deferred to the audit.
+- PHASE-11: the sub-orchestrator rewrote the worker's tests. The runs, the controls and the reviews used that code. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-16 · plan reviewed · the commit that adds this line
+fresh-as-of: 2026-12-16 · all phases implemented, not audited · the commit that adds this line
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
 - DEC-005 to DEC-012. IMP-001. `design.md`, RV-007. `plan.toml`, `plan.md`, `commitment-ledger.toml`, RV-008, RV-009.
+- Code: `broker/`, `client/`, `protocol/examples/`, `tests/`. Use: `docs/development.md`. Reviews: RV-010 to RV-024.
 
 ### Learned
-- In the research file, and in the sections above on the design run and on misuse of the files.
+- In the research file, in the sections above on the design run and on misuse of the files, and under each phase in "Implementation run".
+- For the real launchers: "PHASE-10".
 
 ### Open
-- The step under "Next" above.
+- For the audit: the lines marked "Deferred" in "Autonomy log", and the table at the end of "PHASE-11".
 - Whether pi's extension can put its conversation ID on a tool call. Not tested. Needed for step 4.
 - IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.

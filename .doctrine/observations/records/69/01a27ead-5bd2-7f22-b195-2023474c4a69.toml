@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a27ead-5bd2-7f22-b195-2023474c4a69"
+recorded_at = "2026-12-16T11:47:00.178223831Z"
+kind = "friction"
+summary = "A pi implement run spends its last requests on shortening and ends without an answer"
+detail = "SL-003 PHASE-11: 60 requests, stopped in the middle of edits that made finished tests shorter. The same happened in PHASE-08 and PHASE-10. A limit on lines in the brief seems to cause it."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

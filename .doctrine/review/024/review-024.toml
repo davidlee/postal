@@ -1,0 +1,369 @@
+id    = 24
+slug  = "phase-11-the-end-to-end-tests-and-the-brief"
+title = "PHASE-11: the end-to-end tests and the brief"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two passes over the end-to-end tests, their helpers and the brief's changes (review, two judgement runs), then 53 controls in copies of the final code (52 caught, one equivalent). All named runs have ended: test-e2e 50 times quiet and 6 times on a loaded machine on the final code, three gates at 17 s, a gate with a test made to fail, and killed runs."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-11"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "A broker that the test had stopped outlives a killed test run"
+detail = "Our own check for EX-3. The first version stopped a broker with SIGSTOP to show one that accepts and does not answer. When the run was killed meanwhile, the broker did not see the end of its input and stayed: four killed runs, four brokers. Proven by script."
+disposition = "fix-now"
+response = "`Broker.hang` now holds the broker's state lock inside its process, until the next line or the end of the input. Four killed runs afterwards left no process."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "`Broker.hang` now holds the broker's state lock inside its process, until the next line or the end of the input. Four killed runs afterwards left no process."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "`a broker restarts` can pass 20 s on a busy machine and be cancelled"
+detail = "justfile, --test-timeout=20000: 20.1 s with 128 busy loops, inside pi's sandbox. Proven by script."
+disposition = "fix-now"
+response = "The limit for one test is 60 s for `test-e2e`. Every wait in these tests has its own limit of 8 s (`within`), so this one only ends a test that hangs in another way."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The limit for one test is 60 s for `test-e2e`. Every wait in these tests has its own limit of 8 s (`within`), so this one only ends a test that hangs in another way."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "The test's own hooks had 1 s"
+detail = "Our own finding. `reportConversation` has a limit of 1 s by default, and the tests expect true from it. On a busy machine that fails by chance. By reading."
+disposition = "fix-now"
+response = "`hookReports` gives 8 s. The harness's hook keeps the default, because the test is about it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "`hookReports` gives 8 s. The harness's hook keeps the default, because the test is about it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "The brief called the wake timeout open, but DEC-007 settles it"
+detail = "docs/brief-v0.1.md section 10, third answer, and a new open question. DEC-007: 30 s, then `uncertain`. The design does not repeat it. By reading."
+disposition = "fix-now"
+response = "The answer gives the 30 s, and the open question is gone."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The answer gives the 30 s, and the open question is gone."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "`a broker restarts` did not check that the first conversation was stored"
+detail = "A report accepted and not stored gives two equal rows with null. By reading."
+disposition = "fix-now"
+response = "Asserted before the restart."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Asserted before the restart."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "Two wrong versions passed: connections left open after the retirement, and a blank POSTAL_SOCKET taken as unset"
+detail = "Our own controls."
+disposition = "fix-now"
+response = "`a name is reused` waits for the old adapter's connection to end while the broker runs, and the blank case is in the list of `zmx`, so that only the variable keeps it from being registered."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "`a name is reused` waits for the old adapter's connection to end while the broker runs, and the blank case is in the list of `zmx`, so that only the variable keeps it from being registered."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "The guards compare paths as text"
+detail = "tests/testing.ts. A link in the host's directory, or PGHOST=/tmp/../run/postgresql, would pass. By reading."
+disposition = "fix-now"
+response = "PGHOST is resolved first. The runtime directory stays as it is, for the reason in RV-023 F-8: only a test itself could make that link."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PGHOST is resolved first. The runtime directory stays as it is, for the reason in RV-023 F-8: only a test itself could make that link."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "nit"
+title = "`startLaunch` repeats `launchListed`, and the pid is unused"
+detail = "By reading."
+disposition = "fix-now"
+response = "`launchListed` moved to tests/testing.ts and serves both files."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "`launchListed` moved to tests/testing.ts and serves both files."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "nit"
+title = "docs: a handle is not always older than the broker's start"
+detail = "docs/development.md. By reading."
+disposition = "fix-now"
+response = "It says: before the start or the stop in question."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "It says: before the start or the stop in question."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "Twelve wrong brokers, clients and launchers pass the end-to-end tests and fail another suite"
+detail = "Facts of a new run not replaced; a hook's hello that does not read the file; the file read before the lock; files deleted before the socket is closed; the registration deleted first; a missing directory created; an old run's report of the same conversation accepted; the conversation cleared by the retirement; project and worktree swapped; the locks in another order; a limit of 1.5 s for hooks; another confinement. All run in a copy."
+disposition = "tolerated"
+response = "Each fails a named test of the core, broker, client or launcher suite, which the same gate runs. Each is a rule of one module, and the design gives the end-to-end level only the seven cases."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Each fails a named test of the core, broker, client or launcher suite, which the same gate runs. Each is a rule of one module, and the design gives the end-to-end level only the seven cases."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "nit"
+title = "Nothing in the suite proves that `sameDirectory` compares inodes"
+detail = "With a comparison of paths all tests pass on a correct broker. By reading."
+disposition = "tolerated"
+response = "True of any assertion. The controls show it: a directory that is replaced, or moved away and made again, by the broker or by the stub, fails the tests."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "True of any assertion. The controls show it: a directory that is replaced, or moved away and made again, by the broker or by the stub, fails the tests."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "minor"
+title = "A broker that hangs does not stop at SIGTERM"
+detail = "tests/broker.lisp: `hang` holds the state lock, for which the stop waits. `stop()` fails after 8 s. Raised as major. Proven by script."
+disposition = "tolerated"
+response = "The design lets a stop wait for the change in progress without a limit, so a broker whose lock is held behaves so. No test stops a broker that hangs, `kill` ends it, and so does the end of its input. The comment at `hang` now says it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The design lets a stop wait for the change in progress without a limit, so a broker whose lock is held behaves so. No test stops a broker that hangs, `kill` ends it, and so does the end of its input. The comment at `hang` now says it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "minor"
+title = "The brief does not say that a new run clears the conversation and the claims"
+detail = "docs/brief-v0.1.md section 4: the lifecycle of a conversation, `the one that its main session reported last`, and `cleared when the harness reports a new conversation`. DEC-005 and design section 2 clear them at a new registration too. By reading."
+disposition = "tolerated"
+response = "True, and outside the six rows of the design's table. The charter allows only these rows. Reported for the audit."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "True, and outside the six rows of the design's table. The charter allows only these rows. Reported for the audit."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "minor"
+title = "A child of the fake zmx outlives a killed test run"
+detail = "tests/launcher.test.ts, `a child of zmx list that keeps its output open`: the child waits on a named pipe that nobody writes to when the run is killed at that moment. By reading."
+disposition = "fix-now"
+response = "It waits at most 20 s."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "It waits at most 20 s."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "nit"
+title = "docs: the rows are not in the broker's memory"
+detail = "docs/development.md. By reading."
+disposition = "fix-now"
+response = "The sentence is about the attachments now."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The sentence is about the attachments now."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
