@@ -101,3 +101,15 @@ a pid that nobody has there any more."
 (test the-proc-of-another-pid-namespace-tells-nothing
   (is (equal '(1 (:unknown) (:gone :process-ended)) (conclusions-in-a-pid-namespace)))
   (is (equal '(1 (:present) (:gone :process-ended)) (conclusions-in-a-pid-namespace :own-proc t))))
+
+(test an-unreadable-status-tells-nothing
+  (with-process (process "sleep" "60")
+    (let* ((pid (sb-ext:process-pid process))
+           (identity (identity-of pid :later 1)))
+      (is (equal '(:gone :process-ended) (conclusion identity pid)))
+      (call-with-wrapper 'postal-broker/processes::proc-file
+                         (lambda (proc-file process name)
+                           (unless (equal name "status")
+                             (funcall proc-file process name)))
+                         (lambda ()
+                           (is (equal '(:unknown) (conclusion identity pid))))))))
