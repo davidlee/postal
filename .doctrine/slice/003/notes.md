@@ -915,6 +915,8 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
   in a test reaches only its own `bin`. The seat's own gate: exit 0, 17 s. The 5 s for `git` stand, because step 6 lets any step time out. The design should name them. For the audit. Decided.
 - Seat, after charter I: an agent's shell should blank `POSTAL_SOCKET` also when its harness had none, or a harness that it starts could register over the main session's run. DEC-003 does
   not say so, and it is the user's decision. Reasoned, not tried. For the user, before IMP-001. Deferred.
+- Seat, after charter J: the brief's changes compared with the design's table, row by row: nothing else in it changed. The seat's own gate on d5a5523: exit 0, 17 s. RV-010 to
+  RV-024 are closed. `design.md` and `flake.nix` did not change during the run. All twelve phases are done, and the seat stops here. Next: `/audit SL-003`. Decided.
 
 - RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
 - RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
