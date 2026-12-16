@@ -554,6 +554,10 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-12: the shared test helpers are in `test-threads.lisp`, `test-clients.lisp` and `test-broker.lisp`. The current connection in `with-broker` is an observer. Decided.
 - PHASE-12: controls run in copies of the tree, several at once, instead of in the repository. Decided.
 - PHASE-12: the sub-orchestrator wrote the tests of the interleavings and rewrote the worker's code. The runs, the controls and the review used that code. Decided.
+- Seat, after charter F: the request path in `broker.lisp` read by hand. Nothing in the core, the process check, the file code or the store changed, so
+  what counts as gone is the same. RV-017 was concluded while its last 50 runs were still going. They ended without a failure, on the committed files (same checksum).
+- Seat, after charter F: the gate took 38 s against its budget of 30 s, with a load average of about 60 from other work on the machine. It took 15 s
+  on a quieter one. The budget stays; PHASE-11 measures again. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
