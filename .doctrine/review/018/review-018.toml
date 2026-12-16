@@ -17,12 +17,22 @@ act = "conclude"
 role = "raiser"
 note = "Source review of SL-003 at e863a19 against locked design sections 2–5, plan.toml and plan.md, relevant autonomy rulings and prior RV-010–RV-017 findings. Traced process identity and retirement, registration replacement and file cleanup, listener and connection descriptor ownership, lock order, outstanding replies across retirement and graceful stop, Postmodern COMMIT error propagation, and failed detach retry batches. Read the relevant test bodies and synchronization helpers to distinguish forced orders from source-derived cases. Findings F-1 through F-7 are source inferences. No runtime probes or suites were run. Only RV-018 was changed."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Second raiser pass at 8843046. Read all seven dispositions, the specified repair commits and committed broker sources, the relevant test bodies and recorded runs, PHASE-08 criteria and autonomy rulings, and the related RV-020 and RV-021 dispositions. Verified F-1 through F-7, including the tolerances, after tracing the revised process evidence, transaction and error paths, and signal/admission/drain sequence. Raised F-8 on the blocking shared-stderr stop path. Reproduced the underlying Linux poll/write race on a disposable anonymous pipe without running Postal. No Lisp, test recipes or gate ran in this round. Only RV-018 was changed."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Third raiser pass. Rechecked the F-8 tolerance against the committed start, stop, log and transaction paths, and checked the separate nonblocking pipe description with an isolated Linux pipe. Accepted the tolerance and raised no new findings. No Lisp or test recipes ran."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-003"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "A mismatched procfs mount can retire a live launch"
 detail = "Expected: retirement evidence must concern the stored process in its PID namespace (locked design §2, lines 159–172). Evidence: broker/processes.lisp:15–18 reads the broker task's active namespace from /proc/self/ns/pid. Lines 24–30 use the caller's PID namespace for kill(pid,0), while lines 33–47 look up the same numeric PID in the namespace of the procfs mount. These namespaces can differ when the broker inherits a parent namespace's /proc (https://man7.org/linux/man-pages/man7/pid_namespaces.7.html, /proc section). /proc/self/ns/pid identifies the task reached through /proc/self, so it can still match the stored namespace. Inference: launch and broker share a child PID namespace, the row contains correct identity captured with the child procfs, and the broker starts with the parent procfs inherited. Signal 0 finds the still-live child-namespace PID P, but /proc/P/stat can name a different live parent-namespace process with different start ticks. broker/core/process.lisp:54–65 concludes Gone and broker/core/decide.lisp:164–166 permanently retires the row and queues deletion. The §2 time-namespace waiver covers a different cause. The PHASE-07 autonomy ruling that the code observes the selected process overlooks the procfs lookup namespace. Establish that the stat lookup uses the same PID numbering before accepting its start ticks as evidence. No mixed-mount runtime reproduction was run."
@@ -39,9 +49,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Accepted, and approved by the user on 2026-12-16. A probe with unshare showed the mismatch: signal 0 reached our own process 2, and /proc/2/stat described kthreadd. When /proc belongs to another PID namespace than the broker's own, the stat counts as unreadable, so the design's table concludes unknown. NSpid in /proc/self/status tells: one number means the same namespace. The table itself does not change. To be repaired after PHASE-08, in processes.lisp, with a test in such a namespace."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked HEAD broker/core/process.lisp:47–78 and broker/processes.lisp:20–56 against the kernel's NSpid enumeration and the ordered retirement table. A stable ancestor procfs produces multiple PIDs, unreadable status supplies no stat, and valid same-namespace stat still distinguishes a different start time. Same-namespace ESRCH remains independent of stat, so ordinary reaping still retires a launch even without readable status. Read broker/t/processes-test.lisp:45–51,87–120 and broker/t/check-test.lisp:171–185, including the foreign-proc live second process and exit between signal and stat. The acknowledged mount-switch race is RV-021 F-1. The design already bounds time-namespace skew, and PHASE-10 EX-6 tracks the independent launcher-side procfs prerequisite. Source and recorded-run verification."
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "A lost COMMIT acknowledgment is answered as a failed request"
 detail = "Expected: an ambiguous commit must preserve the lost-connection retry path in locked design §5 (lines 524–525), and PHASE-12 VT-3 applies to rejected transactions. Evidence: broker/store.lisp:26–30 wraps Postmodern WITH-TRANSACTION. Postmodern transaction.lisp:68–80,157–163 sends COMMIT before returning the body values and attempts ABORT on unwind if COMMIT did not return. broker/broker.lisp:127–133 only installs memory after that return. Lines 171–178 turn any escaping error into `internal`, and lines 184–193 send it on the still-open Postal socket. Inference: let PostgreSQL commit a conversation report or a run-changing hello, then lose the PostgreSQL connection before the success acknowledgment reaches Lisp. The observer can see committed data while the Postal client receives `internal` and the hello's attachment and local run were never installed. ABORT cannot undo the already-committed transaction. The PHASE-12 decision to keep the connection open after `internal` overlooks the unknown outcome, and waiting for the next check to exit the broker is too late to preserve this request's retry signal. broker/t/test-broker.lisp:101–108 and broker/t/requests-test.lisp:167–185 test a server rejection during COMMIT rather than loss of its success response. Source inference. Test with an isolated store and a barrier between a separately observed commit and forwarding its response, then verify the committed row and wire result."
@@ -58,9 +73,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Accepted. The design's 'a failed query answers internal' assumes that the outcome is known. When an error leaves change-launch and the store is no longer usable, the connection ends without an answer, as it would when the broker exits, so the client sends the request again. 'internal' stays for errors after which the store still works. To be repaired before PHASE-08, with a test that loses the reply to COMMIT."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked broker/broker.lisp:137–141,204–221 and the store's plain non-reconnecting query path. A failed change probes the same session under the state lock. Lost session ends the Postal connection without a reply. A server-rejected COMMIT on a usable session still yields internal. Read broker/t/test-broker.lisp:126–137 and broker/t/requests-test.lisp:170–216. The control lets the real driver finish COMMIT, terminates its backend before returning to the broker and asserts EOF, persisted data and unchanged attachment application for hello and report. This exercises the broker-visible error boundary."
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "An error while printing an effect failure escapes past the commit boundary"
 detail = "Expected: after commit, a failed answer ends the connection, and later effects still run (broker/broker.lisp:121–126 and PHASE-12 autonomy log). Evidence: `carry-out` calls `princ-to-string` in the ERROR clause at broker/broker.lisp:110–119. That clause executes outside its own handler, and `change-launch` has no handler around the effect loop at 134–137. Inference: commit a report, make `answer` signal an error with a reporter that signals a second, normally printable error. The second error reaches `change-by-request` at 175–178, which sends a fresh `internal` via 184–193. If the first answer wrote some bytes, the fresh JSON may follow a partial line. If this were the first effect in a multi-effect list, the remaining effects would be skipped. broker/t/requests-test.lisp:187–205 injects a printable error and verifies EOF with the commit intact. Exercise the printer failure separately and assert EOF, committed state and no second answer."
@@ -77,9 +97,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Accepted. Text for a condition is to be made in one place that cannot signal an error, so a failed effect can never reach the clause for errors before the commit. To be repaired before PHASE-08, with a test whose condition fails to print."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked broker/condition-text.lisp:9–14 and broker/broker.lisp:126–135,216–221. A report function's serious condition is handled during text conversion, with a type-name fallback, so the failure remains an effect result and the effect loop can continue. Read broker/t/condition-text-test.lisp:4–9 and broker/t/requests-test.lisp:218–237, which force printing failure and assert one answer attempt, EOF, durable change and detach."
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Cleanup for a superseded registration can delete a corrected live registration"
 detail = "Evidence: with no stored row, `process-to-check` selects the registration already read (broker/core/decide.lisp:108–112), and a parsed file plus Gone produces `:delete-files` (173–174). `read-registration` returns the parsed registration without its inode/version (broker/runtime-files.lisp:179–191). Cleanup runs after commit and outside the state lock (broker/broker.lisp:127–137), then unlinks the current path (broker/runtime-files.lisp:210–224). The launcher publishes via atomic rename without the state lock (locked design lines 134–136 and 195–196). Inference: a first, well-formed file with incorrect start ticks is read. Before cleanup, the launcher corrects it by renaming a new file with the actual live process identity into place under the same launch ID. The old observation still authorizes unlinking the replacement and removing the directory the live launch may already have mounted. With no stored row and no registration, the next check has no way to recover this launch. This concerns the no-row path, where the stored-identity protection from the PHASE-07 autonomy ruling does not apply. Test by pausing after reading the original, atomically replacing it, then requiring the directory and replacement to survive and the next check to open the launch."
@@ -96,9 +121,14 @@ role = "responder"
 disposition = "tolerated"
 response = "The order is possible, but it needs a launcher that first writes wrong process data for its own live process. No row exists, so nothing is retired. The run has no messaging, and the next harness start creates the directory and registers the launch again: the same cost as limits that the design accepts. Unlinking by name cannot close the race fully. PHASE-10 tests that the launcher writes the right data the first time."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accept the tolerance. Checked that the deletion branch under review requires no stored row and Gone from the already-read file, while a normal live row uses stored identity. Checked the launcher contract to create a missing directory and publish a new registration at the next harness start, and the PHASE-10 first-registration criteria. The lost in-progress run and its original mount are the accepted cost."
+
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "A failed shutdown can leave retirement's socket owners stranded"
 detail = "Expected: a retired launch's owners wake and release their descriptors (locked design lines 197–201; PHASE-06 EX-3). Evidence: broker/socket-server.lisp:294–304 removes the launch before attempting shutdown, and its owners can already be blocked in accept or indefinite input poll (104–111,194–216,306–324). `connection-ended` is checked by Lisp and does not by itself wake poll. The next close looks up only registered launches (381–388), and a check of a retired row only deletes files (broker/core/decide.lisp:162–166). Inference: if shutdown fails before waking the actual listener, normal retirement unlinks its only pathname while its accept thread is still asleep. If shutdown fails on an idle attached client, the worker can stay in poll and its detach never starts. Error reporting does not reclaim either owner. The autonomy ruling for RV-012 F-7 equates forgetting a socket with waking it. The existing listener failure test explicitly connects a late client to wake accept (broker/t/socket-server-test.lisp:76–83,450–459), and the broker's failed-effect test injects failure after it actually closes (broker/t/check-test.lisp:105–118). Test with accept and a greeted client parked in kernel waits, fail shutdown before the syscall, run retirement and another check without peer activity, and observe kernel/worker/attachment cleanup or a retained route to retry."
@@ -115,9 +145,14 @@ role = "responder"
 disposition = "tolerated"
 response = "Inference from Linux: shutdown(2) on an open Unix stream socket with a valid direction has no ordinary failure, and the descriptor is valid because owner removal and close share the server's lock. The finding names no real cause of a failure either. RV-012 F-7 stands. The failure is logged."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accept the tolerance for normal Postal socket deployment. Rechecked broker/socket-server.lisp:240–255,294–304,381–388 and Linux unix_shutdown with SHUT_RDWR. Owner close serializes with registered shutdown and the ordinary AF_UNIX operation has no pre-wake failure on this path. A policy that explicitly denies shutdown would fall outside that premise. The original fault-injected stranded-owner case remains possible if the syscall fails."
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Aborting one detach retry discards the unvisited suffix"
 detail = "Expected: each failed detach is retained until it succeeds (PHASE-12 autonomy log). Evidence: broker/broker.lisp:195–207 requeues only the connection whose detach is attempted. 209–212 clears the shared queue before starting the batch and has no unwind cleanup restoring an unvisited tail. A `storage-condition` escapes the ERROR clause while the current entry is still requeued. An ordinary error whose printer itself errors also escapes via `note-launch` before a failure can be logged (148–150,203–204). Inference: queue A and B, fail the first retry this way, and run another check on the surviving broker object. A may be removed, but B has no queue entry, no live connection thread to enqueue it and no other path to remove its attachment. Fatal process exit would clear memory, so the retained-attachment case requires continuing with this broker object. broker/t/requests-test.lisp:402–430 tests an initial connection-thread storage condition and a single-entry retry with a printable error. Test a two-entry batch with a failed first retry and require both entries to be recoverable."
@@ -134,9 +169,14 @@ role = "responder"
 disposition = "tolerated"
 response = "Two ways lead there. A condition that fails to print is closed by the repair of F-3. Any other condition that leaves the check must end the broker (PHASE-08 EX-3), and the memory goes with it. No broker goes on with a lost list."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accept the tolerance. Checked broker/broker.lisp:236–253, broker/condition-text.lisp:9–14 and broker/main.lisp:71–85,111–126. Printer errors are contained. Any unwind escaping detach-again during the check escapes the main-thread check and exits the program, so the same broker never resumes with its discarded tail. The stop path is also final."
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The socket close API can cut off a committed answer during graceful stop"
 detail = "Expected: on SIGTERM, finish the current transaction and its effects before closing sockets (locked design line 480, PHASE-08 EX-4). Evidence: broker/broker.lisp:127–137 releases the state mutex before sending effects, and broker/broker.lisp:184–221 admits work from a line already handed to a handler without a stop check. broker/socket-server.lisp:294–304,381–388 marks all clients ended and shuts them down as part of the listener close. Its active table immediately forgets that generation. Inference: acquire the state mutex as a drain barrier after request A commits but before its answer runs, then close the sockets. A's successful effect is suppressed by `answer` at 147–157. A second thread with a buffered line can reach `change-launch` after that barrier. Waiting for the check alone, as the PHASE-07 notes suggest, only covers check effects. Waiting for all handler threads would also wait for unrelated in-progress parsing, which the autonomy log explicitly excludes. The current close and state-lock seams need an admission boundary and a way to account for admitted request effects before shutting down clients."
@@ -152,6 +192,35 @@ act = "dispose"
 role = "responder"
 disposition = "follow-up"
 response = "Accepted for PHASE-08, as new criteria: once a stop begins no new transaction starts, and a change that has committed gets its effects, its answer included, within the answer limit. Threads that only parse are not waited for."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked broker/broker.lisp:100–105,143–167,350–375 and broker/main.lisp:51–85,111–126. The signal handler sets the stop flag and wakes the check loop without taking a broker mutex or unwinding a running check. Admission is the flag read under the state lock, as recorded in RV-020 F-2. The stop takes that mutex as a barrier, then waits for the effect count before closing sockets, without joining parsers. Read the held-answer, waiting-transaction, multi-effect and real SIGTERM tests. Accept the admission/drain repair. The independent shared-stderr race is raised separately on this ledger."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "major"
+title = "A shared stderr pipe can block SIGTERM before the broker drains its effects"
+detail = "PHASE-08 EX-4/EX-6 require SIGTERM to finish admitted work and close the sockets, and the PHASE-08 autonomy log says the log never waits. broker/main.lisp:35–47 checks readiness under a process-local mutex and then calls a blocking write. PIPE_BUF limits interleaving of writes but does not reserve room after a readiness check. With stderr routed to a pipe also used by another process (for example, a shell pipeline collecting multiple commands), the other process can fill the pipe after the readiness check and before write. If the collector is stalled, the main thread then blocks at the stop log (broker/main.lisp:82–85) before calling stop-broker, so the effect drain and socket shutdown never begin. A fact log can also block while holding the state mutex (broker/broker.lisp:151–158). The signal handler at broker/main.lisp:64–69 only sets the flag and wakes a different pipe. A second signal will not release the blocked writer. Verified the Linux primitive with an isolated anonymous pipe: poll reported writable, a forked writer filled the pipe, and a short blocking write waited until the reader drained space. Broker impact is source inference. Linux pipe documentation: https://man7.org/linux/man-pages/man7/pipe.7.html. The existing tests at broker/t/process-lifecycle-test.lisp:254–311 cover a pipe already full or closed, and serialize two calls through the same Lisp mutex. A second writer independent of that mutex can still win between poll and write. Test by holding the broker just before the stop log's write, filling the same pipe from the independent writer, releasing the broker while the reader remains paused, and requiring clean exit."
+disposition = "tolerated"
+response = "The race is real, but it needs three things at once: standard error on a pipe that another process also writes to, a reader that has stopped, and that process filling the pipe in the microseconds between the check and the write. No launch is retired and no committed change is lost: a broker that hangs there holds its changes back until somebody reads, or until its service manager kills it, which is as safe as any kill. Nothing in this slice starts a broker with a shared pipe. If a deployment ever does, opening the pipe again through /proc/self/fd/2 with O_NONBLOCK gives the broker a description of its own, so a write never waits, in one place (write-log). Left for the audit to weigh."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The race is real, but it needs three things at once: standard error on a pipe that another process also writes to, a reader that has stopped, and that process filling the pipe in the microseconds between the check and the write. No launch is retired and no committed change is lost: a broker that hangs there holds its changes back until somebody reads, or until its service manager kills it, which is as safe as any kill. Nothing in this slice starts a broker with a shared pipe. If a deployment ever does, opening the pipe again through /proc/self/fd/2 with O_NONBLOCK gives the broker a description of its own, so a write never waits, in one place (write-log). Left for the audit to weigh."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accept the tolerance. Rechecked the stop log before stop-broker (broker/main.lisp:82–85), the post-commit fact-log ordering (broker/broker.lisp:143–167), and the documented just run path, which inherits stderr and does not arrange a shared-writer pipe. The race can postpone effects and a forced exit can cut them off, but it does not reverse the committed database transaction. The relevant window is between readiness and write, and it has no hard time bound. A reader that resumes draining can let the write proceed. In an isolated Linux anonymous pipe, reopening the write descriptor via /proc/self/fd with O_NONBLOCK returned EAGAIN on a full pipe and left the inherited writer blocking. The current broker remains subject to the recorded race."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
