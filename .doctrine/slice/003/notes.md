@@ -850,6 +850,10 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, after charter H: `connection.ts`, `report.ts` and `main-session.ts` read by hand. The seat's own gate: exit 0, 17 s. The client's limit of 300 ms for lines that the
   broker does not take is a time that the design does not name. It stays inside the client and protects the harness, so it stands. Step 4's longer messages need another look at it. Decided.
 - Seat, after charter H: an exception from a caller's own `onState` is not caught. It is the caller's error, and hiding it would help nobody. Decided.
+- Seat, after charter I: `launcher.ts` and the guard in `testing.ts` read by hand. The six steps are in order, the identity is that of the session's process, and a launcher
+  in a test reaches only its own `bin`. The seat's own gate: exit 0, 17 s. The 5 s for `git` stand, because step 6 lets any step time out. The design should name them. For the audit. Decided.
+- Seat, after charter I: an agent's shell should blank `POSTAL_SOCKET` also when its harness had none, or a harness that it starts could register over the main session's run. DEC-003 does
+  not say so, and it is the user's decision. Reasoned, not tried. For the user, before IMP-001. Deferred.
 
 - RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
 - RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
