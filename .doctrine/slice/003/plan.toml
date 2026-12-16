@@ -261,6 +261,7 @@ exit_criteria = [
   { id = "EX-3", text = "The harness starts in every case. After a failure or a time limit it has neither `POSTAL_SOCKET` nor `POSTAL_RUN`. The limit for `zmx list` is 5 s, and tests can shorten it." },
   { id = "EX-4", text = "A registration that the stub launcher wrote is accepted by `core/registration`, and its process is found present by `core/process`." },
   { id = "EX-5", text = "`tests/` is covered by tsc, eslint and Biome, and a recipe of its own runs its tests within `just gate`. `git`, which the launcher calls, is among the tools in `flake.nix`." },
+  { id = "EX-6", text = "When `/proc` belongs to another PID namespace than the launcher's own, the launcher registers nothing: the start time that it would read is another process's, and a broker would later retire the live launch. `NSpid` in `/proc/self/status` has exactly one number when the two are the same." },
 ]
 verification = [
   { id = "VT-1", expects = "Directory before file, temporary name then rename, modes, project and worktree from git for a main worktree and a linked one, though the fake zmx shows another `project` label; the start directory outside any repository; same directory inode on a second run", test_file = "tests/launcher.test.ts", keywords = ["keeps an existing launch directory", "takes the project from the main repository"], waived = false },
@@ -268,6 +269,7 @@ verification = [
   { id = "VT-3", expects = "No zmx session, `POSTAL_SOCKET` set to a path, or set but blank, no `XDG_RUNTIME_DIR`, a `zmx list` that hangs, no matching process", test_file = "tests/launcher.test.ts", keywords = ["starts the harness with neither variable", "zmx list hangs"], waived = false },
   { id = "VT-4", expects = "The real broker opens a socket for a launch that the stub launcher registered, and the stub harness connects", test_file = "tests/launcher.test.ts", keywords = ["the broker accepts its registration"], waived = false },
   { id = "VT-5", expects = "The recipe runs `tests/`, and the gate runs the recipe", test_file = "justfile", keywords = ["test-e2e", "tests/"], waived = false },
+  { id = "VT-6", expects = "With a status that has two numbers in `NSpid`, none, or no such line, the launcher writes no registration and starts the harness with neither variable", test_file = "tests/launcher.test.ts", keywords = ["registers nothing from a foreign /proc"], waived = false },
   { id = "VA-1", expects = "A type error, a lint error and a format error put into `tests/` each make `just prove` fail" },
 ]
 specs        = []

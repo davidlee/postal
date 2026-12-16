@@ -714,6 +714,9 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
   The seat's own gate: exit 0, 29 s. PHASE-08's own tests had no red step; its 49 controls are the evidence that they can fail. Accepted. Decided.
 - Seat, after charter G: a database that hangs without being lost holds the check and the stop without a limit. The design names no limit, so none is added. For the audit. Deferred.
 - Seat, after charter G: the gate is at its budget. The next charter lowers its time, without fewer checks, before PHASE-09 to 11 add theirs. Decided.
+- Seat, after charter G2: the repair of RV-018 F-1 read by hand. It only adds a reason to count the stat as unreadable; `conclude` and `decide-check` did not change.
+  The seat's own gate: exit 0, 16 s. RV-021 F-1 (the `/proc` mount changes between two reads, microseconds apart) stays tolerated: one more line can close it later. Decided.
+- Seat, after charter G2: the launcher has the same trap, so PHASE-10 gets EX-6 and VT-6. They follow from the user's approval and from step 6 of the launcher's rules. Decided.
 
 - RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
 - RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
