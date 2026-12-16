@@ -977,19 +977,20 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-16 · all phases implemented, not audited · the commit that adds this line
+fresh-as-of: 2026-12-17 · audit concluded, RV-025; reconcile is next · on top of 5e25239
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
 - DEC-005 to DEC-012. IMP-001. `design.md`, RV-007. `plan.toml`, `plan.md`, `commitment-ledger.toml`, RV-008, RV-009.
-- Code: `broker/`, `client/`, `protocol/examples/`, `tests/`. Use: `docs/development.md`. Reviews: RV-010 to RV-024.
+- Code: `broker/`, `client/`, `protocol/examples/`, `tests/`. Use: `docs/development.md`. Reviews: RV-010 to RV-024. Audit: RV-025.
+- CHR-007 (the broker as a user service) and CHR-008 (pi's conversation ID on a tool call), from the audit.
 
 ### Learned
 - In the research file, in the sections above on the design run and on misuse of the files, and under each phase in "Implementation run".
 - For the real launchers: "PHASE-10".
 
 ### Open
-- For the audit: the lines marked "Deferred" in "Autonomy log", and the table at the end of "PHASE-11".
-- Whether pi's extension can put its conversation ID on a tool call. Not tested. Needed for step 4.
+- The changes to `design.md` and the selectors: "Reconciliation Brief" in RV-025.
+- CHR-007 and CHR-008, for step 4.
 - The line format of `zmx list` comes from the research notes. The stub launcher's parser never met the real output. Check it before IMP-001.
 - IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.

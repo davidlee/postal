@@ -1,0 +1,370 @@
+id    = 25
+slug  = "audit-of-sl-003-code-and-behaviour-against-the-locked-design"
+title = "Audit of SL-003: code and behaviour against the locked design"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "reconciliation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Conformance audit of SL-003 at 5e25239 against the locked design, DEC-001 and DEC-003 to DEC-012, ADR-001, ADR-002 and POL-001. Examined: the gate, verify-vt, conformance, all broker and client code, the stub launcher and the end-to-end tests by hand, and 13 mutations of the audit's own. Afterwards only docs/brief-v0.1.md and doctrine records changed, and the gate passed again. Not examined: the other test files and the controls recorded in the notes.
+"""
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "Design section 3 says that a failed query answers internal; with a lost store the connection ends without an answer"
+detail = """
+Expected (design §3, error table): "A bug or a failed query" is answered `internal`. Observed (broker/broker.lisp, change-by-request): only while the store still works. Otherwise the connection ends, because nobody knows whether the COMMIT happened (RV-018 F-2). Changing this back made a-lost-reply-to-a-commit-ends-the-connection fail.
+"""
+disposition = "design-wrong"
+response = """
+The code is right: `internal` would claim that nothing changed. Brief entry: design §3, limit the row to a store that still works, and say that the client sends the request again.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The code is right: `internal` would claim that nothing changed. Brief entry: design §3, limit the row to a store that still works, and say that the client sends the request again.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Its entry is in the reconciliation brief: design section 3, error table. The entry also names a request that arrives during a stop, which ends the same way."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "Design section 2's process table does not name a /proc of another PID namespace"
+detail = """
+Expected (design §2): unknown when the stat is "missing or cannot be read". Observed (broker/processes.lisp, stat): also unknown when NSpid in /proc/self/status shows that /proc belongs to another namespace (RV-018 F-1, repair approved by the user 2026-12-16). The launcher has the same rule (tests/launcher.ts, requireOwnPidNamespace; PHASE-10 EX-6), and the design's launcher steps do not name it.
+"""
+disposition = "design-wrong"
+response = """
+The code is right. Brief entry: design §2, the table's fourth row and launcher step 4.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The code is right. Brief entry: design §2, the table's fourth row and launcher step 4.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Its entry is in the reconciliation brief: design section 2, process table and launcher steps."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "Design sections 4 and 6 describe a module layout that does not exist"
+detail = """
+Expected (design §6, code impact): modules in `broker/core/` and `broker/src/`. Observed: there is no `broker/src/`; the modules are in `broker/`. Missing from the module table and diagram of §4: `main` (settings, start, log, signals, exit), `condition-text` (used by socket-server, runtime-files, broker and main), `core/json` and `core/fields`. The handover did not list this.
+"""
+disposition = "design-wrong"
+response = """
+The code's layout is sound, and the layers of DEC-012 (pure core, commit, then act) hold. Brief entry: design §4 table and diagram, §6 paths.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The code's layout is sound, and the layers of DEC-012 (pure core, commit, then act) hold. Brief entry: design §4 table and diagram, §6 paths.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Its entry is in the reconciliation brief: design section 4, diagram and module table, and section 6, paths."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "Design section 4 says that only the check thread closes launch sockets; a failing accept thread and the stop do too"
+detail = """
+Expected (design §4): "Only the check thread opens and closes these sockets, so the answer cannot change under it." Observed: accept-connections in broker/socket-server.lisp closes its own launch when accept fails, so socket-open-p can change between the read and the effect. By reading: the worst case is a check that sees the socket open and does nothing, and the next check opens it.
+"""
+disposition = "design-wrong"
+response = """
+Harmless, but the stated reason is untrue. Brief entry: design §4, name the exception and why the next check repairs it.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+Harmless, but the stated reason is untrue. Brief entry: design §4, name the exception and why the next check repairs it.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Its entry is in the reconciliation brief: design section 4. The stop runs in the check's own thread after the checks have ended, so the failing accept thread is the only real exception."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "The design is silent on behaviour that the implementation had to settle"
+detail = """
+Settled in code and in the autonomy log of notes.md, but not in the design:
+- §2 launcher: 5 s limit for git; no messaging when git fails or the repository has no worktree; registration mode 0600.
+- §2 Retires: a launch without a registration file whose directory is occupied is not cleaned up later.
+- §4 check table: nothing stored, good file, process unknown: nothing happens.
+- §4 Failures: no limit for a database that hangs without disconnecting; the check and the stop wait with it. A failed detach is repeated by each check.
+- §5: the client drops a connection after 300 ms of data that the broker does not take (step 4's longer messages need another look); without a socket or run a report fails at once, not after 10 s.
+- The 30 s wake timeout is only in DEC-007.
+"""
+disposition = "design-wrong"
+response = """
+Each choice follows from the design's own rules, and none needs a code change. IMP-001 and step 4 will read the design, so it should say them. Brief entry: one sentence for each, in the section named. The wake timeout needs only a reference to DEC-007.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+Each choice follows from the design's own rules, and none needs a code change. IMP-001 and step 4 will read the design, so it should say them. Brief entry: one sentence for each, in the section named. The wake timeout needs only a reference to DEC-007.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Its entry is in the reconciliation brief: one entry for each point, in sections 2 to 5."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "The design relies on the log for history, but the log may lose lines"
+detail = """
+Expected (design §4, Facts): the evidence of a retirement is kept by "only the log", and overwritten values are shown by the log "for as long as the log is kept". Observed (broker/main.lisp, write-log): a line that cannot be written at once is dropped, so that no change waits for the log's reader.
+"""
+disposition = "design-wrong"
+response = """
+Dropping is the right choice, because facts are logged under the state lock. No decision reads the log. Brief entry: design §4, say that lines can be lost.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+Dropping is the right choice, because facts are logged under the state lock. No decision reads the log. Brief entry: design §4, say that lines can be lost.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Its entry is in the reconciliation brief: design section 4, Facts."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "Four places in docs/brief-v0.1.md contradict accepted decisions"
+detail = """
+The table is at the end of "PHASE-11" in notes.md. The user answered "decide in audit" (2026-12-16). Places: §4 on when a conversation ends, which one is current and when claims are cleared (DEC-005); §4 Wakes, "any live adapter" (design §4: only those of the stored run); §8, a sub-agent's claim (DEC-008); §4, the hint on reconnect (DEC-010).
+"""
+disposition = "fix-now"
+response = """
+Decided: the brief follows the decisions. Edits still to be made in docs/brief-v0.1.md:
+1. §4 lifecycle table, Conversation: "The user switches conversation, or another harness run starts in the launch". Current conversation: the one that the main session of the latest run reported last; a new run starts without one (DEC-005). Claims: cleared also when a new run starts.
+2. §4 Wakes: any live adapter of the latest run can deliver them; the broker prefers the one of those whose process started last.
+3. §8, sub-agent or old conversation: unchanged, except that a Claude sub-agent's claim looks like the main session's and is accepted (DEC-008).
+4. §4, Disconnected: add that a Codex session before its first prompt gets no hint, and sees the mail at that prompt (DEC-010).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Decided: the brief follows the decisions. Edits still to be made in docs/brief-v0.1.md:
+1. §4 lifecycle table, Conversation: "The user switches conversation, or another harness run starts in the launch". Current conversation: the one that the main session of the latest run reported last; a new run starts without one (DEC-005). Claims: cleared also when a new run starts.
+2. §4 Wakes: any live adapter of the latest run can deliver them; the broker prefers the one of those whose process started last.
+3. §8, sub-agent or old conversation: unchanged, except that a Claude sub-agent's claim looks like the main session's and is accepted (DEC-008).
+4. §4, Disconnected: add that a Codex session before its first prompt gets no hint, and sees the mail at that prompt (DEC-010).
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The four edits are made in docs/brief-v0.1.md. The brief now also defines a run, which it had not."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "nit"
+title = "Conformance reports flake.nix and package.json as undelivered"
+detail = """
+`doctrine slice conformance 3`: 152 conformant, 29 undeclared, 2 undelivered. All 29 undeclared paths are doctrine's own records (.doctrine/). flake.nix: jzon and git came with 454e904, outside the recorded phase deltas. package.json: unchanged, because the justfile calls `node --test` directly and the client has no dependency.
+"""
+disposition = "design-wrong"
+response = """
+flake.nix is delivered and its selector stays. package.json needed no change. Brief entry: `doctrine slice selector rm 3 package.json`, mirrored in design §6. flake.nix will still show as undelivered, for the reason above.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+flake.nix is delivered and its selector stays. package.json needed no change. Brief entry: `doctrine slice selector rm 3 package.json`, mirrored in design §6. flake.nix will still show as undelivered, for the reason above.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Its entry is in the reconciliation brief: the selector verb, mirrored in design section 6. flake.nix came with 454e904, checked in the history."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "Another writer on the broker's standard error can block its log (RV-018 F-8, left for the audit to weigh)"
+detail = """
+write-log looks whether the descriptor can be written and then makes a blocking write. Another process that fills the same pipe in between can block the broker, also while it holds the state lock. docs/development.md says that the log "never waits".
+"""
+disposition = "tolerated"
+response = """
+It needs a shared pipe, a reader that has stopped, and a write in the moment between look and write. Nothing committed is lost and nothing retires. Nothing in this slice starts the broker that way. The repair (reopen /proc/self/fd/2 with O_NONBLOCK) belongs with running the broker as a service: see F-10.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = """
+It needs a shared pipe, a reader that has stopped, and a write in the moment between look and write. Nothing committed is lost and nothing retires. Nothing in this slice starts the broker that way. The repair (reopen /proc/self/fd/2 with O_NONBLOCK) belongs with running the broker as a service: see F-10.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted for this slice. CHR-007 must settle it before the broker runs as a service. A socket, such as the journal's output, cannot be reopened through /proc (tried: ENXIO), so the repair named in the response may not be enough."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "Two things that the design leaves for later have no backlog item"
+detail = """
+Design §6, "Left for later": running the broker as a user service before step 4, and whether pi's extension can put its conversation ID on a tool call. `doctrine backlog list` has neither. CHR-005 covers only the database role.
+"""
+disposition = "follow-up"
+response = """
+Two chores still to be created with `doctrine backlog new`. The one for the service also names: no RuntimeDirectory= for the runtime path (design §2), restart after exit 1, a stop timeout for a hanging database (F-5), and the log's shared pipe (F-9).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = """
+Two chores still to be created with `doctrine backlog new`. The one for the service also names: no RuntimeDirectory= for the runtime path (design §2), restart after exit 1, a stop timeout for a hanging database (F-5), and the log's shared pipe (F-9).
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Created: CHR-007 (broker as a user service, needs CHR-005) and CHR-008 (pi's conversation ID on a tool call)."
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "nit"
+title = "Smaller risks and process slips of the run"
+detail = """
+RV-021 F-1: the NSpid check and the stat read are two lookups. RV-023 F-6 and RV-024 F-1: a killed test run leaves scratch directories and databases (seen again in this audit's own controls). PHASE-08: code and tests without a red step. PHASE-12: three scripts ran with a bare sbcl. PHASE-11: scratch directories and databases were once deleted by pattern.
+"""
+disposition = "tolerated"
+response = """
+The two lookups need somebody to mount another /proc in the broker's own mount namespace within microseconds. Leftovers are in /tmp and in a throwaway cluster. For PHASE-08 the controls stand in for the red step; this audit's mutations of the lost store and of the stop were caught too. The other two slips left nothing to repair.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = """
+The two lookups need somebody to mount another /proc in the broker's own mount namespace within microseconds. Leftovers are in /tmp and in a throwaway cluster. For PHASE-08 the controls stand in for the red step; this audit's mutations of the lost store and of the stop were caught too. The other two slips left nothing to repair.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted with the rationale given. Nothing is left to repair."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

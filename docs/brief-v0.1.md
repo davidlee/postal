@@ -92,15 +92,16 @@ Four lifecycles are separate, and an event in one implies nothing about the othe
 |---|---|---|
 | Launch | Registration file and host | Its process has gone. Nothing else ends it. |
 | Attachment: an adapter's connection | Broker | It disconnects |
-| Conversation | Harness | The user switches conversation |
+| Conversation | Harness | The user switches conversation, or another harness run starts in the launch |
 | Turn | Harness | It ends, is interrupted, or another starts |
 
-A launch has one current conversation: the one that its main session reported last. It can have several attachments, and is connected
-while it has at least one. In Codex they overlap: an old adapter stays for about 60 s after a switch, and a sub-agent or a `/review`
-that calls a postal tool gets its own (EVD-027, EVD-028). Being the newest therefore does not make an adapter the right one (DEC-004):
+A *run* is one start of a harness in a launch. A launch has one current conversation: the one that the main session of its latest run
+reported last. A new run starts without one (DEC-005). A launch can have several attachments, and is connected while it has at least
+one. In Codex they overlap: an old adapter stays for about 60 s after a switch, and a sub-agent or a `/review` that calls a postal tool
+gets its own (EVD-027, EVD-028). Being the newest therefore does not make an adapter the right one (DEC-004):
 
-- **Wakes** name the current conversation, and any live adapter can deliver them. The broker alone chooses which. It prefers the one
-  whose process started last, so a reconnect does not change the order.
+- **Wakes** name the current conversation, and any live adapter of the latest run can deliver them. The broker alone chooses which. Of
+  those, it prefers the one whose process started last, so a reconnect does not change the order.
 - **Claims** are judged by the conversation ID on the request, not by the adapter that carried it. A claim from any other conversation is
   ignored. Where a harness supplies no ID, as in Claude, the request says `current` instead. A request that does neither is an error
   (DEC-008).
@@ -123,7 +124,7 @@ launch cannot be woken. The cost is that a broken adapter stops Codex from start
 | Launch state | Behaviour |
 |---|---|
 | Connected | Listed. Mail is queued, and wakes the agent unless quiet. |
-| Disconnected | Hidden from the default list. Mail is queued. On reconnect the agent gets one hint for mail whose wake is still waiting. |
+| Disconnected | Hidden from the default list. Mail is queued. On reconnect the agent gets one hint for mail whose wake is still waiting. A Codex session before its first prompt gets no hint, and sees the mail at that prompt (DEC-010). |
 | Retired | New mail is rejected. Pending mail becomes stranded, and its sender is told (§6). |
 
 A disconnect, or a process that a sandbox cannot see, never retires a launch (R4).
@@ -136,11 +137,11 @@ Other addresses, always quiet:
 
 Group and broadcast recipients are fixed when the message is accepted, and exclude the sender. Replies go to the sender only.
 
-**Directory fields.** Launch facts come from the launcher. The name lasts for the launch. Project, worktree, harness and confinement come
-from the latest registration, because a session that holds a shell can run several harnesses in turn (DEC-005).
-Conversation claims come from the agent: role, refs (opaque task references), summary. They are cleared when the
-harness reports a new conversation. Codex reports that only at the next prompt (EVD-028), so the list shows the age of each
-claim, and no routing depends on one.
+**Directory fields.** Launch facts come from the launcher. The name lasts for the launch. Project, worktree, harness and confinement
+come from the latest registration, because a session that holds a shell can run several harnesses in turn (DEC-005). Conversation
+claims come from the agent: role, refs (opaque task references), summary. They are cleared when the harness reports a new conversation,
+and when a new run starts. Codex reports a new conversation only at the next prompt (EVD-028), so the list shows the age of each claim,
+and no routing depends on one.
 
 ## 5. Operations
 
@@ -346,7 +347,7 @@ not, a nested harness started from the agent's shell does not connect, through i
 | Sender stops reading its socket after commit | The recipient is still woken |
 | New attachment connects, then the old one disconnects | The launch stays connected |
 | An old conversation's adapter reconnects after a newer one, also across a broker restart | Wakes still reach the current conversation |
-| An adapter of a sub-agent or an old conversation sends a claim | The launch's claims are unchanged |
+| An adapter of a sub-agent or an old conversation sends a claim | The launch's claims are unchanged. Exception: a Claude sub-agent's claim looks like the main session's, and is accepted (DEC-008). |
 | An adapter starts with the broker down, or with no socket | It answers its harness, which starts normally |
 | Broker starts after a jailed harness is already running | It gets messaging, with no harness restart and no new mount |
 | Repeated reconnects | At most one hint for the same mail |

@@ -1,0 +1,22 @@
+# CHR-007: Run the broker as a user service
+
+The brief makes the broker a user service on the host. SL-003 (launches and attachments) built the program, and left the service for later
+(its design, section 6). Daily use from step 4 of the build order needs it. Today only `just run` starts a broker, by hand. Where the unit is
+defined is still to be decided: `~/flakes` is the likely place, beside the database role (CHR-005).
+
+How the program starts, stops and logs is in `docs/development.md`.
+
+**What the unit must get right:**
+
+- **No `RuntimeDirectory=` for the runtime path.** Jails have its directories mounted, and systemd would delete them when the broker stops
+  (SL-003 design, section 2).
+- **Restart after exit 1.** The broker ends itself when it loses the database or a check fails, and relies on being started again (DEC-011). Exit
+  0 is a stop that somebody asked for.
+- **A stop timeout.** On SIGTERM the broker finishes the change in progress, and waits for a hanging database without a limit (RV-025 F-5).
+  The service manager has to end it then.
+- **The log's output.** The broker looks whether standard error can be written, and then makes a blocking write. Another process that fills
+  the same pipe in between can block it, also while it holds the state lock (RV-025 F-9). Either give it an output that no other process writes
+  to, or reopen `/proc/self/fd/2` with `O_NONBLOCK` in `write-log` (`broker/main.lisp`). Check that the second works on the journal's output:
+  a socket cannot be reopened that way.
+
+**Check:** agents that were running before a restart of the service have messaging after it, without a restart of their own.
