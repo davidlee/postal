@@ -558,6 +558,12 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
   what counts as gone is the same. RV-017 was concluded while its last 50 runs were still going. They ended without a failure, on the committed files (same checksum).
 - Seat, after charter F: the gate took 38 s against its budget of 30 s, with a load average of about 60 from other work on the machine. It took 15 s
   on a quieter one. The budget stays; PHASE-11 measures again. Decided.
+- Seat, Codex checkpoint (RV-018, `gpt-6.2-sol`, high; source read only, nothing run): 7 findings, no ordinary race between requests and retirement.
+  F-2 (a lost reply to COMMIT is answered `internal`) and F-3 (a condition that fails to print) are repaired before PHASE-08. F-7 and the interleavings without a test become criteria of
+  PHASE-08. F-4, F-5 and F-6 are tolerated, with reasons in the ledger. Decided.
+- Seat, RV-018 F-1: a broker in a PID namespace that still has its parent's `/proc` would retire live launches. A probe with `unshare` showed it: signal 0
+  reached our own process 2, and `/proc/2/stat` described `kthreadd`. `NSpid` in `/proc/self/status` had two numbers there, and one with a `/proc` of its own.
+  A repair changes what counts as gone, so the user decides. Escalated.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
