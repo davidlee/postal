@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a27c6e-99e1-7311-9388-f5e3feda481a"
+recorded_at = "2026-12-16T01:19:12.865596317Z"
+kind = "friction"
+summary = "FiveAM suite cannot run one test through a just recipe"
+detail = "SL-003 PHASE-06: 38 negative controls each ran the whole broker suite, because only just recipes may run Lisp. A recipe that runs one named test would cut that time and keep failures from spreading to later tests."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
