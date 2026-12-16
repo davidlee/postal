@@ -441,6 +441,39 @@ An attachment cannot be added after its detach: only the connection's own thread
   - `retired` may not arrive: when the launch's sockets are closed first, the client sees only the end. A connection can also end without an answer to a request that was carried out. Sending a report again is harmless.
   - A `bad-message` answer to `hello` leaves the connection open, without a time limit, but any other request then gets `hello-required` and the end.
 
+### Repairs of RV-018 F-2 and F-3, 2026-12-16
+
+Gate: exit 0, 17 s, load average about 6. Core suite 1276 checks, broker suite 946. On the final code the broker suite passed 20 times in a row (258 s).
+
+- **A lost reply to COMMIT (F-2).** When an error leaves `change-launch`, `change-by-request` logs it and asks `store-usable-p`, under the state lock. If the store works, the client gets `internal`. If not,
+  its connection ends without an answer. The check asks the same function.
+- **A condition that cannot be printed (F-3).** `condition-text`, in `broker/condition-text.lisp`, is the one place that makes text from a condition. It gives the type when printing fails. Every handler in `broker.lisp`,
+  `socket-server.lisp` and `runtime-files.lisp` uses it.
+- **How the test loses the reply:** `call-losing-the-reply-to-commit` lets the broker's real COMMIT finish, ends the server's process, and then makes one more query on the dead connection. So the broker gets the driver's own error in
+  place of the reply. The test reads the committed row over another connection. The reply does arrive at the driver, but the broker never sees it.
+
+14 controls on the final code, each in a copy of the tree below the scratchpad. Each failed the whole broker suite:
+
+| Control | Caught by |
+|---|---|
+| A lost store answered `internal`; not logged; the connection left open | `a-lost-reply-to-a-commit-ends-the-connection` |
+| Every failed request ends the connection | `a-failed-request-changes-nothing`, `a-bug-answers-internal` |
+| `usable-p` asked without the lock | `a-lost-reply-to-a-commit-ends-the-connection`, `a-lost-connection-ends-the-check` |
+| The condition printed directly in `carry-out` | `an-answer-that-fails-undoes-nothing`, `a-failed-effect-does-not-stop-the-next` |
+| The same for a failed request; a detach | `a-bug-answers-internal`; `a-failed-detach-is-done-by-the-next-check` |
+| The same for a launch's check; the listing of the registrations | `an-error-without-a-text-does-not-stop-the-check` |
+| The same in `report`; in `reason-of` | `a-thread-that-cannot-start-leaves-nothing-behind` |
+| `condition-text` handles `error` only | `a-condition-text-never-fails` |
+| `condition-text` handles nothing | seven tests |
+
+The two uses in `runtime-files.lisp` have no control: only system call errors reach them, and those can be printed.
+
+- **For PHASE-08:**
+  - `check-launches` and a connection's thread may both find the store lost. The connection's thread only ends its connection. The check signals the error, and that must end the broker (EX-3).
+  - A fact whose COMMIT lost its reply is in the database but **not in the log**. Only "a request failed" is.
+  - The script that starts the broker must use `condition-text` for an error that it logs before it exits.
+  - New criteria: EX-6, VT-4, VT-5 and VT-6. The admission rule belongs where `change-launch` takes the state lock, so that it holds for requests, checks and detaches alike.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -471,6 +504,7 @@ An attachment cannot be added after its detach: only the connection's own thread
 | PHASE-12 green (191) | implement, $0.15 | Correct, and it found two wrong tests, rightly. Wordy: conditions handled in three places, two helpers used once. A failed detach was kept only for two kinds of exit. Rewritten. |
 | PHASE-12 review (192) | review, $0.14 | RV-017, first pass: 7 findings, no defect in the code. The best one: a detach that succeeded could be kept for ever. |
 | PHASE-12 judgement (193) | judgement, $0.12 | RV-017, second pass, after the repairs: 5 findings. The best one: no test saw the list of failed detaches change without the lock. |
+| Repairs of RV-018, review (194) | review, $0.07 | RV-019: 5 findings, all minor, no defect in the code. The best ones: two of the new criteria for PHASE-08 could not have failed for a plausible wrong stop or answer. |
 
 ## Autonomy log
 
@@ -564,6 +598,12 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, RV-018 F-1: a broker in a PID namespace that still has its parent's `/proc` would retire live launches. A probe with `unshare` showed it: signal 0
   reached our own process 2, and `/proc/2/stat` described `kthreadd`. `NSpid` in `/proc/self/status` had two numbers there, and one with a `/proc` of its own.
   A repair changes what counts as gone, so the user decides. Escalated.
+
+- RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
+- RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
+- RV-018 F-3: the helper has a module of its own, `broker/condition-text.lisp`, because `socket-server`, `runtime-files` and `broker` all need it and none of them owns it. Decided.
+- PHASE-08: VT-4 also names checks, detaches and a client that does not read, and VT-5 says that the client sees the end and no result (RV-019 F-4, F-5). The new criteria have `[[proof]]` entries in the commitment ledger. Decided.
+- RV-018 repairs: written by the sub-orchestrator, because a brief would have cost more than the change. pi did the review. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

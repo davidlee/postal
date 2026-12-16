@@ -1,0 +1,139 @@
+id    = 19
+slug  = "code-review-of-the-repairs-of-rv-018-f-2-and-f-3"
+title = "Code review of the repairs of RV-018 F-2 and F-3"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "One pi pass (review profile) over the diff of the repairs and the new criteria for PHASE-08, then its repairs. 14 controls in copies of the tree, 20 runs in a row and the gate on the final code."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "runtime-files still prints conditions by itself"
+detail = "broker/runtime-files.lisp:173 and 227 use princ-to-string. An error there comes before the commit or is caught by carry-out, but the reason is lost, and the rule 'one place' is broken. Inferred from the source."
+disposition = "fix-now"
+response = "Both call condition-text now. Only system call errors reach them, and those can be printed, so no test can tell the difference."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Both call condition-text now. Only system call errors reach them, and those can be printed, so no test can tell the difference."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "The test of a lost reply does not look at the detach or at the attachments"
+detail = "requests-test.lisp, a-lost-reply-to-a-commit-ends-the-connection: the second log line could be anything, and a hello that attached all the same would pass."
+disposition = "fix-now"
+response = "The test now names both lines and counts the attachments: none after the hello, the earlier one after the report."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The test now names both lines and counts the attachments: none after the hello, the earlier one after the report."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "Tests with an unprintable condition accept any line with its type"
+detail = "check-test.lisp, requests-test.lisp and condition-text-test.lisp only search for the type. A line without the kind of problem, or a detach logged without its reason, would pass."
+disposition = "fix-now"
+response = "The tests now ask for the kind of problem too, and the text of condition-text is compared whole."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The tests now ask for the kind of problem too, and the text of condition-text is compared whole."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "PHASE-08 VT-4 covers a second request only"
+detail = "A stop that holds requests back, but lets the check or a detach start a transaction, would pass. The answer limit in EX-6 has no test."
+disposition = "fix-now"
+response = "VT-4 now names checks, detaches and a client that does not read, with a keyword for the limit."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "VT-4 now names checks, detaches and a client that does not read, with a keyword for the limit."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "PHASE-08 VT-5 does not say what the client gets"
+detail = "'The test names what the client gets' allows both a result and the end, so no outcome can fail it."
+disposition = "fix-now"
+response = "The criterion now says: the end and no result. The check has closed the socket by then, and PHASE-12 decided the same for 'retired'."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The criterion now says: the end and no result. The check has closed the socket by then, and PHASE-12 decided the same for 'retired'."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

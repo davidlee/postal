@@ -1312,6 +1312,18 @@ criterion = "PHASE-08/VT-3"
 proves = ["PHASE-08/EX-4"]
 
 [[proof]]
+criterion = "PHASE-08/VT-4"
+proves = ["PHASE-08/EX-4", "PHASE-08/EX-6"]
+
+[[proof]]
+criterion = "PHASE-08/VT-5"
+proves = ["PHASE-12/EX-2"]
+
+[[proof]]
+criterion = "PHASE-08/VT-6"
+proves = ["PHASE-07/EX-1"]
+
+[[proof]]
 criterion = "PHASE-08/VA-1"
 proves = ["PHASE-08/EX-1", "PHASE-08/EX-5"]
 
