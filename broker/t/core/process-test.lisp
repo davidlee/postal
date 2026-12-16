@@ -77,6 +77,33 @@ the broker found. The defaults describe a process that is running."
     (is (eql 48211734 (stat-start-ticks stat)))
     (is (equal '(:present) (conclusion :stat stat)))))
 
+;;; Whose pids /proc shows.
+
+(defun status-line (label &rest values)
+  "A line of /proc/PID/status, without its end."
+  (format nil "~A:~{~C~A~}" label (loop for value in values append (list (code-char 9) value))))
+
+(defun status (&rest lines)
+  (format nil "~{~A~%~}" `(,(status-line "Name" "sbcl") ,@lines ,(status-line "VmPeak" "1234 kB"))))
+
+(test one-pid-means-the-readers-own-namespace
+  (flet ((own-p (&rest lines)
+           (own-pid-namespace-p (apply #'status lines))))
+    (is (own-p (status-line "NStgid" 8 9) (status-line "NSpid" 4711) (status-line "NSpgid" 8 9)))
+    (is (not (own-p (status-line "NStgid" 8) (status-line "NSpid" 4711 2) (status-line "NSpgid" 8))))
+    (is (not (own-p (status-line "NSpid" 4711 2 1))))
+    (is (not (own-p (status-line "Pid" 4711) (status-line "NStgid" 4711)))
+        "no such line")
+    (dolist (broken (list (status-line "NSpid") (status-line "NSpid" "") (status-line "NSpid" "x")
+                          (status-line "NSpid" -1) (status-line "NSpid" "47 2")
+                          (status-line "NSpid" 4711 "") (status-line "xNSpid" 4711)
+                          "NSpid: 4711" "NSpid 4711"))
+      (is (not (own-p broken)) "~S" broken))
+    (is (not (own-pid-namespace-p "")))
+    (is (not (own-pid-namespace-p (format nil "~A~%~A" (status-line "Name" "sbcl")
+                                          (status-line "NSpid" 4711))))
+        "cut off: another pid may have followed")))
+
 ;;; A caller's mistake signals an error. It never ends as "gone".
 
 (defun needs-every-argument-p (constructor arguments)

@@ -4,9 +4,9 @@
 ;;; What the tests know about a process without the module's help
 
 (defun stat-line (pid)
-  "The content of /proc/PID/stat, or NIL."
+  "The content of /proc/PID/stat, or NIL. PID may also be \"self\"."
   (ignore-errors
-   (with-open-file (stream (format nil "/proc/~D/stat" pid) :external-format :latin-1)
+   (with-open-file (stream (format nil "/proc/~A/stat" pid) :external-format :latin-1)
      (read-line stream))))
 
 (defun process-name-p (pid name)
@@ -81,3 +81,23 @@
               :delivered                ; in a sandbox
               :failed)
           (signal-result 1))))
+
+;;; Another PID namespace
+
+(defun conclusions-in-a-pid-namespace (&key own-proc)
+  "The pid of the first process of a new PID namespace, and what it concludes about itself and about
+a pid that nobody has there any more."
+  (call-in-pid-namespace
+   (lambda ()
+     (flet ((conclusion-for (pid)
+              ;; In any /proc that shows the reader, /proc/self is the reader.
+              (conclusion (make-process-identity
+                           :pid pid :boot (boot) :pid-namespace (pid-namespace)
+                           :start-ticks (stat-start-ticks (stat-line "self")))
+                          pid)))
+       (list (sb-posix:getpid) (conclusion-for (sb-posix:getpid)) (conclusion-for 1000))))
+   :own-proc own-proc))
+
+(test the-proc-of-another-pid-namespace-tells-nothing
+  (is (equal '(1 (:unknown) (:gone :process-ended)) (conclusions-in-a-pid-namespace)))
+  (is (equal '(1 (:present) (:gone :process-ended)) (conclusions-in-a-pid-namespace :own-proc t))))

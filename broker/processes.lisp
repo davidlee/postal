@@ -2,7 +2,7 @@
 
 (defpackage #:postal-broker/processes
   (:use #:cl)
-  (:import-from #:postal-broker/core/process #:make-observation)
+  (:import-from #:postal-broker/core/process #:make-observation #:own-pid-namespace-p)
   (:export #:boot #:pid-namespace #:observe))
 
 (in-package #:postal-broker/processes)
@@ -30,12 +30,21 @@ pid_t would reach another process."
               :failed)))
       :failed))
 
-(defun stat (pid)
-  "The content of /proc/PID/stat, or NIL when it cannot be read. A process may choose a
+(defun proc-file (process name)
+  "The content of /proc/PROCESS/NAME, or NIL when it cannot be read. A process may choose a
 name that is not valid UTF-8, and Linux may cut one off inside a character. Latin-1 reads
 any octets, and everything but the name is ASCII."
   (ignore-errors
-   (uiop:read-file-string (format nil "/proc/~D/stat" pid) :external-format :latin-1)))
+   (uiop:read-file-string (format nil "/proc/~A/~A" process name) :external-format :latin-1)))
+
+(defun stat (pid)
+  "The content of /proc/PID/stat, or NIL when it cannot be read, or when /proc belongs to
+another PID namespace than the broker's own: there PID is another process, with a start
+time that says nothing about ours."
+  (let ((status (proc-file "self" "status")))
+    (and status
+         (own-pid-namespace-p status)
+         (proc-file pid "stat"))))
 
 (defun observe (pid)
   "What there is to see of PID now. The signal comes first: when the process ends in

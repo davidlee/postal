@@ -57,3 +57,62 @@ line, and then waits. It ends at the latest when this Lisp does, because its inp
                                                         (read-line *standard-input* nil))"
                                             ,form))
      ,@body))
+
+;;; A copy of this Lisp in another PID namespace
+
+(defun check-call (name result)
+  "RESULT, that of the C function NAME, unless it means a failure."
+  (when (minusp result)
+    (error "~A fails: ~A" name (sb-int:strerror (sb-alien:get-errno))))
+  result)
+
+(defun fork-into-namespaces ()
+  "Like fork, but the copy is the first process of a new PID namespace. The new user namespace
+allows that without any privilege, and the new mount namespace keeps its mounts from all others."
+  (let ((clone 56) (new-user #x10000000) (new-pid #x20000000) (new-mount #x20000)) ; x86-64
+    (check-call "clone"
+                (sb-alien:alien-funcall
+                 (sb-alien:extern-alien "syscall" (function sb-alien:long sb-alien:long
+                                                            sb-alien:unsigned-long sb-alien:long
+                                                            sb-alien:long sb-alien:long sb-alien:long))
+                 clone (logior new-user new-pid new-mount sb-posix:sigchld) 0 0 0 0))))
+
+(defun mount-own-proc ()
+  (check-call "mount"
+              (sb-alien:alien-funcall
+               (sb-alien:extern-alien "mount" (function sb-alien:int sb-alien:c-string
+                                                        sb-alien:c-string sb-alien:c-string
+                                                        sb-alien:unsigned-long sb-alien:unsigned-long))
+               "proc" "/proc" "proc" 14 0))) ; no set-user-ID, devices or programs
+
+(defun print-and-end (work stream)
+  "Print what WORK returns, or the text of an error, and end the process at once."
+  (unwind-protect
+       (progn (sb-alien:alien-funcall ; what SB-POSIX:FORK does in the copy
+               (sb-alien:extern-alien "sb_posix_after_fork" (function sb-alien:void)))
+              (prin1 (handler-case (funcall work)
+                       (error (condition) (condition-text condition)))
+                     stream)
+              (finish-output stream))
+    (sb-ext:exit :abort t)))
+
+(defun call-in-pid-namespace (work &key own-proc)
+  "What WORK returns in a copy of this Lisp, as printed there and read here. The copy is the first
+process of a new PID namespace, and its /proc is still that of the parent, unless OWN-PROC."
+  (multiple-value-bind (reader writer) (sb-posix:pipe)
+    (with-open-stream (reader (sb-sys:make-fd-stream reader))
+      (let ((pid (with-open-stream (writer (sb-sys:make-fd-stream writer :output t))
+                   (sb-impl::finalizer-thread-stop) ; a copy has only the thread that made it
+                   (unwind-protect
+                        (let ((pid (fork-into-namespaces)))
+                          (when (zerop pid)
+                            (print-and-end (lambda ()
+                                             (when own-proc
+                                               (mount-own-proc))
+                                             (funcall work))
+                                           writer))
+                          pid)
+                     (sb-impl::finalizer-thread-start)))))
+        (unwind-protect (within (20) (read reader))
+          (sb-posix:kill pid sb-posix:sigkill)
+          (sb-posix:waitpid pid 0))))))

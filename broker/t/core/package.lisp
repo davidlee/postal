@@ -9,7 +9,7 @@
                 #:launch-id #:launch-id-text #:launch-id-name #:launch-id-pid)
   (:import-from #:postal-broker/core/process
                 #:make-process-identity #:make-observation
-                #:stat-start-ticks #:conclude)
+                #:stat-start-ticks #:own-pid-namespace-p #:conclude)
   (:import-from #:postal-broker/core/registration
                 #:parse-registration #:registration
                 #:registration-run #:registration-boot

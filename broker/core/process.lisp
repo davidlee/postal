@@ -4,7 +4,7 @@
   (:use #:cl)
   (:import-from #:postal-broker/core/fields #:uuid #:digits-p)
   (:export #:make-process-identity #:process-identity-pid #:make-observation
-           #:stat-start-ticks #:conclude))
+           #:stat-start-ticks #:own-pid-namespace-p #:conclude))
 
 (in-package #:postal-broker/core/process)
 
@@ -43,6 +43,17 @@ so another field must follow."
           do (let ((text (subseq stat start end)))
                (return (and (digits-p text) (parse-integer text))))
         do (setf start (1+ end))))
+
+(defun own-pid-namespace-p (status)
+  "Whether the /proc that STATUS comes from belongs to the reader's own PID namespace. STATUS is the
+content of /proc/self/status. Its line NSpid has the reader's pid in each namespace from that of
+/proc inward to its own, so one number means that the two are the same. Without such a line the
+answer is no."
+  (let* ((label (format nil "~%NSpid:~C" #\Tab))
+         (label-start (search label status))
+         (start (and label-start (+ label-start (length label))))
+         (end (and start (position #\Newline status :start start))))
+    (and end (digits-p (subseq status start end)))))
 
 (defun conclude (identity observation)
   "Whether the process has gone: :PRESENT, :GONE or :UNKNOWN. With :GONE, also the
