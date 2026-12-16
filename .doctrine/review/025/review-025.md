@@ -129,3 +129,33 @@ Selectors of SL-003, which `doctrine slice conformance` reads:
 
 - **F-8:** `doctrine slice selector rm 3 package.json`. The change to section 6 only mirrors it. `flake.nix` keeps its selector and stays
   "undelivered": commit 454e904 delivered it outside the recorded phases.
+
+## Reconciliation Outcome
+
+The user agreed to these edits on 2026-12-17. Every entry of the brief is done. No REV was needed.
+
+### Direct edits applied
+
+All in `.doctrine/slice/003/design.md`, unless another place is named.
+
+- Section 2: whose `/proc` it is, in the process table and in the launcher's step 2 (F-2). The limit and the failures of git, mode 0600, and a retired launch
+  without a registration file (F-5).
+- Section 3: `internal` only while the store works, and the two cases without an answer (F-1). The wake's 30 s, from DEC-007 (F-5).
+- Section 4: the diagram and the module table (F-3). Who closes a launch's socket (F-4). A good file with an unknown process, a database that hangs, and
+  a detach that fails (F-5). The log can lose lines (F-6).
+- Section 5: the 300 ms limit, which is fixed and not a parameter, and the report that fails at once (F-5).
+- Section 6: paths (F-3) and tools (F-8).
+- Selectors: `package.json` removed with `doctrine slice selector rm` (F-8). Conformance now reports only `flake.nix` as undelivered, as the brief expects.
+
+### Done in the audit
+
+- F-7: `docs/brief-v0.1.md`. F-10: CHR-007 and CHR-008.
+
+### Tolerated
+
+- F-9 and F-11, with the rationale in their responses. CHR-007 carries what is left of F-9.
+
+### The design run
+
+It stays locked. `doctrine design adopt` refuses at this stage and says to edit `design.md` directly. The run shows `RV-007 STALE`, which means that the
+design has changed since that review. It did so before this reconciliation too.

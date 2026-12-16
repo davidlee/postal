@@ -27,10 +27,6 @@ selector = "justfile"
 intent = "design-target"
 
 [[selector]]
-selector = "package.json"
-intent = "design-target"
-
-[[selector]]
 selector = "package-lock.json"
 intent = "scope-relevant"
 

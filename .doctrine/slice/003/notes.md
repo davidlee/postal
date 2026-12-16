@@ -977,7 +977,7 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-17 · audit concluded, RV-025; reconcile is next · on top of 5e25239
+fresh-as-of: 2026-12-17 · reconciled, RV-025; close is next · on top of bdcafe1
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
@@ -990,7 +990,6 @@ fresh-as-of: 2026-12-17 · audit concluded, RV-025; reconcile is next · on top 
 - For the real launchers: "PHASE-10".
 
 ### Open
-- The changes to `design.md` and the selectors: "Reconciliation Brief" in RV-025.
 - CHR-007 and CHR-008, for step 4.
 - The line format of `zmx list` comes from the research notes. The stub launcher's parser never met the real output. Check it before IMP-001.
 - IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.

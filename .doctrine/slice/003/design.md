@@ -60,7 +60,7 @@ DEC-012 are cited where they apply.
 ```
 $XDG_RUNTIME_DIR/postal/          0700   POSTAL_RUNTIME_DIR replaces this path, for tests and development
 ├── broker.lock                          held by the running broker
-├── registrations/<launch-id>.json       written by the launcher; never visible in a jail
+├── registrations/<launch-id>.json 0600  written by the launcher; never visible in a jail
 └── launches/<launch-id>/         0700   created by the launcher; the only part mounted in the jail, read-only
     └── postal.sock               0600   created by the broker
 ```
@@ -128,13 +128,15 @@ to answer the launcher. New optional fields therefore keep the version. It skips
 
 1. Go on only if it runs under zmx, `XDG_RUNTIME_DIR` is set and `POSTAL_SOCKET` is **unset**. Set but blank means that an agent started
    this harness (DEC-003, DEC-009).
-2. Find its launch ID: the line of `zmx list` whose name is `ZMX_SESSION` and whose pid is **the launcher itself or one of its
+2. Check that `/proc` belongs to its own PID namespace, by the broker's rule ("States" below). If not, there is no messaging. Then find its
+   launch ID: the line of `zmx list` whose name is `ZMX_SESSION` and whose pid is **the launcher itself or one of its
    ancestors**. It is the launcher itself when the session was started with the launcher as its command. Wait at most 5 s, because `zmx list` can hang. Check the ID against the rule above. The name alone is not enough: a shell can carry the variables of
    another session, or of another zmx directory that has the same name.
 3. Create `launches/<launch-id>/` if it is missing. Never replace it: an earlier run's jail may still have it mounted.
 4. Make a new run ID, and read the three process fields from `/proc`. Write the registration to a temporary file whose name starts with `.`,
    then rename it into place. Take the project and worktree from git, not from zmx's `project` label, which keeps its first value when the
-   shell moves.
+   shell moves. Wait at most 5 s for git. If it fails, or the repository has no worktree, there is no messaging: only "outside a repository" falls
+   back to the start directory.
 5. Mount only that directory in a jail, read-only. Set `POSTAL_SOCKET` to the socket's path as the harness will see it, and `POSTAL_RUN` to the
    run ID.
 6. Start the harness in every case. If an earlier step failed or timed out, start it with neither variable.
@@ -164,12 +166,15 @@ row names, or the file if nothing is stored. The first matching row applies:
 | The broker runs in another PID namespace than the registered one | Unknown |
 | The boot is another than the registered one | **Gone** |
 | `kill` with signal 0, which sends nothing, fails with `ESRCH`: no process has the pid | **Gone** |
-| `/proc/PID/stat` is missing or cannot be read | Unknown. The process may be hidden, or may have ended just now; then the next check says so. |
+| `/proc/PID/stat` is missing or cannot be read, or `/proc` belongs to another PID namespace than the broker's own | Unknown. The process may be hidden, or may have ended just now; then the next check says so. |
 | The start time is another | **Gone** |
 | Anything else | **Present** |
 
 **Unknown changes nothing.** Retirement cannot be undone: it deletes the directory that the jail has mounted, and from step 4 it strands
 mail. The first row comes first because a broker started in a jail sees almost no processes, and would otherwise retire every launch.
+
+**Whose `/proc` it is** shows in the line `NSpid` of `/proc/self/status`: it has exactly one number when `/proc` belongs to the reader's own PID
+namespace. In another one's `/proc`, the same pid is another process, with a start time that says nothing about the registered one.
 
 **The process state is not used.** A process that has ended keeps its pid, in state `Z`, until its parent clears it away. zmx does that
 once the session has ended (after about half a second in a trial), and the next check retires the launch. Until then it counts as present. The state alone would mislead: a program whose
@@ -196,7 +201,8 @@ ends with its session in every ordinary case, and it stays when the zmx daemon h
   thread could apply an old version of the file after another had applied the new one.
 - **Retires.** Mark it retired in one transaction. Then close its connections and socket, and delete the socket, the directory and, last,
   the registration file. The broker deletes only these names, and the directory only if it is empty. While the directory remains, so does the
-  file, and the broker tries again each second, logging the problem once.
+  file, and the broker tries again each second, logging the problem once. If the file had already disappeared, the broker does not find the
+  launch again, and a directory that is not empty stays until the next reboot.
 - **The file of a retired launch is found.** The launch stays retired. The broker finishes deleting its files, for example after it stopped
   halfway.
 - **Broker starts.** In this order: take `broker.lock`; connect to the database and take its lock; apply migrations; then start the checks. The
@@ -259,7 +265,7 @@ This shows the two kinds of connection: an adapter's lasts and counts as an atta
 | `run` | The run that the client belongs to, from `POSTAL_RUN`. A UUID, required for both roles. |
 | `role` | `adapter` or `hook` |
 | `instance`, `started` | Required for adapters, refused for hooks. A random UUID and the start time of the adapter's process, in milliseconds since 1970. Both stay the same across reconnects. |
-| `wake` | Optional for adapters, refused for hooks. `any`: it can be woken. `conversation`: only with a known conversation ID, as in Codex (DEC-010). Left out: it cannot be woken. Step 5 uses it. |
+| `wake` | Optional for adapters, refused for hooks. `any`: it can be woken. `conversation`: only with a known conversation ID, as in Codex (DEC-010). Left out: it cannot be woken. Step 5 uses it, and gives each wake 30 s for its result (DEC-007). |
 | `conversation` | 1 to 200 characters, none of them control characters |
 
 Nothing in a message names the sender. The broker knows the launch from the socket (ADR-001). `run` only tells the runs of that launch apart.
@@ -285,7 +291,10 @@ in this slice needs it. `report-conversation` always has a real ID.
 | A second `hello` | `bad-message` |
 | A conversation is reported by an earlier run | `old-run` |
 | The launch has retired | `retired`, then close |
-| A bug or a failed query | `internal`. The details go to the log only. |
+| A bug or a failed query, while the store still works | `internal`. The details go to the log only. |
+
+**Two cases get no answer, and the connection ends.** When the store is lost, nobody knows whether the transaction was committed, and `internal`
+would claim that nothing changed. When the broker is stopping, it starts on no further request. The client sends the request again.
 
 When a message has no valid `id`, the error has `"id":null`. Any condition raised while parsing counts as `bad-json`: the number `1e400`, for
 example, raises an arithmetic error in jzon, not a parse error.
@@ -322,7 +331,10 @@ Equality is of JSON values, not of text. The empty cells would need a validator 
 
 ```mermaid
 flowchart TD
-  broker["broker<br/>state lock, threads, start, stop"] --> store["store<br/>PostgreSQL"]
+  main["main<br/>settings, start, log, signals"] --> broker
+  main --> store
+  main --> files
+  broker["broker<br/>state lock, check, requests, stop"] --> store["store<br/>PostgreSQL"]
   broker --> files["runtime-files<br/>directory, registration files"]
   broker --> procs["processes<br/>reads /proc"]
   broker --> server["socket-server<br/>listen, read lines, write lines"]
@@ -331,23 +343,29 @@ flowchart TD
   procs --> core
   server --> core
   broker --> core["core<br/>pure"]
+  main --> core
 ```
 
-An arrow means "depends on". The four modules in the middle do input and output, decide nothing, and do not know each other (DEC-012).
+An arrow means "depends on". `store`, `runtime-files`, `processes` and `socket-server` do input and output, decide nothing, and do not know each
+other (DEC-012). Not shown: `condition-text`, a helper that depends on nothing.
 
 | Module | Owns |
 |---|---|
+| `core/json` | Octets → one JSON object |
+| `core/fields` | Field rules and character classes that the other core modules share |
 | `core/launch-id` | The launch ID rule: parse, print, check |
 | `core/registration` | Text of a registration file → registration, or the reason that it is bad |
 | `core/process` | What `/proc` says, and the process that a launch names → `:present`, `:gone` or `:unknown` |
 | `core/protocol` | Line → request or error; answer → line |
 | `core/attachments` | The set of attachments: add, remove, is a launch connected, which adapter to prefer |
 | `core/decide` | State and input → facts, new memory and effects |
+| `condition-text` | The text of a condition, for a log line or a reason. `runtime-files`, `socket-server`, `broker` and `main` use it. |
 | `store` | The connection and its advisory lock, migrations, reading a launch, storing facts |
 | `runtime-files` | `broker.lock`, reading registrations safely, deleting a launch's files |
 | `processes` | Reading the boot, the PID namespace and `/proc/PID/stat`. A process can choose its name, which that file shows in parentheses, so the fields are counted from the last `)`. |
 | `socket-server` | One socket for each launch and which of them are open, the bounded line reader, write time limits |
-| `broker` | The state lock, the one-second check, carrying out effects, start and stop |
+| `broker` | The state lock, the check of all launches, the requests, carrying out effects, the stop |
+| `main` | Settings, start, log, signals and exit. Its thread runs the check once a second. |
 
 `core` is an ASDF system of its own, `postal-broker/core`, and depends only on jzon. Its tests run in a fresh Lisp process that loads nothing
 else, so a use of PostgreSQL or sockets in the core fails the build. Each module is one Lisp package with an explicit export list.
@@ -371,7 +389,9 @@ after releasing it:
 `decide` returns the new memory too, so no rule lives outside the core.
 
 **Whether the socket is open is asked, not remembered.** The broker asks `socket-server` each time. An effect runs after the commit and can
-fail, so a flag set by `decide` could be wrong. Only the check thread opens and closes these sockets, so the answer cannot change under it.
+fail, so a flag set by `decide` could be wrong. Only the check thread opens these sockets. It also closes them, and the stop does so in the same
+thread, after the last check. There is one exception: an accept thread that fails closes its own launch's socket. A check that has just seen that
+socket open then does nothing, and the next one opens it again.
 
 If anything fails before the commit, nothing is stored, memory is unchanged and no effect is carried out. *The state lock* is the mutex of DEC-011. It is not the file `broker.lock`, which keeps out a second broker.
 
@@ -386,6 +406,8 @@ If anything fails before the commit, nothing is stored, memory is unchanged and 
 | Nothing | present | good | `launch-registered` | open the socket |
 | Nothing | gone | good | | delete the files |
 | Nothing | any | any other | | |
+
+The last row includes a good file whose process is unknown: nothing is stored until the process has been seen.
 
 **Requests and connections:**
 
@@ -424,7 +446,7 @@ Each fact is also one line in the log, with the launch ID.
 | `launch-registered` | boot, PID namespace, start ticks, run, project, worktree, harness, confinement |
 | `run-started` | run, project, worktree, harness, confinement, and the cleared conversation as null. From step 4, also the cleared role, refs and summary. |
 | `conversation-changed` | conversation ID |
-| `launch-retired` | the evidence: `process-ended` or `rebooted`. Only the log keeps it. |
+| `launch-retired` | the evidence: `process-ended` or `rebooted`. It is written to the log only. |
 
 The v0.2 brief plans an event journal with named streams, appended in the same transaction as the rows. Two rules let these facts become its
 events without a change to `decide`:
@@ -433,7 +455,8 @@ events without a change to `decide`:
 - **A fact concerns one launch,** so it belongs in one stream.
 
 Until then the rows are the only record, and a change overwrites the old value. The journal will not know what happened before it was added. The
-log shows it, for as long as the log is kept.
+log may show it, but is no record: a line that cannot be written at once is dropped, so that no change waits for the log's reader. No decision
+depends on the log.
 
 ### Tables
 
@@ -476,6 +499,8 @@ threads and 2000 transactions ran without errors. The listen backlog is 128: wit
 
 - **One bad launch or request** is logged and skipped. The check continues with the next launch.
 - **The database connection is lost:** the broker exits with an error, and its service manager starts it again (DEC-011).
+- **The database hangs without disconnecting:** there is no limit. Every change, the check and the stop wait for it.
+- **A connection cannot be detached:** the next check tries again, so no attachment outlives its connection for long.
 - **The check thread stops unexpectedly:** the broker exits too. Otherwise it would look healthy and register nothing.
 - **SIGTERM:** finish the current transaction and its effects, close the sockets and exit 0. No file is deleted because of the stop.
 
@@ -519,12 +544,14 @@ export function mainConversation(event: HookEvent): string | undefined;
 ```
 
 **Connecting.** It tries every 500 ms, and treats every error alike: no socket file, nobody listening, or `EAGAIN` from a full backlog. The
-timers do not keep the process alive, so a harness that closes its adapter is not held up.
+timers do not keep the process alive, so a harness that closes its adapter is not held up. For the same reason, data that the broker does not take
+within 300 ms ends the connection. Step 4 sends longer messages, and must look at this limit again.
 
 **Requests while disconnected** wait for the connection. If the connection is lost before an answer arrives, the request is sent again with the
-same ID, in the original order. After 10 s without an answer it fails, and the caller is told.
+same ID, in the original order. After 10 s without an answer it fails, and the caller is told. Without a socket path or
+a run, it fails at once.
 
-**Times are parameters** of `connection.ts` and `report.ts`, with the values here as defaults, so that tests need not wait for them.
+**Times are parameters** of `connection.ts` and `report.ts`, with the values here as defaults, so that tests need not wait for them. The 300 ms above are fixed.
 
 **Hooks** try once and give up after 1 s in total. The harness waits for its hooks, so a report is worth less than a quick start. A report that is
 lost while the broker is down is corrected by the next prompt, which reports the conversation again.
@@ -613,15 +640,15 @@ namespace changes no state* holds because no message has a pid, and the core tes
 | Path | Change |
 |---|---|
 | `broker/postal-broker.asd` | Systems for the core, the broker and their tests |
-| `broker/core/`, `broker/src/` | New: the modules of section 4 |
+| `broker/core/`, `broker/*.lisp` | New: the modules of section 4 |
 | `broker/migrations/` | New: the first migration |
 | `broker/t/` | Tests. `with-test-database` also applies the migrations. |
 | `broker/scripts/` | Lint covers the new systems. New: a script that starts the broker. |
 | `client/` | New: the library and its tests |
 | `protocol/examples/` | New |
 | `tests/` | New: stub launcher, fake zmx, end-to-end tests |
-| `flake.nix` | Add `jzon` |
-| `justfile`, `package.json`, `tsconfig.json`, `eslint.config.js` | Client and end-to-end tests join the gate |
+| `flake.nix` | Add `jzon` and `git` |
+| `justfile`, `biome.json`, `tsconfig.json`, `eslint.config.js` | Client and end-to-end tests join the gate |
 | `docs/development.md` | The new tests. One shared, locked database connection replaces "each thread needs its own". |
 | `docs/brief-v0.1.md` | See below |
 
