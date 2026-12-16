@@ -22,14 +22,22 @@ ref   = "SL-003"
 
 [[finding]]
 id = "F-1"
-status = "open"
+status = "answered"
 severity = "blocker"
 title = "A mismatched procfs mount can retire a live launch"
 detail = "Expected: retirement evidence must concern the stored process in its PID namespace (locked design §2, lines 159–172). Evidence: broker/processes.lisp:15–18 reads the broker task's active namespace from /proc/self/ns/pid. Lines 24–30 use the caller's PID namespace for kill(pid,0), while lines 33–47 look up the same numeric PID in the namespace of the procfs mount. These namespaces can differ when the broker inherits a parent namespace's /proc (https://man7.org/linux/man-pages/man7/pid_namespaces.7.html, /proc section). /proc/self/ns/pid identifies the task reached through /proc/self, so it can still match the stored namespace. Inference: launch and broker share a child PID namespace, the row contains correct identity captured with the child procfs, and the broker starts with the parent procfs inherited. Signal 0 finds the still-live child-namespace PID P, but /proc/P/stat can name a different live parent-namespace process with different start ticks. broker/core/process.lisp:54–65 concludes Gone and broker/core/decide.lisp:164–166 permanently retires the row and queues deletion. The §2 time-namespace waiver covers a different cause. The PHASE-07 autonomy ruling that the code observes the selected process overlooks the procfs lookup namespace. Establish that the stat lookup uses the same PID numbering before accepting its start ticks as evidence. No mixed-mount runtime reproduction was run."
+disposition = "fix-now"
+response = "Accepted, and approved by the user on 2026-12-16. A probe with unshare showed the mismatch: signal 0 reached our own process 2, and /proc/2/stat described kthreadd. When /proc belongs to another PID namespace than the broker's own, the stat counts as unreadable, so the design's table concludes unknown. NSpid in /proc/self/status tells: one number means the same namespace. The table itself does not change. To be repaired after PHASE-08, in processes.lisp, with a test in such a namespace."
 
 [[finding.turn]]
 act = "raise"
 role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted, and approved by the user on 2026-12-16. A probe with unshare showed the mismatch: signal 0 reached our own process 2, and /proc/2/stat described kthreadd. When /proc belongs to another PID namespace than the broker's own, the stat counts as unreadable, so the design's table concludes unknown. NSpid in /proc/self/status tells: one number means the same namespace. The table itself does not change. To be repaired after PHASE-08, in processes.lisp, with a test in such a namespace."
 
 [[finding]]
 id = "F-2"
