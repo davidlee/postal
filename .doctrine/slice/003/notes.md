@@ -686,7 +686,7 @@ One more passed and is equivalent: `LC_ALL` set in the launcher's own environmen
 - **For the real launchers (IMP-001):**
   - Read the start time and the parent from one read of the stat line, after its last `)`.
   - Check `NSpid` before anything else in `/proc`. The check and the read are two lookups, as in the broker (RV-021 F-1).
-  - Kill `zmx list` with SIGKILL, and do not wait for its output to close. In a shell, `$(timeout 5 zmx list)` does wait for a child that keeps it open.
+  - Kill `zmx list` with SIGKILL: in a shell, `timeout -s KILL 5 zmx list`. Plain `timeout 5` waits for a program that ignores SIGTERM (tried). `timeout` also ends the children in its process group, so they cannot keep the output open.
   - The path for the socket's length limit is checked twice with a jail: on the host and inside.
   - Set both modes with `chmod`: a umask of 0777 would give a file that the broker cannot read.
   - An agent's shell must have `POSTAL_SOCKET` blank **also when its harness had none**. Otherwise a harness that a nested agent starts finds it unset, and registers over the main session's run. DEC-003 does not say this. Not tried with the real harnesses.
