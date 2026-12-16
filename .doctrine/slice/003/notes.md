@@ -917,6 +917,8 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
   not say so, and it is the user's decision. Reasoned, not tried. For the user, before IMP-001. Deferred.
 - Seat, after charter J: the brief's changes compared with the design's table, row by row: nothing else in it changed. The seat's own gate on d5a5523: exit 0, 17 s. RV-010 to
   RV-024 are closed. `design.md` and `flake.nix` did not change during the run. All twelve phases are done, and the seat stops here. Next: `/audit SL-003`. Decided.
+- User, 2026-12-16: yes, an agent's shell blanks `POSTAL_SOCKET` even when its own harness had no socket. Recorded in DEC-003. This settles the two deferred lines on it (seat after charter I, and PHASE-10).
+- User, 2026-12-16: the four places in the brief that contradict decisions (table at the end of "PHASE-11") are to be decided in the audit.
 
 - RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
 - RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
@@ -989,4 +991,5 @@ fresh-as-of: 2026-12-16 · all phases implemented, not audited · the commit tha
 ### Open
 - For the audit: the lines marked "Deferred" in "Autonomy log", and the table at the end of "PHASE-11".
 - Whether pi's extension can put its conversation ID on a tool call. Not tested. Needed for step 4.
+- The line format of `zmx list` comes from the research notes. The stub launcher's parser never met the real output. Check it before IMP-001.
 - IMP-001 (real launchers), before step 4. CHR-005 (database role), for step 4. CHR-006 (logout), the user's.

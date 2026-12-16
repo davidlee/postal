@@ -10,3 +10,9 @@ unsetting the variable, accepted by the user on 2026-12-16. The "basis" column i
 | Codex | `shell_environment_policy` in its config | Codex 0.177.3 source |
 | Claude Code | `CLAUDE_ENV_FILE`, written by a `SessionStart` hook | Claude Code documentation |
 | pi | its extension changes `process.env` after reading the value | inferred, not documented |
+
+
+**Extended, 2026-12-16.** Asked whether an agent's shell should blank `POSTAL_SOCKET` even when its own harness had no socket, the user answered yes.
+
+The reason, from the agent that asked: a launcher registers only when the variable is unset (DEC-009). So a harness that such an agent starts could
+register over the main session's run. This is reasoned from the launcher's rules (SL-003, PHASE-10), and not tried with the real harnesses.

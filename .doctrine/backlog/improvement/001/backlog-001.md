@@ -14,3 +14,5 @@ Codex gives its MCP server only the variables that its config names (`env_vars` 
 `POSTAL_RUN` as well as `POSTAL_SOCKET`.
 
 **The model** is `tests/launcher.ts` (SL-003, PHASE-10). What to watch for in a real launcher is in the notes of SL-003, "PHASE-10", under "For the real launchers".
+
+**Also to build and try with each real harness:** the agent's shell blanks `POSTAL_SOCKET` even when its own harness had no socket (DEC-003, extended on 2026-12-16).
