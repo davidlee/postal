@@ -24,6 +24,9 @@ import { sleep } from "../client/testing.ts";
 import { DEFAULTS } from "./launcher.ts";
 import {
   git,
+  launchId,
+  launchListed,
+  line,
   TestHost,
   until,
   type Harness,
@@ -31,37 +34,12 @@ import {
   type SessionOptions,
 } from "./testing.ts";
 
-const CREATED = "1797296380";
-
-interface Entry {
-  name?: string;
-  pid: number;
-  created?: string;
-  lead?: string;
-  command?: string;
-}
-
-/** A session's line, as zmx 1.0.2 prints it. Its `project` label is always wrong: it keeps its first value. */
-function line({
-  name = "postal.2",
-  pid,
-  created = CREATED,
-  lead = "  ",
-  command = "zsh",
-}: Entry): string {
-  return `${lead}name=${name}\tpid=${String(pid)}\tclients=1\tcreated=${created}\tcwd=file://host/home/\tcmd=${command}\tproject=label\tid=2\n`;
-}
-
 /** Field 22 of /proc/PID/stat, counted from the end, where no process's name can disturb. */
 function startTicks(pid: number): number {
   const fields = readFileSync(`/proc/${String(pid)}/stat`, "latin1")
     .trimEnd()
     .split(" ");
   return Number(fields.at(21 - 52));
-}
-
-function launchId(session: Session, created = CREATED): string {
-  return `postal.2@${String(session.pid)}-${created}`;
 }
 
 /** Checks that the harness belongs to the launch ID, and gives its registration. */
@@ -79,16 +57,6 @@ function notRegistered(host: TestHost, harness: Harness): void {
   const ours = ["POSTAL_SOCKET", "POSTAL_RUN"].filter((name) => name in harness.environment);
   assert.deepEqual(ours, []);
   assert.deepEqual(host.registrations(), []);
-}
-
-/** Runs a launcher as the command of a session that the list shows. */
-async function launchListed(
-  host: TestHost,
-  options: SessionOptions = {},
-): Promise<{ session: Session; harness: Harness; id: string }> {
-  const session = host.startSession(options);
-  host.zmx(line({ pid: session.pid }));
-  return { session, harness: await session.launch(), id: launchId(session) };
 }
 
 void describe("the launcher", { concurrency: 8 }, () => {
@@ -376,7 +344,7 @@ const FAILURES: Record<string, Failure> = {
     options: SHORT,
     prepare: (host, session) => {
       execFileSync("mkfifo", [join(host.bin, "hold")]);
-      host.zmx(line({ pid: session.pid }), 'exec 3<> "$here/hold"; read -r line <&3 &');
+      host.zmx(line({ pid: session.pid }), 'exec 3<> "$here/hold"; read -r -t 20 line <&3 &');
     },
     check: (host) => {
       writeFileSync(join(host.bin, "hold"), "\n", { flag: "r+" }); // The child reads a line, and ends.

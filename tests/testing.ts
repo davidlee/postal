@@ -42,10 +42,13 @@ function ourProgram(name: string): string {
 }
 
 /** Waits until CONDITION holds. */
-export async function until(condition: () => boolean, what: string): Promise<void> {
+export async function until(
+  condition: () => boolean | Promise<boolean>,
+  what: string,
+): Promise<void> {
   let late = false;
   const poll = async (): Promise<void> => {
-    while (!late && !condition()) {
+    while (!late && !(await condition())) {
       await sleep(10);
     }
   };
@@ -56,7 +59,7 @@ export async function until(condition: () => boolean, what: string): Promise<voi
   }
 }
 
-/** A process of the test, with a process group of its own, so that its children end with it. */
+/** A process of the test, with a process group of its own, so that its children end with it. It prints JSON lines. */
 export class TestProcess {
   readonly pid: number;
   /** The exit code, or null after a signal, once all of its output has been read. */
@@ -64,7 +67,8 @@ export class TestProcess {
   /** What it wrote to standard error until now. */
   errors = "";
   readonly #child: ChildProcessWithoutNullStreams;
-  readonly #lines = new Arrivals<string>();
+  /** Its messages, by the first name in each. So a test can wait for one kind and find the others later. */
+  readonly #messages = new Map<string, Arrivals<Message>>();
 
   constructor(command: readonly string[], directory: string, environment: Environment) {
     const [program = "", ...rest] = command;
@@ -80,20 +84,31 @@ export class TestProcess {
       this.errors += part;
     });
     createInterface({ input: this.#child.stdout }).on("line", (line) => {
-      this.#lines.put(line);
+      const value: unknown = JSON.parse(line);
+      assert.ok(isJsonObject(value), line);
+      this.#arrivals(Object.keys(value)[0] ?? "").put(value);
     });
     assert.ok(this.#child.pid !== undefined, `${program} did not start`);
     this.pid = this.#child.pid;
   }
 
-  /** The next line of its output, a JSON object. */
-  async message(what: string): Promise<Message> {
+  #arrivals(kind: string): Arrivals<Message> {
+    const arrivals = this.#messages.get(kind) ?? new Arrivals<Message>();
+    this.#messages.set(kind, arrivals);
+    return arrivals;
+  }
+
+  /** The next message whose first name is KIND. */
+  async message(kind: string): Promise<Message> {
     const end = this.ended.then((code) => {
-      throw new Error(`ended with ${String(code)} before ${what}: ${this.errors}`);
+      throw new Error(`ended with ${String(code)} before a message ${kind}: ${this.errors}`);
     });
-    const value: unknown = JSON.parse(await Promise.race([this.#lines.next(what), end]));
-    assert.ok(isJsonObject(value));
-    return value;
+    return Promise.race([this.#arrivals(kind).next(`a message ${kind}`), end]);
+  }
+
+  /** Drops the messages of KIND that nobody has taken. */
+  protected forget(kind: string): void {
+    this.#messages.delete(kind);
   }
 
   write(line: string): void {
@@ -104,6 +119,12 @@ export class TestProcess {
   finish(): Promise<number | null> {
     this.#child.stdin.end();
     return within(this.ended, "the process to end by itself");
+  }
+
+  /** Asks it to end, and gives its exit code. */
+  stop(): Promise<number | null> {
+    this.#child.kill("SIGTERM");
+    return within(this.ended, "the process to stop");
   }
 
   /** Ends it and its children. While it has not been waited for, nobody else can have its pid. */
@@ -125,11 +146,37 @@ export interface Harness {
   environment: Message;
 }
 
+const CREATED = "1797296380";
+
+export interface Entry {
+  name?: string;
+  pid: number;
+  created?: string;
+  lead?: string;
+  command?: string;
+}
+
+/** A session's line, as zmx 1.0.2 prints it. Its `project` label is always wrong: it keeps its first value. */
+export function line({
+  name = "postal.2",
+  pid,
+  created = CREATED,
+  lead = "  ",
+  command = "zsh",
+}: Entry): string {
+  return `${lead}name=${name}\tpid=${String(pid)}\tclients=1\tcreated=${created}\tcwd=file://host/home/\tcmd=${command}\tproject=label\tid=2\n`;
+}
+
+/** The launch ID of a session that `line` describes. */
+export function launchId({ pid, name = "postal.2" }: Entry, created = CREATED): string {
+  return `${name}@${String(pid)}-${created}`;
+}
+
 /** The process that zmx would have started for a session. It waits for `launch`, so that the fake list can name its pid. */
 export class Session extends TestProcess {
   async launch(): Promise<Harness> {
     this.write("go");
-    const { pid, arguments: given, environment } = await this.message("the harness starts");
+    const { pid, arguments: given, environment } = await this.message("pid");
     assert.ok(typeof pid === "number" && isJsonObject(environment));
     const passedOn = Object.entries(environment).filter(([name]) => !SHELL_ADDS.has(name));
     return { pid, arguments: given, environment: Object.fromEntries(passedOn) };
@@ -138,15 +185,68 @@ export class Session extends TestProcess {
   /** Ends the harness, and leaves the shell that started it. Only for a session with a shell. */
   async endHarness(): Promise<void> {
     this.write("end");
-    while (!("ended" in (await this.message("the harness ends")))) {
-      // States of its connection.
-    }
+    await this.message("ended");
+    this.forget("state");
+  }
+
+  /** The next state of the harness's connection. */
+  async state(): Promise<unknown> {
+    return (await this.message("state"))["state"];
   }
 
   async connected(): Promise<void> {
-    while ((await this.message("the harness connects"))["state"] !== "connected") {
+    while ((await this.state()) !== "connected") {
       // Not yet.
     }
+  }
+
+  /** Lets the harness's adapter report a conversation, and gives what became of it: null, or the failure. */
+  async report(conversation: string): Promise<unknown> {
+    this.write(`report ${conversation}`);
+    return (await this.message("report"))["failure"];
+  }
+
+  /** Runs a hook in the harness. */
+  hook(conversation: string): Promise<Message> {
+    this.write(`hook ${conversation}`);
+    return this.message("hook");
+  }
+}
+
+/** Starts a session that is the only one in the list of `zmx`, and its launcher. */
+export async function launchListed(
+  host: TestHost,
+  { name = "postal.2", created = CREATED, ...options }: ListedOptions = {},
+): Promise<{ session: Session; harness: Harness; id: string }> {
+  const environment = { ZMX_SESSION: name, ...options.environment };
+  const session = host.startSession({ ...options, environment });
+  host.zmx(line({ name, pid: session.pid, created }));
+  const id = launchId({ name, pid: session.pid }, created);
+  return { session, harness: await session.launch(), id };
+}
+
+export interface ListedOptions extends SessionOptions {
+  name?: string;
+  created?: string;
+}
+
+/** The real broker, and what `broker.lisp` adds to it. */
+export class Broker extends TestProcess {
+  /** The instances of the adapters attached to the launch, newest first. */
+  async attached(id: string): Promise<string[]> {
+    this.write(`attached ${id}`);
+    const { attached } = await this.message("attached");
+    assert.ok(Array.isArray(attached));
+    return attached.map(String);
+  }
+
+  /** Lets it accept connections and answer nothing. Gives a function that ends this. Until then only `kill` ends it. */
+  async hang(): Promise<() => void> {
+    this.write("hang");
+    await this.message("hangs");
+    return () => {
+      this.write("go on");
+    };
   }
 }
 
@@ -206,6 +306,9 @@ export class TestHost {
     POSTAL_RUNTIME_DIR: this.runtime,
     ZMX_SESSION: "postal.2",
   };
+  /** Of every broker of this host. */
+  readonly #database = `postal_test_${randomUUID().slice(-12)}`;
+  #databaseExists = false;
   readonly #cleanups: (() => Promise<void> | void)[] = [];
 
   constructor(t: TestContext) {
@@ -318,29 +421,28 @@ export class TestHost {
     return directory;
   }
 
-  /** Starts the real broker on this host's runtime directory and a scratch database. */
-  async startBroker(): Promise<TestProcess> {
-    const server = ourVariables("PGHOST", "PGPORT", "PGUSER");
-    assert.match(server["PGHOST"] ?? "", /^\/tmp\//, "not the throwaway cluster");
-    const tools = { ...server, ...ourVariables("PATH") };
-    const database = `postal_test_${randomUUID().slice(-12)}`;
-    execFileSync(ourProgram("createdb"), [database], { env: tools });
-    this.#cleanups.push(() => {
-      execFileSync(ourProgram("dropdb"), ["--force", database], { env: tools });
-    });
-    const script = join(REPOSITORY, "broker/scripts/start.lisp");
+  /**
+   * Starts the real broker on this host's runtime directory and a scratch database. After another one has ended, this is
+   * a restart.
+   */
+  async startBroker(): Promise<Broker> {
+    this.#ensureDatabase();
+    // PostgreSQL may hold the lock of a killed broker for a moment.
+    const connections = `select count(*) from pg_stat_activity where datname = '${this.#database}'`;
+    await until(() => query("postgres", connections) === "0", "the last broker's connection ends");
     const command = [
+      ourProgram("sbcl"),
       "--noinform",
       "--non-interactive",
-      "--eval",
-      END_WITH_THE_TEST,
       "--load",
-      script,
+      join(import.meta.dirname, "broker.lisp"),
+      "--load",
+      join(REPOSITORY, "broker/scripts/start.lisp"),
     ];
-    const broker = new TestProcess([ourProgram("sbcl"), ...command], this.directory, {
-      ...tools,
-      ...ourVariables("HOME", "CL_SOURCE_REGISTRY"),
-      PGDATABASE: database,
+    const broker = new Broker(command, this.directory, {
+      ...databaseServer(),
+      ...ourVariables("PATH", "HOME", "CL_SOURCE_REGISTRY"),
+      PGDATABASE: this.#database,
       POSTAL_RUNTIME_DIR: this.runtime,
       POSTAL_CHECK_INTERVAL_MS: "50",
     });
@@ -348,12 +450,56 @@ export class TestHost {
     await until(() => broker.errors.includes("the broker has started"), "the broker starts");
     return broker;
   }
+
+  #ensureDatabase(): void {
+    if (!this.#databaseExists) {
+      query("postgres", `create database ${this.#database}`);
+      this.#databaseExists = true;
+      this.#cleanups.push(() => {
+        query("postgres", `drop database ${this.#database} with (force)`);
+      });
+    }
+  }
+
+  /** The launch's whole row in the database. */
+  row(id: string): Message {
+    const text = query(
+      this.#database,
+      `select row_to_json(launches) from launches where id = '${id}'`,
+    );
+    assert.notEqual(text, "", `${id} is not stored`);
+    const value: unknown = JSON.parse(text);
+    assert.ok(isJsonObject(value));
+    return value;
+  }
+
+  /** How many connections have a transaction open. A check has one for a moment. */
+  openTransactions(): number {
+    const others = "datname = current_database() and pid <> pg_backend_pid()";
+    return Number(
+      query(
+        this.#database,
+        `select count(*) from pg_stat_activity where ${others} and xact_start is not null`,
+      ),
+    );
+  }
 }
 
-/** Ends the broker when its input closes, at the latest when the test's process ends. */
-const END_WITH_THE_TEST = `(sb-thread:make-thread (lambda ()
-  (read-line *standard-input* nil)
-  (sb-ext:exit :code 99 :abort t)))`;
+/** Where the throwaway PostgreSQL is. */
+function databaseServer(): Environment {
+  const server = ourVariables("PGHOST", "PGPORT", "PGUSER");
+  assert.match(resolve(server["PGHOST"] ?? ""), /^\/tmp\//, "not the throwaway cluster");
+  return server;
+}
+
+/** What the throwaway PostgreSQL answers to one statement. */
+function query(database: string, statement: string): string {
+  const command = ["-X", "--tuples-only", "--no-align", "--dbname", database];
+  return execFileSync(ourProgram("psql"), [...command, "--command", statement], {
+    env: databaseServer(),
+    encoding: "utf8",
+  }).trim();
+}
 
 /** The named variables of our own environment. */
 function ourVariables(...names: string[]): Environment {

@@ -13,7 +13,7 @@ To run both halves of the broker's tests, use `just test`: it compiles first. Tw
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
 protocol/  examples of every message, read by the tests of both languages
-tests/     TypeScript: the stub launcher and harness, and the tests that use them
+tests/     TypeScript: the stub launcher and harness, the tests that use them, and the end-to-end tests
 spikes/    throwaway probes from SL-001; not linted
 ```
 
@@ -99,6 +99,23 @@ spikes/    throwaway probes from SL-001; not linted
   below the session, as often as the test calls `launch()`. `startBroker` runs the real broker. All of it ends with the test, after a failure too.
 - **Settings:** the launcher has no variable and no argument that changes its rules. Tests that need a shorter limit or another `/proc` call `launch` from a
   script (`settings` of `startSession`).
+
+### The end-to-end tests
+
+`tests/end-to-end.test.ts` has one test for each case of the SL-003 design, section 6: the real broker as a process, a scratch database, the real client and
+the stub launcher. `just test-e2e` runs it together with the launcher's tests.
+
+- **A restart** is a second `TestHost.startBroker`, on the same directory and database. End the first one with `stop()` (SIGTERM, gives the exit code) or
+  `kill()` (a crash). `startBroker` waits until PostgreSQL has let go of the last broker's connection, and so of its lock.
+- **What to look at:** `host.row(ID)` is the launch's whole row, and `broker.attached(ID)` the adapters that are connected to it. The attachments are
+  only in the broker's memory, so `tests/broker.lisp` runs inside the broker and reads them there.
+- **The same directory** is the same device and inode as a handle that the test has held open since before the start or the stop in question (`HeldDirectory`). A jail has that very directory
+  mounted, so a new one with the same path would be of no use to it. Never compare paths.
+- **The stub harness** also reports a conversation, by its adapter or as a hook (`session.report`, `session.hook`).
+- **`Relay`** stands between an adapter and the socket, and breaks their connection. `broker.hang()` gives
+  a broker that accepts and does not answer. Do not stop one with SIGSTOP: when the test run is killed, it would stay.
+- **What stays behind:** nothing after a test that fails. When the test run itself is killed, its brokers and sessions end, but its directory
+  `/tmp/postal-launcher-*` and its database `postal_test_*` in the throwaway cluster stay. `just db-reset` throws all of those databases away.
 
 ## Protocol examples
 

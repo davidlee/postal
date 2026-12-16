@@ -100,10 +100,12 @@ test-core:
 test-client:
   @shopt -s failglob; node --test --test-timeout=20000 client/*.test.ts
 
-# Run the launcher's end-to-end tests. failglob: without a file, `node --test` would pass.
+# They start brokers side by side, so compile first. Each wait in them has a limit of its own, and a test with several
+# starts can take over 20 s on a busy machine, so the limit for a test is only there for one that hangs.
+# Run the launcher's tests and the end-to-end tests. failglob: without a file, `node --test` would pass.
 [group('check')]
-test-e2e: db-up
-  @eval "$(dev-db env)" && shopt -s failglob && node --test --test-timeout=20000 tests/*.test.ts
+test-e2e: db-up compile
+  @eval "$(dev-db env)" && shopt -s failglob && node --test --test-timeout=60000 tests/*.test.ts
 
 # lint both languages
 [group('check')]
