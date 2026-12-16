@@ -85,6 +85,13 @@ typecheck:
 fmt-check:
   @biome format .
 
+# run a broker by hand on the dev database: just run /tmp/my-postal [DATABASE]
+[group('dev')]
+run directory database=DEV_DB_NAME:
+  @dev-db up
+  @eval "$(dev-db env)" && export PGDATABASE={{quote(database)}} POSTAL_RUNTIME_DIR={{quote(directory)}} && \
+    exec sbcl --noinform --non-interactive --load broker/scripts/start.lisp
+
 # -- database: a throwaway PostgreSQL for development and tests --
 
 # start the dev database; idempotent

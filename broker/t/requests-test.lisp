@@ -385,12 +385,12 @@
   (loop for (make attached) in '((make-ended 0) (make-live 1))
         do (with-broker (broker directory log)
              (let ((id (funcall make broker directory "a")))
-               (with-client (client (socket-path id directory))
-                 (is (equal (list attached)
-                            (call-noting-attachments
-                             broker id
-                             (lambda ()
-                               (with-held-call (line 'next-line)
+               (with-held-call (line 'next-line) ; before the connection's thread can call it
+                 (with-client (client (socket-path id directory))
+                   (is (equal (list attached)
+                              (call-noting-attachments
+                               broker id
+                               (lambda ()
                                  (send-line client (hello-line))
                                  (await-held line)
                                  (if (eq make 'make-ended)
@@ -498,3 +498,178 @@
             (lambda ()
               (is (equal "internal" (code-of (exchange client (report-line "d"))))))))))
       (is (equal '(nil nil nil nil) (car held))))))
+
+(test a-hello-answered-after-its-launch-has-retired
+  (with-broker (broker directory log)
+    (let ((id (make-ended broker directory "a")))
+      (with-client (client (socket-path id directory))
+        (with-held-call (answer 'answer :before t)
+          (send-line client (hello-line))
+          (await-held answer)
+          (is (= 1 (length (connections-in-memory broker id))))
+          (check-launches broker)
+          (is (retired-p id))
+          (is (not (socket-open-p (server broker) id)))
+          (let ((row (row id)))
+            (release answer)
+            (is (eq :end (receive client)))
+            (await-empty-memory broker)
+            (is (equal row (row id)))))))))
+
+;;; The stop
+
+(defun unfinished (broker)
+  (postal-broker/broker::broker-unfinished broker))
+
+(defun start-stop (broker)
+  "Let another thread stop BROKER. Return it once the stop has begun."
+  (let ((thread (sb-thread:make-thread (lambda () (stop-broker broker)) :name "stop")))
+    (wait-until (lambda () (stopping-p broker)))
+    thread))
+
+(defun call-noting-transactions (broker work)
+  "Call WORK, and return how many transactions the broker started."
+  (let ((count (list 0)))
+    (call-with-wrapper 'cl-postgres:exec-query
+                       (lambda (exec-query connection query &rest arguments)
+                         (when (and (eq connection (postal-broker/broker::broker-store broker))
+                                    (search "BEGIN" query))
+                           (sb-ext:atomic-incf (car count)))
+                         (apply exec-query connection query arguments))
+                       work)
+    (car count)))
+
+(test a-stop-answers-what-is-committed-and-starts-nothing
+  (with-broker (broker directory log)
+    (let ((id (make-live broker directory "a")))
+      (with-clients (clients 3 (socket-path id directory))
+        (destructuring-bind (committed late leaving) clients
+          (is (greeted-p committed))
+          (is (greeted-p leaving))
+          (is (= 2 (call-noting-transactions broker (lambda () (check-launches broker)))))
+          (register directory "a" :run *new-run*)
+          (with-held-call (line 'read-request :before t)
+            (send-line late (hello-line :run *new-run*))
+            (await-held line)
+            (with-held-call (answer 'answer :before t)
+              (send-line committed (report-line "committed"))
+              (await-held answer)
+              (let ((stop (start-stop broker))
+                    (row (row id))
+                    (attached (connections-in-memory broker id)))
+                (is (equal "committed" (getf row :conversation)))
+                (is (= 2 (length attached)))
+                (is (zerop (call-noting-transactions
+                            broker
+                            (lambda ()
+                              (register directory "b")
+                              (check-launches broker)
+                              (close-client leaving)
+                              (release line)
+                              (is (eq :end (receive late)))
+                              (wait-until (lambda ()
+                                            (= 1 (length (threads-of "" "connection")))))))))
+                (is (equal row (row id)))
+                (is (equal attached (connections-in-memory broker id)))
+                (is (equal '("a") (mapcar (lambda (id) (subseq (launch-id-text id) 0 1))
+                                          (open-launches (server broker))))
+                    "the stop still waits")
+                (release answer)
+                (is (search "\"result\"" (receive committed)))
+                (is (eq :end (receive committed)))
+                (await-end stop)
+                (is (null (open-launches (server broker))))
+                (is (= 3 (length (remaining-files directory id))))))))))))
+
+(test a-stop-does-not-wait-for-a-parser
+  (with-broker (broker directory log :limits '(:answer-limit 60))
+    (let ((id (make-live broker directory "a")))
+      (with-client (client (socket-path id directory))
+        (with-held-call (line 'read-request :before t)
+          (send-line client (hello-line))
+          (await-held line)
+          (await-end (start-stop broker))
+          (is (null (open-launches (server broker))))
+          (is (= 1 (length (threads-of "" "connection"))) "it still parses"))
+        (is (eq :end (receive client)))))))
+
+(defun time-of-stop (broker)
+  "Stop BROKER, which still has a change to finish, and return the seconds that it took."
+  (let ((start (get-internal-real-time)))
+    (is (= 1 (unfinished broker)))
+    (stop-broker broker)
+    (is (null (open-launches (server broker))))
+    (/ (- (get-internal-real-time) start) internal-time-units-per-second)))
+
+(test a-stop-waits-no-longer-than-the-answer-limit
+  (with-broker (broker directory log :limits '(:answer-limit 1))
+    (with-client (client (socket-path (make-live broker directory "a") directory))
+      (is (greeted-p client))
+      (let ((full (sb-thread:make-semaphore)))
+        (call-with-wrapper 'postal-broker/socket-server::wait-until-usable
+                           (lambda (wait connection direction deadline)
+                             (when (eq direction :output)
+                               (sb-thread:signal-semaphore full))
+                             (funcall wait connection direction deadline))
+                           (lambda ()   ; the answers fill the socket
+                             (send client (format nil "~V@{~A~%~:*~}" 600 (report-line "c")))
+                             (await-semaphore full))))
+      (is (< (time-of-stop broker) 3))))
+  (with-broker (broker directory log :limits '(:answer-limit 1/5))
+    (with-client (client (socket-path (make-live broker directory "a") directory))
+      (with-held-call (answer 'answer :before t) ; whatever else holds it up
+        (send-line client (hello-line))
+        (await-held answer)
+        (is (< 1/6 (time-of-stop broker) 1))))))
+
+(test a-stop-waits-for-the-change-in-progress
+  (with-broker (broker directory log)
+    (let ((id (make-live broker directory "a")))
+      (with-clients (clients 2 (socket-path id directory))
+        (destructuring-bind (client late) clients
+          (is (greeted-p client))
+          (is (greeted-p late))
+          (with-held-call (fact 'store-fact)
+            (send-line client (report-line "c"))
+            (await-held fact)
+            (send-line late (report-line "late"))
+            (await-at-state-lock broker)
+            (let ((stop (start-stop broker)))
+              (await-at-state-lock broker 2)
+              (release fact)
+              (is (search "\"result\"" (receive client)))
+              (is (eq :end (receive late)) "it waited when the stop began")
+              (await-end stop)))
+          (is (equal "c" (column id :conversation))))))))
+
+(test a-stop-waits-for-every-change
+  (with-broker (broker directory log)
+    (let ((id (make-live broker directory "a")))
+      (with-client (client (socket-path id directory))
+        (with-held-call (answer 'answer :before t)
+          (send-line client (hello-line))
+          (await-held answer)
+          (register directory "b")
+          (with-held-call (opening 'open-launch-socket :before t)
+            (let ((check (start-check broker)))
+              (await-held opening)
+              (let ((stop (start-stop broker)))
+                (is (= 2 (unfinished broker)))
+                (release opening)
+                (await-end check)
+                (is (= 1 (unfinished broker)))
+                (release answer)
+                (is (search "\"result\"" (receive client)))
+                (await-end stop)))))))))
+
+(test an-effect-that-fails-does-not-hold-up-the-stop
+  (with-broker (broker directory log :limits '(:answer-limit 60))
+    (with-client (client (socket-path (make-live broker directory "a") directory))
+      (call-with-failure 'answer
+                         (lambda ()
+                           (send-line client (hello-line))
+                           (is (search "\"result\"" (receive client)))
+                           (await-no-connection))
+                         'storage-condition)
+      (is (logged-p (first (car log)) "a connection failed"))
+      (is (zerop (unfinished broker))))))

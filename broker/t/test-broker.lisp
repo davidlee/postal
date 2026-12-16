@@ -177,10 +177,10 @@ arguments."
   "Whether THREAD waits for the state lock at this moment, as SBCL itself records it."
   (eq (postal-broker/broker::broker-lock broker) (sb-thread::thread-waiting-for thread)))
 
-(defun await-at-state-lock (broker)
-  "Wait until one thread waits for the state lock."
+(defun await-at-state-lock (broker &optional (count 1))
+  "Wait until COUNT threads wait for the state lock."
   (wait-until (lambda ()
-                (= 1 (count-if (lambda (thread) (waiting-for-state-lock-p broker thread))
+                (= count (count-if (lambda (thread) (waiting-for-state-lock-p broker thread))
                                (sb-thread:list-all-threads))))))
 
 ;;; Messages. Each is made from the text of its fields, as a client would send it.

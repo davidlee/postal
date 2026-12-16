@@ -1,0 +1,576 @@
+id    = 20
+slug  = "phase-08-the-broker-as-a-program"
+title = "PHASE-08: the broker as a program"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "implementation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two pi passes: the first with two runs (code; tests and criteria), the second over the repairs and the answers. 49 controls in copies of the tree, one of them equivalent. On the final code: the gate, 50 runs of the broker suite in a row and 5 on a busy machine, all ended before this."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-08"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "The program says that it has started before the handler for a clean stop is there"
+detail = 'main.lisp logged "the broker has started" before check-until-stopped replaced the handler of the start. A SIGTERM after that line could end the broker at once, without "the broker stops". Proven by reading.'
+disposition = "fix-now"
+response = "The line is logged once the handler is in place."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The line is logged once the handler is in place."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "A transaction can begin just after the flag is set"
+detail = "A thread that holds the state lock and has read STOPPING as false begins its transaction, though a signal sets the flag in between. Proven by reading."
+disposition = "tolerated"
+response = "The turn is admitted at the moment that the flag is read, so the stop begins after it. The stop takes the state lock next, so it waits for that change and its effects like for any other. Nothing is lost, and at most one transaction is concerned."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The turn is admitted at the moment that the flag is read, so the stop begins after it. The stop takes the state lock next, so it waits for that change and its effects like for any other. Nothing is lost, and at most one transaction is concerned."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "Two threads can write to the log at once"
+detail = "run-broker called the log directly, beside the broker's log lock. Both threads can see one free page in a full pipe, and the second one then blocks, perhaps with the state lock held."
+disposition = "fix-now"
+response = "run-broker uses log-line. write-log also has a lock of its own, for the line about a failure."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "run-broker uses log-line. write-log also has a lock of its own, for the line about a failure."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "A write may block on an output that is no pipe"
+detail = "poll says only that some space is free, and 4096 octets may need more: a terminal or a socket. Supposed."
+disposition = "tolerated"
+response = "Linux reports a Unix stream socket as writable only while three quarters of its buffer are free, and a stopped terminal as not writable. A terminal whose reader hangs remains. Making the descriptor non-blocking would change it for the other processes that share it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Linux reports a Unix stream socket as writable only while three quarters of its buffer are free, and a stopped terminal as not writable. A terminal whose reader hangs remains. Making the descriptor non-blocking would change it for the other processes that share it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "A broker started with descriptor 2 closed"
+detail = "The next file that is opened gets the number 2, and log lines go there."
+disposition = "tolerated"
+response = "With the documented command that is the start script, open for reading only, so the writes fail and are ignored. No supervisor starts it so."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "With the documented command that is the start script, open for reading only, so the writes fail and are ignored. No supervisor starts it so."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "A check that a stop overtakes drops failed detaches and asks for every launch"
+detail = "detach-again empties its list, though each detach is then refused."
+disposition = "tolerated"
+response = "A stop is final, and the memory goes with the process. Each refusal costs one hold of the lock."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "A stop is final, and the memory goes with the process. Each refusal costs one hold of the lock."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "A storage-condition between the commit and the count loses the effects"
+detail = "change-launch counts the change after its facts were logged."
+disposition = "tolerated"
+response = "Only exhausted memory leads there. The client sees the end and sends its request again, and the next check, of this broker or the next, repeats the other effects."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Only exhausted memory leads there. The client sees the end and sends its request again, and the next check, of this broker or the next, repeats the other effects."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "check-interval accepts digits of other scripts, and a cut log line may end inside a character"
+detail = "digit-char-p instead of digits-p. The cut is by octets."
+disposition = "fix-now"
+response = "digits-p is used now. The cut stays: it concerns only lines over 4095 octets."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "digits-p is used now. The cut stays: it concerns only lines over 4095 octets."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "major"
+title = "No test loads the broker by the start script"
+detail = "The helper loaded the system first, so a script without that step passed."
+disposition = "fix-now"
+response = "A broker without :forms is started by the script alone. Control: script-does-not-load."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A broker without :forms is started by the script alone. Control: script-does-not-load."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "major"
+title = "No test lets the broker create its directories"
+detail = "with-runtime-directory had made them."
+disposition = "fix-now"
+response = "The test of two brokers on one database uses directories that do not exist. Control: no-create-directories."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The test of two brokers on one database uses directories that do not exist. Control: no-create-directories."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "major"
+title = "The limit of a stop could be a constant"
+detail = "The test accepted 2 s for a limit of 0.5 s."
+disposition = "fix-now"
+response = "A limit of 0.2 s has to end within 1 s. Control: fixed-limit-1s."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A limit of 0.2 s has to end within 1 s. Control: fixed-limit-1s."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "major"
+title = "sigterm-finishes-the-check may wait for the wrong transaction"
+detail = "Supposed: the broker would wait in live-launches, and not in the retirement."
+disposition = "tolerated"
+response = "Wrong: an exclusive table lock does not stop a plain select, so the broker waits in the update of the retirement, inside the admitted change."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Wrong: an exclusive table lock does not stop a plain select, so the broker waits in the update of the retirement, inside the admitted change."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "major"
+title = "write-log could wait a second and pass"
+detail = "The test allowed 5 s."
+disposition = "fix-now"
+response = "It allows half a second. Control: log-waits-1s."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "It allows half a second. Control: log-waits-1s."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "major"
+title = "The count of unfinished changes could be a flag"
+detail = "No test had two of them at once."
+disposition = "fix-now"
+response = "New test a-stop-waits-for-every-change. Controls: unfinished-boolean, close-before-effects-of-others."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New test a-stop-waits-for-every-change. Controls: unfinished-boolean, close-before-effects-of-others."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "major"
+title = "The stop could be looked for before the lock is taken"
+detail = "No test had a request waiting for the lock when the stop began."
+disposition = "fix-now"
+response = "a-stop-waits-for-the-change-in-progress has one now. Control: admission-before-lock."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-stop-waits-for-the-change-in-progress has one now. Control: admission-before-lock."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-16"
+status = "verified"
+severity = "major"
+title = "The interval between checks is never measured"
+detail = "A broker that checks without a pause would pass."
+disposition = "fix-now"
+response = "New test the-checks-keep-their-interval. Controls: no-wait-between-checks, fixed-interval."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New test the-checks-keep-their-interval. Controls: no-wait-between-checks, fixed-interval."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-17"
+status = "verified"
+severity = "major"
+title = "No test fails outside the main thread"
+detail = "A handler around the main thread alone would pass."
+disposition = "fix-now"
+response = "a-stopped-check-ends-the-broker has a fifth case. Control: hook-main-only."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-stopped-check-ends-the-broker has a fifth case. Control: hook-main-only."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-18"
+status = "verified"
+severity = "major"
+title = "SIGINT is not tested"
+detail = "Every test sent SIGTERM."
+disposition = "fix-now"
+response = "a-full-or-closed-log-holds-nothing-up stops its broker with SIGINT. Control: no-sigint."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-full-or-closed-log-holds-nothing-up stops its broker with SIGINT. Control: no-sigint."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-19"
+status = "verified"
+severity = "minor"
+title = "The document says too much"
+detail = "The command needs CL_SOURCE_REGISTRY, an abort logs no reason, and a retirement that had begun still deletes files after the signal."
+disposition = "fix-now"
+response = "Corrected."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Corrected."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-20"
+status = "verified"
+severity = "major"
+title = "a-line-read-before-the-close-is-handled-after-it fails by chance"
+detail = "The client connects before next-line is wrapped. When its connection thread is already inside next-line, the wrapper never sees that call, and the test waits 10 s for nothing. A test of PHASE-12. It failed once in about 85 runs of the suite, and about once in 1000 when it ran alone, many times side by side."
+disposition = "fix-now"
+response = "The hold is in place before the client connects. 7200 runs of the test, 16 processes side by side, without a failure. The code of the broker was right."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The hold is in place before the client connects. 7200 runs of the test, 16 processes side by side, without a failure. The code of the broker was right."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-21"
+status = "verified"
+severity = "minor"
+title = "No test sends SIGTERM right after the start line"
+detail = "Logging the line before the handler is in place again would pass."
+disposition = "tolerated"
+response = "Only microseconds lie between the two, so a test would pass by luck. The consequence is an exit with 0 before the first check, when nothing has begun."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Only microseconds lie between the two, so a test would pass by luck. The consequence is an exit with 0 before the first check, when nothing has begun."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-22"
+status = "verified"
+severity = "minor"
+title = "No test gives the interval in other digits"
+detail = "digit-char-p would pass."
+disposition = "fix-now"
+response = "An Arabic 3 is in the list of bad values. Control: interval-any-digits."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "An Arabic 3 is in the list of bad values. Control: interval-any-digits."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-23"
+status = "verified"
+severity = "minor"
+title = "A check that a stop overtakes still lists the registrations"
+detail = "It can log a bad file after the stop has begun."
+disposition = "tolerated"
+response = "It reads and logs, and changes nothing. The log says no more than what is true."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "It reads and logs, and changes nothing. The log says no more than what is true."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-24"
+status = "verified"
+severity = "minor"
+title = "No test has two threads that write to the log"
+detail = "Without the lock of write-log every test passed."
+disposition = "fix-now"
+response = "New test one-thread-at-a-time-writes-to-the-log. Control: no-log-lock."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New test one-thread-at-a-time-writes-to-the-log. Control: no-log-lock."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

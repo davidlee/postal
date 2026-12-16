@@ -23,7 +23,8 @@
                 #:local-socket #:socket-file-descriptor #:socket-bind #:socket-listen
                 #:socket-accept #:socket-send #:socket-shutdown #:socket-close)
   (:export #:make-socket-server #:open-launch-socket #:close-launch-socket
-           #:socket-open-p #:open-launches #:next-line #:answer #:end-connection))
+           #:socket-open-p #:open-launches #:next-line #:answer #:end-connection
+           #:socket-server-answer-limit))
 
 (in-package #:postal-broker/socket-server)
 

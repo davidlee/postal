@@ -474,6 +474,73 @@ The two uses in `runtime-files.lisp` have no control: only system call errors re
   - The script that starts the broker must use `condition-text` for an error that it logs before it exits.
   - New criteria: EX-6, VT-4, VT-5 and VT-6. The admission rule belongs where `change-launch` takes the state lock, so that it holds for requests, checks and detaches alike.
 
+### PHASE-08, 2026-12-16
+
+Gate on the final tree: exit 0, 28 s, load average about 35 and falling (29 s at 4). It took 17 s before this phase. Core suite 1276 checks, broker suite 1061. On the final code the broker suite passed 50 times in a row (1280 s), and 5 more times
+with 128 busy loops on the machine's 32 processors.
+
+**The start** (`broker/main.lisp`): handlers for SIGTERM and SIGINT that end the process at once; directories and `broker.lock`; connection, database lock and migrations; handlers that ask for a
+stop; "the broker has started"; the first check. **The main thread does the checks.** So whatever leaves them ends the program, and they have ended before the sockets close.
+
+**The stop** (`stop-broker` in `broker/broker.lisp`):
+
+1. The signal handler sets a flag and writes one octet to a pipe, which ends the wait between two checks. It takes no lock, because any thread may run it.
+2. `with-turn` looks at the flag once it holds the state lock. From then on no request, check or detach starts a transaction. A refused request sees its connection end, and the client sends it again.
+3. When the check has ended, the main thread takes the state lock once. So the change in progress has been committed or has failed. This has no limit.
+4. It waits until each committed change has its effects, at most as long as the answer limit.
+5. It closes the sockets and ends the process with `_exit`, which waits for no thread.
+
+| Case | What happens |
+|---|---|
+| A second SIGTERM | Nothing more |
+| SIGTERM during the start | Exit 0 at once. PostgreSQL undoes the migration that was not committed. While SBCL still loads the code, SBCL's own handler ends it. |
+| SIGTERM while the check sleeps | The pipe ends the sleep |
+| SIGTERM when the database is lost | If the check fails, exit 1, also during a stop. If no check needs the database any more, exit 0. A request that was not committed gets no answer. |
+| A request waits for the state lock | It is refused when it gets the lock |
+| The output is full, or a terminal was stopped | Log lines are lost, and the broker goes on |
+| The output is closed | The same. No exit, and the exit code later is right. |
+| The database hangs without being lost | The check waits with it, and so does a stop. The supervisor has to kill the broker. The design names no limit. |
+
+48 controls on the final code, each in a copy of the tree below the scratchpad. Each failed the whole broker suite:
+
+| Control | Caught by |
+|---|---|
+| Migrations before the database lock; the directory lock after the connection, closed again, or not taken; the directories not created | `a-second-broker-on-the-database-exits-before-migrating`, `a-second-broker-on-the-directory-exits` |
+| The script does not load the broker | eight process tests |
+| SBCL's own handlers; only during the start; SIGINT left to SBCL | five process tests; `sigterm-during-the-start-ends-it`; `a-full-or-closed-log-holds-nothing-up` |
+| The flag not set; no octet in the pipe | `sigterm-exits-cleanly-and-keeps-the-files`, `sigterm-finishes-the-transaction` |
+| Sockets closed by the handler; before the change in progress has ended; the state lock not taken by the stop | `sigterm-finishes-the-transaction`; `a-stop-waits-for-the-change-in-progress` |
+| Transactions admitted after the stop: all, only the changes, only the list of live launches; the flag read before the lock is taken | `a-stop-answers-what-is-committed-and-starts-nothing`, `a-stop-waits-for-the-change-in-progress` |
+| A refused request left without an end | `a-stop-answers-what-is-committed-and-starts-nothing` |
+| Effects not waited for; counted after the lock is released; counted as yes or no; one left out; not counted down after a storage-condition | `a-stop-waits-for-every-change` and others; `an-effect-that-fails-does-not-hold-up-the-stop` |
+| The stop waits for the connections' threads; has no limit; has a limit of its own | `a-stop-does-not-wait-for-a-parser`; `a-stop-waits-no-longer-than-the-answer-limit` |
+| An exit that waits for threads | `sigterm-during-the-start-ends-it` |
+| Exit 0 from the handler of failures, or after an unwind; no exit after an unwind | `a-stopped-check-ends-the-broker` |
+| Only errors end the broker; only those of the main thread; a failed check repeated | `a-stopped-check-ends-the-broker`; `a-lost-database-ends-the-broker` |
+| Files deleted by the stop | `sigterm-exits-cleanly-and-keeps-the-files` |
+| The interval or the limits not passed on; the interval not read; a fixed one; no pause at all; other digits accepted | `the-arguments-reach-the-broker`, `the-checks-keep-their-interval`, `the-settings-come-from-the-environment` |
+| The log waits, for good or a second; its errors escape; a long line not cut; two writers at once; SBCL's warnings written to the output | `the-log-never-waits`, `one-thread-at-a-time-writes-to-the-log`, `a-full-or-closed-log-holds-nothing-up` |
+| The start line logged early | `a-second-broker-on-the-database-exits-before-migrating` and others, because it comes twice |
+
+One more control passed, and is equivalent: without the look at `connection-ended` in `answer`, the write to the closed socket fails all the same.
+
+- **A test of PHASE-12 failed by chance:** `a-line-read-before-the-close-is-handled-after-it` connected its client before it wrapped `next-line`. A thread that is already inside a function does not see a wrapper. Wrap first, then connect. 7200 runs passed afterwards.
+- **The first 50 runs had one failure,** in a new test: `a-stop-waits-no-longer-than-the-answer-limit` read two facts one after the other and took them for one moment. It now waits for the server's own call that waits for room. All runs were repeated.
+- **`sb-ext:with-timeout` signals no `error`.** FiveAM does not catch it, and the whole run ends without naming the test. Use `within`.
+- **A fd-stream reads more than it is asked for,** also without buffering. To make room for one line in a pipe, use `read`.
+- **PostgreSQL's warnings reach SBCL's error output:** "there is no transaction in progress" after a failed commit. The program sends that output nowhere, because it could wait.
+- **`--script` and `--lose-on-corruption` are not for this broker:** the reasons are in `docs/development.md`.
+- **VA-1:** done with `just run`, on a directory in `/tmp` and a scratch database. A second one exited with 1, and SIGINT ended the first with 0.
+- **For PHASE-09:** when the broker stops, a connection can end without an answer to a request that it read. It was not carried out. Sending it again is right in every case.
+- **For PHASE-10 and 11:**
+  - Start: `sbcl --noinform --non-interactive --load broker/scripts/start.lisp`, with `CL_SOURCE_REGISTRY` from the `justfile`. Set `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` and `POSTAL_RUNTIME_DIR` **always**, and take
+    `XDG_RUNTIME_DIR` out of its environment, because the broker falls back to the user's real directory. `POSTAL_CHECK_INTERVAL_MS` is the only other setting. The time limits have no variable.
+  - The broker creates its directories. Wait for the line "the broker has started" on standard error. The sockets open in the first check after it, so then wait until a client can connect.
+  - Stop: SIGTERM, then wait for the exit. 0 is a clean stop, 1 is everything else. `kill -9` is a crash, and the files stay in both cases.
+  - **After a crash, PostgreSQL may hold the old broker's lock for a moment,** longer when that one waited for a lock of somebody else. A broker that starts then exits with 1 and "Another broker uses this database".
+  - One start takes about 0.6 s, nearly all of it for loading the libraries. The gate has no room for many more. Share one broker between tests, start several side by side, or start them from a saved image.
+  - A test that is killed leaves its broker behind unless something ends it. The Lisp tests give it an `--eval` form that ends it when its input closes.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -505,6 +572,10 @@ The two uses in `runtime-files.lisp` have no control: only system call errors re
 | PHASE-12 review (192) | review, $0.14 | RV-017, first pass: 7 findings, no defect in the code. The best one: a detach that succeeded could be kept for ever. |
 | PHASE-12 judgement (193) | judgement, $0.12 | RV-017, second pass, after the repairs: 5 findings. The best one: no test saw the list of failed detaches change without the lock. |
 | Repairs of RV-018, review (194) | review, $0.07 | RV-019: 5 findings, all minor, no defect in the code. The best ones: two of the new criteria for PHASE-08 could not have failed for a plausible wrong stop or answer. |
+| PHASE-08 red (196) | implement, $0.21 | Stopped at 60 requests without an answer. Right cases and good names. It wrote `\n` in a Lisp string again, removed blank lines to meet a limit on length, and gave a 60 s interval to a test that needs a check. Rewritten. |
+| PHASE-08 review (198) | review, $0.22 | RV-020, first pass: 10 findings, no defect that loses work. The best one: two threads could write to the log at once, and one could block. |
+| PHASE-08 judgement (199) | judgement, $0.19 | RV-020, first pass: 12 findings, mostly wrong implementations that the tests accepted, nearly all real. The best ones: the start script was never what loaded the broker, and the count of unfinished changes could have been a flag. |
+| PHASE-08 review (201) | review, $0.17 | RV-020, second pass, over the repairs: 5 findings, no defect in the code. It found the cause of the test that failed by chance by reading, as the runs had shown it. |
 
 ## Autonomy log
 
@@ -608,6 +679,18 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - RV-018 F-3: the helper has a module of its own, `broker/condition-text.lisp`, because `socket-server`, `runtime-files` and `broker` all need it and none of them owns it. Decided.
 - PHASE-08: VT-4 also names checks, detaches and a client that does not read, and VT-5 says that the client sees the end and no result (RV-019 F-4, F-5). The new criteria have `[[proof]]` entries in the commitment ledger. Decided.
 - RV-018 repairs: written by the sub-orchestrator, because a brief would have cost more than the change. pi did the review. Decided.
+- PHASE-08: the main thread does the checks. The design gives the check one thread, and this is it. So no second thread has to watch for its end, and it ends before the sockets close. Decided.
+- PHASE-08: SIGTERM before the first check ends the process at once, with exit 0. Nothing has begun then that PostgreSQL does not undo. Decided.
+- PHASE-08: SIGINT stops the broker like SIGTERM, because Control-C would unwind the main thread between a commit and its effects. Decided.
+- PHASE-08: a check that fails gives exit 1, also during a stop. Decided.
+- PHASE-08: a request that the stop refuses ends its connection without an answer, like a lost store. The design names no code for it, and the client sends it again. Decided.
+- PHASE-08: the change in progress is waited for without a limit, as the design says. The supervisor has the last word. Decided.
+- PHASE-08: the log never waits. A line that cannot be written at once is lost, and one over 4095 octets is cut. Facts are in the database; only the evidence of a retirement is in the log alone. Decided.
+- PHASE-08: `PGHOST`, `PGUSER` and `PGDATABASE` have no default, so that a broker never finds a database that nobody named. Decided.
+- PHASE-08: `just run DIRECTORY [DATABASE]` starts a broker by hand. The directory is an argument that must be given, so the recipe never reaches the user's real one. Decided.
+- PHASE-08: the sub-orchestrator wrote the code and the in-process tests, and rewrote the worker's process tests, because the design of the stop was in its head and the brief would have been longer than the code. pi wrote the first process tests and did the reviews. Decided.
+- PHASE-08: a test of PHASE-12 that failed by chance is repaired here. Decided.
+- PHASE-08: the gate is at the edge of its budget. Faster starts for tests are left to PHASE-10 and 11, which need them most. Deferred, reported to the seat.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

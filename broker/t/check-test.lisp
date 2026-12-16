@@ -168,6 +168,22 @@ also says whether another connection can see the fact."
       (is (retired-p ended))
       (is (equal before (apply #'snapshot broker directory others))))))
 
+(test a-process-that-ends-while-it-is-observed-is-not-gone-yet
+  (with-broker (broker directory log)
+    (with-process (process "sleep" "60")
+      (let ((id (make-live broker directory "a" :pid (sb-ext:process-pid process))))
+        (call-with-wrapper 'postal-broker/processes::stat
+                           (lambda (stat pid)
+                             (end-process process) ; signal 0 has reached it
+                             (is (null (stat-line pid)))
+                             (funcall stat pid))
+                           (lambda () (is (null (check broker log)))))
+        (is (live-p id))
+        (is (= 3 (length (remaining-files directory id))))
+        (is (= 1 (length (check broker log))))
+        (is (retired-p id))
+        (is (null (remaining-files directory id)))))))
+
 (test the-stored-process-decides
   (with-broker (broker directory log)
     (let ((id (make-live broker directory "a")))
@@ -548,3 +564,22 @@ the function NAME, and logs nothing. Lost means for good, so the broker can do n
                              (is (eq :end (receive client))))))
       (is (= 1 (length (car log))))
       (is (logged-p (first (car log)) (launch-id-text id) *failure*)))))
+
+;;; The stop
+
+(test a-stop-overtakes-a-check
+  (with-broker (broker directory log)
+    (let ((first (register directory "a"))
+          (second (register directory "b")))
+      (with-held-call (fact 'store-fact)
+        (let ((check (sb-thread:make-thread #'check-launches :arguments (list broker))))
+          (await-held fact)
+          (request-stop broker)
+          (release fact)
+          (sb-thread:join-thread check :timeout 10)))
+      (destructuring-bind (done left) (if (live-p first) (list first second) (list second first))
+        (is (live-p done))
+        (is (socket-open-p (server broker) done) "its effects are carried out")
+        (is (null (row left)))
+        (is (not (socket-open-p (server broker) left))))
+      (is (= 1 (length (car log)))))))

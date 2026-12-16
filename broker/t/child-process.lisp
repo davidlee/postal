@@ -12,16 +12,22 @@
           do (error "Nothing happened within ~A s." limit)
         do (sleep 0.01)))
 
+(defmacro within ((seconds) &body body)
+  "The values of BODY. Signal an error after SECONDS, which fails the test. SBCL's own condition is
+no error, and would end the whole run."
+  `(handler-case (sb-ext:with-timeout ,seconds ,@body)
+     (sb-ext:timeout () (error "Nothing happened within ~A s." ,seconds))))
+
 (defun end-process (process)
   "Kill PROCESS and wait, so that its parent, this Lisp, has cleared it away."
   (when (sb-ext:process-alive-p process)
     (sb-ext:process-kill process sb-posix:sigkill))
   (sb-ext:process-wait process))
 
-(defun call-with-process (work program arguments)
+(defun call-with-process (work program arguments &key (environment (sb-ext:posix-environ)) error)
   (let ((process (sb-ext:run-program program arguments
-                                     :search t :wait nil
-                                     :input :stream :output :stream :error nil)))
+                                     :search t :wait nil :environment environment
+                                     :input :stream :output :stream :error error)))
     (unwind-protect (funcall work process)
       (end-process process)
       (sb-ext:process-close process))))
@@ -36,7 +42,7 @@
 
 (defun hear (process &optional (limit 20))
   "The next line of PROCESS's output. Signal an error when it takes over LIMIT seconds."
-  (sb-ext:with-timeout limit
+  (within (limit)
     (read-line (sb-ext:process-output process))))
 
 (defmacro with-lisp-process ((process form) &body body)

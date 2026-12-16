@@ -4,6 +4,9 @@
 ;;;; The state lock covers the store's connection and the memory, so changes happen one after
 ;;;; another. Nothing under it waits for a client, opens or closes a socket, or deletes a file. Each
 ;;;; fact is logged under it, so that the lines keep the order of the facts.
+;;;;
+;;;; Once a stop has been asked for, nobody who takes the state lock starts another transaction. What
+;;;; has committed by then still gets its effects, the answers included.
 
 (defpackage #:postal-broker/broker
   (:use #:cl)
@@ -26,8 +29,10 @@
   (:import-from #:postal-broker/processes #:observe)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
+                #:open-launches #:socket-server-answer-limit
                 #:next-line #:answer #:end-connection)
-  (:export #:make-broker #:change-launch #:check-launches))
+  (:export #:make-broker #:log-line #:change-launch #:check-launches
+           #:request-stop #:stopping-p #:stop-broker))
 
 (in-package #:postal-broker/broker)
 
@@ -37,7 +42,8 @@
 (defstruct (broker (:constructor %make-broker (store directory log)) (:predicate nil) (:copier nil))
   "MEMORY maps the text of a launch ID to the launch's attachments, if it has any. PROBLEMS holds
 the keys of what the last check found wrong; only the check uses it. UNDETACHED lists the launch ID
-and the connection of each detach that failed."
+and the connection of each detach that failed. UNFINISHED counts the changes that have committed
+and still have effects to carry out."
   (store nil :read-only t)
   (directory nil :type string :read-only t)
   (log nil :type function :read-only t)
@@ -46,7 +52,9 @@ and the connection of each detach that failed."
   (log-lock (sb-thread:make-mutex :name "postal log") :read-only t)
   (memory (make-table) :type hash-table :read-only t)
   (problems (make-table) :type hash-table)
-  (undetached '() :type list))
+  (undetached '() :type list)
+  (stopping nil :type boolean)
+  (unfinished 0 :type sb-ext:word))
 
 (defmacro with-state-lock ((broker) &body body)
   `(sb-thread:with-mutex ((broker-lock ,broker)) ,@body))
@@ -88,6 +96,13 @@ it with the state lock held, so it should not wait. LIMITS are keys of MAKE-SOCK
     broker))
 
 ;;; The path
+
+(defmacro with-turn ((broker) &body body)
+  "Evaluate BODY, which may use the store, with the state lock held. Once a stop has been asked for,
+return NIL instead."
+  `(with-state-lock (,broker)
+     (unless (stopping-p ,broker)
+       ,@body)))
 
 (defun attachments (broker launch-id)
   (values (gethash (launch-id-text launch-id) (broker-memory broker))))
@@ -131,18 +146,25 @@ lock and inside the transaction, and returns the input for DECIDE: what it reads
 older than what another thread has applied. An error before the commit leaves this function, and
 then nothing has changed, unless the store is lost (see STORE-USABLE-P). After the commit every
 effect is carried out, whatever the others do. Return a list of (name . reason) for the effects
-that failed."
-  (let ((effects (with-state-lock (broker)
-                   (multiple-value-bind (facts memory effects)
-                       (store-change broker launch-id make-input)
-                     (setf (attachments broker launch-id) memory)
-                     (dolist (fact facts)
-                       (log-line broker (fact-line fact)))
-                     effects))))
-    (loop for effect in effects
-          for reason = (carry-out broker launch-id effect)
-          when reason
-            collect (cons (first effect) reason))))
+that failed, and true. When the broker is stopping, do nothing and return two times NIL."
+  (let* ((effects '())
+         (changed-p (with-turn (broker)
+                      (multiple-value-bind (facts memory new-effects)
+                          (store-change broker launch-id make-input)
+                        (setf (attachments broker launch-id) memory)
+                        (dolist (fact facts)
+                          (log-line broker (fact-line fact)))
+                        (setf effects new-effects)
+                        (sb-ext:atomic-incf (broker-unfinished broker))
+                        t))))
+    (unwind-protect
+         (values (loop for effect in effects
+                       for reason = (carry-out broker launch-id effect)
+                       when reason
+                         collect (cons (first effect) reason))
+                 changed-p)
+      (when changed-p
+        (sb-ext:atomic-decf (broker-unfinished broker))))))
 
 ;;; Problems. NOTE is a function of a key and a text: the key tells the check whether the problem
 ;;; is the same as before.
@@ -183,17 +205,20 @@ that failed."
   "Take REQUEST along the path, which also answers it. Return NIL, or the error that is still to be
 sent because the request failed and changed nothing. When only an effect fails, the change stays,
 and the client sees the connection end. So it does when the store is lost, because nobody knows then
-whether the request was carried out: the client has to send it again."
+whether the request was carried out: the client has to send it again. And so it does when the broker
+is stopping and has not started on the request."
   (handler-case (change-launch broker launch-id
                                (request-input broker launch-id connection run request))
     (error (condition)
       (log-failed-request broker launch-id condition)
       (cond ((store-usable-p broker) (internal-error request))
             (t (end-connection connection) nil)))
-    (:no-error (failures)
+    (:no-error (failures changed-p)
       (loop for (effect . reason) in failures
-            do (note-launch (log-note broker) effect (launch-id-text launch-id) reason)
-               (end-connection connection)))))
+            do (note-launch (log-note broker) effect (launch-id-text launch-id) reason))
+      (when (or failures (not changed-p))
+        (end-connection connection))
+      nil)))
 
 (defun serve-line (broker launch-id connection run line)
   "Answer LINE, and return RUN as it is for the next one."
@@ -279,7 +304,7 @@ error goes on."
         (note-launch note :check launch (condition-text condition))))))
 
 (defun live-launch-ids (broker note)
-  (loop for text in (with-state-lock (broker)
+  (loop for text in (with-turn (broker)
                       (with-store-transaction ((broker-store broker))
                         (live-launches)))
         for (launch-id reason) = (multiple-value-list
@@ -306,7 +331,7 @@ error goes on."
 and again: it alone opens and closes the launches' sockets. Each detach
 that failed is done again too. A problem is logged when the last check did not find it, so one that
 lasts is logged once, and again after it was repaired. An error leaves this function when the
-store can no longer be used."
+store can no longer be used. A check that a stop overtakes leaves the rest undone."
   (let ((problems (make-table)))
     (flet ((note (key text)
              (unless (or (gethash key problems) (gethash key (broker-problems broker)))
@@ -319,3 +344,32 @@ store can no longer be used."
         (check-launch broker launch-id #'note)))
     (setf (broker-problems broker) problems)
     nil))
+
+;;; The stop
+
+(defun request-stop (broker)
+  "From now on no transaction starts. This takes no lock, so a signal handler may call it, whatever
+its thread was doing."
+  (setf (broker-stopping broker) t))
+
+(defun stopping-p (broker)
+  (broker-stopping broker))
+
+(defun await-effects (broker)
+  "Wait until every change that has committed has its effects, at most as long as a client may take
+for an answer."
+  (sb-ext:wait-for (zerop (broker-unfinished broker))
+                   :timeout (socket-server-answer-limit (broker-server broker))))
+
+(defun stop-broker (broker)
+  "Finish what has begun, and close the sockets. The check must have ended, because it opens them.
+A change that waits for the database is waited for without limit, but no thread is: one may be
+parsing a line. No file is deleted, and the store stays open, because only the process's end proves
+that nobody uses it."
+  (request-stop broker)
+  (with-state-lock (broker))            ; whoever had it has committed or failed
+  (await-effects broker)
+  (dolist (launch-id (open-launches (broker-server broker)))
+    (let ((reason (close-launch-socket (broker-server broker) launch-id)))
+      (when reason
+        (note-launch (log-note broker) :close-socket (launch-id-text launch-id) reason)))))

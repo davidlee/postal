@@ -37,6 +37,30 @@ spikes/    throwaway probes from SL-001; not linted
 - **A helper's name** must be new: two definitions with one name load without a warning, and the later one wins for all tests.
 - **Formatter:** none chosen yet.
 
+### The broker as a program
+
+`broker/scripts/start.lisp` starts it: `sbcl --noinform --non-interactive --load broker/scripts/start.lisp`, with `CL_SOURCE_REGISTRY` as the
+`justfile` sets it. The environment has the broker's settings:
+
+| Variable | Meaning |
+|---|---|
+| `PGHOST`, `PGUSER`, `PGDATABASE` | The directory of PostgreSQL's Unix socket, the user and the database. Required. |
+| `PGPORT` | 5432 unless set |
+| `POSTAL_RUNTIME_DIR` | The runtime directory, an absolute path. Without it, `$XDG_RUNTIME_DIR/postal`: **the user's real one**. |
+| `POSTAL_CHECK_INTERVAL_MS` | The time between two checks, 1000 unless set |
+
+- **By hand:** `just run /tmp/my-postal` starts one on the dev database, with a runtime directory of its own. A second argument names another
+  database, which must exist. It logs `the broker has started`. Control-C stops it.
+- **Locks:** one broker for each runtime directory and for each database. A second one exits with an error.
+- **Exit codes:** 0 when SIGTERM or SIGINT stopped it, 1 for anything else. If a condition ended it, the last log line says which. The supervisor starts it again.
+- **SIGTERM** finishes the change in progress, however long the database takes, and then waits for the answers of committed changes, at most 5 s. No
+  other change starts, and the stop itself deletes no file. Before the first check it ends the broker at once.
+- **The log** goes to standard error, one line for each entry. It never waits: when the output is full or closed, lines are lost and the broker goes on.
+- **Never use `--script`.** SBCL then ends quietly, with exit 0, when its output closes. Nor `--lose-on-corruption`: one deeply nested line would
+  end the broker.
+- **In tests,** `with-started-broker` (`broker/t/broker-process.lisp`) runs one with a directory and a database of its own, and refuses any others.
+  The broker has no setting that makes it fail: `:forms` replaces a function before it starts.
+
 ## TypeScript
 
 - **Setup:** `just deps` once, and again when `package-lock.json` changes.
