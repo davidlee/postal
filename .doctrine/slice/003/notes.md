@@ -576,6 +576,53 @@ Controls, each in a copy of the tree. The rows with a part ran the whole gate:
 - **For PHASE-09 to 11:** give a new group of tests a recipe of its own and add it to `gate-parts`. The gate takes as long as its longest part (`test-broker`, 15 s). A static check belongs in `static-parts`. A new Lisp suite must also be in `run-suites`.
   If starts become the limit, start brokers side by side or from a saved image. Neither was needed here.
 
+### PHASE-09, 2026-12-16
+
+Gate on the final code: exit 0, 16 s, load average about 4. Core suite 1291 checks, broker tests 1065, as before. Client: 54 tests, about 5 s. On the final code they passed 50 times in a row (load about 2) and 8 times with 128 busy loops on 32 processors (load 47 to 103, 8 to 9 s each).
+
+**The client** (`client/`, about 560 lines without tests) has the five modules of design section 5 and no dependency. `openConnection` in `connection.ts` is one connection: it connects, says hello, and reports the acceptance, each answer and the end.
+The adapter opens one after another, and the hook opens one. Requests without an answer are in one `Map`, whose order is the order of sending, so a resend needs no bookkeeping.
+
+- **What Node does with a failed write:** it closes the socket at once, and an answer that had already arrived is lost. A delayed `destroy` alone does not help, because a stream with an error gives no more `data` events. `PatientSocket` waits two
+  turns, and the documented option `onread` still gets what arrived.
+- **`unref` does not cover a pending write.** Lines that the system has not taken keep the process alive. They may wait 300 ms, then the connection ends. The first repair ended it at once, and then 279 reports in one loop could never arrive, also with a healthy broker.
+- **`socket.connect("65536")` means a TCP port.** Use `connect({ path })`.
+- **`Buffer.slice` does not copy,** unlike `slice` of other arrays, and `onread` reuses its buffer.
+- **`node --test` passes when its pattern matches no file.** The recipe sets `failglob`.
+- **A hook's timer and socket must keep the process alive,** an adapter's must not: a process that only awaits a promise ends with code 13 when nothing else is left.
+- **With the real broker,** by hand, on a directory in `/tmp` and a scratch database: an early report waited until the broker ran, a hook's report was accepted, another run and a run in upper case were refused, and the adapter connected again after a restart.
+
+**Controls,** each in a copy of the tree: 79 changes to the client and 7 to the examples, the static checks and the recipe, all caught on the final code. Among them all that the charter names:
+
+| Control | Caught by |
+|---|---|
+| Any of the three timers, or the socket, without `unref`; unread lines kept | `does not keep the process alive` |
+| No listener for `error` | nine tests |
+| An empty or blank path, a blank run | `a blank socket path means no connection`, `resolves to false without a connection` |
+| A new ID, the reverse order, or nothing on a resend | `sends again with the same id, in order`, and others |
+| A new `instance` or `started` in each `hello`; the same `id` in each | `keeps its instance across reconnects` |
+| Requests before the `hello` is accepted; any result accepts it | `sends nothing but hello until that is accepted` |
+| An unknown field rejected | `ignores unknown fields in an answer`, `ignores unknown fields and codes in answers` |
+| UTF-16 units counted; half a pair sent | `allows 1 to 200 code points…`, `replaces half surrogates…`, `a text that is no conversation fails and is not sent` |
+| The hook without a limit; its limit started again at the accepted `hello`; its timer not cleared, or `unref`ed | `gives up after the time limit`; `the time limit covers everything together`; `a process that only waits for it…` |
+| Another default time, or a default not used | `the defaults are 500 ms and 10 s`, `the default is 1 s`, `the time limit runs on across reconnects` |
+| Each condition of the main-session rule removed, also the one for an empty ID | `rejects every event that is not the main session's` |
+| `valid-answers/` empty; an example without a builder; a `.txt` file | `accepts every valid answer`, `produces every valid request`, `rejects every invalid answer` |
+| A request of the broker without an answer | `answers unknown-type to a request of the broker` |
+| A rejection left unhandled | `a report that fails unseen does not end the process` |
+| A type, lint or format error in `client/`; a failing client test; no test file | `typecheck`, `lint-ts`, `fmt-check`, `test-client FAILED` |
+
+- **The red step:** the workers' tests were seen to fail with "not implemented" before the code existed. The rewritten ones met finished code. They were run afterwards against modules that throw, and each later test against the defect that it names.
+- **For PHASE-10 and 11:**
+  - Import `connectAdapter` from `client/connection.ts`, `reportConversation` from `client/report.ts`, `mainConversation` from `client/main-session.ts`. The rest is for the client itself.
+  - Pass `process.env["POSTAL_SOCKET"]` and `process.env["POSTAL_RUN"]` as they are. The client reads no variable, and decides itself that blank means no connection.
+  - The adapter never keeps its process alive. A stub harness needs something of its own that does.
+  - The first `onState` comes just after `connectAdapter` has returned. `connected` means that the broker accepted the `hello`.
+  - The second argument sets the times: `{ retry, answer }` for an adapter, the limit for a hook. Shorter ones make the end-to-end tests quicker.
+  - A refused `hello` looks like a missing broker: `connecting`, again and again. With the stub launcher, look at the broker's log first.
+  - A report made while the broker is down fails after 10 s. An adapter that must not lose it reports again when it is `connected`.
+  - `client/testing.ts` has helpers for waiting, sockets and child processes.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -613,6 +660,13 @@ Controls, each in a copy of the tree. The rows with a part ran the whole gate:
 | PHASE-08 review (201) | review, $0.17 | RV-020, second pass, over the repairs: 5 findings, no defect in the code. It found the cause of the test that failed by chance by reading, as the runs had shown it. |
 | Repair of RV-018 F-1 and the gate, probes (202, and one at the end) | read, under $0.01 each | The namespace test passes in pi's sandbox. |
 | The same, review (204) | review, $0.13 | RV-021: 9 findings, no path to a false "gone" but two lookups in a row. The best one: a rule that looked at pid 1 only passed the tests. |
+| PHASE-09 red, pure modules (207) | implement, $0.05 | Good, nearly unchanged. It tested the line splitter with plain arrays only, where `slice` copies. |
+| PHASE-09 red, connection and hook (208) | implement, $0.17 | Right cases, but 1330 lines, with time limits that a busy machine would break. Its test of the failed write connected to another broker. Rewritten in about 900. |
+| PHASE-09 green, pure modules (210) | implement, $0.02 | Correct for the tests, but kept parts were not copied when they came as a `Buffer`. Shortened. |
+| PHASE-09 green, connection and hook (212) | implement, $0.08 | Correct, also the delayed `destroy`, but 425 lines with much repeated state. Rewritten at under two thirds of the length. |
+| PHASE-09 review (215) | review, $0.19 | RV-022, first pass: 5 findings, 3 real defects in the code, each proven by a script: a pending write, a path like a port, the first `onState`. The best review so far. |
+| PHASE-09 judgement (216) | judgement, $0.13 | RV-022, first pass: 12 findings, mostly wrong implementations that the tests accepted, nearly all real. |
+| PHASE-09 review (217) | review, $0.17 | RV-022, second pass: the repair of the pending write had broken bursts of reports. 3 findings, all real. |
 
 ## Autonomy log
 
@@ -744,6 +798,20 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - The gate: the parts run side by side with `just`'s own `[parallel]`, and the tests that start the broker are a second suite. A saved image was not needed, so none can be out of date. Decided.
 - The gate: a part that passed shows only the last lines of its output. Decided.
 - The repair and the gate were written by the sub-orchestrator, because a brief would have cost more than the change. pi did the review. Decided.
+- PHASE-09: a refused `hello`, whatever the code, ends the connection, and the next attempt comes after the usual 500 ms, until `close`. The design treats every error alike, and a broker can be upgraded. `retired` too: its socket is gone soon, and an attempt costs little. Decided.
+- PHASE-09: each `hello` has a new ID, because it is a new request for each connection. `instance` and `started` stay. Decided.
+- PHASE-09: a `hello` without an answer fails after the same 10 s as any request, and the connection is made again. Decided.
+- PHASE-09: an error answer fails the report at once, `internal` included. The caller may try again. Decided.
+- PHASE-09: without a socket path or run, a report fails at once instead of after 10 s. Decided.
+- PHASE-09: the client checks the length and the characters of a conversation itself, because one that is too long for a line would cost the connection each time. Decided.
+- PHASE-09: a message that breaks the protocol, or a line over 1 MiB, ends the connection. The design names that limit for the broker; the client uses the same against a server that never ends its line. Nothing new goes over the wire. Decided.
+- PHASE-09: the times are a second, optional parameter, so the first one has exactly the design's fields. `HookEvent` is `unknown`, because a hook passes what it parsed. Decided.
+- PHASE-09: `agent_id` null counts as no `agent_id`. Any other value, also an empty text, means a sub-agent. Decided.
+- PHASE-09: the first state is reported just after `connectAdapter` returns, so that the callback can use the adapter. An exception that the caller's `onState` throws is the caller's. Decided.
+- PHASE-09: lines that the broker leaves unread for 300 ms end the connection, because they would keep the harness alive. Later steps with long messages must look at this limit again. Decided.
+- PHASE-09: `close` fails the waiting reports at once and does not wait for the broker. Decided.
+- PHASE-09: no test with the real broker in the gate: PHASE-11 has them. Done by hand once. Decided.
+- PHASE-09: the sub-orchestrator rewrote the workers' tests and code. The runs, the controls and the reviews used that code. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

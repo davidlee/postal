@@ -1,0 +1,438 @@
+id    = 22
+slug  = "phase-09-the-typescript-client-library"
+title = "PHASE-09: the TypeScript client library"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two pi passes (review profile) over the code and its repairs, and one (judgement profile) over the criteria and the tests. The repairs of F-16 to F-18 had no further pass. On the final code: 79 changes to the client in copies of the tree, each caught; the client's tests 50 times in a row and 8 times on a busy machine; the gate. All of these had ended before this."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-09"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "A pending write keeps the process alive, also after unref"
+detail = "client/connection.ts, write. A broker that accepts the hello and stops reading; 500 reports at once. What the system does not take stays as a write request, which `unref` does not cover, and a process with nothing else to do never ends. Raised as a blocker. Proven by script."
+disposition = "fix-now"
+response = "Right. The connection now ends when the system does not take a line at once. Test: the last case of `does not keep the process alive`, 5000 reports to a broker that does not read. Major rather than blocker: it needs some 200 unread reports."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Right. The connection now ends when the system does not take a line at once. Test: the last case of `does not keep the process alive`, 5000 reports to a broker that does not read. Major rather than blocker: it needs some 200 unread reports."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "A socket path that looks like a number is a TCP port"
+detail = 'client/connection.ts, socket.connect(socketPath). "65536" throws out of connectAdapter; "18081" connects to localhost. Proven by script.'
+disposition = "fix-now"
+response = "Right: `connect({ path })`. Test: `resolves to false without a connection`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Right: `connect({ path })`. Test: `resolves to false without a connection`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "The first onState comes before connectAdapter has returned"
+detail = "A callback that uses the adapter gets a ReferenceError, which leaves connectAdapter. Proven by script."
+disposition = "fix-now"
+response = "The first state now comes in a microtask, and not at all after a close. Test: `the first call of onState may use the adapter`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The first state now comes in a microtask, and not at all after a close. Test: `the first call of onState may use the adapter`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "`connected` is reported though the waiting requests have ended the connection"
+detail = "onAccepted sends all waiting requests. If one ends the connection, `connected` is still reported, then `connecting`. By reading."
+disposition = "tolerated"
+response = "The broker did accept the hello, and the next event corrects the state. It needs some 200 waiting reports and a broker that does not read."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The broker did accept the hello, and the next event corrects the state. It needs some 200 waiting reports and a broker that does not read."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "Invalid UTF-8 in an answer is replaced, not refused"
+detail = "client/lines.ts decodes with replacement, so an answer with a bad octet inside a text is accepted. Proven by script."
+disposition = "tolerated"
+response = "The broker always writes valid UTF-8, and the client uses no text of an answer but for a message to people. No criterion asks for it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The broker always writes valid UTF-8, and the client uses no text of an answer but for a message to people. No criterion asks for it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "major"
+title = "No test lets a report fail that was made while disconnected"
+detail = "A time limit that starts only when the request is sent passes all tests. Proven by script."
+disposition = "fix-now"
+response = "`fails after the time limit` now also makes a report while nobody listens."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "`fails after the time limit` now also makes a report while nobody listens."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "The test of the failed write can pass without one"
+detail = "A fixed pause of 500 ms: a slow worker answers later, and the second report meets an open connection. Proven by script."
+disposition = "fix-now"
+response = "The worker now signals when its socket is closed, and the test waits for that."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The worker now signals when its socket is closed, and the test waits for that."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "major"
+title = "No test sees that each hello has a new id"
+detail = "The same id in each hello passes all tests. Proven by script, and by our own control."
+disposition = "fix-now"
+response = "Asserted in `keeps its instance across reconnects`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Asserted in `keeps its instance across reconnects`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "A value that is an array, and an id in upper case, could be accepted"
+detail = "No example has them. Proven by script."
+disposition = "fix-now"
+response = "A test in client/protocol.test.ts. The shared examples stay as they are."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A test in client/protocol.test.ts. The shared examples stay as they are."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "`started` could be the time of the call"
+detail = "The test allowed 5 s. Proven by script."
+disposition = "fix-now"
+response = "The test compares with the exact value."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The test compares with the exact value."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "minor"
+title = "A close from inside onState could leave an attempt behind"
+detail = "If the state were reported before the timer is set, the timer would survive. The test looked too early. Proven by script."
+disposition = "fix-now"
+response = "The test now waits ten pauses. The code was right."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The test now waits ten pauses. The code was right."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "minor"
+title = "No test sees quadratic time for a long line in small parts"
+detail = "Proven by script."
+disposition = "tolerated"
+response = "A test of speed fails by chance on a busy machine. The parts are kept in an array and joined once."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "A test of speed fails by chance on a busy machine. The parts are kept in an array and joined once."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "minor"
+title = "Tests that something does not happen wait for a fixed time"
+detail = "On a stalled machine such a test could pass for a wrong client. By reading."
+disposition = "tolerated"
+response = "It can only miss a defect, never fail by chance. The controls show that each catches its mutation."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "It can only miss a defect, never fail by chance. The controls show that each catches its mutation."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "minor"
+title = "No test guards the recipe in the gate, the absence of dependencies and the signatures"
+detail = "By reading."
+disposition = "tolerated"
+response = "The plan makes VA-1 a check by hand, done in this phase. The gate fails when the client's tests fail, shown by a control."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The plan makes VA-1 a check by hand, done in this phase. The gate fails when the client's tests fail, shown by a control."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "major"
+title = "Our own controls: a hook's limit restarted at the accepted hello, and a retry timer left after a close, pass all tests"
+detail = "Two mutations that survived the first series."
+disposition = "fix-now"
+response = "New tests: `the time limit covers everything together` and `close between two attempts`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New tests: `the time limit covers everything together` and `close between two attempts`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-16"
+status = "verified"
+severity = "major"
+title = "A burst of reports ends the connection to a healthy broker, again and again"
+detail = "The repair of F-1 took any line that the system does not take at once for a broker that does not read. 279 reports in one loop, or waiting at the accepted hello, fill the buffer: the connection ends, all are sent again, and each fails after its time limit. Proven by script."
+disposition = "fix-now"
+response = "Right, and worse than F-1. The connection now ends only when lines are still unsent after 300 ms. A broker that reads nothing can hold a process no longer than that. Test: `more reports at once than the system takes all arrive`, with 2000 reports and one connection. The reason in F-4 also holds again."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Right, and worse than F-1. The connection now ends only when lines are still unsent after 300 ms. A broker that reads nothing can hold a process no longer than that. Test: `more reports at once than the system takes all arrive`, with 2000 reports and one connection. The reason in F-4 also holds again."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-17"
+status = "verified"
+severity = "minor"
+title = "A hook waits for its limit after an error without an id"
+detail = "After an accepted hello, `bad-json` with a null id answers the report, but the hook looks only at the id. Proven by script."
+disposition = "fix-now"
+response = "Any error after the accepted hello now ends the hook with false. Tested in `resolves to false when refused`."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Any error after the accepted hello now ends the hook with false. Tested in `resolves to false when refused`."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-18"
+status = "verified"
+severity = "minor"
+title = "The test of a silent broker can fail on a slow machine"
+detail = "The child may end before it is connected, and the test then waits for a connection. Proven by script."
+disposition = "fix-now"
+response = "The child now stays for 300 ms, which is far below the hello's limit of 10 s."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The child now stays for 300 ms, which is far below the hello's limit of 10 s."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
