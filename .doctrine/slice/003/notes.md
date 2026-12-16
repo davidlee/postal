@@ -541,6 +541,41 @@ One more control passed, and is equivalent: without the look at `connection-ende
   - One start takes about 0.6 s, nearly all of it for loading the libraries. The gate has no room for many more. Share one broker between tests, start several side by side, or start them from a saved image.
   - A test that is killed leaves its broker behind unless something ends it. The Lisp tests give it an `--eval` form that ends it when its input closes.
 
+### Repair of RV-018 F-1, and a faster gate, 2026-12-16
+
+Gate on the final code: exit 0, 16 to 17 s three times, load average about 5. Before: 29 s at the same load. Core suite 1291 checks, broker tests 1065 (1002 inside one Lisp, 63
+with the broker as a program). On the final code the broker tests passed 20 times in a row (15 to 16 s each), and 5 times with 128 busy loops on 32 processors (load about 130, 77 to 87 s each).
+
+**A `/proc` of another PID namespace (F-1).** `stat` in `broker/processes.lisp` reads `/proc/self/status` first, and gives NIL unless `own-pid-namespace-p`, in `core/process.lisp`, finds
+exactly one number in the line `NSpid`. `conclude` is unchanged.
+
+- **One number cannot mislead.** The kernel lists the reader's pid from the namespace of that `/proc` inward to the reader's own. `/proc/self` exists only when the reader is in the namespace of that `/proc` or below it. So one number
+  means the same level of the same line of namespaces. From a sibling or an inner namespace, `/proc/self` does not exist, and `observe` signals an error. Without PID namespaces in the kernel, or before Linux 4.1, the line is missing: unknown, and `ESRCH` still means gone.
+- **The check and the stat are two lookups.** Somebody who mounts another `/proc` in the broker's mount namespace between them could still mislead one observation (RV-021 F-1, tolerated).
+- **The test** copies its own Lisp with `clone` into new user, PID and mount namespaces, because the flake has no `unshare`. Before the repair it concluded `(:gone :process-ended)` about itself. It passes on the host and in pi's sandbox.
+- **For PHASE-10: the launcher has the same trap.** A start time read from `/proc/PID/stat` of a foreign `/proc` belongs to another process, and the broker would later conclude gone about a live launch. The launcher must
+  register nothing when its own `NSpid` has more than one number.
+
+**The gate.** 25 of the 29 s were the broker's tests: 11 s for 11 tests that start the broker (about 0.6 s a start), 13 s for the others, mostly their waits. Now `lint-lisp` comes first, then everything else runs side by side.
+The tests that start the broker are a suite of their own, `:program`. No test, limit or repeat changed, and each of these tests still uses `scripts/start.lisp`.
+
+Controls, each in a copy of the tree. The rows with a part ran the whole gate:
+
+| Control | Caught by |
+|---|---|
+| The rule removed; the number compared but the stat still used; the rule for pid 1 only | `the-proc-of-another-pid-namespace-tells-nothing` |
+| The rule inverted | the same, and nearly every test with a live process |
+| A missing or broken line counted as fine; only the first number read | `one-pid-means-the-readers-own-namespace` (core suite) |
+| An unreadable status counted as fine | `an-unreadable-status-tells-nothing` |
+| A format, type or eslint error | `fmt-check`, `typecheck`, `lint-ts FAILED` |
+| A compiler warning | `lint-lisp`, before the parts start |
+| A wrong line in the core, in the broker, in a process test | `test-core`, `test-broker`, `test-program FAILED` |
+
+- **No Lisp compiles while the parts run:** the compiled files had the same times before and after.
+- **Control-C** ends all parts. SIGTERM to `just` alone does not: the parts finish by themselves, as before.
+- **For PHASE-09 to 11:** give a new group of tests a recipe of its own and add it to `gate-parts`. The gate takes as long as its longest part (`test-broker`, 15 s). A static check belongs in `static-parts`. A new Lisp suite must also be in `run-suites`.
+  If starts become the limit, start brokers side by side or from a saved image. Neither was needed here.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -576,6 +611,8 @@ One more control passed, and is equivalent: without the look at `connection-ende
 | PHASE-08 review (198) | review, $0.22 | RV-020, first pass: 10 findings, no defect that loses work. The best one: two threads could write to the log at once, and one could block. |
 | PHASE-08 judgement (199) | judgement, $0.19 | RV-020, first pass: 12 findings, mostly wrong implementations that the tests accepted, nearly all real. The best ones: the start script was never what loaded the broker, and the count of unfinished changes could have been a flag. |
 | PHASE-08 review (201) | review, $0.17 | RV-020, second pass, over the repairs: 5 findings, no defect in the code. It found the cause of the test that failed by chance by reading, as the runs had shown it. |
+| Repair of RV-018 F-1 and the gate, probes (202, and one at the end) | read, under $0.01 each | The namespace test passes in pi's sandbox. |
+| The same, review (204) | review, $0.13 | RV-021: 9 findings, no path to a false "gone" but two lookups in a row. The best one: a rule that looked at pid 1 only passed the tests. |
 
 ## Autonomy log
 
@@ -695,6 +732,13 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-08: the sub-orchestrator wrote the code and the in-process tests, and rewrote the worker's process tests, because the design of the stop was in its head and the brief would have been longer than the code. pi wrote the first process tests and did the reviews. Decided.
 - PHASE-08: a test of PHASE-12 that failed by chance is repaired here. Decided.
 - PHASE-08: the gate is at the edge of its budget. Faster starts for tests are left to PHASE-10 and 11, which need them most. Deferred, reported to the seat.
+- RV-018 F-1: the rule on text is in the core, beside `stat-start-ticks`. The read is in `processes.lisp`. Decided.
+- RV-018 F-1: the test needs unprivileged user namespaces. Where they are forbidden it fails and does not skip. Decided.
+- RV-018 F-1: the two lookups of `/proc` are not made one (RV-021 F-1). Tolerated, reported to the seat.
+- RV-018 F-1: the row "missing or cannot be read" in the design's table now also covers a foreign `/proc`. The design is locked, so the text is left for the audit. Deferred.
+- The gate: the parts run side by side with `just`'s own `[parallel]`, and the tests that start the broker are a second suite. A saved image was not needed, so none can be out of date. Decided.
+- The gate: a part that passed shows only the last lines of its output. Decided.
+- The repair and the gate were written by the sub-orchestrator, because a brief would have cost more than the change. pi did the review. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

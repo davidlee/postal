@@ -1,0 +1,231 @@
+id    = 21
+slug  = "code-review-of-the-repair-of-rv-018-f-1-and-of-the-faster-gate"
+title = "Code review of the repair of RV-018 F-1 and of the faster gate"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "One pi pass (review profile) over the diff from 23a3a06 to ed11cfc, then its repairs, which had no second pass. Controls for the rule and for each part of the gate, in copies of the tree. On the final code: the gate 3 times, the broker tests 20 times in a row and 5 times on a busy machine, and once in pi's sandbox, all ended before this."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "The check of /proc and the read of the stat are two lookups"
+detail = "broker/processes.lisp, stat: /proc/self/status and /proc/PID/stat are opened one after the other. If another /proc is mounted or unmounted in the broker's mount namespace in between, the check passes on one and the stat comes from the other. Inferred, not triggered."
+disposition = "tolerated"
+response = "Right, and not repaired. It needs somebody with the rights to mount in the broker's own mount namespace, in the microseconds between two opens, and a foreign /proc underneath. Before the repair the mismatch was permanent; this one lasts for one observation. Opening both files below one open directory would close it, with a system call that SBCL does not offer. Reported to the seat, which may decide otherwise."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Right, and not repaired. It needs somebody with the rights to mount in the broker's own mount namespace, in the microseconds between two opens, and a foreign /proc underneath. Before the repair the mismatch was permanent; this one lasts for one observation. Opening both files below one open directory would close it, with a system call that SBCL does not offer. Reported to the seat, which may decide otherwise."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "The test accepts a rule that looks at pid 1 only"
+detail = "processes-test.lisp: the foreign case observes pid 1 and a pid that nobody has. (or (/= pid 1) (own-pid-namespace-p status)) would pass. Inferred."
+disposition = "fix-now"
+response = "A second running process is observed in the namespace too. The control with that very rule now fails."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A second running process is observed in the namespace too. The control with that very rule now fails."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "The helper does not make its mounts private"
+detail = "child-process.lisp: a new mount namespace alone does not stop mounts from spreading, and the docstring says that nothing outside sees them."
+disposition = "aligned"
+response = "The docstring is right. The mount namespace belongs to a new user namespace, and then the kernel turns shared mounts into slaves (mount_namespaces(7)). The host's /proc is a shared mount, and its mount list is unchanged after the tests."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "aligned"
+response = "The docstring is right. The mount namespace belongs to a new user namespace, and then the kernel turns shared mounts into slaves (mount_namespaces(7)). The host's /proc is a shared mount, and its mount list is unchanged after the tests."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "The cleanup of the copy waits without a limit"
+detail = "child-process.lisp: WITHIN covers the read only. A kill that fails would skip waitpid, and waitpid has no limit."
+disposition = "tolerated"
+response = "The copy is our own child and not yet waited for, so the kill cannot miss it, and SIGKILL from the parent's namespace ends the first process of a namespace and all others in it. END-PROCESS relies on the same."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The copy is our own child and not yet waited for, so the kill cannot miss it, and SIGKILL from the parent's namespace ends the first process of a namespace and all others in it. END-PROCESS relies on the same."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "nit"
+title = "The helper needs x86-64 and user namespaces"
+detail = "The documentation does not say so. Where they are forbidden the test fails."
+disposition = "fix-now"
+response = "The documentation says that the test fails there. The numbers are marked as x86-64, like those of BLOCKED-IN-P. It passes on the host and in pi's sandbox."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The documentation says that the test fails there. The numbers are marked as x86-64, like those of BLOCKED-IN-P. It passes on the host and in pi's sandbox."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "The output of two parts can mix, and a killed part loses its name"
+detail = "justfile, part: the output and the closing line are separate writes. If the part's shell itself is killed, just names only the recipe `part`."
+disposition = "tolerated"
+response = "The line with the name is one short write, so it stays whole, and the gate fails in both cases. A lock for the output would need a tool that the sandbox does not have."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The line with the name is one short write, so it stays whole, and the gate fails in both cases. A lock for the output would need a tool that the sandbox does not have."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "test-broker and test-program started by hand at once can write the same files"
+detail = "Neither compiles first. In `just gate` and `just test` one Lisp compiles before them."
+disposition = "fix-now"
+response = "The documentation says to use `just test` for both. The fasl files had the same times before and after the gate's parallel part."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The documentation says to use `just test` for both. The fasl files had the same times before and after the gate's parallel part."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "nit"
+title = "A check added to `prove` would be missing in the gate"
+detail = "The gate has its own list of parts and no longer calls `prove`."
+disposition = "fix-now"
+response = "Both use the list `static-parts`, and `prove` runs it side by side too. The controls for each part were repeated."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Both use the list `static-parts`, and `prove` runs it side by side too. The controls for each part were repeated."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "nit"
+title = "run-suites stops after the first suite that fails"
+detail = "package.lisp: with asdf:test-system, :program does not run when :broker fails."
+disposition = "tolerated"
+response = "No recipe does that. `just test` and the gate run both suites in any case."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "No recipe does that. `just test` and the gate run both suites in any case."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
