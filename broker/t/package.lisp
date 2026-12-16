@@ -9,6 +9,10 @@
                 #:make-process-identity #:conclude #:stat-start-ticks)
   (:import-from #:postal-broker/core/registration
                 #:parse-registration #:registration-run)
+  (:import-from #:postal-broker/core/protocol #:hello-result #:answer-line)
+  (:import-from #:postal-broker/socket-server
+                #:make-socket-server #:open-launch-socket #:close-launch-socket
+                #:socket-open-p #:open-launches #:next-line #:answer)
   (:import-from #:postal-broker/runtime-files
                 #:runtime-directory #:create-runtime-directories
                 #:take-directory-lock #:directory-in-use

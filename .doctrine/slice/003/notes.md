@@ -283,6 +283,61 @@ Controls on `broker/runtime-files.lisp` and `broker/processes.lisp`, restored by
   - `delete-launch-files` returns the reason when something remains, and never signals for a failed system call.
 - **For PHASE-08:** keep the descriptor that `take-directory-lock` returns, and never open `broker.lock` anywhere else.
 
+### PHASE-06, 2026-12-16
+
+Gate on the final tree: exit 0, 9 s. Core suite 1276 checks, broker suite 377. On the final code the broker suite passed 50 times in a row (289 s), and 6 more times with
+128 busy loops on the machine's 32 processors.
+
+The first attempt at 50 runs failed in its first run. The test `a-client-that-leaves-before-its-answer` waited until no connection thread was left, which was also true before
+the server had accepted the client. It now waits for the handler's note.
+
+**What works in SBCL 2.6.9** (tried in a script first):
+
+- A whole deadline: `sb-sys:wait-until-fd-usable` with the seconds that remain, worked out again before each read and each write that does not block. No socket option is needed.
+- `shutdown` wakes a blocked `accept` with EINVAL, but `accept` still returns the connections that were queued before it. So the accept thread asks under the lock whether the launch is still open.
+- `fchmod` on the socket before `bind` gives the file mode 0600 less the umask. `chmod` after it, before `listen`, gives back what the umask took. The umask itself, which all threads share, is never changed.
+- `bind`, `chmod` and `unlink` work on `/proc/self/fd/N/postal.sock`, with N the launch's directory, opened without following a link.
+- SBCL ignores SIGPIPE already. Each send has MSG_NOSIGNAL as well.
+- A client that leaves without reading its answer makes the next read fail with ECONNRESET. That is no error.
+- SBCL closes a forgotten socket when it collects garbage, perhaps when its number belongs to another file. `close-descriptor` cancels that.
+
+Controls on the final `broker/socket-server.lisp`, with 1.5 s before and after each edit, and the same SHA-256 afterwards:
+
+| Control | Caught by |
+|---|---|
+| `close` without `shutdown`; only the listener, or only the connections, left out | `closing-ends-the-waiting-threads`, and every other test that has a connection or a thread left at its end |
+| A failing `shutdown` signals | `a-socket-that-fails-to-close-is-forgotten` |
+| A slot not freed; freed after the client sees the end | `slots-are-freed-however-a-connection-ends`, `a-silent-client-is-closed` |
+| The place not given back when no thread can start; only after an `error` | `a-thread-that-cannot-start-leaves-nothing-behind` |
+| The first line's deadline restarted with each octet; none; kept after the first line | `a-trickling-client-gets-no-more-time`; `a-silent-client-is-closed` |
+| The answer's deadline restarted with each part; none | `a-slow-reader-gets-no-more-time`, `a-client-that-does-not-read-is-closed` |
+| The accept thread's end not noticed | `a-dead-accept-thread-closes-the-launch` |
+| A line held whole before it is measured; the limit one octet lower; the large buffer kept | `a-two-mebibyte-line-is-refused`, `a-line-of-one-mebibyte-passes` |
+| SIGPIPE raised; a client that leaves counted as an error | `a-client-that-leaves-before-its-answer` |
+| A connection accepted while closing is served | `a-connection-accepted-while-closing-is-closed` |
+| Buffered lines delivered after the close | `a-closed-launch-delivers-no-further-line` |
+| The closing thread closes the connections itself | `closing-does-not-wait-for-a-busy-handler` |
+| Backlog 16; 63 or 65 connections; a refusal without its reason; other default limits | `the-backlog-is-128`, `the-65th-connection-is-refused`, `the-limits-are-five-seconds-by-default` |
+| No `fchmod`; no `chmod`; neither | `the-socket-mode-ignores-the-umask` |
+| A link followed; the stale socket kept; a second open that replaces the first | `a-socket-is-not-opened-through-a-link`, `a-stale-socket-is-replaced`, `a-second-open-changes-nothing` |
+| A handler's error not reported; only an `error` caught; an error of the report escapes (the last two end the whole run) | `a-failing-handler-ends-only-its-connection`, `a-failing-report-changes-nothing` |
+| An ended connection goes on; a listener left open without a thread | `a-two-mebibyte-line-is-refused`, `a-thread-that-cannot-start-leaves-nothing-behind` |
+
+- **Two controls passed at first, and the tests were corrected.** The deadline kept after the first line was caught only by luck, because two deadlines lay a millisecond apart. The large buffer was dropped for another reason.
+- **Read by hand, no test:** that the cost of reading stays linear, that the queries take the lock, and that the buffer is pinned while it is read into.
+- **For PHASE-07:**
+  - `open-launch-socket` and `close-launch-socket` return NIL, or the text of what failed. They never signal for a failed system call, and wait for no client. The text for one lasting
+    problem holds no changing part, so it can be compared. It names no launch.
+  - The report function gets a launch ID and a text. It is called from the server's threads, never under the server's lock. A launch whose accept thread ended is closed, connections included, and the next check opens it
+    again. When the process has no descriptors left, that happens at each check.
+  - `socket-open-p`, `open-launch-socket` and `close-launch-socket` may be called with the state lock held: the server's lock is never held while anything of the caller's runs.
+- **For PHASE-12:**
+  - The handler gets the launch ID and a `connection`, in a thread of its own, and loops over `next-line` and `answer`. The connection is good as the name of an attachment (`eql`). When the handler returns, the connection closes: detach in an `unwind-protect`.
+  - `next-line` answers `hello-required` (no line in time) and `too-long` itself. `answer` ends the connection by `closes-connection-p`. The broker answers everything else, `internal` included. An error that leaves the handler closes the connection without an answer.
+  - Never call `answer` with the state lock held: it can wait 5 s. `next-line` waits without limit after the first line.
+  - One line that was found just before a close can still reach the handler after it. The row decides what it gets.
+- **For PHASE-08:** to stop, close each of `open-launches`. Nobody waits for the threads: one that parses a long number goes on for seconds. So do not let `exit` wait for threads (SBCL waits up to 60 s by default).
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -303,6 +358,9 @@ Controls on `broker/runtime-files.lisp` and `broker/processes.lisp`, restored by
 | PHASE-05 red (173) | implement, $0.16 | All cases, but twice too long, with a raw system call to write a name that `sh` can write. Both test files rewritten. |
 | PHASE-05 green (174) | implement, $0.17 | Stopped at 60 requests without an answer. The tests passed, but a second short read would have overwritten the first, and the buffer was not pinned. Rewritten. |
 | PHASE-05 review (175) | review, $0.11 | RV-014: 10 findings. The one on `errno` was plausible and wrong: SBCL saves it. The best one: `/postal` was refused as a runtime directory. |
+| PHASE-06 red (176) | implement, $0.18 | All cases, but 1034 lines. It wrote `\n` in Lisp strings, which is the letter n, so 11 tests could never pass. The backlog test released the lock too early. Rewritten at under two thirds of the length. |
+| PHASE-06 green (178) | implement, $0.16 | Reported those defects rightly. 397 lines. The accept thread started before its launch was registered, so one that ended at once left a launch that looked open. Two opens could overtake each other. Rewritten. |
+| PHASE-06 review (182, 183) | review, $0.15 | RV-015: 13 findings in two passes, one real defect (a storage-condition while a thread starts) and two gaps in the tests. Some line numbers were wrong. |
 
 ## Autonomy log
 
@@ -351,6 +409,14 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, after charter C: `processes` and `runtime-files` read by hand. Only ESRCH gives `:no-process`. Deletion names three things, follows no link, and
   ends at the first failure, so the registration goes last.
 - Seat, after charter C: the store has no function that lists the live launches. The check needs one, so PHASE-07 adds it. Decided.
+- PHASE-06: the handler gets a connection and asks for lines, instead of being called for each line. So what belongs to a connection can live in the handler, and its end is in one place. Decided.
+- PHASE-06: `socket-server` itself sends `hello-required` when no line arrives in time, `too-long` and `too-many-connections`, because only it sees these cases. It closes after an answer by the core's `closes-connection-p`. Decided.
+- PHASE-06: opening and closing return NIL or the reason, like `delete-launch-files`. A second open changes nothing, and closing a launch that is not open does nothing. Decided.
+- PHASE-06: the time for the first line runs from the accept until the line is complete. The time for an answer covers the whole answer. The stricter readings. After the first line, a `hello` that was refused as `bad-message` starts no new limit. Decided.
+- PHASE-06: 1 MiB is the line without its newline, so the buffer may hold 1 MiB and one octet. Decided.
+- PHASE-06: an error of `accept`, too many open files included, closes the launch's socket and its connections. The next check opens it again. Decided.
+- PHASE-06: a client whose line is too long may see a reset connection after it has read `too-long`, because octets that it sent are left unread. The same for `too-many-connections`. The broker does not read them away: the design says answer, then close. PHASE-09 must read the answer before it gives up on a failed write. Decided.
+- PHASE-06: the sub-orchestrator rewrote the workers' tests and code for length and for the races above. The controls, both series of runs and the review used the rewritten code. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

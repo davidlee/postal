@@ -25,7 +25,11 @@ spikes/    throwaway probes from SL-001; not linted
 - **Migrations** are `broker/migrations/NNNN-name.sql`, applied in order when a store opens. Each runs in one transaction with its number.
   Never change one that has been applied. Do not write an empty statement (`;;`): Postmodern ignores what follows it.
 - **Test helpers** (`broker/t/`): `with-temporary-directory` and `with-process` clean up after a failed test too. `with-lisp-process` starts
-  another Lisp that loads the broker. `wait-until` waits for a condition, with a limit; no test sleeps for a fixed time.
+  another Lisp that loads the broker. `wait-until` waits for a condition, with a limit. A sleep may set the pace of a client, but never
+  proves that something has happened.
+- **Tests with threads:** FiveAM loses a check that runs in another thread, so such a thread takes a `note` and the test's own thread checks it.
+  An error that leaves a thread ends the whole run. `with-socket-server` fails when a thread or a descriptor is left over. `await-blocked` proves that a thread
+  waits in a system call (its numbers are for x86-64).
 - **Formatter:** none chosen yet.
 
 ## TypeScript

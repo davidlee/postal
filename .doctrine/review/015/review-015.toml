@@ -1,0 +1,323 @@
+id    = 15
+slug  = "code-review-of-sl-003-phase-06-the-socket-server"
+title = "Code review of SL-003 PHASE-06: the socket server"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two pi review passes over broker/socket-server.lisp and its tests: ownership of descriptors and threads, the lock, interleavings, deadlines, tests that pass without reaching their case. The second pass read the repaired code whole. Each finding settled by the sub-orchestrator, with the reason."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-06"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "next-line can return a line after the launch was closed"
+detail = "next-line looks at `ended` once, without the lock, then takes the line. A close in between returns before the line does."
+disposition = "tolerated"
+response = "No lock can remove this: a thread that has found its line and not yet returned looks the same as one that returned just before the close. At most one line, found before the close, comes back afterwards, and its answer fails. The broker reads the launch's row for each request, so a retired launch is answered `retired`, not served. The docstring says so now."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "No lock can remove this: a thread that has found its line and not yet returned looks the same as one that returned just before the close. At most one line, found before the close, comes back afterwards, and its answer fails. The broker reads the launch's row for each request, so a retired launch is answered `retired`, not served. The docstring says so now."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "A storage-condition while a thread starts leaks the descriptor"
+detail = "take-connection and register-listener handled `error` only. A storage-condition is no error. The connection stayed registered without a thread."
+disposition = "fix-now"
+response = "Both handle serious-condition now. `a-thread-that-cannot-start-leaves-nothing-behind` signals both kinds, and fails with the old code."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Both handle serious-condition now. `a-thread-that-cannot-start-leaves-nothing-behind` signals both kinds, and fails with the old code."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "The system calls that open a socket run under the lock"
+detail = "open, unlink, bind, chmod and listen can wait for a slow file system, against the header's 'nothing that can wait'."
+disposition = "tolerated"
+response = "They act on the runtime directory, which is in memory, and wait for no client and no thread. Under the lock, opening is one step: no second open, and no accept thread that ends before it is registered (the first version, by pi, had both races). The header now says what is meant: nothing that waits for a client or another thread."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "They act on the runtime directory, which is in memory, and wait for no client and no thread. Under the lock, opening is one step: no second open, and no accept thread that ends before it is registered (the first version, by pi, had both races). The header now says what is meant: nothing that waits for a client or another thread."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "The last part of an answer is sent without a look at the deadline"
+detail = "An answer that fits the kernel's buffer returns true even after the deadline."
+disposition = "tolerated"
+response = "A part is sent only after a wait that checked the deadline, so the last one is late by one send that does not block. An answer that fits at once needs no wait at all. The docstring says that true means that the system has the answer, not that the client has read it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "A part is sent only after a wait that checked the deadline, so the last one is late by one send that does not block. An answer that fits at once needs no wait at all. The docstring says that true means that the system has the answer, not that the client has read it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "SBCL's poll can overshoot by up to a second"
+detail = "After an interrupt, unix-simple-poll works its time out again from whole seconds."
+disposition = "tolerated"
+response = "Read in SBCL's source: the deadline inside is fixed, so it is at most about one second once, not one for each interrupt, and only when a garbage collection interrupts the wait. No client can cause it without end."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Read in SBCL's source: the deadline inside is fixed, so it is at most about one second once, not one for each interrupt, and only when a garbage collection interrupts the wait. No client can cause it without end."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "close-descriptor swallows an error of close"
+detail = "It is neither reported nor tried again."
+disposition = "tolerated"
+response = "Linux frees the number also when close fails, and a Unix socket has nothing to flush. A second attempt, or the garbage collector's, could close another file: that is what the function prevents."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Linux frees the number also when close fails, and a Unix socket has nothing to flush. A second attempt, or the garbage collector's, could close another file: that is what the function prevents."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "A failure after bind leaves postal.sock behind"
+detail = "The file stays when chmod, listen or the thread fails."
+disposition = "tolerated"
+response = "The next open replaces it, as it does any stale socket, and a client gets 'connection refused' as for a socket that is missing. The criterion is about the missing directory, where nothing is created."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The next open replaces it, as it does any stale socket, and a client gets 'connection refused' as for a socket that is missing. The criterion is about the missing directory, where nothing is created."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "Wrong implementations that the tests accept"
+detail = "No fchmod before bind; other default limits; a buffer that is copied or searched again each time; queries without the lock."
+disposition = "fix-now"
+response = "The mode is now checked right after bind, and the defaults of 5 s have a test. Both controls fail. The cost of reading and the lock of the queries are checked by reading only: a test for the first would measure time, one for the second would depend on luck."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The mode is now checked right after bind, and the defaults of 5 s have a test. Both controls fail. The cost of reading and the lock of the queries are checked by reading only: a test for the first would measure time, one for the second would depend on luck."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "The docstring of make-room is untrue at the limit"
+detail = "Near 1 MiB the new buffer is almost full."
+disposition = "fix-now"
+response = "Corrected. That case happens once for a line, and the next octet decides it. The single-use functions stay: each is one step with a condition of its own."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Corrected. That case happens once for a line, and the next octet decides it. The single-use functions stay: each is one step with a condition of its own."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "Brittle assumptions in the tests"
+detail = "Exactly 129 queued connections, system call numbers of x86-64, waits of 5 s."
+disposition = "tolerated"
+response = "129 is Linux's rule for a backlog of 128, and a range would accept 130. The numbers are marked as x86-64, the only platform so far. Elsewhere await-blocked fails loudly, not silently. 5 s is the limit of every wait in this suite."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "129 is Linux's rule for a backlog of 128, and a range would accept 130. The numbers are marked as x86-64, the only platform so far. Elsewhere await-blocked fails loudly, not silently. 5 s is the limit of every wait in this suite."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "minor"
+title = "The cut-off tests do not prove that the thread was blocked while writing"
+detail = "No look at the system call, as the spec asked."
+disposition = "tolerated"
+response = "The proof is stronger as it is: the client finds some of the 4 MiB but not all, so the server had filled the buffers and given up. Looking at the thread would race against the limit under test. closing-ends-the-waiting-threads does prove the blocked write."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The proof is stronger as it is: the client finds some of the 4 MiB but not all, so the server had filled the buffers and given up. Looking at the thread would race against the limit under test. closing-ends-the-waiting-threads does prove the blocked write."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "minor"
+title = "A storage-condition still escapes open-launch-socket"
+detail = "Second pass: reason-of catches error only, and nothing protects the accepted socket while its connection struct is made."
+disposition = "tolerated"
+response = "open-launch-socket promises a reason for a failed system call, not for exhausted memory. When that happens its listener is closed and the launch is not registered, and the caller learns of it. If memory runs out between accept and the struct, the accept thread ends, the launch closes, and the garbage collector closes the one socket that nobody owns: its number is still in use until then, so no other file can be hit."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "open-launch-socket promises a reason for a failed system call, not for exhausted memory. When that happens its listener is closed and the launch is not registered, and the caller learns of it. If memory runs out between accept and the struct, the accept thread ends, the launch closes, and the garbage collector closes the one socket that nobody owns: its number is still in use until then, so no other file can be hit."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "minor"
+title = "Tests with a limit of 0.5 s can fail on a busy machine"
+detail = "Second pass: a-silent-client-is-closed and a-trickling-client-gets-no-more-time fail when a thread waits 0.5 s for the processor."
+disposition = "tolerated"
+response = "Measured: 50 runs in a row passed on the final code, and 6 more with 128 busy loops on 32 processors (load 124). The limit under test cannot be much shorter than what the machine needs, and a longer one costs the gate time. If it ever fails, the failure says which limit passed."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Measured: 50 runs in a row passed on the final code, and 6 more with 128 busy loops on 32 processors (load 124). The limit under test cannot be much shorter than what the machine needs, and a longer one costs the gate time. If it ever fails, the failure says which limit passed."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

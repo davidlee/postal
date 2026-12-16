@@ -35,11 +35,12 @@
 
 (defsystem "postal-broker"
   :description "The postal broker: identity, routing, delivery and wakes."
-  :depends-on ("postmodern" "postal-broker/core" "sb-posix")
+  :depends-on ("postmodern" "postal-broker/core" "sb-posix" "sb-bsd-sockets")
   :serial t
   :components ((:file "store")
                (:file "runtime-files")
-               (:file "processes"))
+               (:file "processes")
+               (:file "socket-server"))
   :in-order-to ((test-op (test-op "postal-broker/tests"))))
 
 (defsystem "postal-broker/tests"
@@ -54,5 +55,6 @@
                (:file "test-database-test")
                (:file "store-test")
                (:file "runtime-files-test")
-               (:file "processes-test"))
+               (:file "processes-test")
+               (:file "socket-server-test"))
   :perform (test-op (o c) (symbol-call :postal-broker/tests :run-suite)))
