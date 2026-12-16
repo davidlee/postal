@@ -598,6 +598,8 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, RV-018 F-1: a broker in a PID namespace that still has its parent's `/proc` would retire live launches. A probe with `unshare` showed it: signal 0
   reached our own process 2, and `/proc/2/stat` described `kthreadd`. `NSpid` in `/proc/self/status` had two numbers there, and one with a `/proc` of its own.
   A repair changes what counts as gone, so the user decides. Escalated.
+- Seat, after charter F2: the repairs of RV-018 F-2 and F-3 and the new criteria of PHASE-08 (EX-6, VT-4 to VT-6) read by hand. The seat's own gate: exit 0,
+  16 s. PHASE-08 starts while F-1 waits for the user, because its repair is only in `processes.lisp`. Codex verifies its findings once, after F-1 is settled. Decided.
 
 - RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
 - RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
