@@ -13,6 +13,7 @@
                 #:make-hello #:make-report-conversation #:hello-result #:answer-line
                 #:read-request)
   (:import-from #:postal-broker/core/attachments #:attachment-connection)
+  (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:open-launch-socket #:close-launch-socket
                 #:socket-open-p #:open-launches #:next-line #:answer)

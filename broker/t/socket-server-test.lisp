@@ -507,13 +507,15 @@ left the thread."
     (with-socket-server (server directory id :reports reports)
       (with-client (client (socket-path id directory))
         (is (served-p client "before"))
-        (call-without-new-threads
-         "There are no more threads."
-         (lambda ()
-           (let ((other (make-launch directory "b@1-2")))
-             (is (search "no more threads" (open-launch-socket server other)))
-             (is (not (socket-open-p server other))))))
-        (dolist (condition '("There are no more threads." storage-condition))
+        (loop with other = (make-launch directory "b@1-2")
+              for (condition text) in '(("There are no more threads." "no more threads")
+                                        (unprintable "UNPRINTABLE"))
+              do (call-without-new-threads
+                  condition
+                  (lambda ()
+                    (is (search text (open-launch-socket server other)))
+                    (is (not (socket-open-p server other))))))
+        (dolist (condition '("There are no more threads." storage-condition unprintable))
           (call-without-new-threads
            condition
            (lambda ()
@@ -521,7 +523,8 @@ left the thread."
                (is (eq :end (receive unlucky)))))))
         (is (= 1 (length (connections server id))))
         (is (served-p client "after"))))
-    (is (equal '("a@1-2" "a@1-2") (mapcar #'first (car reports))))))
+    (is (equal '("a@1-2" "a@1-2" "a@1-2") (mapcar #'first (car reports))))
+    (is (search "UNPRINTABLE" (second (first (car reports)))))))
 
 (defmacro with-sigpipe-noted ((notes) &body body)
   `(progn

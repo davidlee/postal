@@ -7,6 +7,7 @@
   (:import-from #:postal-broker/core/launch-id
                 #:parse-launch-id #:launch-id-text #:launch-directory #:*socket-name*)
   (:import-from #:postal-broker/core/registration #:parse-registration)
+  (:import-from #:postal-broker/condition-text #:condition-text)
   (:export #:runtime-directory #:create-runtime-directories
            #:take-directory-lock #:directory-in-use
            #:registered-launches #:read-registration
@@ -170,7 +171,7 @@ names there. Names that start with a dot are still being written, and are in nei
 (defun unreadable-file (path condition)
   "The bad file for a PATH that cannot be opened or read, or NIL when nothing is there."
   (unless (eql (sb-posix:syscall-errno condition) sb-posix:enoent)
-    (let ((reason (princ-to-string condition)))
+    (let ((reason (condition-text condition)))
       (handler-case (bad-file path (sb-posix:lstat path) reason)
         (sb-posix:syscall-error (lstat-condition)
           (unless (eql (sb-posix:syscall-errno lstat-condition) sb-posix:enoent)
@@ -224,4 +225,4 @@ already is no failure, so it can be repeated."
             (sb-posix:unlink (registration-path directory launch-id)))
           nil)
       (sb-posix:syscall-error (condition)
-        (princ-to-string condition)))))
+        (condition-text condition)))))

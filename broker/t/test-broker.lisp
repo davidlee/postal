@@ -107,15 +107,34 @@ socket, so another socket shows too."
   (unwind-protect (funcall work)
     (pomo:execute "drop trigger fail on launches")))
 
-(defun call-with-failure (failure work)
-  "Call WORK while FAILURE fails: :COMMIT, or a function, after it has done its work."
+(defun call-with-failure (failure work &optional (condition *failure*))
+  "Call WORK while FAILURE fails: :COMMIT, or a function, after it has done its work. The function
+signals CONDITION, a text or a type."
   (if (eq failure :commit)
       (call-with-failing-commit work)
       (call-with-wrapper failure
                          (lambda (function &rest arguments)
                            (apply function arguments)
-                           (error *failure*))
+                           (error condition))
                          work)))
+
+(defun broker-backend (broker)
+  "The number of the server's process for the broker's own connection, which must be idle."
+  (let ((pomo:*database* (postal-broker/broker::broker-store broker)))
+    (backend)))
+
+(defun call-losing-the-reply-to-commit (broker work)
+  "Call WORK. When PostgreSQL has carried out a COMMIT of the broker, the broker's connection is
+lost. What the broker gets in place of the reply is the driver's own error."
+  (let ((backend (broker-backend broker)))
+    (call-with-wrapper 'cl-postgres:exec-query
+                       (lambda (exec-query connection query &rest arguments)
+                         (multiple-value-prog1 (apply exec-query connection query arguments)
+                           (when (and (eq connection (postal-broker/broker::broker-store broker))
+                                      (equal query "COMMIT"))
+                             (end-backend backend)
+                             (funcall exec-query connection "select 1"))))
+                       work)))
 
 (defun call-with-notes-of-calls (names make-note work)
   "Call WORK while each call of a function in NAMES first calls MAKE-NOTE with its name and

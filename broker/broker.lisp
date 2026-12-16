@@ -16,6 +16,7 @@
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request-id #:hello #:hello-run
                 #:protocol-error #:make-protocol-error)
+  (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/store
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p)
   (:import-from #:postal-broker/runtime-files
@@ -116,14 +117,21 @@ it with the state lock held, so it should not wait. LIMITS are keys of MAKE-SOCK
         (:delete-files (delete-launch-files (broker-directory broker) launch-id))
         (:answer (answer (second effect) (third effect)) nil)
         (:close-connection (end-connection (second effect)) nil))
-    (error (condition) (princ-to-string condition))))
+    (error (condition) (condition-text condition))))
+
+(defun store-usable-p (broker)
+  "Whether the store still works, once a change has failed. If not, the change may have been
+committed all the same: the connection can end before the reply to a COMMIT arrives."
+  (with-state-lock (broker)
+    (usable-p (broker-store broker))))
 
 (defun change-launch (broker launch-id make-input)
   "The one way to change a launch. MAKE-INPUT is called with the launch's state, under the state
 lock and inside the transaction, and returns the input for DECIDE: what it reads there can not be
 older than what another thread has applied. An error before the commit leaves this function, and
-then nothing has changed. After it every effect is carried out, whatever the others do. Return
-a list of (name . reason) for the effects that failed."
+then nothing has changed, unless the store is lost (see STORE-USABLE-P). After the commit every
+effect is carried out, whatever the others do. Return a list of (name . reason) for the effects
+that failed."
   (let ((effects (with-state-lock (broker)
                    (multiple-value-bind (facts memory effects)
                        (store-change broker launch-id make-input)
@@ -162,20 +170,26 @@ a list of (name . reason) for the effects that failed."
                              (values (read-registration (broker-directory broker) launch-id))))
       (constantly (make-report-received connection run request))))
 
-(defun internal-error (broker launch-id condition &optional request)
+(defun log-failed-request (broker launch-id condition)
+  (log-line broker (format nil "~A: a request failed: ~A"
+                           (launch-id-text launch-id) (condition-text condition))))
+
+(defun internal-error (&optional request)
   "The error that answers REQUEST, or a line that gave none. Only the log has the details."
-  (log-line broker (format nil "~A: a request failed: ~A" (launch-id-text launch-id) condition))
   (make-protocol-error :internal "the broker failed to do this"
                        (and request (request-id request))))
 
 (defun change-by-request (broker launch-id connection run request)
   "Take REQUEST along the path, which also answers it. Return NIL, or the error that is still to be
 sent because the request failed and changed nothing. When only an effect fails, the change stays,
-and the client sees the connection end."
+and the client sees the connection end. So it does when the store is lost, because nobody knows then
+whether the request was carried out: the client has to send it again."
   (handler-case (change-launch broker launch-id
                                (request-input broker launch-id connection run request))
     (error (condition)
-      (internal-error broker launch-id condition request))
+      (log-failed-request broker launch-id condition)
+      (cond ((store-usable-p broker) (internal-error request))
+            (t (end-connection connection) nil)))
     (:no-error (failures)
       (loop for (effect . reason) in failures
             do (note-launch (log-note broker) effect (launch-id-text launch-id) reason)
@@ -184,7 +198,9 @@ and the client sees the connection end."
 (defun serve-line (broker launch-id connection run line)
   "Answer LINE, and return RUN as it is for the next one."
   (let* ((request (handler-case (read-request line (and run t))
-                    (error (condition) (internal-error broker launch-id condition))))
+                    (error (condition)
+                      (log-failed-request broker launch-id condition)
+                      (internal-error))))
          (refusal (if (typep request 'protocol-error)
                       request
                       (change-by-request broker launch-id connection run request))))
@@ -201,7 +217,7 @@ reason, the next check does it again, so that no attachment outlives its connect
                                              (constantly (make-connection-closed connection)))
                               (setf detached t))
            (error (condition)
-             (note-launch note :detach (launch-id-text launch-id) condition)))
+             (note-launch note :detach (launch-id-text launch-id) (condition-text condition))))
       (unless detached
         (with-state-lock (broker)
           (push (list launch-id connection) (broker-undetached broker)))))))
@@ -258,9 +274,9 @@ error goes on."
                                     (read-check (broker-directory broker) launch-id state note)))
               do (note-launch note effect launch reason))
       (error (condition)
-        (unless (with-state-lock (broker) (usable-p (broker-store broker)))
+        (unless (store-usable-p broker)
           (error condition))
-        (note-launch note :check launch condition)))))
+        (note-launch note :check launch (condition-text condition))))))
 
 (defun live-launch-ids (broker note)
   (loop for text in (with-state-lock (broker)
@@ -278,7 +294,7 @@ error goes on."
   (handler-case (registered-launches (broker-directory broker))
     (error (condition)
       (funcall note '(:registrations)
-               (format nil "the registrations cannot be listed: ~A" condition))
+               (format nil "the registrations cannot be listed: ~A" (condition-text condition)))
       '())
     (:no-error (launch-ids bad-files)
       (dolist (bad-file bad-files)

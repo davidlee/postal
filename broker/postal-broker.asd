@@ -37,7 +37,8 @@
   :description "The postal broker: identity, routing, delivery and wakes."
   :depends-on ("postmodern" "postal-broker/core" "sb-posix" "sb-bsd-sockets")
   :serial t
-  :components ((:file "store")
+  :components ((:file "condition-text")
+               (:file "store")
                (:file "runtime-files")
                (:file "processes")
                (:file "socket-server")
@@ -58,6 +59,7 @@
                (:file "runtime-files-test")
                (:file "processes-test")
                (:file "test-threads")
+               (:file "condition-text-test")
                (:file "test-clients")
                (:file "socket-server-test")
                (:file "test-broker")

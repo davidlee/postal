@@ -308,9 +308,10 @@ a name and SQL."
   (pomo:query "select pg_backend_pid()" :single))
 
 (defun end-backend (backend)
-  "End that process from another connection, and wait until it has gone."
+  "End that process from another connection, and wait until it has gone. Any thread may do it."
   (with-admin-connection ()
-    (is (pomo:query "select pg_terminate_backend($1, 5000)" backend :single))))
+    (unless (pomo:query "select pg_terminate_backend($1, 5000)" backend :single)
+      (error "The server's process ~D has not ended." backend))))
 
 (test a-store-knows-whether-it-is-usable
   (with-test-database (store)

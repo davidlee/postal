@@ -18,6 +18,7 @@
                 #:launch-id-text #:launch-directory #:*socket-name*)
   (:import-from #:postal-broker/core/protocol
                 #:answer-line #:protocol-error #:make-protocol-error #:closes-connection-p)
+  (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:sb-bsd-sockets
                 #:local-socket #:socket-file-descriptor #:socket-bind #:socket-listen
                 #:socket-accept #:socket-send #:socket-shutdown #:socket-close)
@@ -77,13 +78,13 @@ counted from the moment that the connection was accepted, and for a client to ta
 (defun report (server launch-socket problem condition)
   "Never fails: when REPORT itself does, there is nobody left to tell."
   (handler-case (funcall (socket-server-report server) (launch-socket-launch-id launch-socket)
-                         (format nil "~A: ~A" problem condition))
+                         (format nil "~A: ~A" problem (condition-text condition)))
     (serious-condition () nil)))
 
 (defmacro reason-of (&body body)
   "NIL, or the text of the error that ended BODY."
   `(handler-case (progn ,@body nil)
-     (error (condition) (princ-to-string condition))))
+     (error (condition) (condition-text condition))))
 
 (defun start-thread (kind launch-socket work)
   (sb-thread:make-thread work :name (format nil "postal ~A ~A" kind

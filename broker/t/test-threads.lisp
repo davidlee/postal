@@ -35,6 +35,15 @@
                     (uiop:read-file-line (format nil "/proc/self/task/~D/syscall"
                                                  (sb-thread::thread-os-tid thread))))))))
 
+;;; Failures
+
+(define-condition unprintable (error)
+  ((problem :initarg :problem :initform "There is no text." :reader problem))
+  (:documentation "An error that signals PROBLEM, a text or a type, when it is printed.")
+  (:report (lambda (condition stream)
+             (declare (ignore stream))
+             (error (problem condition)))))
+
 ;;; Replaced functions
 
 (defun call-with-wrapper (name wrapper work)

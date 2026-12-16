@@ -103,19 +103,21 @@ also says whether another connection can see the fact."
                (steps-of-check :retirement)))))
 
 (test a-failed-effect-does-not-stop-the-next
-  (dolist (failure (list (lambda () *failure*) (lambda () (error *failure*))))
-    (with-broker (broker directory log)
-      (let* ((id (make-ended broker directory "a"))
-             (lines (call-with-wrapper 'close-launch-socket
-                                       (lambda (close &rest arguments)
-                                         (apply close arguments)
-                                         (funcall failure))
-                                       (lambda () (check broker log)))))
-        (is (= 2 (length lines)))
-        (is (logged-p (second lines) (launch-id-text id) *failure*))
-        (is (retired-p id))
-        (is (null (remaining-files directory id)))
-        (is (null (check broker log))))))
+  (loop for (failure text) in `((,(lambda () *failure*) ,*failure*)
+                                (,(lambda () (error *failure*)) ,*failure*)
+                                (,(lambda () (error 'unprintable)) "UNPRINTABLE"))
+        do (with-broker (broker directory log)
+             (let* ((id (make-ended broker directory "a"))
+                    (lines (call-with-wrapper 'close-launch-socket
+                                              (lambda (close &rest arguments)
+                                                (apply close arguments)
+                                                (funcall failure))
+                                              (lambda () (check broker log)))))
+               (is (= 2 (length lines)))
+               (is (logged-p (second lines) (launch-id-text id) text))
+               (is (retired-p id))
+               (is (null (remaining-files directory id)))
+               (is (null (check broker log))))))
   (with-broker (broker directory log)
     (make-ended broker directory "a")
     (let ((lines (call-with-failure
@@ -323,6 +325,15 @@ also says whether another connection can see the fact."
       (is (every #'live-p (cons failing good)))
       (is (= 4 (length (open-launches (server broker))))))))
 
+(test an-error-without-a-text-does-not-stop-the-check
+  (loop for (failing text) in '((observe "check failed") (registered-launches "cannot be listed"))
+        do (with-broker (broker directory log)
+             (make-live broker directory "a")
+             (let ((lines (call-with-failure failing (lambda () (check broker log)) 'unprintable)))
+               (is (= 1 (length lines)))
+               (is (logged-p (first lines) text "UNPRINTABLE")))
+             (is (null (check broker log))))))
+
 (test only-an-error-makes-a-bad-launch
   (with-broker (broker directory log)
     (let ((id (register directory "a")))
@@ -366,8 +377,7 @@ the function NAME, and logs nothing. Lost means for good, so the broker can do n
                             (make-live broker directory "c"))))
              (before (apply #'snapshot broker directory ids)))
         (apply #'check-loses-the-store broker log
-               (let ((pomo:*database* (postal-broker/broker::broker-store broker)))
-                 (backend))
+               (broker-backend broker)
                loss)
         (is (equal before (apply #'snapshot broker directory ids)) "~A" loss)
         (signals cl-postgres:database-error (check-launches broker))
