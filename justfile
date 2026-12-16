@@ -38,7 +38,10 @@ gate:
 
 # What can run side by side. `lint-lisp` writes the compiled files that these Lisps read, so it comes first.
 [parallel, private]
-gate-parts: (part "fmt-check") (part "typecheck") (part "lint-ts") (part "test-core") test-parts
+gate-parts: static-parts (part "test-core") test-parts
+
+[parallel, private]
+static-parts: (part "fmt-check") (part "typecheck") (part "lint-ts")
 
 [parallel, private]
 test-parts: (part "test-broker") (part "test-program")
@@ -56,7 +59,7 @@ alias check := gate
 
 # the static checks: they change no files and need no database
 [group('check')]
-prove: fmt-check typecheck lint
+prove: lint-lisp static-parts
 
 # run the broker's tests, starting the dev database if need be
 [group('check')]

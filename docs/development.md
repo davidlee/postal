@@ -7,6 +7,7 @@ The gate prints its time against its budget.
 **Side by side:** `just lint-lisp` comes first, because it writes the compiled files that every other Lisp reads. Then the parts in the
 `justfile`'s `gate-parts` run at once, each with a line `== NAME passed` or `== NAME FAILED` below its output. A part that failed shows all of its output. One
 failure fails the gate, and the other parts still finish. A new check that is independent becomes a part of its own.
+To run both halves of the broker's tests, use `just test`: it compiles first. Two recipes started by hand at once could write the same compiled files.
 
 ```
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
@@ -34,7 +35,8 @@ spikes/    throwaway probes from SL-001; not linted
   another Lisp that loads the broker. `wait-until` waits for a condition, with a limit. A sleep may set the pace of a client, but never
   proves that something has happened.
 - **Another PID namespace:** `call-in-pid-namespace` runs a function in a copy of the test's Lisp, as the first process of a new one, without any
-  privilege. The copy keeps the parent's `/proc` unless it is told to mount its own.
+  privilege. The copy keeps the parent's `/proc` unless it is told to mount its own. Where the system forbids unprivileged user namespaces, its test
+  fails.
 - **Tests with threads:** FiveAM loses a check that runs in another thread, so such a thread takes a `note` and the test's own thread checks it.
   An error that leaves a thread ends the whole run. `with-socket-server` fails when a thread or a descriptor is left over. `await-blocked` proves that a thread
   waits in a system call (its numbers are for x86-64).
