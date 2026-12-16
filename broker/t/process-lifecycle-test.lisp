@@ -1,5 +1,5 @@
 (in-package #:postal-broker/tests)
-(in-suite :broker)
+(in-suite :program)
 
 ;;;; The broker as a program: its start, its failures and its stop.
 

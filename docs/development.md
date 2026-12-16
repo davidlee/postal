@@ -4,6 +4,10 @@ The flake supplies the tools, and `just --list` shows the recipes. `just gate` r
 that changes code (POL-001, the check gate). `just prove` is the part that needs no database.
 The gate prints its time against its budget.
 
+**Side by side:** `just lint-lisp` comes first, because it writes the compiled files that every other Lisp reads. Then the parts in the
+`justfile`'s `gate-parts` run at once, each with a line `== NAME passed` or `== NAME FAILED` below its output. A part that failed shows all of its output. One
+failure fails the gate, and the other parts still finish. A new check that is independent becomes a part of its own.
+
 ```
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
@@ -18,7 +22,9 @@ spikes/    throwaway probes from SL-001; not linted
 - **The core** (`broker/core/`, system `postal-broker/core`) is pure: no files, clock, sockets or database. It depends only on jzon.
   Each file is one package with an explicit export list.
 - **Tests** use FiveAM. `just test-core` runs the core's tests in a Lisp that loads nothing else of ours. `just test` starts
-  the dev database and runs the rest. `just test-only NAME...` runs single broker tests.
+  the dev database and runs the rest, as two Lisps side by side. `just test-only NAME...` runs single broker tests.
+- **Two suites** of broker tests: `:broker` (`just test-broker`) stays inside one Lisp, and `:program` (`just test-program`) starts the broker as a
+  program, which takes about 0.6 s each time. `in-suite` at the top of a file chooses. A third suite needs a name in `run-suites` and a part in the `justfile`.
 - **PostgreSQL** is reached through Postmodern. The broker's threads share one connection, which holds the database's lock, and only one
   thread may use it at a time. A new thread has no current connection: `with-store-transaction` binds it. A notification that arrives
   while a query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.

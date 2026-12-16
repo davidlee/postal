@@ -39,15 +39,15 @@
                 #:make-broker #:check-launches #:change-launch
                 #:request-stop #:stopping-p #:stop-broker)
   (:import-from #:postal-broker/main #:write-log #:run-broker)
-  (:export #:run-suite #:run-tests))
+  (:export #:run-suites #:run-tests))
 (in-package #:postal-broker/tests)
 
-(def-suite :broker)
+(def-suite :broker :description "Tests inside this Lisp.")
+(def-suite :program :description "Tests that start the broker as a program.")
 
-(defun run-suite ()
-  "Run every broker test; signal an error when a check fails, so scripts exit
-non-zero."
-  (run-suite-or-fail :broker))
+(defun run-suites (&optional (suites '(:broker :program)))
+  "Run the tests of SUITES. Signal an error when a check fails, so scripts exit non-zero."
+  (mapc #'run-suite-or-fail suites))
 
 (defun run-tests (&rest names)
   "Run the broker tests with NAMES, for `just test-only`."

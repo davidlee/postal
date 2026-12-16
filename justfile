@@ -33,8 +33,23 @@ fmt:
 # everything that must be green (POL-001); `doctrine check gate` runs it
 [group('check')]
 gate:
-  @just prove test-core test && t=$SECONDS && \
+  @just lint-lisp db-up gate-parts && t=$SECONDS && \
     echo "gate: $t s, $( ((t > {{gate-budget}})) && echo OVER || echo within) its {{gate-budget}} s budget"
+
+# What can run side by side. `lint-lisp` writes the compiled files that these Lisps read, so it comes first.
+[parallel, private]
+gate-parts: (part "fmt-check") (part "typecheck") (part "lint-ts") (part "test-core") test-parts
+
+[parallel, private]
+test-parts: (part "test-broker") (part "test-program")
+
+# Run one recipe and then show its output, so that those of several do not mix: all of it after a failure, else the end.
+[private]
+part name:
+  @out=$(just {{name}} 2>&1); code=$?; \
+    if ((code)); then echo "$out"; echo "== {{name}} FAILED after $SECONDS s"; \
+    else tail -n 5 <<< "$out"; echo "== {{name}} passed in $SECONDS s"; fi; \
+    exit $code
 
 # the same, under the name `doctrine check commit` runs
 alias check := gate
@@ -45,9 +60,25 @@ prove: fmt-check typecheck lint
 
 # run the broker's tests, starting the dev database if need be
 [group('check')]
-test:
-  @dev-db up
-  @eval "$(dev-db env)" && {{sbcl}} --eval '(asdf:test-system "postal-broker")'
+test: db-up compile test-parts
+
+# Compile what has changed, so that the Lisps that run side by side only read the compiled files.
+[private]
+compile:
+  @{{sbcl}} --eval '(asdf:load-system "postal-broker/tests")'
+
+# the broker's tests that stay inside one Lisp
+[group('check')]
+test-broker: (test-suite "broker")
+
+# the tests that start the broker as a program
+[group('check')]
+test-program: (test-suite "program")
+
+[private]
+test-suite name: db-up
+  @eval "$(dev-db env)" && {{sbcl}} --eval '(asdf:load-system "postal-broker/tests")' \
+    --eval '(postal-broker/tests:run-suites (list :{{name}}))'
 
 # run single broker tests while working: just test-only NAME...
 [group('dev')]
