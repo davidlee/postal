@@ -673,6 +673,10 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
   16 s. PHASE-08 starts while F-1 waits for the user, because its repair is only in `processes.lisp`. Codex verifies its findings once, after F-1 is settled. Decided.
 - User, 2026-12-16: approved the repair of RV-018 F-1. When `/proc` belongs to another PID namespace than the broker's own, the process check concludes unknown
   and not gone. It is made after PHASE-08, because one charter writes at a time.
+- Seat, after charter G: `main.lisp` and the changes to `broker.lisp` read by hand: start order, stop, exit codes. Nothing there deletes a file or retires a launch.
+  The seat's own gate: exit 0, 29 s. PHASE-08's own tests had no red step; its 49 controls are the evidence that they can fail. Accepted. Decided.
+- Seat, after charter G: a database that hangs without being lost holds the check and the stop without a limit. The design names no limit, so none is added. For the audit. Deferred.
+- Seat, after charter G: the gate is at its budget. The next charter lowers its time, without fewer checks, before PHASE-09 to 11 add theirs. Decided.
 
 - RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
 - RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
