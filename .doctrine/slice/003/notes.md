@@ -483,6 +483,11 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-07: `process-identity-pid` and `control-character-p` are exported from the core. `just test-only NAME...` runs single broker tests. Decided.
 - PHASE-07: a launch that retires without a registration file and with an occupied directory is never tried again. The design's two lists do not cover it. Deferred, reported to the seat.
 - PHASE-07: the sub-orchestrator wrote the second half of the tests, and rewrote the workers' tests and code. The controls, the runs and the review used that code. Decided.
+- Seat, after charter E: `broker.lisp` read by hand. The steps have the design's order, one clause retires, and the conclusion is about the process that
+  `process-to-check` names, observed in the same call.
+- Seat, after charter E: when the registrations cannot be listed, a live launch whose own process has ended still retires. The evidence is the process and
+  the stored row, not the listing. Decided.
+- Seat, after charter E: a directory that outlives a launch without a registration file is accepted. It is empty of meaning, and a reboot clears it. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
