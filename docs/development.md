@@ -13,6 +13,7 @@ To run both halves of the broker's tests, use `just test`: it compiles first. Tw
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
 protocol/  examples of every message, read by the tests of both languages
+tests/     TypeScript: the stub launcher and harness, and the tests that use them
 spikes/    throwaway probes from SL-001; not linted
 ```
 
@@ -78,11 +79,26 @@ spikes/    throwaway probes from SL-001; not linted
 - **Lint** (`just lint-ts`) is typescript-eslint's strict rules with zero warnings, copied from malebolge. `just typecheck`
   runs `tsc --noEmit`.
 - **Formatter:** Biome (`just fmt`), from the flake. npm's Biome binary does not start on NixOS.
-- **Test runner:** `node --test` (`just test-client`), over `client/*.test.ts` only. It needs no broker and no database.
+- **Test runner:** `node --test`. `just test-client` runs `client/*.test.ts` and needs no broker and no database. `just test-e2e` runs
+  `tests/*.test.ts` and needs both.
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
 
 `just lint` covers both languages.
+
+### The stub launcher and its tests
+
+`tests/launcher.ts` takes the six steps of the SL-003 design, section 2, and replaces itself with the harness. It is the model for the real launchers
+(IMP-001). `tests/harness.ts` is a harness that says what it was started with and connects with the real client.
+
+- **Never let a test reach the real `zmx`.** The user's sessions run on the same machine, and even `zmx list` can destroy one that is starting.
+  Start a launcher with `TestHost.startSession` (`tests/testing.ts`) and in no other way. Its environment is built from nothing, its `PATH` is one
+  directory with the fake `zmx`, and it refuses to start when that is not so.
+- **`TestHost`** has a directory, a runtime directory and the fake's answer (`zmx(list, after)`, where `after` is shell code, for example to hang).
+  `startSession` starts a process that waits for `launch()`, so that the list can name its pid first. With `shell: true` the launcher runs two shells
+  below the session, as often as the test calls `launch()`. `startBroker` runs the real broker. All of it ends with the test, after a failure too.
+- **Settings:** the launcher has no variable and no argument that changes its rules. Tests that need a shorter limit or another `/proc` call `launch` from a
+  script (`settings` of `startSession`).
 
 ## Protocol examples
 

@@ -73,7 +73,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["client/**/*.test.ts"],
+    files: ["**/*.test.ts"],
     rules: { "max-lines-per-function": "off" },
   },
   {

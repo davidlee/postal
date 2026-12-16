@@ -1,0 +1,8 @@
+#!/bin/sh
+# The fake `zmx` of the launcher's tests. For `zmx list` it prints the file `list` beside it, and then does what the
+# shell code in `after` says. Each call leaves a line in `calls`.
+here=${0%/*}
+echo "$*" >> "$here/calls"
+[ "$*" = list ] || exit 64
+cat "$here/list"
+. "$here/after"

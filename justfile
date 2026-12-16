@@ -38,7 +38,7 @@ gate:
 
 # What can run side by side. `lint-lisp` writes the compiled files that these Lisps read, so it comes first.
 [parallel, private]
-gate-parts: static-parts (part "test-core") (part "test-client") test-parts
+gate-parts: static-parts (part "test-core") (part "test-client") (part "test-e2e") test-parts
 
 [parallel, private]
 static-parts: (part "fmt-check") (part "typecheck") (part "lint-ts")
@@ -99,6 +99,11 @@ test-core:
 [group('check')]
 test-client:
   @shopt -s failglob; node --test --test-timeout=20000 client/*.test.ts
+
+# Run the launcher's end-to-end tests. failglob: without a file, `node --test` would pass.
+[group('check')]
+test-e2e: db-up
+  @eval "$(dev-db env)" && shopt -s failglob && node --test --test-timeout=20000 tests/*.test.ts
 
 # lint both languages
 [group('check')]

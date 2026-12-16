@@ -4,6 +4,7 @@
   "files": {
     "includes": [
       "client/**",
+      "tests/**",
       "*.js",
       "*.json",
       "!package-lock.json",
