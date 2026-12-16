@@ -977,7 +977,7 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-17 · reconciled, RV-025; close is next · on top of bdcafe1
+fresh-as-of: 2026-12-17 · closed · on top of 59106dd
 
 ### Produced
 - Scope `slice-003.md`. Research round `research/research.md` (local).
