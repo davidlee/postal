@@ -417,6 +417,9 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-06: an error of `accept`, too many open files included, closes the launch's socket and its connections. The next check opens it again. Decided.
 - PHASE-06: a client whose line is too long may see a reset connection after it has read `too-long`, because octets that it sent are left unread. The same for `too-many-connections`. The broker does not read them away: the design says answer, then close. PHASE-09 must read the answer before it gives up on a failed write. Decided.
 - PHASE-06: the sub-orchestrator rewrote the workers' tests and code for length and for the races above. The controls, both series of runs and the review used the rewritten code. Decided.
+- Seat, after charter D: `socket-server` read by hand. One owner closes each descriptor, other threads only shut down registered sockets, and nothing
+  under its lock waits for a client. An accept thread that dies closes its own launch, so "only the check closes sockets" has this one exception. It is
+  safe: the next check opens the socket again. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
