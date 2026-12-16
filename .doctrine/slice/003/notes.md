@@ -773,6 +773,9 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, after charter G2: the launcher has the same trap, so PHASE-10 gets EX-6 and VT-6. They follow from the user's approval and from step 6 of the launcher's rules. Decided.
 - Seat, RV-018 closed: Codex verified all its findings. A new one, F-8, is tolerated: another process that shares the broker's standard error could fill the pipe between
   `write-log`'s check and its write, and block the broker until somebody reads. No committed change is lost. The ledger names a repair in one place. For the audit to weigh. Deferred.
+- Seat, after charter H: `connection.ts`, `report.ts` and `main-session.ts` read by hand. The seat's own gate: exit 0, 17 s. The client's limit of 300 ms for lines that the
+  broker does not take is a time that the design does not name. It stays inside the client and protects the harness, so it stands. Step 4's longer messages need another look at it. Decided.
+- Seat, after charter H: an exception from a caller's own `onState` is not caught. It is the caller's error, and hiding it would help nobody. Decided.
 
 - RV-018 F-2: a request also ends without an answer when the store was lost before the COMMIT. The broker cannot tell the two apart, and the client sends it again in both cases. Decided.
 - RV-018 F-2: the table of errors in design section 3 says that a failed query answers `internal`. It now holds only while the store works. The design is locked, so the text is left for the audit. Deferred.
