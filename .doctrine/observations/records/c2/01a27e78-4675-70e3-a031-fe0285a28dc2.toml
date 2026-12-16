@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a27e78-4675-70e3-a031-fe0285a28dc2"
+recorded_at = "2026-12-16T10:49:01.301977328Z"
+kind = "friction"
+summary = "A pi red run stopped at its request ceiling while shortening its tests"
+detail = "SL-003 PHASE-10: the run had complete tests by request 40, then spent the rest on a line limit in the brief and gave no answer. A limit on length belongs to the rewrite, not to the brief."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

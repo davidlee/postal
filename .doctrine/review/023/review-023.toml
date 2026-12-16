@@ -1,0 +1,432 @@
+id    = 23
+slug  = "phase-10-the-stub-launcher-and-its-tests"
+title = "PHASE-10: the stub launcher and its tests"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two passes over the uncommitted tree by pi: review (run 221) and judgement (run 222) over the first version, then review (run 224) over the repairs. All three runs had finished. 80 controls on the final tests and launcher, 50 runs in a row, 6 runs with 128 busy loops."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-10"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = 'Any git failure that mentions "not a git repository (or any" counts as outside a repository'
+detail = "launcher.ts, projectAndWorktree: a substring of standard error decides. A refused repository whose path holds that text gives a registration with the wrong worktree and project. Proven by a script (review run 221)."
+disposition = "fix-now"
+response = 'The line must start with "fatal: not a git repository (or any". Tests: git that fails, a worktree whose repository has gone.'
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = 'The line must start with "fatal: not a git repository (or any". Tests: git that fails, a worktree whose repository has gone.'
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "Paths were normalised, the broker's are not"
+detail = "launcher.ts used path.join. With .. in POSTAL_RUNTIME_DIR, or /, the launcher and the broker use different paths, and the length limit counts another text. Proven by a script (run 221)."
+disposition = "fix-now"
+response = "Paths are put together as the broker does it. That also showed that the slashes of XDG_RUNTIME_DIR were not dropped. Test: finds the runtime directory as the broker does."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Paths are put together as the broker does it. That also showed that the slashes of XDG_RUNTIME_DIR were not dropped. Test: finds the runtime directory as the broker does."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "A stat that ends in field 22 is accepted"
+detail = "launcher.ts, readStat: the broker requires a field after it, because the number may be cut off. By reading (run 221)."
+disposition = "fix-now"
+response = "A space must follow."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A space must follow."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "Wrong launchers that all tests accepted"
+detail = "Run 222, each tried in a copy: the exit code of git ignored when it printed two lines; a project limit of 150; the socket path counted in characters; only GIT_DIR removed; a reason that cannot be written stops the launcher; a relative XDG_RUNTIME_DIR; looser harness names; LC_ALL not set; control characters looked for in the project only; no check of the harness path, or another exit code."
+disposition = "fix-now"
+response = "A test or a case for each. Each change is now a control and fails."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A test or a case for each. Each change is now a control and fails."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "A grandchild of the fake zmx outlived its test"
+detail = 'launcher.test.ts: "sleep 2 &" ended up to two seconds after the test (run 221, proven). The same finding asked to signal the process group also after its leader has ended.'
+disposition = "fix-now"
+response = "The child now waits on a named pipe, and the test ends it. The group is still not signalled after its leader has been waited for, because its number could belong to somebody else by then."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The child now waits on a named pipe, and the test ends it. The group is still not signalled after its leader has been waited for, because its number could belong to somebody else by then."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "A killed test run leaves its database and directory"
+detail = "testing.ts: after SIGKILL of the test's process, t.after does not run (run 221, by reading). The processes end, because their input closes."
+disposition = "tolerated"
+response = "The same holds for the broker's Lisp tests. The cluster is a throwaway and /tmp is cleared. PHASE-11 EX-3 asks for failed tests, which do clean up."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The same holds for the broker's Lisp tests. The cluster is a throwaway and /tmp is cleared. PHASE-11 EX-3 asks for failed tests, which do clean up."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The reason is true in the final tree."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "A launch directory that is a link is accepted"
+detail = "launcher.ts, ensureDirectory uses stat (run 221, proven)."
+disposition = "tolerated"
+response = "Only a process of the same user outside a jail could make one, and the brief accepts those. The broker accepts a link for the runtime directory too, and never follows one when it deletes."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Only a process of the same user outside a jail could make one, and the brief accepts those. The broker accepts a link for the runtime directory too, and never follows one when it deletes."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The reason is true in the final tree."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "The guard compares the runtime directory as text"
+detail = "testing.ts: a link below the test's directory could lead out of it (run 221, proven)."
+disposition = "tolerated"
+response = "Only a test that makes such a link itself gets there. The guard is against variables that come from outside."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Only a test that makes such a link itself gets there. The guard is against variables that come from outside."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The reason is true in the final tree."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "An execve that fails aborts Node"
+detail = "launcher.ts, start: a directory, or a script whose interpreter is missing, passes the check and ends with 134 and a stack trace (run 221, proven)."
+disposition = "tolerated"
+response = "The harness cannot start in either case, and the session ends. Real launchers are shell scripts, whose exec reports it. The comment now says so."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The harness cannot start in either case, and the session ends. Real launchers are shell scripts, whose exec reports it. The comment now says so."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The reason is true in the final tree."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "Two directory watchers may report out of order"
+detail = 'launcher.test.ts, "creates the directory first" (run 221, supposed).'
+disposition = "tolerated"
+response = "Not so: libuv has one inotify descriptor for each loop, so all watchers of a process share one queue, in the kernel's order. The 50 runs agree."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Not so: libuv has one inotify descriptor for each loop, so all watchers of a process share one queue, in the kernel's order. The 50 runs agree."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The disposition was written before the 50 runs that it names. They were run afterwards: 50 of 50 twice, and 6 of 6 with 128 busy loops. A process with two watchers was seen to have one inotify descriptor."
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "minor"
+title = "The settings are not fully honoured"
+detail = "Run 222: boot and namespace read from the real /proc, or the default limit used for git, pass all tests."
+disposition = "tolerated"
+response = "Settings exist for tests only. The consequence would be a slower test, or one that still checks the rule for NSpid."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Settings exist for tests only. The consequence would be a slower test, or one that still checks the rule for NSpid."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The reason is true in the final tree."
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "major"
+title = "Standard error of git was read in any line"
+detail = 'launcher.ts: after the repair of F-1 a later line could still say "not a git repository (or any" (review run 224, proven by a script).'
+disposition = "fix-now"
+response = "Standard error must start with it. The test with a failing git prints both lines."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Standard error must start with it. The test with a failing git prints both lines."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "major"
+title = "An empty PGHOST would lead to the host's PostgreSQL"
+detail = "testing.ts, startBroker: empty variables passed, and libpq then takes its default server. So would a PGHOST of the user's (run 224, by reading)."
+disposition = "fix-now"
+response = "Empty ones are refused, and so is a PGHOST that is not below /tmp, where the throwaway cluster is."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Empty ones are refused, and so is a PGHOST that is not below /tmp, where the throwaway cluster is."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "minor"
+title = "The child of the fake zmx could miss its end"
+detail = "launcher.test.ts: the repair of F-5 opened the pipe perhaps before the child did (run 224, by reading)."
+disposition = "fix-now"
+response = "The fake opens the pipe before it starts the child, and the test writes a line."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The fake opens the pipe before it starts the child, and the test writes a line."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "minor"
+title = "The broker's test looked at the registrations too early"
+detail = "launcher.test.ts: the broker deletes the file after the directory, and the test waited for the directory only (run 224, by reading)."
+disposition = "fix-now"
+response = "It waits for the file, which goes last. 50 runs had not shown it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "It waits for the file, which goes last. 50 runs had not shown it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-16"
+status = "verified"
+severity = "minor"
+title = "A git without a worktree in its first line"
+detail = "launcher.ts: an empty first line and exit 0 gave a registration with an empty worktree, which the broker refuses (run 224, proven)."
+disposition = "fix-now"
+response = "The worktree must be an absolute path, as the broker asks. New case: a git that gives no worktree."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The worktree must be an absolute path, as the broker asks. New case: a git that gives no worktree."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+
+[[finding]]
+id = "F-17"
+status = "verified"
+severity = "minor"
+title = "A failed test could leave its directory"
+detail = "testing.ts: a launcher that does not set the modes leaves directories that nobody can read, and the removal failed. Found by a control."
+disposition = "fix-now"
+response = "The cleanup sets the modes first."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The cleanup sets the modes first."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked in the final tree: the named test or control."
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

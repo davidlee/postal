@@ -12,3 +12,5 @@ rests on DEC-006 (register by file) and DEC-009 (rules against misuse).
 
 Codex gives its MCP server only the variables that its config names (`env_vars` in `spikes/codex/mkhome.sh`), so the config must name
 `POSTAL_RUN` as well as `POSTAL_SOCKET`.
+
+**The model** is `tests/launcher.ts` (SL-003, PHASE-10). What to watch for in a real launcher is in the notes of SL-003, "PHASE-10", under "For the real launchers".

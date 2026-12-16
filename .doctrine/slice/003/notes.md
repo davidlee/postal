@@ -623,6 +623,75 @@ The adapter opens one after another, and the hook opens one. Requests without an
   - A report made while the broker is down fails after 10 s. An adapter that must not lose it reports again when it is `connected`.
   - `client/testing.ts` has helpers for waiting, sockets and child processes.
 
+### PHASE-10, 2026-12-16
+
+Gate on the final code: exit 0, 16 s, load average about 34 and falling (18 s at 3). `test-e2e` takes 3 to 4 s of it, beside the others. Core suite 1291 checks, broker tests 1065, client 54 tests, as before. New: 50 tests. On the final code they passed 50 times
+in a row (169 s, load about 8) and 6 times with 128 busy loops on 32 processors (load 70 to 130, 19 to 24 s each).
+
+**The launcher** (`tests/launcher.ts`) does one thing after the other, with `spawnSync` and the synchronous file functions. Node's `process.execve` replaces it with the harness, so the pid stays, and the tests compare the pid.
+
+- **Nothing between a failure and the harness:** `launch` removes both variables first, and sets them in one place, after a success. Whatever steps 2 to 5 throw gives one line on standard error, `postal: no messaging: REASON`.
+- **The start time comes from the same read as the ancestry.** `ancestors` gives a map from pid to start time, so the session's line can only be matched with a process that has one.
+- **SIGKILL at the limit,** because `zmx list` may ignore SIGTERM. `spawnSync` also gives up when a child of `zmx` keeps the output open.
+- **What counts as outside a repository:** only a standard error of git that starts with `fatal: not a git repository (or any`. Everything else that fails, no git included, means no messaging: a wrong worktree would put the launch in a wrong group.
+- **Paths are put together as text,** as the broker does it. `path.join` changes a path with `..`.
+
+| Case | What happens |
+|---|---|
+| No `ZMX_SESSION`; `POSTAL_SOCKET` set, also blank; no runtime directory | Neither variable, no message, `zmx` is not asked |
+| `zmx` or `git` hangs, stops after half a line, ignores SIGTERM, is missing, fails, or is ended by a signal | Neither variable. What it printed is not used. At worst 5 s for each of the two. |
+| The runtime directory or the registration cannot be written; the launch directory is a file | Neither variable, no temporary file. The launch directory stays if it was made. |
+| Not in a repository | Registered with the start directory and its name |
+| A bare repository; a worktree whose repository has gone | Neither variable |
+| The reason cannot be written | The harness starts all the same |
+| The harness's path does not exist | 127 and one line. A directory, or a script without its interpreter, aborts Node with 134. |
+
+**The real `zmx` is out of reach:** `TestHost.startSession` is the only place that starts a launcher. Its environment is built from nothing. Before the start it fails unless `PATH` is exactly the test's own `bin`, the `zmx` there is a regular file with the content of `tests/zmx`, and both runtime
+variables, if set, are below the test's directory. `bin` holds only `zmx`, `cat` and `git`, so a missing fake means "not found". Each part of the guard has a control.
+
+**A foreign `/proc`:** `launch` takes the place of `/proc` as an argument, which only a test's own script can pass: the program has no variable and no option for it. The directory has links to the real files and a `self/status` of its own, and the same test registers when that has one number.
+By hand, with bubblewrap and the fake `zmx`: in a new PID namespace it registered with a `/proc` of its own, and with the host's it did not (`NSpid: 3673776 1`).
+
+**Controls,** each in a copy of the tree: 79 changes to the launcher and the guard, then the static checks and the recipe. All that the charter names are among them:
+
+| Control | Caught by |
+|---|---|
+| Matched by name only, by pid only; only itself, or only its parent looked at | `registers only its own ancestor`, `the broker accepts its registration` |
+| The harness as a child | 26 tests, by its pid |
+| The directory replaced; the file in place; the file before the directory; a temporary name without a dot; a temporary file left | `keeps an existing launch directory`, `creates the directory first, then a temporary file…`, `a registration that cannot be put in place…` |
+| The project from the label or the worktree; `GIT_DIR` or `GIT_WORK_TREE` used; git read in another language | `takes the project from the main repository`, `understands git in any language` |
+| The launcher's own pid or start time; the stat line split at the first `)`; field 21 | `registers only its own ancestor`, `the broker accepts its registration` |
+| The `NSpid` rule removed; two numbers, a missing line or an unreadable status fine | `registers nothing from a foreign /proc` |
+| Either variable left; `POSTAL_SOCKET` set before the registration | `a POSTAL_SOCKET`, `an old POSTAL_RUN, and then a failure`, and others |
+| A blank or an empty `POSTAL_SOCKET` as unset | `a blank POSTAL_SOCKET`, `an empty POSTAL_SOCKET` |
+| No limit; SIGTERM; another default; output used after the limit; the exit code ignored | the cases with `hangs`, `the program waits 5 s…`, `a zmx list that fails` |
+| An unreadable line that stops or throws; any lead; a cut-off `created` | `ignores lines it cannot read`, `does not read half a line` |
+| Names, lengths, characters and modes not checked or not set, each by itself | the case that names it |
+| The guard removed, and each of its four parts | `refuses any zmx but the fake…` |
+| A type, lint or format error in `tests/`; a broken launcher; no test file | `typecheck`, `lint-ts`, `fmt-check`, `test-e2e FAILED` |
+
+One more passed and is equivalent: `LC_ALL` set in the launcher's own environment does not reach the harness, whose environment is copied before.
+
+- **bash adds `PWD`, `SHLVL` and `_`** to what it starts. `Session.launch` leaves them out, so that a test can compare the whole environment.
+- **`chmod` of a directory is one more `rename` event** for who watches its parent.
+- **A failed `process.execve` cannot be caught:** it aborts Node.
+- **The red step:** 40 of the first 42 tests were seen to fail with "not implemented". The other two check the guard and the default settings. The cases added after the reviews met finished code, and each was seen to fail against the change that it names.
+- **For PHASE-11:**
+  - `new TestHost(t)`, then `startBroker()` (0.6 s, with a scratch database) and `startSession({ shell: true })`. `host.zmx(line(...))` before `session.launch()`; `line` is in `launcher.test.ts`, so move it to `testing.ts`. `launch` may be called again after `endHarness`, which is a new run in the same launch.
+  - `startBroker` gives a `TestProcess` and makes a new database each time. A restart needs the database as an argument, and a way to send SIGTERM. Only `kill` (SIGKILL) and `finish` exist. After SIGKILL the next broker may find the database still locked for a moment.
+  - The harness knows the lines `end` and nothing else. Reports need a command in `tests/harness.ts`.
+  - The broker deletes the registration file last, after the directory. Wait for the file.
+  - The broker's log is in `errors`.
+  - A test process that is killed leaves its database and directory. A test that fails does not.
+- **For the real launchers (IMP-001):**
+  - Read the start time and the parent from one read of the stat line, after its last `)`.
+  - Check `NSpid` before anything else in `/proc`. The check and the read are two lookups, as in the broker (RV-021 F-1).
+  - Kill `zmx list` with SIGKILL, and do not wait for its output to close. In a shell, `$(timeout 5 zmx list)` does wait for a child that keeps it open.
+  - The path for the socket's length limit is checked twice with a jail: on the host and inside.
+  - Set both modes with `chmod`: a umask of 0777 would give a file that the broker cannot read.
+  - An agent's shell must have `POSTAL_SOCKET` blank **also when its harness had none**. Otherwise a harness that a nested agent starts finds it unset, and registers over the main session's run. DEC-003 does not say this. Not tried with the real harnesses.
+  - Node leaves SIGPIPE and SIGXFSZ ignored in what it starts with `execve`. A launcher in shell does not.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -667,6 +736,11 @@ The adapter opens one after another, and the hook opens one. Requests without an
 | PHASE-09 review (215) | review, $0.19 | RV-022, first pass: 5 findings, 3 real defects in the code, each proven by a script: a pending write, a path like a port, the first `onState`. The best review so far. |
 | PHASE-09 judgement (216) | judgement, $0.13 | RV-022, first pass: 12 findings, mostly wrong implementations that the tests accepted, nearly all real. |
 | PHASE-09 review (217) | review, $0.17 | RV-022, second pass: the repair of the pending write had broken bursts of reports. 3 findings, all real. |
+| PHASE-10 red (218) | implement, $0.30 | Stopped at 60 requests without an answer, while shortening. All cases, but 660 lines for the tests alone, a start time read from a process that had ended, and several checks in one test. Rewritten as a table of failures and a host for the tests. |
+| PHASE-10 review (221) | review, $0.17 | RV-023, first pass: 11 findings. The best one: `path.join` gave other paths than the broker's, which also showed that slashes of `XDG_RUNTIME_DIR` were kept. |
+| PHASE-10 judgement (222) | judgement, $0.09 | RV-023, first pass: 12 wrong launchers that the tests accepted, all tried. Ten of them became tests. |
+| PHASE-10 review (224) | review, $0.19 | RV-023, second pass: 5 findings, all real. Two tests could fail by chance, which 50 runs had not shown. |
+| PHASE-10 launcher (Claude Sonnet) | about 100k tokens | Correct at the first attempt: afterwards only checks became stricter (paths, git's message, the stat line, the harness's path). It found that bash adds variables, rightly, and left the tests alone. |
 
 ## Autonomy log
 
@@ -815,6 +889,13 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - PHASE-09: `close` fails the waiting reports at once and does not wait for the broker. Decided.
 - PHASE-09: no test with the real broker in the gate: PHASE-11 has them. Done by hand once. Decided.
 - PHASE-09: the sub-orchestrator rewrote the workers' tests and code. The runs, the controls and the reviews used that code. Decided.
+- PHASE-10: `git` gets the same limit as `zmx list`, 5 s, and the same end. The design names the limit for `zmx list` only, but also says that a step may time out. Decided, reported to the seat.
+- PHASE-10: no git, a git that fails and a repository without a worktree mean no messaging. The design has a rule only for "outside a repository". Decided.
+- PHASE-10: the launcher writes one line on standard error when a step fails, and none when step 1 says that there is nothing to do. Decided.
+- PHASE-10: the registration file gets mode 0600. The design shows none. Decided.
+- PHASE-10: the limit and the place of `/proc` are arguments of a function and not of the program. Decided.
+- PHASE-10: Sonnet wrote the launcher, because real ones will be modelled on it. The sub-orchestrator rewrote the worker's tests. Decided.
+- PHASE-10: whether agents' shells blank `POSTAL_SOCKET` when their harness had none: left to IMP-001. Deferred, reported to the seat.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
