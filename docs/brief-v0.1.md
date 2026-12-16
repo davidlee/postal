@@ -40,7 +40,9 @@ terminal. A *delivery* is one message to one recipient.
  (one socket per launch)             │
  human ── CLI ────── human socket ───┼── broker ── PostgreSQL
  (host only)                         │
- launcher, operator ─ admin socket ──┘
+ operator ─ CLI ──── admin socket ───┤
+ (host only)                         │
+ launcher ─ registration file ───────┘
  (host only)
 ```
 
@@ -64,9 +66,9 @@ The human and admin sockets are never bound into a jail. A message from `human` 
 when `POSTAL_SOCKET` is set, so that an agent does not send as `human` by accident. The human therefore runs it outside agent
 sessions.
 
-**Launcher and admin socket.** The launcher registers a launch, can repeat that safely, and retires it. An agent always starts,
-even if postal is unavailable, but without a registration it has no messaging. It can be registered later, when the broker is
-back.
+**Registration and admin socket (DEC-006).** The launcher registers a launch by writing a file, can repeat that safely, and never retires
+it. The broker finds the file within about a second, or when it starts later, and retires the launch when its process has ended. An agent
+always starts, even if postal is unavailable, but without a registration it has no messaging. The admin socket is only for `postal cap`.
 
 **Boundary (R6).** A jailed agent can send and receive messages. Postal gives it no other access to the host: no session
 control, terminal input, configuration writes, transcripts or SQL. Peer text is untrusted, and the inbox shows whether the
@@ -88,7 +90,7 @@ Four lifecycles are separate, and an event in one implies nothing about the othe
 
 | Lifecycle | Reported by | Ends when |
 |---|---|---|
-| Launch | Launcher and host | The launcher closes it, or its process has gone |
+| Launch | Registration file and host | Its process has gone. Nothing else ends it. |
 | Attachment: an adapter's connection | Broker | It disconnects |
 | Conversation | Harness | The user switches conversation |
 | Turn | Harness | It ends, is interrupted, or another starts |
@@ -100,7 +102,8 @@ that calls a postal tool gets its own (EVD-027, EVD-028). Being the newest there
 - **Wakes** name the current conversation, and any live adapter can deliver them. The broker alone chooses which. It prefers the one
   whose process started last, so a reconnect does not change the order.
 - **Claims** are judged by the conversation ID on the request, not by the adapter that carried it. A claim from any other conversation is
-  ignored. Where a harness supplies no ID, the request counts as the current conversation's.
+  ignored. Where a harness supplies no ID, as in Claude, the request says `current` instead. A request that does neither is an error
+  (DEC-008).
 
 Hooks use short connections that do not affect presence.
 
@@ -133,8 +136,9 @@ Other addresses, always quiet:
 
 Group and broadcast recipients are fixed when the message is accepted, and exclude the sender. Replies go to the sender only.
 
-**Directory fields.** Launch facts come from the launcher and last for the launch: name, project, worktree, harness,
-confinement. Conversation claims come from the agent: role, refs (opaque task references), summary. They are cleared when the
+**Directory fields.** Launch facts come from the launcher. The name lasts for the launch. Project, worktree, harness and confinement come
+from the latest registration, because a session that holds a shell can run several harnesses in turn (DEC-005).
+Conversation claims come from the agent: role, refs (opaque task references), summary. They are cleared when the
 harness reports a new conversation. Codex reports that only at the next prompt (EVD-028), so the list shows the age of each
 claim, and no routing depends on one.
 
@@ -193,7 +197,7 @@ cannot be replied to, and a stranded notice produces no further notice. Several 
 | Status | Meaning |
 |---|---|
 | `quiet` | No wake is due |
-| `waiting` | A wake is due, but the recipient is disconnected, another hint is outstanding, or a retry is due |
+| `waiting` | A wake is due, but the recipient is disconnected, another hint is outstanding, a retry is due, or a Codex session has had no prompt yet |
 | `attempting` | An attempt has started and has no result yet |
 | `requested` | The harness accepted the hint |
 | `failed` | Three attempts had no effect |
@@ -227,7 +231,7 @@ Three attempts and 10 minutes are starting values to tune.
 | Harness | Wake | Known limits |
 |---|---|---|
 | Claude Code | Its MCP server posts to the session's inbox socket. About 65 ms (EVD-007). | Claude's message format is undocumented, so check the wake on each Claude update. A hint sent mid-turn joins that turn. |
-| Codex | Its MCP server runs `codex queue`. 1 to 10 s (EVD-023). | After Esc, the hint waits until the user's next turn ends, though the command succeeds. Accepted.<br>After `/new`, `/fork` or `/resume`, the conversation on screen cannot be woken until the next prompt. An earlier hint goes to the old conversation: it runs an unseen turn there, which can read and acknowledge mail, or after about 60 s idle does nothing. Mail still pending is mentioned at that prompt. Accepted (EVD-028). |
+| Codex | Its MCP server runs `codex queue`. 1 to 10 s (EVD-023). | Before the first prompt, postal knows no conversation to wake. The wake stays `waiting` and uses no attempts (DEC-010).<br>After Esc, the hint waits until the user's next turn ends, though the command succeeds. Accepted.<br>After `/new`, `/fork` or `/resume`, the conversation on screen cannot be woken until the next prompt. An earlier hint goes to the old conversation: it runs an unseen turn there, which can read and acknowledge mail, or after about 60 s idle does nothing. Mail still pending is mentioned at that prompt. Accepted (EVD-028). |
 | pi (jpi) | Its extension calls `sendMessage` with `triggerTurn` and `followUp`. About 10 ms (EVD-002). | None found. |
 
 Each adapter hides its wake method from the broker. If Claude's inbox socket stops working, the development channel also
@@ -283,7 +287,7 @@ start time again.
    ID with different content is rejected.
 3. Check the address and cap. Write the message, its deliveries, any acknowledgement and the wake request together.
 4. Commit. Then respond to the sender and dispatch the wake independently: neither waits for the other. The tables hold the
-   wakes still due. LISTEN/NOTIFY is only a hint that there is work.
+   wakes still due.
 
 **Production database.** A `postal` database on the host's PostgreSQL 18, owned by a dedicated role that is not a superuser.
 Local connections there use peer authentication, which maps the user's account to a superuser role. The dedicated role
@@ -370,6 +374,7 @@ not, a nested harness started from the agent's shell does not connect, through i
    blocks the release, return to the scope before building on it. Steps 1 and 2 can run in parallel. Trials finished 2026-12-16: nothing
    blocks the release, and [the table](harness-capabilities.md) has the results.
 3. **Launches and attachments.** The socket protocol, registration, retirement and reconnection, with stub harnesses.
+   **Between steps 3 and 4: real launchers (IMP-001).** They register each launch and mount its socket in the jail, which step 4 needs.
 4. **Mailbox, CLI and agent tools.** Send, inbox, reply and ack, then `queues` and `tail`, then the agent tools in the real
    harnesses, without wakes. This is the first usable version: the human prompts an agent to check its mail. Daily use needs the
    production database role (CHR-005).
@@ -384,10 +389,15 @@ Each step brings its own fault checks. The remaining release checks run at the e
 
 | Question | Settle in |
 |---|---|
-| Who registers a launch later, when the broker is back? In the existing relay the launcher has by then become the jail process. | Step 3 design |
-| Does the launcher's relay or the broker open the launch socket, and how is a retired launch detected? | Step 3 design |
-| Socket protocol: format, version, size limits, matching replies to requests, and the wake timeout (Codex takes up to 10 s) | Step 3 design |
 | Can refs and summary reach zmux's labels from inside a jail? The existing relay carries only `state`. | Step 7 design |
+
+**Answered by the design of step 3.** Details are in [that design](../.doctrine/slice/003/design.md), sections 2 and 3.
+
+| Question | Answer |
+|---|---|
+| Who registers a launch later, when the broker is back? In the existing relay the launcher has by then become the jail process. | Nobody has to. The launcher leaves a file before it becomes the jail process, and the broker reads it when it starts (DEC-006). |
+| Does the launcher's relay or the broker open the launch socket, and how is a retired launch detected? | The broker opens it, in a directory that the launcher made and the jail has mounted. Once a second it looks in `/proc` for the session's process. If that has gone, the launch retires. If the broker cannot tell, nothing changes (DEC-006). |
+| Socket protocol: format, version, size limits, matching replies to requests, and the wake timeout (Codex takes up to 10 s) | One JSON object on each line, in UTF-8, both ways (DEC-007). `hello` carries version 1. A line has at most 1 MiB. An answer repeats the ID of its request. A wake without a result after 30 s counts as `uncertain`. |
 
 **Answered by the jail trials (step 2).** Details are in [the capability table](harness-capabilities.md).
 
