@@ -9,7 +9,9 @@
                 #:make-process-identity #:conclude #:stat-start-ticks)
   (:import-from #:postal-broker/core/registration
                 #:parse-registration #:registration-run)
-  (:import-from #:postal-broker/core/protocol #:hello-result #:answer-line)
+  (:import-from #:postal-broker/core/protocol
+                #:make-hello #:make-report-conversation #:hello-result #:answer-line)
+  (:import-from #:postal-broker/core/attachments #:attachment-connection)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:open-launch-socket #:close-launch-socket
                 #:socket-open-p #:open-launches #:next-line #:answer)
@@ -24,12 +26,15 @@
   (:import-from #:postal-broker/core/decide
                 #:stored-launch-boot #:stored-launch-pid-namespace
                 #:stored-launch-start-ticks #:stored-launch-run
-                #:stored-launch-conversation #:stored-launch-retired-p)
+                #:stored-launch-conversation #:stored-launch-retired-p
+                #:make-check #:make-hello-received #:make-report-received #:make-connection-closed)
   (:import-from #:postal-broker/store
                 #:connect #:open-store #:database-in-use #:close-store
                 #:migrate #:newer-database #:with-store-transaction
-                #:read-launch #:store-fact)
-  (:export #:run-suite))
+                #:live-launches #:read-launch #:store-fact #:usable-p)
+  (:import-from #:postal-broker/broker
+                #:make-broker #:check-launches #:change-launch)
+  (:export #:run-suite #:run-tests))
 (in-package #:postal-broker/tests)
 
 (def-suite :broker)
@@ -38,3 +43,11 @@
   "Run every broker test; signal an error when a check fails, so scripts exit
 non-zero."
   (run-suite-or-fail :broker))
+
+(defun run-tests (&rest names)
+  "Run the broker tests with NAMES, for `just test-only`."
+  (dolist (name names)
+    (let ((test (find-symbol (string-upcase name) '#:postal-broker/tests)))
+      (unless (get-test test)
+        (error "There is no test ~A." name))
+      (run-suite-or-fail test))))

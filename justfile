@@ -49,6 +49,13 @@ test:
   @dev-db up
   @eval "$(dev-db env)" && {{sbcl}} --eval '(asdf:test-system "postal-broker")'
 
+# run single broker tests while working: just test-only NAME...
+[group('dev')]
+test-only +names:
+  @dev-db up
+  @eval "$(dev-db env)" && {{sbcl}} --eval '(asdf:load-system "postal-broker/tests")' \
+    --eval '(postal-broker/tests:run-tests "{{replace(names, " ", '" "')}}")'
+
 # run the pure core's tests in a Lisp of its own, without a database
 [group('check')]
 test-core:

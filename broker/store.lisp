@@ -5,9 +5,9 @@
   (:use #:cl)
   (:import-from #:postal-broker/core/launch-id #:launch-id-text)
   (:import-from #:postal-broker/core/decide #:make-stored-launch)
-  (:export #:connect #:open-store #:close-store #:database-in-use
+  (:export #:connect #:open-store #:close-store #:usable-p #:database-in-use
            #:migrate #:newer-database
-           #:with-store-transaction #:read-launch #:store-fact))
+           #:with-store-transaction #:live-launches #:read-launch #:store-fact))
 
 (in-package #:postal-broker/store)
 
@@ -28,6 +28,12 @@
 binds Postmodern's current connection, which a new thread does not have."
   `(let ((pomo:*database* ,store))
      (pomo:with-transaction () ,@body)))
+
+(defun usable-p (store)
+  "Whether STORE still answers queries. It does not when the connection is lost, or left in a
+transaction that failed."
+  (let ((pomo:*database* store))
+    (ignore-errors (eql 1 (pomo:query "select 1" :single)))))
 
 ;;; The lock
 
@@ -100,6 +106,10 @@ binds Postmodern's current connection, which a new thread does not have."
 
 ;;; Launches. These functions run inside WITH-STORE-TRANSACTION. Postmodern reads null as
 ;;; :NULL, and sends NIL as false.
+
+(defun live-launches ()
+  "The text of the ID of each launch that has not retired, in order."
+  (pomo:query "select id from launches where retired_at is null order by id" :column))
 
 (defun read-launch (launch-id)
   "The STORED-LAUNCH of LAUNCH-ID, or NIL when it has no row."

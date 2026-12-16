@@ -18,7 +18,7 @@ spikes/    throwaway probes from SL-001; not linted
 - **The core** (`broker/core/`, system `postal-broker/core`) is pure: no files, clock, sockets or database. It depends only on jzon.
   Each file is one package with an explicit export list.
 - **Tests** use FiveAM. `just test-core` runs the core's tests in a Lisp that loads nothing else of ours. `just test` starts
-  the dev database and runs the rest.
+  the dev database and runs the rest. `just test-only NAME...` runs single broker tests.
 - **PostgreSQL** is reached through Postmodern. The broker's threads share one connection, which holds the database's lock, and only one
   thread may use it at a time. A new thread has no current connection: `with-store-transaction` binds it. A notification that arrives
   while a query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
@@ -30,6 +30,8 @@ spikes/    throwaway probes from SL-001; not linted
 - **Tests with threads:** FiveAM loses a check that runs in another thread, so such a thread takes a `note` and the test's own thread checks it.
   An error that leaves a thread ends the whole run. `with-socket-server` fails when a thread or a descriptor is left over. `await-blocked` proves that a thread
   waits in a system call (its numbers are for x86-64).
+- **Injected failures:** `call-with-wrapper` replaces a function of another module while a test runs. `with-broker` gives a broker with a directory, a
+  database and a log of its own. Show that the failure was reached, by its message for example.
 - **Formatter:** none chosen yet.
 
 ## TypeScript

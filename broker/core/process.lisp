@@ -3,7 +3,7 @@
 (defpackage #:postal-broker/core/process
   (:use #:cl)
   (:import-from #:postal-broker/core/fields #:uuid #:digits-p)
-  (:export #:make-process-identity #:make-observation
+  (:export #:make-process-identity #:process-identity-pid #:make-observation
            #:stat-start-ticks #:conclude))
 
 (in-package #:postal-broker/core/process)

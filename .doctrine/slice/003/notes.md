@@ -338,6 +338,56 @@ Controls on the final `broker/socket-server.lisp`, with 1.5 s before and after e
   - One line that was found just before a close can still reach the handler after it. The row decides what it gets.
 - **For PHASE-08:** to stop, close each of `open-launches`. Nobody waits for the threads: one that parses a long number goes on for seconds. So do not let `exit` wait for threads (SBCL waits up to 60 s by default).
 
+### PHASE-07, 2026-12-16
+
+Gate on the final tree: exit 0, 12 s. Core suite 1276 checks, broker suite 681. On the final code the broker suite passed 20 times in a row (191 s).
+
+41 controls on the final `broker/broker.lisp` and `broker/store.lisp`, with 1.4 s before and after each edit, and the same SHA-256 afterwards. Each one failed the whole broker suite:
+
+| Control | Caught by |
+|---|---|
+| The memory replaced before the commit; before the facts are stored; never | `a-failure-before-the-commit-keeps-the-memory` |
+| The memory replaced after the facts are logged | `the-memory-is-replaced-under-the-lock` |
+| Effects carried out under the lock; in reverse; the process observed before the lock; the live launches listed without it | `the-path-keeps-its-order` |
+| The file read before the lock | `a-failure-before-the-commit-changes-nothing`, `the-path-keeps-its-order` |
+| A fact logged before the commit; no transaction | `a-failure-before-the-commit-changes-nothing`, `a-lost-connection-ends-the-check` |
+| `:gone` in place of `:unknown` where no process was looked for | `a-process-that-is-not-known-changes-nothing` |
+| The conclusion taken from the file's process when a row is stored | `the-stored-process-decides`, `a-launch-of-another-namespace-is-left-alone` |
+| The row cached | 20 tests, `the-next-check-finishes-a-retirement` among them |
+| A lost connection taken for a bad launch; `usable-p` always true; `usable-p` asked without the lock | `a-lost-connection-ends-the-check` |
+| A bad launch ends the check; a stored ID that is refused ends it | `a-bad-launch-does-not-stop-the-check` |
+| Any serious condition taken for a bad launch | `only-an-error-makes-a-bad-launch` |
+| Registrations that cannot be listed end the check | `unreadable-registrations-stop-no-live-launch` |
+| Effects end at the first failure; an effect's error leaves the path; only the first failure logged | `a-failed-effect-does-not-stop-the-next` |
+| Retired launches checked; live ones, or those with a file, not checked; a launch checked twice | `each-launch-is-checked-once` |
+| Problems never forgotten; never remembered; remembered only when logged; a bad file known without its inode or its time | `a-lasting-problem-is-logged-once` |
+| All problems of one launch under one key | `a-lasting-problem-of-a-launch-is-logged-once` |
+| A file that names another process not logged | `the-stored-process-decides`, `a-lasting-problem-is-logged-once` |
+| Control characters logged; a null written otherwise; a failing log escapes; the server's reports dropped | `a-log-line-is-one-line`, `each-fact-is-one-log-line`, `a-failing-log-changes-nothing`, `a-report-of-the-server-is-logged` |
+| Empty memory entries kept | `a-failure-before-the-commit-keeps-the-memory` |
+
+- **Traced by hand, every value that reaches `make-check`:** it is called in one place, `read-check`, under the lock and inside the transaction. The registration is the one just read for this launch ID. The conclusion is
+  `conclude` of the process that `process-to-check` returns, with an observation of that same object's pid, made in that call. Nothing is kept from one launch or check to the next. An error in any of it leaves the transaction.
+- **A failed commit is a real one in the tests:** a deferred constraint trigger raises an exception while PostgreSQL commits. A lost connection is a real one too, ended by `pg_terminate_backend`.
+- **Left by the design:** a launch that retires without a registration file, and whose directory cannot be deleted at that moment, is in neither list afterwards. Its directory stays until the next reboot. The same happens to such a launch when the
+  broker stops between that commit and the deletion.
+- **For PHASE-12:**
+  - A request enters by `(change-launch broker launch-id make-input)`. MAKE-INPUT gets the state, under the lock and inside the transaction, and returns the input for `decide`. A `hello` reads the registration there:
+    `(make-hello-received connection hello (values (read-registration directory launch-id)))`. `values` matters: the second value is the bad file.
+  - Its bad file needs no log line: the next check logs it.
+  - `carry-out` knows the check's three effects. Add `(:answer connection answer)` and `(:close-connection connection)` there. Until then they come back as failed effects. Effects run without the lock, so `answer` may wait there.
+  - `change-launch` returns a list of `(name . reason)` for the effects that failed, and signals what went wrong before the commit: that is the case for `internal`. Never handle an error inside MAKE-INPUT.
+  - `decide` signals an error for a request of a launch without a row. A connection's end is `(make-connection-closed connection)`, also for a retired launch. Attachments that are never detached stay in memory.
+  - `make-broker` takes the handler: a function of the broker, a launch ID and a connection. If it becomes a function of this module, drop the argument.
+  - A connection thread needs no special case for a lost database: the next check ends the broker.
+  - The log function can come from any thread, one call at a time. `log-line` makes each text one line.
+- **For PHASE-08:**
+  - `(make-broker store directory handler log &key hello-limit answer-limit)` and `(check-launches broker)`. Only one thread may check, and the first check does all the work of a start.
+  - What leaves `check-launches`: any error while the live launches are listed; an error in a launch's change when `usable-p` then says that the connection is lost or stuck in a failed transaction; any condition that is not an `error`. Each must end the broker.
+  - **An interrupt between the commit and the last effect loses work until the next check.** For a retirement it also leaves the socket open, because the table does not ask again. So SIGTERM must not unwind the check thread there.
+    Let the check end, and only then close the sockets: a check that still runs would open them again.
+  - A log that blocks stops every change, because facts are logged under the state lock.
+
 ### Review passes and pi runs
 
 | Run | Profile, cost | Outcome |
@@ -361,6 +411,9 @@ Controls on the final `broker/socket-server.lisp`, with 1.5 s before and after e
 | PHASE-06 red (176) | implement, $0.18 | All cases, but 1034 lines. It wrote `\n` in Lisp strings, which is the letter n, so 11 tests could never pass. The backlog test released the lock too early. Rewritten at under two thirds of the length. |
 | PHASE-06 green (178) | implement, $0.16 | Reported those defects rightly. 397 lines. The accept thread started before its launch was registered, so one that ended at once left a launch that looked open. Two opens could overtake each other. Rewritten. |
 | PHASE-06 review (182, 183) | review, $0.15 | RV-015: 13 findings in two passes, one real defect (a storage-condition while a thread starts) and two gaps in the tests. Some line numbers were wrong. |
+| PHASE-07 red, part 1 (184) | implement, $0.16 | Right cases, no false start. 363 lines for half of the tests, each state built by hand. The second half was not delegated. Both halves written by the sub-orchestrator in 600 lines. |
+| PHASE-07 green (186) | implement, $0.10 | Its tests passed, but it listed the live launches **without the state lock**, which no test noticed. One function of 100 lines. It treated the unknown effects as done. Rewritten; a test now sees the lock. |
+| PHASE-07 review (187, 188) | review, $0.21 | RV-016. The first pass found no way to retire a live launch, and four wrong implementations that the tests accepted, all real. The second pass covered the repairs and found two more gaps in the tests. 16 findings in all. |
 
 ## Autonomy log
 
@@ -420,6 +473,16 @@ One line for each decision: phase, what, why, tier (decided, deferred or escalat
 - Seat, after charter D: `socket-server` read by hand. One owner closes each descriptor, other threads only shut down registered sockets, and nothing
   under its lock waits for a client. An accept thread that dies closes its own launch, so "only the check closes sockets" has this one exception. It is
   safe: the next check opens the socket again. Decided.
+- PHASE-07: facts are logged under the state lock, after the commit and the new memory. So the lines keep the order of the facts. A log that fails is ignored. Decided.
+- PHASE-07: a connection counts as lost when it no longer answers `select 1`, asked after each failed change. The kind of the condition does not decide, because Postmodern signals several. A connection stuck in a failed transaction counts as lost too. Decided.
+- PHASE-07: when the registrations cannot be listed, the live launches are checked all the same, and one whose own process has gone retires. The design lets the stored row decide ("the stored facts are enough"). Decided, reported to the seat.
+- PHASE-07: the problems that a check finds replace those of the last check, and only new ones are logged. So one is forgotten as soon as a check does not find it, and nothing grows. After a check that could not read a file for another reason, its old problem may be logged once more. Decided.
+- PHASE-07: a problem of a launch is known by its kind and the launch, not by its text. Another reason for the same failed effect is not logged again. Decided.
+- PHASE-07: a file that names another process than the stored one is a bad file, by path, inode and time like the others. Decided.
+- PHASE-07: control characters in a log line become spaces, so that a file's name cannot make a line of its own. Decided.
+- PHASE-07: `process-identity-pid` and `control-character-p` are exported from the core. `just test-only NAME...` runs single broker tests. Decided.
+- PHASE-07: a launch that retires without a registration file and with an occupied directory is never tried again. The design's two lists do not cover it. Deferred, reported to the seat.
+- PHASE-07: the sub-orchestrator wrote the second half of the tests, and rewrote the workers' tests and code. The controls, the runs and the review used that code. Decided.
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->

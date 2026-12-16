@@ -294,3 +294,32 @@ a name and SQL."
         (is (stored-launch-run (read-launch *launch-id*)))
         (error "The broker failed before the commit.")))
     (is (null (read-launch *launch-id*)))))
+
+(test live-launches-have-not-retired
+  (with-test-database (store)
+    (is (null (live-launches)))
+    (store-facts store *other-registered* *registered*)
+    (is (equal (mapcar #'launch-id-text (list *launch-id* *other-launch-id*)) (live-launches)))
+    (store-facts store *launch-retired*)
+    (is (equal (list (launch-id-text *other-launch-id*)) (live-launches)))))
+
+(defun backend ()
+  "The number of the server's process for the current connection."
+  (pomo:query "select pg_backend_pid()" :single))
+
+(defun end-backend (backend)
+  "End that process from another connection, and wait until it has gone."
+  (with-admin-connection ()
+    (is (pomo:query "select pg_terminate_backend($1, 5000)" backend :single))))
+
+(test a-store-knows-whether-it-is-usable
+  (with-test-database (store)
+    (let ((pomo:*database* nil))
+      (is (usable-p store)))
+    (pomo:execute "begin")
+    (signals cl-postgres:database-error (pomo:execute "nonsense"))
+    (is (not (usable-p store)) "in a failed transaction")
+    (pomo:execute "rollback")
+    (is (usable-p store))
+    (end-backend (backend))
+    (is (not (usable-p store)) "lost")))

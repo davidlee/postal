@@ -1,0 +1,392 @@
+id    = 16
+slug  = "code-review-of-sl-003-phase-07-the-path-and-the-check"
+title = "Code review of SL-003 PHASE-07: the path and the check"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Two pi review passes over the code and the tests, the second over the repairs. 41 controls, 20 runs and the gate on the final code."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-003"
+phase = "PHASE-07"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "No test notices when the memory is replaced after the lock"
+detail = "Moving the line after the effects passes every test: checks never change attachments, and the hello test looks only after change-launch has returned."
+disposition = "fix-now"
+response = "New test the-memory-is-replaced-under-the-lock: the log line of run-started is written with the lock held and the new attachment already in memory. Two controls fail it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New test the-memory-is-replaced-under-the-lock: the log line of run-started is written with the lock held and the new attachment already in memory. Two controls fail it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "A problem remembered only when it is logged would pass"
+detail = "With the table's entry made only when the line is logged, a lasting problem is logged at every other check. The tests did two checks."
+disposition = "fix-now"
+response = "check-logged-once does a third check. Control seen to fail."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "check-logged-once does a third check. Control seen to fail."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "The kind in a launch problem's key is untested"
+detail = "With the launch alone as the key, a second, different problem of the same launch is not logged."
+disposition = "fix-now"
+response = "a-lasting-problem-of-a-launch-is-logged-once now has a missing directory and then a failing check of one launch. Control seen to fail."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-lasting-problem-of-a-launch-is-logged-once now has a missing directory and then a failing check of one launch. Control seen to fail."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "usable-p under the state lock is untested"
+detail = "Asking it without the lock passes every test, but another thread may be using the connection."
+disposition = "fix-now"
+response = "a-lost-connection-ends-the-check notes whether the lock is held. Control seen to fail."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-lost-connection-ends-the-check notes whether the lock is held. Control seen to fail."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "reject-registration's lstat can describe a later file than the one that was read"
+detail = "A file that names another process, replaced by a malformed one between the read and the lstat: the second file's own reason is then not logged."
+disposition = "tolerated"
+response = "Two bad files within microseconds. One line about the launch's file is logged all the same, only the reason is the earlier file's. No decision depends on it, and the next change of the file is logged."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Two bad files within microseconds. One line about the launch's file is logged all the same, only the reason is the earlier file's. No decision depends on it, and the next change of the file is logged."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "No test that the check reopens a launch whose accept thread died"
+detail = "The socket server closes such a launch itself; the check's half of the ruling had no test."
+disposition = "fix-now"
+response = "New test a-launch-that-stopped-accepting-is-opened-again, with a listener that is really shut down."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New test a-launch-that-stopped-accepting-is-opened-again, with a listener that is really shut down."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "The header comment is untrue for problem lines, and LOG can wait under the lock"
+detail = "Problems are logged with and without the state lock. LOG is the caller's code."
+disposition = "fix-now"
+response = "The comment speaks of facts only, and make-broker's docstring says that every change waits while LOG does."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The comment speaks of facts only, and make-broker's docstring says that every change waits while LOG does."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "The handler around registered-launches also covers the noting of bad files"
+detail = "An error while noting would be reported as an unreadable directory."
+disposition = "fix-now"
+response = "The handler covers registered-launches alone (:no-error)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The handler covers registered-launches alone (:no-error)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "a-launch-of-another-namespace-is-left-alone passes when the launch was not looked at"
+detail = "It asserts only the state that was there before."
+disposition = "fix-now"
+response = "It also checks that the conclusion passed to decide was :unknown."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "It also checks that the conclusion passed to decide was :unknown."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "nit"
+title = "a-failing-log-changes-nothing records the line before the log fails"
+detail = "The three lines are counted although LOG failed."
+disposition = "tolerated"
+response = "That is the proof that the failure was reached three times. The control that lets the error escape fails the test."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "That is the proof that the failure was reached three times. The control that lets the error escape fails the test."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "nit"
+title = "Test names differ from the spec's, and two helpers have one call site"
+detail = "The worker's spec named some tests differently."
+disposition = "tolerated"
+response = "The spec is scratch. The names that plan.toml asks for are all there."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The spec is scratch. The names that plan.toml asks for are all there."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "nit"
+title = "make-broker's docstring says too much about a waiting LOG"
+detail = "A change that logs no fact does not wait for LOG."
+disposition = "fix-now"
+response = "It now says that a change that logs a fact calls LOG with the state lock held."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "It now says that a change that logs a fact calls LOG with the state lock held."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "minor"
+title = "Interleavings of requests with the check have no test yet"
+detail = "All are impossible to turn into a wrong retirement, a lost one, or memory apart from the database, because reading, deciding, the commit and the memory are one critical section."
+disposition = "follow-up"
+response = "PHASE-12 brings the requests. Its VT-1 to VT-3 cover a replaced file, retired launches and failed requests over a socket. The list is in the hand-back for PHASE-12."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "PHASE-12 brings the requests. Its VT-1 to VT-3 cover a replaced file, retired launches and failed requests over a socket. The list is in the hand-back for PHASE-12."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "minor"
+title = "Handling every serious condition as a bad launch would pass"
+detail = "All injected failures were errors."
+disposition = "fix-now"
+response = "New test only-an-error-makes-a-bad-launch. Control seen to fail."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New test only-an-error-makes-a-bad-launch. Control seen to fail."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "minor"
+title = "Noting only the first failed effect would pass"
+detail = "No test had two failed effects in one change."
+disposition = "fix-now"
+response = "a-failed-effect-does-not-stop-the-next has a case where both fail. Control seen to fail."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "a-failed-effect-does-not-stop-the-next has a case where both fail. Control seen to fail."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-16"
+status = "verified"
+severity = "minor"
+title = "The test of the accept thread does not wait until that thread is in accept"
+detail = "If the listener is shut down first, the test depends on what accept does then."
+disposition = "tolerated"
+response = "Linux gives EINVAL for accept on a listener that was shut down, earlier or meanwhile, so both orders end the thread. The comment in the test says so. 5 s is the limit of all such waits."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Linux gives EINVAL for accept on a listener that was shut down, earlier or meanwhile, so both orders end the thread. The comment in the test says so. 5 s is the limit of all such waits."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

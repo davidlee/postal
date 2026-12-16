@@ -40,7 +40,8 @@
   :components ((:file "store")
                (:file "runtime-files")
                (:file "processes")
-               (:file "socket-server"))
+               (:file "socket-server")
+               (:file "broker"))
   :in-order-to ((test-op (test-op "postal-broker/tests"))))
 
 (defsystem "postal-broker/tests"
@@ -56,5 +57,6 @@
                (:file "store-test")
                (:file "runtime-files-test")
                (:file "processes-test")
-               (:file "socket-server-test"))
+               (:file "socket-server-test")
+               (:file "check-test"))
   :perform (test-op (o c) (symbol-call :postal-broker/tests :run-suite)))

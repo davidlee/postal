@@ -11,7 +11,7 @@
            #:take-directory-lock #:directory-in-use
            #:registered-launches #:read-registration
            #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
-           #:delete-launch-files))
+           #:reject-registration #:delete-launch-files))
 
 (in-package #:postal-broker/runtime-files)
 
@@ -189,6 +189,13 @@ file, so nothing can change between a check and the reading."
                   (values nil (bad-file path stat reason))))))
       (sb-posix:syscall-error (condition)
         (values nil (unreadable-file path condition))))))
+
+(defun reject-registration (directory launch-id reason)
+  "The bad file for the launch's registration, which could be read but is bad for REASON, or NIL
+when it has gone since."
+  (let ((path (registration-path directory launch-id)))
+    (unless-errno (sb-posix:enoent)
+      (bad-file path (sb-posix:lstat path) reason))))
 
 ;;; Deletion. It cannot be undone. It names three things, lists nothing and follows no link.
 

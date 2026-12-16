@@ -3,7 +3,8 @@
 (defpackage #:postal-broker/core/fields
   (:use #:cl)
   (:export #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p
-           #:ascii-digit-p #:ascii-letter-p #:ascii-lower-case-p #:digits-p))
+           #:control-character-p #:ascii-digit-p #:ascii-letter-p
+           #:ascii-lower-case-p #:digits-p))
 
 (in-package #:postal-broker/core/fields)
 
