@@ -78,7 +78,9 @@ spikes/    throwaway probes from SL-001; not linted
 - **Lint** (`just lint-ts`) is typescript-eslint's strict rules with zero warnings, copied from malebolge. `just typecheck`
   runs `tsc --noEmit`.
 - **Formatter:** Biome (`just fmt`), from the flake. npm's Biome binary does not start on NixOS.
-- **Test runner:** not set up. The spikes use `node --test`; settle it with the first code in `client/`.
+- **Test runner:** `node --test` (`just test-client`), over `client/*.test.ts` only. It needs no broker and no database.
+- **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
+  process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
 
 `just lint` covers both languages.
 

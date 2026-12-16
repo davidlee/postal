@@ -38,7 +38,7 @@ gate:
 
 # What can run side by side. `lint-lisp` writes the compiled files that these Lisps read, so it comes first.
 [parallel, private]
-gate-parts: static-parts (part "test-core") test-parts
+gate-parts: static-parts (part "test-core") (part "test-client") test-parts
 
 [parallel, private]
 static-parts: (part "fmt-check") (part "typecheck") (part "lint-ts")
@@ -94,6 +94,11 @@ test-only +names:
 [group('check')]
 test-core:
   @{{sbcl}} --eval '(asdf:test-system "postal-broker/core")'
+
+# Run the TypeScript client's tests. failglob: without a file, `node --test` would pass.
+[group('check')]
+test-client:
+  @shopt -s failglob; node --test --test-timeout=20000 client/*.test.ts
 
 # lint both languages
 [group('check')]
