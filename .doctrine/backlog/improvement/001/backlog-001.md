@@ -1,6 +1,6 @@
 # Real launchers register launches with postal
 
-The launchers in `~/flakes/agents` and zmux must register each launch by writing a file, set `POSTAL_SOCKET` and `POSTAL_RUN`, and mount the
+The launchers in `~/flakes/agents` must register each launch by writing a file, set `POSTAL_SOCKET` and `POSTAL_RUN`, and mount the
 launch's socket directory in its jail. Today they do none of this. They do not retire launches: the broker does (DEC-006).
 
 SL-003 (launches and attachments) decides how, and tests it with stub harnesses. Step 4 of the v0.1 build order (mailbox, CLI and agent
@@ -16,3 +16,5 @@ Codex gives its MCP server only the variables that its config names (`env_vars` 
 **The model** is `tests/launcher.ts` (SL-003, PHASE-10). What to watch for in a real launcher is in the notes of SL-003, "PHASE-10", under "For the real launchers".
 
 **Also to build and try with each real harness:** the agent's shell blanks `POSTAL_SOCKET` even when its own harness had no socket (DEC-003, extended on 2026-12-16).
+
+**Promoted to SL-004** on 2026-12-18. zmux is not changed (zmux DEC-022): unjailed launches register through `zmx-new`'s runner, set in the zsh functions.
