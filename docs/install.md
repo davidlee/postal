@@ -21,6 +21,7 @@ Home Manager does not read `flake.overlays`. It applies the overlay list in `hos
 | `overlays/postal.nix` | new, as below |
 | `hosts.nix` | `homeModule`'s overlay list gains `(postalOverlay system)`, after `(agentsHostOverlay system)` |
 | `features/terminal.nix` | the `utils` list gains `++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [postal-launcher]` |
+| `bin/dev-checkouts` | `postal` joins the `inputs` list (and `bin/dev-checkouts-test` its expectations) |
 
 `overlays/postal.nix`, in the shape of `overlays/agents-host.nix`:
 
@@ -37,8 +38,14 @@ pass on darwin and give an attribute that fails to evaluate.
 The `features/terminal.nix` line gets the comment "registers harness starts with postal (postal-launch, postal-run)". Darwin hosts
 that enable `utils` get nothing from it.
 
-Rebuild: `just home-switch`. Until postal is pushed, add `--override-input postal path:/home/david/dev/postal` to every build. After
-the push, lock the input with `nix flake update postal`.
+As a dev checkout, postal is built from `~/dev/postal`'s committed files by the read-only recipes (`just test` among them), and
+`bin/upgrade` pushes it and re-locks it with the other checkouts. The lock itself names a pushed commit: lock it once with
+`nix flake update postal`.
+
+`hosts.nix`'s `factoryChecks` (`checks.factories`, run by `just test`) checks that a Linux home carries `postal-launcher`, that
+Draupnir's does not, and that the `aarch64-darwin` overlay output has no `postal-launcher` attribute.
+
+Rebuild: `just home-switch`.
 
 Check: a Linux home's `home.packages` holds `postal-launcher`, with both commands in its `bin/`. A darwin home still evaluates, and
 its package set has no `postal-launcher` attribute.

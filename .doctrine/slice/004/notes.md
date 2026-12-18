@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-05 done (~/flakes 88770d0f, review fixes e3f68367; RV-029 done); PHASE-06 next
+fresh-as-of: 2026-12-18 · started · PHASE-06 done (~/flakes 806b297c + lock 932a9dc8); PHASE-07 next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -40,13 +40,19 @@ fresh-as-of: 2026-12-18 · started · PHASE-05 done (~/flakes 88770d0f, review f
 - RV-029 — PHASE-05 code review, done: F-1 `postalHarness` asserted at evaluation (`[a-z][a-z0-9-]*`, as `homeName`), F-2 test
   states expected harness labels; both fixed in ~/flakes e3f68367. ~/flakes memory `mem.fact.jail-nix.add-runtime-shellcheck`
 
+- PHASE-06 — postal pushed (origin/main d883e00, user confirmed). `~/flakes` 806b297c: `postal` input, `overlays/postal.nix`,
+  `homeModule` wiring, `utils` on Linux, four `checks.factories` assertions, postal in `bin/dev-checkouts` (+ its test);
+  932a9dc8 `chore: bump postal to d883e00` (lock only). User decisions: no binary check; postal as a dev checkout (ledger
+  variances C-28, C-56, C-29; EX-3/VA-1 amended, d883e00). VA-2 control observed failing. `just test` green. `docs/install.md`
+  step 1 updated. Also committed for the user: ~ f7c9f6c2 `chore: lock emacs-overlay fb7b706` (EN-3)
+
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
 - EVD-031 — pi gives a tool call its conversation ID (CHR-008, same session)
 - EVD-033 — pi installs a git package with npm install --omit=dev
 
 ### Open
-- postal push to GitHub — needed by the ~/flakes input (inq-3). The user consented on 2026-12-18 ("i consent to push"); the push happens at PHASE-06/EN-2, after PHASE-04 is committed
+- postal push — done at PHASE-06/EN-2 (d883e00). Later pushes now go through `~/flakes` `bin/upgrade`, which pushes every dev checkout, postal included
 - step 4 — Codex env_vars for the postal MCP server (inq-6)
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
