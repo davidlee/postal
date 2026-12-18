@@ -26,6 +26,11 @@ act = "conclude"
 role = "raiser"
 note = "Round 2: verified F-1..F-4 against 16683e7 (plan.toml, plan.md, commitment-ledger.toml). Contested F-5: the git-add step landed on PHASE-05/EN-1, not PHASE-06, which creates the root-flake file. Checked the new defects asked about: PHASE-06/EN-3 is sound, with VA-1 --stat confirming it. PHASE-02's two-commit split is sound: commit 1 touches only the three references and the config includes, and is green by the import graph. PHASE-07/08 first pi start: raised F-6."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Round 3 against 518a2c4: verified F-5 (git add moved to PHASE-06/EX-2) and F-6 (PHASE-08/EX-4 removes any postal checkout before each observed start). Checked the RV-027-driven changes for sequencing defects: dropping PHASE-07 EX-4/VA-2 is consistent; the PHASE-08 fresh home has no stated method to build its jail (F-8); the VT-5 consumer could run register/main outside the sealed test host (F-7)."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
@@ -169,7 +174,7 @@ note = "Verified in 16683e7: PHASE-02/EX-1 makes the pure move (references and c
 
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-06 EX-3 leaves the check's home unnamed though checks.factories (hosts.nix factoryChecks) already evaluates every home, Draupnir included, under just test; and overlays/postal.nix must be git-added before just test can see it"
 detail = """
@@ -212,9 +217,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Accepted. The git-add rule moved from PHASE-05/EN-1 to PHASE-06/EX-2, for overlays/postal.nix."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 518a2c4: PHASE-06/EX-2 now says overlays/postal.nix is git-added by path before just test, and why. The misplaced sentence is gone from PHASE-05/EN-1."
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-07/EX-4 'no pi is started' cannot be enforced: the pi homes are shared with pi starts outside the slice, so PHASE-08/EX-4's 'first start' precondition can fail with no stated recovery"
 detail = """
@@ -247,6 +257,73 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Correct. PHASE-08/EX-4 removes any postal checkout under pi's git install directory just before each observed start, so a start by other work in a shared home cannot spoil the observation. PHASE-07's no-start criterion is dropped."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 518a2c4: the unenforceable PHASE-07/EX-4 and VA-2 are retired. PHASE-08/EX-4 removes any postal checkout just before each observed start, and VA-2 checks it, so a pin installed earlier by another start no longer blocks the phase."
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "major"
+title = "PHASE-02/VT-5's typed consumer 'calls register and main' inside tests/launcher.test.ts; if it runs, it uses the test runner's own environment and can reach the real zmx and runtime directory, which tests/testing.ts exists to prevent"
+detail = """
+Expected: every test that runs the launcher's steps does so inside the TestHost's sealed environment, with PATH set to the host's own bin and the fake zmx. A compile-only API check never executes them.
+
+Observed:
+- VT-5 (518a2c4) reads: "a compile-checked consumer ... assigns a `register` result to `Registered | undefined` ... and calls `register` and `main` with a one-field settings object". Its test_file is tests/launcher.test.ts, which `node --test` runs (justfile test-e2e: `node --test ... tests/*.test.ts`).
+- register and main read process.env directly. In the stub: tests/launcher.ts:41-45 (`messagingRuntimeDirectory(process.env)`) and :92 (`findSession(process.env["ZMX_SESSION"] ...)`). Design §2 keeps this: step 1 is a pure function of the environment the program was given.
+- tests/testing.ts:349-356 (#checkEnvironment) exists because "The user's sessions are on the same machine, and even `zmx list` can destroy one that is starting". startSession is "The only place that starts a launcher".
+- The gate runs inside a zmx session. In this shell, `env` shows ZMX_SESSION=postal.3, and XDG_RUNTIME_DIR is set.
+
+Inference: if the consumer's calls run (a test body, or top-level code in the test file), register and main use the runner's real ZMX_SESSION, PATH and XDG_RUNTIME_DIR. They would run the real `zmx list` and git, and could write a registration under $XDG_RUNTIME_DIR/postal/registrations. That bypasses the sealed host, and the result depends on where the gate runs. The criterion does not say whether the consumer runs, so an executor may write it as an ordinary test.
+
+Suggested: VT-5 says the consumer is never invoked. For example, put it in a function that is declared but not called, or use only type-level checks such as `satisfies` and `Parameters<typeof register>`, so that `tsc` alone proves it.
+"""
+disposition = "fix-now"
+response = "Correct. PHASE-02/VT-5 is a compile-only consumer that never runs; register and main are only bound to annotated function types."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct. PHASE-02/VT-5 is a compile-only consumer that never runs; register and main are only bound to annotated function types."
+
+[[finding]]
+id = "F-8"
+status = "answered"
+severity = "minor"
+title = "PHASE-08/EX-5's 'jail home made for the check' has no route through the plan's tools: no shorthand or existing jail gives a fresh pi home, and nothing says how to build one"
+detail = """
+Expected: each VA or VH step in PHASE-08 can be run as written, with the tools that PHASE-05 to PHASE-07 leave in place.
+
+Observed:
+- PHASE-08/EX-5 and VA-3 need "a new, empty pi agent directory ... in a jail home made for the check".
+- The jail home comes from the jail's build. ~/flakes/agents/jailed-agents.nix:669-672 takes `homeName` from `persistedHome`, else from the profile's `home`. `ephemeralHome` is a separate option (:690-693).
+- The jails the user can start are the dev-envs ones: jpi, jcl, jcx, jailed-pi-research and jsh (dev-envs/flake.nix:151-175, :292-294). They use the fixed homes `agent` and `agent-research` (`ls ~/.local/share/jail.nix/home/`: agent, agent-offline, agent-research, malebolge, sl009-probe).
+- No phase builds a pi jail with a fresh home.
+
+Inference: the executor has to build an ad hoc jail. That means `makeJailedPi` with `persistedHome = "<fresh>"` or `ephemeralHome = true`, through the agents library and the dev-envs `jail` arguments (gateway, tools), or a temporary dev-envs override. The executor must also put the pin into that home's settings.json before pi first starts in it. The plan leaves all of this open. The check also needs network for GitHub, which the specDev profile has and others may not. It can be done, but it is the one VA in the phase without a stated method.
+
+Suggested: EX-5 names the method. Either build a temporary `makeJailedPi { persistedHome = "postal-fresh"; ... }`, or use the existing home `sl009-probe` pattern if one applies, and say where the build expression lives and that it is removed afterwards.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-5 names the method: a one-off makeJailedPi from a scratchpad expression (never committed) against path:$HOME/flakes/agents, its home a new directory pre-seeded with settings.json holding only the pin (persistedHome or the equivalent at jailed-agents.nix:669-693), removed afterwards."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-5 names the method: a one-off makeJailedPi from a scratchpad expression (never committed) against path:$HOME/flakes/agents, its home a new directory pre-seeded with settings.json holding only the pin (persistedHome or the equivalent at jailed-agents.nix:669-693), removed afterwards."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

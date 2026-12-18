@@ -687,8 +687,8 @@ pinned today (inq-9). pi finds the extension through postal's `package.json`, as
 "keywords": ["pi-package"],
 "pi": { "extensions": ["./harness/pi/postal.ts"] }
 ```'''
-satisfied_by = ["PHASE-03/EX-3", "PHASE-07/EX-3"]
-how = "package.json keys; the pin in each pi settings.json"
+satisfied_by = ["PHASE-03/EX-3", "PHASE-08/EX-4"]
+how = "package.json keys; the pin in each pi settings.json, written just before its first start"
 verdict = "proportionate"
 
 [[commitment]]
@@ -700,7 +700,7 @@ quote = '''
 shells keep `POSTAL_SOCKET` as the harness got it. A nested start from such a shell would register over the outer run. This is a
 stated limit, and VH item 3 checks it in every pi home, on the first start after the pin is added.'''
 satisfied_by = ["PHASE-08/EX-1", "PHASE-08/EX-2", "PHASE-08/EX-4"]
-how = "any earlier checkout is removed before the observed start; the first start after the pin, in every pi home, witnesses install and blanking; F-4's control (b)"
+how = "each pin is written with other pi use paused and pi started at once, so the observed start is the first after the pin and witnesses install and blanking; F-4's control (b)"
 verdict = "proportionate"
 
 [[commitment]]
@@ -733,8 +733,8 @@ Seven files in five homes, merged by hand (DEC-015):
 Today none of these files has a `SessionStart` hook or a `shell_environment_policy` table, so each merge only adds. Jail homes are
 `~/.local/share/jail.nix/home/<name>`. The shell and eca jails share `agent`, so they get the config too. That is harmless: they start
 no launch, and a blank `POSTAL_SOCKET` only stops a launch.'''
-satisfied_by = ["PHASE-07/EX-3"]
-how = "the seven files of the table, merges that only add"
+satisfied_by = ["PHASE-07/EX-3", "PHASE-08/EX-4"]
+how = "four Claude and Codex files in PHASE-07, the three pi pins in PHASE-08; merges that only add"
 verdict = "proportionate"
 
 [[commitment]]
@@ -906,7 +906,7 @@ kind = "explicit"
 source = { section = "sec-6", heading = "6. Tests and code impact" }
 quote = '''
 **Elsewhere:** `~/.config/zsh/functions.zsh` (section 4), and the seven files in the five homes (section 5), by hand. zmux: none.'''
-satisfied_by = ["PHASE-07/EX-2", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-07/EX-2", "PHASE-07/EX-3", "PHASE-08/EX-4"]
 how = "zsh and the seven files by hand; no zmux phase"
 verdict = "proportionate"
 

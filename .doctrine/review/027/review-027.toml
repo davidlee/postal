@@ -22,6 +22,11 @@ act = "conclude"
 role = "raiser"
 note = "Replayed the twelve original findings against commit 16683e7 and its parent where prior identities mattered. This was a plan-level check of the revised TOML, rationale, governing design, VH notes and current RV-026 responses. Parsed 54 commitment rows, 36 exits and 38 verification/proof rows; structural coverage resolves in both directions, design quotebacks match, and all four routed quotes equal the current responses. Verified eight, contested four with evidence, and raised one minor defect introduced by the revision where old Phase 07 criterion IDs now identify different predicates. No implementation or host runtime checks performed."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Round 3 replayed F-2, F-6, F-9, F-10 and F-13 against 518a2c4 and current routed source responses. Compared original, retired and successor quote values exactly using parsed TOML and RV-026 JSON. All 54 governing commitments, 36 exits and 38 proof links passed the structural audit. Verified four findings and contested F-10 after an in-memory strict noEmit TypeScript check accepted a numeric socket under the planned consumer and rejected it when independently checked as a string. Raised F-14 for first-start evidence lost by the newly permitted intervening launch and later reinstall. These were plan-level checks, with no jail runtime exercised."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
@@ -51,7 +56,7 @@ note = "16683e7 plan.toml:170 prohibits any Phase 07 start after pinning. Phase 
 
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Routed review quotes omit the trailing newline in every current response"
 detail = "Evidence: parsed the four quote values at .doctrine/slice/004/commitment-ledger.toml:899–936 with Python tomllib and compared them to the `findings[].response` values from `doctrine review show RV-026 --full --json`. For C-50 through C-53 the respective quote/response lengths are 631/632, 736/737, 1135/1136 and 762/763 characters. The commitment-ledger reference requires exact equality to the whole current response. The response content is otherwise present. Preserve exact source text when correcting the extraction under the reference's immutable-quote rules."
@@ -78,6 +83,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Accepted. C-50..C-53 restored to their original quotes (equal to 03c3f33) and retired by intent variances (basis RV-027 F-2) with successors C-55..C-58, which quote the responses exactly."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "At 518a2c4, parsed the original commitment ledger from `git show 03c3f33:.doctrine/slice/004/commitment-ledger.toml`, the revised TOML and `doctrine review show RV-026 --full --json`. Each retired C-50–C-53 quote equals its original value, each successor C-55–C-58 equals the entire current routed response, and each successor retains its source and exit mapping. The four append-only retirements remove the historical rows from the governing set."
 
 [[finding]]
 id = "F-3"
@@ -153,7 +163,7 @@ note = '16683e7 plan.toml:103 retains the quoted "$@" in the packaged exec line.
 
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Jail checks never observe late socket creation through the real mount"
 detail = "Evidence: design.md:340–347 commits to a read-only directory bind that exposes the socket when the broker creates it after the jail starts. slice-004.md:70–73 requires both isolation and the no-broker handoff. C-20 quotes that behavior but points only to PHASE-05/EX-1 and EX-3 (commitment-ledger.toml:355–370), where the test inspects arguments from fake bwrap (plan.toml:120–122). PHASE-08/VH-1 inspects a reachable socket, and VH-4 says only that 'a harness' is picked up later (plan.toml:190,193; notes.md:53–55,67). Inference: VH-4 can choose an unjailed harness and all recorded proofs can pass while the jail's real mount is writable, shows the wrong source, or fails to expose a socket created after entry. In one live jailed broker-late case, check the effective read-only mount, own-directory isolation, and connection from the same running jail once the broker starts."
@@ -180,6 +190,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Accepted. PHASE-08/VH-4 now reads the read-only flag from the jail's /proc/self/mountinfo line for /run/postal (ro in the mount options), not from a failed write."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "518a2c4 plan.toml:197 requires the exact in-jail /run/postal mount's `ro` option in /proc/self/mountinfo, along with a successful late connection from that same jail and own-directory isolation. An rw bind with an independently denied write no longer satisfies this oracle. Verified at plan level."
 
 [[finding]]
 id = "F-7"
@@ -231,7 +246,7 @@ note = "16683e7 plan.toml:53,65 and the PHASE-02/VA-4 proof require the independ
 
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "The fresh-jail requirement is missing from the real GitHub pin probe"
 detail = "Evidence: design.md:609–612 and C-37 (commitment-ledger.toml:707–718) call for the real pin in a fresh jail home. PHASE-07 instead edits existing home files (plan.toml:160,165), and its EX-4/VA-2 only demand a warning-free first start and package-list output in those homes (lines 166,171). plan.md:47–49 says EVD-033 covers local inspection/run and that the real pin remains unobserved. Inference: an existing checkout/cache for the same revision can satisfy the list and warning checks while hiding a failing clean install. Require one uncached fresh-home install witness, or explicitly record why the locked fresh-home requirement has changed."
@@ -259,6 +274,11 @@ role = "responder"
 disposition = "fix-now"
 response = "Accepted. PHASE-08/EX-5 and VA-3: one fresh jail home made for the check, holding only settings.json with the pin, installs the pin from GitHub without a warning and blanks its shell; then it is removed."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "518a2c4 plan.toml:191,203 and C-37 require a dedicated fresh jail home whose pi directory contains only the pinned settings before launch, then a GitHub install, its checkout, no warning, and shell blanking. An already-used production home with only its Postal checkout removed cannot satisfy this distinct fresh-home witness. Verified at plan level."
+
 [[finding]]
 id = "F-10"
 status = "answered"
@@ -266,7 +286,7 @@ severity = "minor"
 title = "C-12 claims an exported result type that its exit never requires"
 detail = "Evidence: design.md:171–187 and C-12 (commitment-ledger.toml:183–210) specify exported `Registered` with `socket`, `run` and `launchDirectory`, both exported signatures, and `Partial<Settings>` for test overrides. PHASE-02/EX-1 lists function argument names, decline/failure, and main exit codes but omits the exported type, its fields and partial override contract (plan.toml:47). Its only proof, VA-2, is a rename/history check (plan.toml:61; commitment-ledger.toml:971–972). Inference: behavior through main and the rename can pass while a future typed caller cannot import Registered or supply a one-field settings override. Make the API shape explicit and verify it directly."
 disposition = "fix-now"
-response = "Accepted. PHASE-02/VT-5 is now a compile-checked consumer in tests/launcher.test.ts: it imports type Registered, assigns a register result to Registered | undefined, reads the three fields, and calls register and main with one-field settings; tsc checks it in the gate."
+response = "Accepted. PHASE-02/VT-5 now binds register and main to function types written out from design section 2 and reads each Registered field into a variable annotated string, so a non-string field or a wrong signature fails tsc. The consumer is compile-only and never runs (RV-028 F-7)."
 
 [[finding.turn]]
 act = "raise"
@@ -288,6 +308,17 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Accepted. PHASE-02/VT-5 is now a compile-checked consumer in tests/launcher.test.ts: it imports type Registered, assigns a register result to Registered | undefined, reads the three fields, and calls register and main with one-field settings; tsc checks it in the gate."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = "The compile-checked consumer added at 518a2c4 plan.toml:61 now exercises the named export and one-field settings, but its result annotation imports the producer's own Registered type and it merely reads fields. Locked design.md:173–187 requires three string fields and typed signatures. Replayed the proposed witness in memory with the workspace TypeScript compiler (strict, noEmit) using `Registered.socket: number`, result assignment to the imported `Registered | undefined`, all three field reads and both one-field calls: diagnostics []. Adding `const socket: string = result.socket` produced TS2322, `Type 'number' is not assignable to type 'string'`. Thus the original wrong-field-type candidate still escapes the specified proof. Require comparison with independently specified field/signature types, or an explicit declaration comparison against the design."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-02/VT-5 now binds register and main to function types written out from design section 2 and reads each Registered field into a variable annotated string, so a non-string field or a wrong signature fails tsc. The consumer is compile-only and never runs (RV-028 F-7)."
 
 [[finding]]
 id = "F-11"
@@ -339,7 +370,7 @@ note = "16683e7 plan.toml:124–125,130 name makeJailedEca both in the null defa
 
 [[finding]]
 id = "F-13"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Reused Phase 07 criterion IDs now refer to different install gates"
 detail = "Introduced by 16683e7. Evidence: `git show 16683e7^:.doctrine/slice/004/plan.toml` at lines 166 and 171 makes PHASE-07/EX-4 and VA-2 witness the first launch and installation. The revision moves that witness to PHASE-08/EX-4 and VA-2 (plan.toml:192,203), but gives the old IDs to the no-start requirement and no-checkout proof (lines 170,175; commitment-ledger.toml:1065–1067). The plan skill declares phase-local criterion IDs immutable (.agents/skills/plan/SKILL.md:61–69); the consequence is already visible at SL-004 notes.md:33, where the installation witness now points to the criterion forbidding the start. Give the new Phase 07 predicate and proof fresh IDs, and update the references to the moved installation witness."
@@ -355,6 +386,30 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Correct. PHASE-07 EX-4 and VA-2 are dropped, not reused; their ids stay retired (plan.md says so). The no-start rule is gone, since RV-028 F-6 showed the homes are shared; PHASE-08/EX-4 removes any checkout before each observed start. notes.md now points at PHASE-08/EX-4 and EX-5."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "518a2c4 removes PHASE-07/EX-4 and VA-2 from plan.toml:166–175 and from the governing commitments/proof links. plan.md records both IDs as retired, and notes.md:33 points at PHASE-08/EX-4 and EX-5. No stale references to the retired IDs remain in the notes or commitment ledger."
+
+[[finding]]
+id = "F-14"
+status = "answered"
+severity = "blocker"
+title = "Reinstall in a shared pi home cannot establish the required first start after pinning"
+detail = "Introduced by 518a2c4: the prior Phase 07 no-start guard and the first-start precondition of Phase 08/EX-4 were removed. plan.toml:190 now explicitly permits another start after the pin is written and treats a later start after checkout removal as the VH-3 witness. Locked design.md:605–607, notes.md:58–59, the current response from `doctrine review show RV-026 -f F-4`, and PHASE-08/EX-2 and VH-3 (plan.toml:188,196) still require first start after the pin in all three pi homes. C-36 (commitment-ledger.toml:695–704) marks the new arrangement proportionate and still claims first-start evidence. Inference: an intervening start can install the pin, fail to load the extension and leave its agent shell unblanked; after that session, a clean reinstall can pass both checks in EX-4, but it cannot recover the first launch or its failure. There is also no exclusive window to prevent a second consumer from populating the checkout between removal and the observed launch. Capture and coordinate the actual first start when writing each pin, or obtain an explicit change to the locked and routed first-start requirement before accepting a reinstall witness. EX-5's one fresh jail home addresses a different commitment."
+disposition = "fix-now"
+response = "Correct. The pins no longer go in during PHASE-07 (EX-3 narrowed to the four Claude and Codex files). PHASE-08/EN-2: the user pauses other pi use in the three homes; PHASE-08/EX-4 writes each pin and starts pi at once, so the observed start is the first after the pin and witnesses install and blanking. No reinstall witness remains."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct. The pins no longer go in during PHASE-07 (EX-3 narrowed to the four Claude and Codex files). PHASE-08/EN-2: the user pauses other pi use in the three homes; PHASE-08/EX-4 writes each pin and starts pi at once, so the observed start is the first after the pin and witnesses install and blanking. No reinstall witness remains."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

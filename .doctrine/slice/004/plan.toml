@@ -58,7 +58,7 @@ verification = [
   { id = "VT-2", expects = "RV-026 F-1: an ordinary session through postal-run reaches the real shim on the test PATH, and a spaced argument survives", test_file = "tests/launcher.test.ts", keywords = ["through postal-run", "spaced argument"], waived = false },
   { id = "VT-3", expects = "The test host starts sessions through the runner and puts node and a postal-launch script, not a link, on the PATH", test_file = "tests/testing.ts", keywords = ["launcher/postal-run", "launcher/postal-launch", "node"], waived = false },
   { id = "VT-4", expects = "lint-sh covers the shim", test_file = "justfile", keywords = ["launcher/postal-launch"], waived = false },
-  { id = "VT-5", expects = "RV-027 F-10: a compile-checked consumer of the exported API, which `tsc` checks in the gate: it imports `type Registered`, assigns a `register` result to `Registered | undefined` and reads `socket`, `run` and `launchDirectory`, and calls `register` and `main` with a one-field settings object", test_file = "tests/launcher.test.ts", keywords = ["type Registered", "Registered | undefined", "launchDirectory"], waived = false },
+  { id = "VT-5", expects = "RV-027 F-10: a compile-only consumer of the exported API that `tsc` checks in the gate and that never runs, since `register` and `main` read the real environment (RV-028 F-7). It binds `register` and `main` to function types written out from design section 2, `(harness: string, jailPath: string | undefined, settings?: Partial<Settings>) => Registered | undefined` and `(argv: readonly string[], settings?: Partial<Settings>) => 0 | 1 | 2`, and reads each field of a `Registered` into a variable annotated `string`; it also passes a one-field settings object", test_file = "tests/launcher.test.ts", keywords = ["type Registered", "const socket: string", "const run: string", "const launchDirectory: string", "=> 0 | 1 | 2"], waived = false },
   { id = "VA-1", expects = "Control for RV-026 F-1, by hand once: with the test PATH's `postal-launch` made a symlink to `launcher/postal-launch`, the F-1 case fails (Node cannot find `postal-launch.ts`). Restored, it passes. Recorded in the phase sheet." },
   { id = "VA-2", expects = "`git log --follow launcher/postal-launch.ts` reaches `tests/launcher.ts`, and `tests/launcher.ts` no longer exists." },
   { id = "VA-3", expects = "`just gate` is green within 30 s, and `tsc`, eslint and biome each report a file under `launcher/` among those they check." },
@@ -158,7 +158,7 @@ requirements = []
 [[phase]]
 id        = "PHASE-07"
 name      = "Install on the host and in the harness homes"
-objective = "Put postal-launcher on the host, switch the zsh functions, merge the blanking config into the seven files of the five homes, and pin the pi extension, following docs/install.md."
+objective = "Put postal-launcher on the host, switch the zsh functions, and merge the Claude and Codex blanking config into the host and `agent` homes, following docs/install.md. The pi pins wait for PHASE-08."
 entrance_criteria = [
   { id = "EN-1", text = "PHASE-05 and PHASE-06 are complete." },
   { id = "EN-2", text = "The user agrees, at that time, to `just home-switch` and to the hand edits of their harness homes and `~/.config/zsh`. Each home file is backed up before it is edited." },
@@ -166,11 +166,11 @@ entrance_criteria = [
 exit_criteria = [
   { id = "EX-1", text = "After `just home-switch`, `postal-launch` and `postal-run` are on PATH from the home profile, and `share/postal/postal.zsh` sits beside them. The postal dev-env, reloaded, builds the jails with the new `agents/` module." },
   { id = "EX-2", text = "`~/.config/zsh/functions.zsh` no longer defines `claude` or `codex`, and sources `postal.zsh` through `$commands[postal-run]` with the snippet of design section 4. In a new shell, `claude`, `codex` and `pi` are postal's functions." },
-  { id = "EX-3", text = "The seven files of design section 5's table are merged, each merge only adding: in the host home and the jail home `agent`, Claude's `settings.json` gains the hook, Codex's `config.toml` the table, pi's `settings.json` the pin; in the jail home `agent-research`, pi's `settings.json` gains a `packages` list with the pin. The pin is `git:github.com/davidlee/postal@<commit>`, the commit pushed at PHASE-06/EN-2. Home files are edited, never committed by the slice; the user's own uncommitted change to the `agent` pi `settings.json` is kept (RV-028 F-2)." },
+  { id = "EX-3", text = "Four of the seven files of design section 5's table are merged, each merge only adding: in the host home and the jail home `agent`, Claude's `settings.json` gains the hook and Codex's `config.toml` the table. The three pi pins are written in PHASE-08, each just before its observed first start (RV-027 F-14). Home files are edited, never committed by the slice; the user's own uncommitted change to the `agent` pi `settings.json` is kept (RV-028 F-2)." },
   { id = "EX-5", text = "`docs/install.md` says what was done; any step that differed is corrected." },
 ]
 verification = [
-  { id = "VA-1", expects = "`command -v postal-launch postal-run`; `whence -f claude codex pi` in a new zsh; a diff of each of the seven files against its backup shows only the additions of EX-3." },
+  { id = "VA-1", expects = "`command -v postal-launch postal-run`; `whence -f claude codex pi` in a new zsh; a diff of each of the four files against its backup shows only the additions of EX-3." },
   { id = "VA-3", expects = "`docs/install.md` read against the steps actually taken in this phase." },
 ]
 specs        = []
@@ -182,13 +182,14 @@ name      = "Verification by hand on the real broker"
 objective = "Run SL-004 notes VH 1-6 against a broker on the real runtime directory, with the negative controls of RV-026 F-4, and record the results."
 entrance_criteria = [
   { id = "EN-1", text = "PHASE-07 is complete. A broker runs on the real runtime directory: `just run \"$XDG_RUNTIME_DIR/postal\"`." },
+  { id = "EN-2", text = "The user agrees, at that time, to pause their other pi use in the host home, `agent` and `agent-research` while each pin is written and its first start observed (RV-027 F-14)." },
 ]
 exit_criteria = [
   { id = "EX-1", text = "VH items 1 to 6 of SL-004 notes pass as written there, each reading what the harness received (`/proc/<harness pid>/environ` on the host), not only the broker's row. When each harness exits, the same launch is retired (the jail's outer bwrap ends with its harness; RV-027 F-4). VH 4 includes a jailed case (RV-027 F-6). Results, with the date and what was observed, are recorded under the VH list in notes." },
   { id = "EX-2", text = "RV-026 F-4: VH 1-2 read the harness's received environment from /proc of the harness pid on the host, compare it to the fresh registration, and connect to the socket; VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin. Negative controls, both required: a launch whose broker row exists but whose harness received neither `POSTAL_SOCKET` nor `POSTAL_RUN` must fail VH 1-2; a jailed-pi-research start whose home lacks the pi extension must fail VH 3. Each VH step names its pass condition so that both candidates fail it; both controls are run and observed to fail, the first through the unjailed and the jailed path (RV-027 F-3)." },
   { id = "EX-3", text = "postal's `just gate` and `~/flakes` `just test` pass at the slice's final commits." },
-  { id = "EX-4", text = "The pi homes are shared with other work, so another pi start may install the pin first (RV-028 F-6). Just before each observed start in the three pi homes, any postal checkout under pi's git install directory is removed; the observed start then installs the pin from GitHub without a warning, `pi list` shows it, and that same start is VH 3's (EVD-033's open part; RV-027 F-1)." },
-  { id = "EX-5", text = "One fresh home (RV-027 F-9): a new, empty pi agent directory whose `settings.json` holds only the pin, in a jail home made for the check. pi starts there, installs the pin from GitHub without a warning, and its shell has `POSTAL_SOCKET` set and empty. The home is removed afterwards." },
+  { id = "EX-4", text = "In each of the three pi homes (host, `agent`, `agent-research`), with the user's other pi use paused (EN-2) and no postal checkout under pi's git install directory, the pin `git:github.com/davidlee/postal@<commit>` (the commit pushed at PHASE-06/EN-2) is written into pi's `settings.json`, merging only (`agent-research` gains a `packages` list; the user's own uncommitted change to the `agent` file is kept), and pi is started at once. That start is the first after the pin: it installs from GitHub without a warning, `pi list` shows the pin, and it is VH 3's start (EVD-033's open part; RV-027 F-1, F-14; RV-028 F-6). Home files are not committed by the slice." },
+  { id = "EX-5", text = "One fresh home (RV-027 F-9): a new, empty pi agent directory whose `settings.json` holds only the pin, in a jail home made for the check: a one-off `makeJailedPi` built from an expression in the session scratchpad (never committed) against `path:$HOME/flakes/agents`, with its home a new directory pre-seeded with that `settings.json` (`persistedHome`, or the equivalent argument at `jailed-agents.nix:669-693`; RV-028 F-8). pi starts there, installs the pin from GitHub without a warning, and its shell has `POSTAL_SOCKET` set and empty. The home is removed afterwards." },
 ]
 verification = [
   { id = "VH-1", expects = "VH 1: `jcl`, `jcx`, `jpi` and `jailed-pi-research` in zmx: live `jailed` launches; received `POSTAL_SOCKET=/run/postal/postal.sock` and the fresh `POSTAL_RUN`; `/run/postal` holds only that launch's socket; a connection succeeds. When the harness exits, the launch is retired." },
@@ -199,7 +200,7 @@ verification = [
   { id = "VH-6", expects = "VH 6: with the Codex fragment installed, Codex starts without config errors." },
   { id = "VH-7", expects = "RV-026 F-4 controls: (a) a harness started by a runner that calls `postal-launch` but exports nothing, and a jail launched with a `postal-launch` wrapper first on PATH that runs the real one, discards its stdout and exits 1, each have a broker row and fail VH 2 and VH 1 at the received-environment check; (b) a `jailed-pi-research` start with the extension not loaded fails VH 3." },
   { id = "VA-1", expects = "postal `just gate` and `~/flakes` `just test` both pass at the final commits." },
-  { id = "VA-2", expects = "Before each observed start, the home's git install directory holds no postal checkout; after it, `pi list` shows the pin and the start printed no install warning." },
+  { id = "VA-2", expects = "For each pi home: before the pin is written, no postal checkout; a diff of `settings.json` against its backup shows only the pin added; after the start, `pi list` shows the pin and the start printed no install warning." },
   { id = "VA-3", expects = "The fresh home of EX-5: before the start it holds only `settings.json`; after it, the postal checkout exists, no install warning was printed, and the blank check of VH 3 passes in its shell." },
 ]
 specs        = []
