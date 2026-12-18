@@ -27,6 +27,11 @@ act = "conclude"
 role = "raiser"
 note = "Round 3 replayed F-2, F-6, F-9, F-10 and F-13 against 518a2c4 and current routed source responses. Compared original, retired and successor quote values exactly using parsed TOML and RV-026 JSON. All 54 governing commitments, 36 exits and 38 proof links passed the structural audit. Verified four findings and contested F-10 after an in-memory strict noEmit TypeScript check accepted a numeric socket under the planned consumer and rejected it when independently checked as a string. Raised F-14 for first-start evidence lost by the newly permitted intervening launch and later reinstall. These were plan-level checks, with no jail runtime exercised."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Re-review of commit 1d57043 against F-10 and F-14: plan.toml PHASE-02/VT-5, PHASE-07/EX-3 and VA-1, PHASE-08/EN-2, EX-4, VA-2; plan.md; commitment-ledger.toml C-12, C-35, C-36, C-37, C-38 and the sec-6 'Elsewhere' commitment, and the proof table. Checked against design.md sec 2 (171-187) and sec 5 (600-607), notes.md VH 3, RV-026 F-4. VT-5 replayed in memory with the repo's TypeScript. Both findings verified; no new coverage defect found in the commit."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
@@ -281,7 +286,7 @@ note = "518a2c4 plan.toml:191,203 and C-37 require a dedicated fresh jail home w
 
 [[finding]]
 id = "F-10"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "C-12 claims an exported result type that its exit never requires"
 detail = "Evidence: design.md:171–187 and C-12 (commitment-ledger.toml:183–210) specify exported `Registered` with `socket`, `run` and `launchDirectory`, both exported signatures, and `Partial<Settings>` for test overrides. PHASE-02/EX-1 lists function argument names, decline/failure, and main exit codes but omits the exported type, its fields and partial override contract (plan.toml:47). Its only proof, VA-2, is a rename/history check (plan.toml:61; commitment-ledger.toml:971–972). Inference: behavior through main and the rename can pass while a future typed caller cannot import Registered or supply a one-field settings override. Make the API shape explicit and verify it directly."
@@ -319,6 +324,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Accepted. PHASE-02/VT-5 now binds register and main to function types written out from design section 2 and reads each Registered field into a variable annotated string, so a non-string field or a wrong signature fails tsc. The consumer is compile-only and never runs (RV-028 F-7)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Fixed at 1d57043. PHASE-02/VT-5 (plan.toml:61) now binds register and main to function types written out from design.md:173-187 and reads each Registered field into a variable annotated string; tests/ is in the tsconfig include and tsc runs in the gate (justfile:127). In-memory replay with the repo's TypeScript (strict, exactOptionalPropertyTypes): correct producer, diagnostics []; Registered.socket: number fails TS2322; register returning an unrelated type fails TS2322; main returning number fails TS2322; register with jailPath: string (no undefined) fails TS2322. The wrong-field-type candidate of the last contest no longer escapes. Residual, accepted: a field typed any would pass; the design gives no reason to expect it."
 
 [[finding]]
 id = "F-11"
@@ -394,7 +404,7 @@ note = "518a2c4 removes PHASE-07/EX-4 and VA-2 from plan.toml:166–175 and from
 
 [[finding]]
 id = "F-14"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "Reinstall in a shared pi home cannot establish the required first start after pinning"
 detail = "Introduced by 518a2c4: the prior Phase 07 no-start guard and the first-start precondition of Phase 08/EX-4 were removed. plan.toml:190 now explicitly permits another start after the pin is written and treats a later start after checkout removal as the VH-3 witness. Locked design.md:605–607, notes.md:58–59, the current response from `doctrine review show RV-026 -f F-4`, and PHASE-08/EX-2 and VH-3 (plan.toml:188,196) still require first start after the pin in all three pi homes. C-36 (commitment-ledger.toml:695–704) marks the new arrangement proportionate and still claims first-start evidence. Inference: an intervening start can install the pin, fail to load the extension and leave its agent shell unblanked; after that session, a clean reinstall can pass both checks in EX-4, but it cannot recover the first launch or its failure. There is also no exclusive window to prevent a second consumer from populating the checkout between removal and the observed launch. Capture and coordinate the actual first start when writing each pin, or obtain an explicit change to the locked and routed first-start requirement before accepting a reinstall witness. EX-5's one fresh jail home addresses a different commitment."
@@ -410,6 +420,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Correct. The pins no longer go in during PHASE-07 (EX-3 narrowed to the four Claude and Codex files). PHASE-08/EN-2: the user pauses other pi use in the three homes; PHASE-08/EX-4 writes each pin and starts pi at once, so the observed start is the first after the pin and witnesses install and blanking. No reinstall witness remains."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Fixed at 1d57043. PHASE-07/EX-3 (plan.toml:169) no longer writes the pi pins. PHASE-08/EN-2 (plan.toml:185) gets the user's agreement to pause other pi use in the three homes; PHASE-08/EX-4 (plan.toml:191) writes each pin with no postal checkout present and starts pi at once, so the observed start is the first after the pin, installs from GitHub and is VH 3's start. This matches design.md:605-607 and notes.md:58, which require first start after the pin, and RV-026 F-4. VA-2 (plan.toml:203) checks no checkout before the pin, a diff with only the pin added, and pi list after. The reinstall witness is gone. Ledger: C-35, C-36, C-38 and C-?? (sec-6 'Elsewhere') now cite PHASE-08/EX-4; PHASE-07/VA-1 covers the four remaining files. No coverage was lost."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

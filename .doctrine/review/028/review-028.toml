@@ -31,6 +31,11 @@ act = "conclude"
 role = "raiser"
 note = "Round 3 against 518a2c4: verified F-5 (git add moved to PHASE-06/EX-2) and F-6 (PHASE-08/EX-4 removes any postal checkout before each observed start). Checked the RV-027-driven changes for sequencing defects: dropping PHASE-07 EX-4/VA-2 is consistent; the PHASE-08 fresh home has no stated method to build its jail (F-8); the VT-5 consumer could run register/main outside the sealed test host (F-7)."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Round 4 against 1d57043: verified F-7 (VT-5 compile-only) and F-8 (fresh-home method named). Checked moving the pins to PHASE-08: EN-2's pause placement is sound, and VH 1, 2 and 7 can run in either order around the pins. One gap: the guide's pin step has no docs check (F-9)."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
@@ -265,7 +270,7 @@ note = "Verified in 518a2c4: the unenforceable PHASE-07/EX-4 and VA-2 are retire
 
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-02/VT-5's typed consumer 'calls register and main' inside tests/launcher.test.ts; if it runs, it uses the test runner's own environment and can reach the real zmx and runtime directory, which tests/testing.ts exists to prevent"
 detail = """
@@ -294,9 +299,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct. PHASE-02/VT-5 is a compile-only consumer that never runs; register and main are only bound to annotated function types."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 1d57043: VT-5 is now a compile-only consumer that never runs. It binds register and main to written-out function types and annotates the Registered fields as string, so tsc proves the API and no test reaches the real environment."
+
 [[finding]]
 id = "F-8"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-08/EX-5's 'jail home made for the check' has no route through the plan's tools: no shorthand or existing jail gives a fresh pi home, and nothing says how to build one"
 detail = """
@@ -324,6 +334,41 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Accepted. PHASE-08/EX-5 names the method: a one-off makeJailedPi from a scratchpad expression (never committed) against path:$HOME/flakes/agents, its home a new directory pre-seeded with settings.json holding only the pin (persistedHome or the equivalent at jailed-agents.nix:669-693), removed afterwards."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 1d57043: PHASE-08/EX-5 names the method: a one-off makeJailedPi built from a scratchpad expression against path:$HOME/flakes/agents, with persistedHome pre-seeded with the pin's settings.json, removed afterwards. The options exist at jailed-agents.nix:669-693."
+
+[[finding]]
+id = "F-9"
+status = "answered"
+severity = "minor"
+title = "Moving the pi pins to PHASE-08 leaves docs/install.md's pin step unchecked: only PHASE-07 (EX-5, VA-3) checks the guide against the steps taken, and PHASE-07 no longer writes pins"
+detail = """
+Expected: every step of docs/install.md is checked against how it was actually done, in the phase that does it. PHASE-07/EX-5 and VA-3 set that rule: "`docs/install.md` says what was done; any step that differed is corrected" and "read against the steps actually taken in this phase".
+
+Observed (plan.toml at 1d57043):
+- PHASE-04/EX-3 (plan.toml:105) puts the pin in the guide's step 3: "each home of the table (merge the fragments, pin `git:github.com/davidlee/postal@<commit>` ...)".
+- PHASE-07/EX-3 no longer writes the three pi pins. They move to PHASE-08/EX-4, which also adds a `packages` list to `agent-research`, keeps the user's change in the `agent` file, and needs pi use paused.
+- `grep -n install.md plan.toml` finds only PHASE-04 EX-3/VA-2 and PHASE-07 objective/EX-5/VA-3. No PHASE-08 criterion checks the guide.
+
+Inference: PHASE-07/VA-3 reads the guide only against PHASE-07's steps, so the pin step is never checked. If PHASE-08 does the pin differently from the guide (the merge shape, or pausing pi use first, which the guide does not mention), nothing requires the guide to be corrected. Then docs/install.md, the user-facing install path, is wrong for the one step EVD-033 left open.
+
+Suggested: PHASE-08 gains the same pair for the pin step, "docs/install.md's pin step says what was done; corrected if it differed". Alternatively, PHASE-07/VA-3 states that the pin step is checked in PHASE-08.
+"""
+disposition = "fix-now"
+response = "Correct. PHASE-08/EX-6 and VA-4: docs/install.md's pin step is read against what EX-4 did and corrected where it differs. C-39 now cites PHASE-08/EX-6."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct. PHASE-08/EX-6 and VA-4: docs/install.md's pin step is read against what EX-4 did and corrected where it differs. C-39 now cites PHASE-08/EX-6."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

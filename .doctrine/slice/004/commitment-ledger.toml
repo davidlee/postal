@@ -748,7 +748,7 @@ A new `docs/install.md` holds the steps for both kinds of home, in the order a r
 2. `~/.config/zsh`: source `postal.zsh` and drop the old functions (section 4).
 3. Each home in the table: merge the fragments, pin the extension, and for Codex trust the change if Codex asks.
 4. Check: VH items 3 and 6 (SL-004 notes).'''
-satisfied_by = ["PHASE-04/EX-3", "PHASE-07/EX-1", "PHASE-07/EX-5"]
+satisfied_by = ["PHASE-04/EX-3", "PHASE-07/EX-1", "PHASE-07/EX-5", "PHASE-08/EX-6"]
 how = "written from the design, then followed (rebuild included) and corrected"
 verdict = "proportionate"
 
@@ -1149,6 +1149,10 @@ proves = ["PHASE-08/EX-4"]
 [[proof]]
 criterion = "PHASE-08/VA-3"
 proves = ["PHASE-08/EX-5"]
+
+[[proof]]
+criterion = "PHASE-08/VA-4"
+proves = ["PHASE-08/EX-6"]
 
 [[variance]]
 commitment = "C-29"

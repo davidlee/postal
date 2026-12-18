@@ -190,6 +190,7 @@ exit_criteria = [
   { id = "EX-3", text = "postal's `just gate` and `~/flakes` `just test` pass at the slice's final commits." },
   { id = "EX-4", text = "In each of the three pi homes (host, `agent`, `agent-research`), with the user's other pi use paused (EN-2) and no postal checkout under pi's git install directory, the pin `git:github.com/davidlee/postal@<commit>` (the commit pushed at PHASE-06/EN-2) is written into pi's `settings.json`, merging only (`agent-research` gains a `packages` list; the user's own uncommitted change to the `agent` file is kept), and pi is started at once. That start is the first after the pin: it installs from GitHub without a warning, `pi list` shows the pin, and it is VH 3's start (EVD-033's open part; RV-027 F-1, F-14; RV-028 F-6). Home files are not committed by the slice." },
   { id = "EX-5", text = "One fresh home (RV-027 F-9): a new, empty pi agent directory whose `settings.json` holds only the pin, in a jail home made for the check: a one-off `makeJailedPi` built from an expression in the session scratchpad (never committed) against `path:$HOME/flakes/agents`, with its home a new directory pre-seeded with that `settings.json` (`persistedHome`, or the equivalent argument at `jailed-agents.nix:669-693`; RV-028 F-8). pi starts there, installs the pin from GitHub without a warning, and its shell has `POSTAL_SOCKET` set and empty. The home is removed afterwards." },
+  { id = "EX-6", text = "`docs/install.md`'s pin step says what EX-4 did (the `packages` list in `agent-research`, the pause of other pi use, starting pi at once after the pin); any difference is corrected (RV-028 F-9)." },
 ]
 verification = [
   { id = "VH-1", expects = "VH 1: `jcl`, `jcx`, `jpi` and `jailed-pi-research` in zmx: live `jailed` launches; received `POSTAL_SOCKET=/run/postal/postal.sock` and the fresh `POSTAL_RUN`; `/run/postal` holds only that launch's socket; a connection succeeds. When the harness exits, the launch is retired." },
@@ -202,6 +203,7 @@ verification = [
   { id = "VA-1", expects = "postal `just gate` and `~/flakes` `just test` both pass at the final commits." },
   { id = "VA-2", expects = "For each pi home: before the pin is written, no postal checkout; a diff of `settings.json` against its backup shows only the pin added; after the start, `pi list` shows the pin and the start printed no install warning." },
   { id = "VA-3", expects = "The fresh home of EX-5: before the start it holds only `settings.json`; after it, the postal checkout exists, no install warning was printed, and the blank check of VH 3 passes in its shell." },
+  { id = "VA-4", expects = "`docs/install.md`'s pin step read against the steps actually taken in EX-4." },
 ]
 specs        = []
 requirements = []
