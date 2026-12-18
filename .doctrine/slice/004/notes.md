@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · design/drafting (rev 24) · f1b9e84
+fresh-as-of: 2026-12-18 · design/reviewing (rev 36) · ae9b07c
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -15,6 +15,7 @@ fresh-as-of: 2026-12-18 · design/drafting (rev 24) · f1b9e84
 - DEC-015 — harness config ships in harness/, installed into homes (amended: 7 files, 5 homes)
 - inq-2, inq-3, inq-6, inq-7, inq-8, inq-9 — slice-local answers held in the design run (`doctrine design show SL-004`)
 - IMP-001 closed as promoted to this slice
+- design.md — sections 1-6 drafted; RV-026 findings F-1..F-7 integrated
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
@@ -25,7 +26,8 @@ fresh-as-of: 2026-12-18 · design/drafting (rev 24) · f1b9e84
 - step 4 — Codex env_vars for the postal MCP server (inq-6)
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
-- research baseline drifted (slice-004.md changed); restamp before drafting
+- RV-026 — F-1..F-7 answered (fix-now), awaiting raiser verification and conclude
+- pi git-pin install with postal devDependencies — assumption in design §5, to check first
 
 ## Verification by hand (VH)
 
