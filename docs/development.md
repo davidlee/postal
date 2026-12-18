@@ -66,7 +66,7 @@ spikes/    throwaway probes from SL-001; not linted
 - **By hand:** `just run /tmp/my-postal` starts one on the dev database, with a runtime directory of its own. A second argument names another
   database, which must exist. It logs `the broker has started`. Control-C stops it.
 - **Locks:** one broker for each runtime directory and for each database. A second one exits with an error.
-- **Exit codes:** 0 when SIGTERM or SIGINT stopped it, 1 for anything else. If a condition ended it, the last log line says which. The supervisor starts it again.
+- **Exit codes:** 0 when SIGTERM or SIGINT stopped it, 1 for anything else. If a condition ended it, the last log line says which. The supervisor starts it again: on a host, the user service `postal-broker` (`docs/install.md`, step 5).
 - **SIGTERM** finishes the change in progress, however long the database takes, and then waits for the answers of committed changes, at most 5 s. No
   other change starts, and the stop itself deletes no file. Before the first check it ends the broker at once.
 - **The log** goes to standard error, one line for each entry. It never waits: when the output is full or closed, lines are lost and the broker goes on.

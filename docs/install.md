@@ -1,7 +1,8 @@
 # Installing postal on a host
 
-These steps register each harness start with postal and blank `POSTAL_SOCKET` in every agent's shell (SL-004). Do them in this
-order. Steps 1 and 2 are for the host. Step 3 is for each home: the host's and each jail's. Step 4 checks the result.
+These steps register each harness start with postal and blank `POSTAL_SOCKET` in every agent's shell (SL-004), and run the
+broker as a user service (CHR-005, CHR-007). Do them in this order. Steps 1 and 2 are for the host. Step 3 is for each home: the
+host's and each jail's. Step 4 checks the result. Step 5 is the broker.
 
 The package, `postal-launcher`, exists for Linux only: `postal-launch` reads `/proc`. It holds:
 
@@ -109,8 +110,7 @@ The shell and eca jails share `agent`, so they get this config too. That is harm
 
 ## 4. Check
 
-Do these on the first start of each harness after step 3. Run the broker on the real runtime directory first:
-`just run "$XDG_RUNTIME_DIR/postal"`.
+Do these on the first start of each harness after step 3, with the broker running (step 5).
 
 1. In each of the seven starts (zsh `claude`, `codex`, `pi`; `jcl`, `jcx`, `jpi`, `jailed-pi-research`), the agent's shell has
    `POSTAL_SOCKET` set and empty:
@@ -128,3 +128,30 @@ Do these on the first start of each harness after step 3. Run the broker on the 
 2. With the Codex fragment installed, Codex starts without config errors. Nothing checks Codex config automatically.
 
 The full list of checks by hand is in SL-004's `notes.md`, "Verification by hand", items 1-6. These are items 3 and 6.
+
+## 5. The broker
+
+The package `postal-broker` (Linux) is the broker, compiled at build time. `bin/postal-broker` starts it as `just run` does, and
+reads the same variables (`docs/development.md`, "The broker as a program"). It writes no compiled files when it starts.
+
+The feature `agents.postal` in `~/flakes` (`features/agents/postal.nix`) has both halves. `personal-linux` turns it on, and it
+requires `services.postgresql`.
+
+- **System:** a `postal` role with no superuser, createdb or createrole, and a `postal` database that it owns. An ident map lets
+  the user's account connect as `postal` by peer, to that database only. Its line in `pg_hba.conf` comes before the module's
+  `local all all peer`. Rebuild with `just system-switch`.
+- **Home:** the user service `postal-broker`, on `$XDG_RUNTIME_DIR/postal`, as `postal`. It has no `RuntimeDirectory=`, because
+  jails mount directories below it. It restarts after exit 1, every 5 s, which also covers a database that starts later: a user
+  unit cannot be ordered after `postgresql.service`. `TimeoutStopSec=15` ends a stop that waits on a hanging database. Its output
+  is its own journal stream, so the log never waits (RV-025 F-9). Rebuild with `just home-switch`.
+
+The broker applies its migrations when it opens the database.
+
+Check:
+
+```sh
+systemctl --user status postal-broker                     # active; the journal shows "the broker has started"
+psql -U postal -d postal -tAc 'select rolsuper from pg_roles where rolname = current_user'   # f
+psql -d "$USER" -tAc 'select 1'                           # the user's own role still connects
+systemctl --user restart postal-broker                    # running agents keep messaging, without a restart of their own
+```
