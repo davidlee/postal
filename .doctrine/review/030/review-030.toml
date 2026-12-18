@@ -1,0 +1,228 @@
+id    = 30
+slug  = "audit-of-sl-004-real-launchers-against-the-locked-design"
+title = "Audit of SL-004 real launchers against the locked design"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "reconciliation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Conformance audit of SL-004 against design.md (locked, run revision 44), plan.toml, the commitment ledger (58 commitments, 13 variances), DEC-013/014/015, ADR-002 and POL-001. Examined: shipped postal files (launcher/, shell/, harness/, tests/, flake.nix, docs/) at a2204eb; ~/flakes agents/postal-launch.nix, wiring, SPEC-003 rows and README; ~/.config/zsh sourcing; PHASE-08 VH results and negative controls in notes.md. Ran `just gate` (green, 18 s / 30) and `doctrine slice conformance 4`. Seven findings, all terminal: five design-wrong (brief written), one tolerated, one follow-up (~/flakes CHR-036). No code defect, no blocker."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-004"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "Expected the session's process to end with the harness (design §1); observed it is the user's shell for starts inside a zmx shell"
+detail = """
+Expected (design.md §1, "What then holds the session's pid"; commitment C-54): unjailed, postal-run execs the harness, so the harness is the session's process; jailed, the outer bwrap is. "The session's process ends when the harness does. That is the lifetime invariant the broker relies on."
+
+Observed (PHASE-08, notes.md "Observed beyond the list"; memory mem.fact.postal.launch-lifetime-in-place): zmx-new cannot nest. Inside an existing zmx session it runs the runner-wrapped command in place, so the session's process is the shell the user typed in. postal-launch registers under that pid. Consequences:
+- the launch stays live after the harness exits and is retired only when the shell exits;
+- a second harness started in the same shell re-registers under the same launch ID with a new run.
+
+The invariant holds only for starts that open their own session (a harness started from a terminal outside zmx). Design §1 states it without that condition and lists no accepted limit for it. Step 4 (mail delivered to runs) will rely on this invariant, so the design must say where it holds."""
+disposition = "design-wrong"
+response = """The design is wrong. The code does what SL-003 §2 step 2 allows: it registers under the session line whose pid is an ancestor. Reconcile design.md §1: (a) "What then holds the session's pid" gains a third case: a start inside an existing zmx session runs in place, so the session's process is the shell; (b) the lifetime invariant is stated for starts that open their own session; (c) "Accepted limits" gains: an in-place launch is retired when the shell exits, and a re-start in the same shell replaces the run; (d) §6 "Left for later" adds that step 4 must account for it before delivering mail to a run. C-54's quote is immutable; reconcile records this against it. See the Reconciliation Brief."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """The design is wrong. The code does what SL-003 §2 step 2 allows: it registers under the session line whose pid is an ancestor. Reconcile design.md §1: (a) "What then holds the session's pid" gains a third case: a start inside an existing zmx session runs in place, so the session's process is the shell; (b) the lifetime invariant is stated for starts that open their own session; (c) "Accepted limits" gains: an in-place launch is retired when the shell exits, and a re-start in the same shell replaces the run; (d) §6 "Left for later" adds that step 4 must account for it before delivering mail to a run. C-54's quote is immutable; reconcile records this against it. See the Reconciliation Brief."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Brief entry exists (Per-slice, F-1 → design.md §1)."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "Expected design §4/§6 to describe the host wiring as built; observed three intent variances (C-28, C-29, C-56) not reflected"
+detail = """
+Expected: design.md §4 ("~/flakes" checks; "Order of work") and §6 ("~/flakes host evaluation") match what PHASE-06 built.
+
+Observed (commitment-ledger.toml variances, all class "intent", user turns of 2026-12-18):
+- C-29: postal was pushed at PHASE-06 entry (origin/main d883e00), not "when the slice lands"; and postal joined ~/flakes `bin/dev-checkouts`, so `bin/upgrade` pushes and re-locks it. Design §4 still says push at landing and build with `--override-input` until then.
+- C-28 / C-56: the check that both commands are in the package's `bin/` was dropped; `checks.factories` asserts that a Linux home's `home.packages` holds `postal-launcher`. Design §4 "Checks" and §6 still say "with both commands in its bin/".
+
+The locked design no longer tells the truth about host installation."""
+disposition = "design-wrong"
+response = 'The user decided the intent variances (C-28, C-29, C-56). Reconcile design.md §4 "~/flakes" (checks: home.packages holds postal-launcher; no bin/ check), "Order of work" (pushed at PHASE-06 entry as d883e00; postal is a ~/flakes dev checkout, and bin/upgrade pushes and re-locks it), and §6 "~/flakes host evaluation". See the Reconciliation Brief.'
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = 'The user decided the intent variances (C-28, C-29, C-56). Reconcile design.md §4 "~/flakes" (checks: home.packages holds postal-launcher; no bin/ check), "Order of work" (pushed at PHASE-06 entry as d883e00; postal is a ~/flakes dev checkout, and bin/upgrade pushes and re-locks it), and §6 "~/flakes host evaluation". See the Reconciliation Brief.'
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Brief entry exists (Per-slice, F-2 → §4, §6)."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "Expected design listings to equal the shipped text; observed four differences (shellcheck, eslint, an evaluation assertion)"
+detail = """
+Expected: the code listings in design.md §2, §3 and §5 are the shipped text, as the design presents them.
+
+Observed:
+1. §2 postal-run: design `socket= run=`; shipped `launcher/postal-run` has `socket='' run=''` (shellcheck SC1007). Recorded only in notes.md (PHASE-01); no ledger variance.
+2. §3 module: design `postal_socket= postal_run= postal_dir=`; shipped `~/flakes/agents/postal-launch.nix` has `postal_socket=''' ...` (SC1007; ledger C-19, realisation).
+3. §5 pi extension: design uses `globalThis as { postalSocket?: string }` and an empty function; shipped `harness/pi/postal.ts` uses a `declare global` augmentation and a comment in the body (eslint; ledger C-34, realisation).
+4. §3 Wiring: ~/flakes e3f68367 (RV-029 F-1) asserts `postalHarness` at evaluation against `[a-z][a-z0-9-]*`. The design does not mention the assertion.
+
+Same behaviour in each case. A reader who copies a listing from the design gets text that fails lint."""
+disposition = "design-wrong"
+response = "The shipped text is right: it passes lint and behaves the same. Reconcile the design listings to the shipped text: §2 postal-run (`socket='' run=''`), §3 module (`postal_socket='' postal_run='' postal_dir=''`, as the launcher reads after Nix escaping), §5 pi extension (the `declare global` form), and §3 Wiring (one sentence on the evaluation assertion on postalHarness, ~/flakes e3f68367). See the Reconciliation Brief."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "The shipped text is right: it passes lint and behaves the same. Reconcile the design listings to the shipped text: §2 postal-run (`socket='' run=''`), §3 module (`postal_socket='' postal_run='' postal_dir=''`, as the launcher reads after Nix escaping), §5 pi extension (the `declare global` form), and §3 Wiring (one sentence on the evaluation assertion on postalHarness, ~/flakes e3f68367). See the Reconciliation Brief."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Brief entry exists (Per-slice, F-3 → listings)."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "Expected conformance clean; observed eslint.config.js undelivered and docs/development.md undeclared"
+detail = """
+`doctrine slice conformance 4` (2026-12-19):
+- undelivered: `eslint.config.js`. Design §2 says "tsconfig.json and the lint configuration add launcher and harness", and §6 lists `eslint.config.js`. ESLint reads the project through `projectService` (tsconfig), so adding the directories to `tsconfig.json` was enough. `eslint.config.js` was never changed and did not need to be. The design and the selector are wrong.
+- undeclared: `docs/development.md`. PHASE-04 added the package build line, the `launcher/` row and the rewritten launcher section. The change is right, but neither a design-target selector nor the §6 code-impact table names it."""
+disposition = "design-wrong"
+response = 'The selector registry is what conformance reads, so the fix goes there. Run `doctrine slice selector rm 4 eslint.config.js` and `doctrine slice selector add 4 docs/development.md --intent design-target` (exact flags per --help). Mirror in design.md: §2 "the lint configuration" becomes "tsconfig.json and biome.json (ESLint reads tsconfig through projectService)"; §6 code-impact drops eslint.config.js and adds docs/development.md. See the Reconciliation Brief.'
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = 'The selector registry is what conformance reads, so the fix goes there. Run `doctrine slice selector rm 4 eslint.config.js` and `doctrine slice selector add 4 docs/development.md --intent design-target` (exact flags per --help). Mirror in design.md: §2 "the lint configuration" becomes "tsconfig.json and biome.json (ESLint reads tsconfig through projectService)"; §6 code-impact drops eslint.config.js and adds docs/development.md. See the Reconciliation Brief.'
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Brief entry names the selector verbs as load-bearing, §2/§6 as mirror."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "nit"
+title = "Expected undeclared to list code only; observed three of the slice's own .doctrine artefacts"
+detail = "`doctrine slice conformance 4` lists as undeclared: `.doctrine/slice/004/commitment-ledger.toml`, `notes.md`, `slice-004.toml`. The recorded source-delta ranges include commits that also touched slice bookkeeping. These are the slice's own artefacts, not scope creep."
+disposition = "tolerated"
+response = "These are the slice's own bookkeeping files, picked up because the recorded delta ranges contain commits that touched both code and notes. Adding .doctrine selectors would make the registry describe paperwork as design targets, which is worse. Rewriting the recorded ranges to exclude them is out of proportion. Accepted: the three rows are known noise, and the reader of conformance discards them."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "These are the slice's own bookkeeping files, picked up because the recorded delta ranges contain commits that touched both code and notes. Adding .doctrine selectors would make the registry describe paperwork as design targets, which is worse. Rewriting the recorded ranges to exclude them is out of proportion. Accepted: the three rows are known noise, and the reader of conformance discards them."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Rationale is real: selectors for paperwork would mislabel design targets."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = 'Expected DEC-013 to state the decline rule as built; observed "no XDG_RUNTIME_DIR" and a stale file reference'
+detail = """
+Expected: DEC-013 (accepted) matches design §2 and `launcher/postal-launch.ts`.
+
+Observed:
+- DEC-013's contract block says postal-launch declines on "no XDG_RUNTIME_DIR". The design (§2, "Step 1 and the runtime directory") and the code (`runtimeDirectory`) follow the broker's rule: `POSTAL_RUNTIME_DIR` alone is enough, and the decline is "no runtime directory by the broker's rule". Test: "accepts POSTAL_RUNTIME_DIR without XDG_RUNTIME_DIR".
+- consequences: "tests/launcher.ts loses its exec". The file moved to `launcher/postal-launch.ts`, so tests/launcher.ts no longer exists.
+
+The design noted the difference, but the accepted decision record was not updated."""
+disposition = "design-wrong"
+response = """The governance record is stale. Revise DEC-013 through reconcile's governance surface: declined = "not under zmx, no runtime directory by the broker's rule (POSTAL_RUNTIME_DIR, else XDG_RUNTIME_DIR/postal), or POSTAL_SOCKET set"; the consequence becomes "the stub's exec is dropped; it moves to launcher/postal-launch.ts". See the Reconciliation Brief."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """The governance record is stale. Revise DEC-013 through reconcile's governance surface: declined = "not under zmx, no runtime directory by the broker's rule (POSTAL_RUNTIME_DIR, else XDG_RUNTIME_DIR/postal), or POSTAL_SOCKET set"; the consequence becomes "the stub's exec is dropped; it moves to launcher/postal-launch.ts". See the Reconciliation Brief."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Brief entry exists (Governance/spec, DEC-013 REV modify)."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "minor"
+title = "Expected each deferred item to have an owned home; observed the ~/flakes hcom-removal item not minted"
+detail = """
+Expected: design §1 "Where it stops" and §6 "Left for later" name "a ~/flakes backlog item: remove hcom packages and the hcom-run path", and slice Follow-Ups repeat it.
+
+Observed: notes.md Harvest "Open" says "~/flakes backlog — remove hcom packages and function (inq-7); not yet minted". A search of ~/flakes `.doctrine/backlog` for hcom finds no such item. `hcom-run` and `hcom()` remain in ~/flakes and `~/.config/zsh/functions.zsh:191-`, and nothing outside this slice records them as dead weight. The other deferrals have homes: IMP-002 (pi pins), step 4 (env_vars, one-shot jails), and zmux (codex resume)."""
+disposition = "follow-up"
+response = 'The work is backlog work, not spec work. Minted in ~/flakes as CHR-036 "Remove hcom packages and the hcom-run path" (committed 0ffba1da, by path), listing the remaining hcom files and the precondition (confirm hcom itself is unused). The notes.md Harvest "Open" line becomes the id.'
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = 'The work is backlog work, not spec work. Minted in ~/flakes as CHR-036 "Remove hcom packages and the hcom-run path" (committed 0ffba1da, by path), listing the remaining hcom files and the precondition (confirm hcom itself is unused). The notes.md Harvest "Open" line becomes the id.'
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "CHR-036 exists in ~/flakes at 0ffba1da with the hcom file list."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

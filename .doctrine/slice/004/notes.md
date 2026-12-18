@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-19 · started · PHASE-08 done (VH 1-6 pass; controls fail as required); slice → audit next
+fresh-as-of: 2026-12-19 · audit · RV-030 done (7 findings terminal; brief written); slice → reconcile next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -57,6 +57,10 @@ fresh-as-of: 2026-12-19 · started · PHASE-08 done (VH 1-6 pass; controls fail 
   gate` 18 s, `~/flakes` `just test` green at 8e63ad70. Home files left modified in `~` for the user: host and `agent` pi
   `settings.json`, `agent` Claude `settings.json`
 
+- RV-030 — audit (reconciliation facet), done: F-1 design §1 lifetime invariant holds only for starts that open their own
+  session (in-place starts); F-2 §4/§6 vs C-28/C-29/C-56; F-3 listings vs shipped text; F-4 selectors (eslint.config.js,
+  docs/development.md); F-6 DEC-013 stale. All design-wrong → its Reconciliation Brief. F-5 tolerated; F-7 → ~/flakes CHR-036
+
 ### Learned
 - dev-env jail launchers are a chain: `jcl`/`jcx`/`jpi` → zmx-new → `*-direct` → outer `jailed-<h>` (gateway checks) → inner
   `jailed-<h>`, which holds the `postal-launch`/`/run/postal` lines (`jailed-pi-research` holds them directly). Grep the inner one
@@ -70,7 +74,7 @@ fresh-as-of: 2026-12-19 · started · PHASE-08 done (VH 1-6 pass; controls fail 
 ### Open
 - postal push — done at PHASE-06/EN-2 (d883e00). Later pushes now go through `~/flakes` `bin/upgrade`, which pushes every dev checkout, postal included
 - step 4 — Codex env_vars for the postal MCP server (inq-6)
-- ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
+- ~/flakes CHR-036 — remove hcom packages and the hcom-run path (inq-7; minted by RV-030 F-7, 0ffba1da)
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
 - RV-026 — done 2026-12-18: F-1..F-4 verified against the authored phases (cc440fa). The phase criteria still have to be met in execution
 - pi git-pin install with postal devDependencies — closed at planning by EVD-033 (npm install --omit=dev); the real pin from GitHub is observed in PHASE-08/EX-4 and EX-5
