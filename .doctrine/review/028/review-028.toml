@@ -36,6 +36,11 @@ act = "conclude"
 role = "raiser"
 note = "Round 4 against 1d57043: verified F-7 (VT-5 compile-only) and F-8 (fresh-home method named). Checked moving the pins to PHASE-08: EN-2's pause placement is sound, and VH 1, 2 and 7 can run in either order around the pins. One gap: the guide's pin step has no docs check (F-9)."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Round 5 against 1f587f4: verified F-9. All nine findings are verified."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
@@ -342,7 +347,7 @@ note = "Verified in 1d57043: PHASE-08/EX-5 names the method: a one-off makeJaile
 
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Moving the pi pins to PHASE-08 leaves docs/install.md's pin step unchecked: only PHASE-07 (EX-5, VA-3) checks the guide against the steps taken, and PHASE-07 no longer writes pins"
 detail = """
@@ -369,6 +374,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Correct. PHASE-08/EX-6 and VA-4: docs/install.md's pin step is read against what EX-4 did and corrected where it differs. C-39 now cites PHASE-08/EX-6."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 1f587f4: PHASE-08 EX-6 and VA-4 check the guide's pin step against what EX-4 did, including the agent-research packages list, the pause of other pi use, and starting pi at once."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · design/locked (rev 44) · 433394b
+fresh-as-of: 2026-12-18 · plan/ready · 1f587f4
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -16,7 +16,7 @@ fresh-as-of: 2026-12-18 · design/locked (rev 44) · 433394b
 - inq-2, inq-3, inq-6, inq-7, inq-8, inq-9 — slice-local answers held in the design run (`doctrine design show SL-004`)
 - IMP-001 closed as promoted to this slice
 - plan.toml, plan.md, commitment-ledger.toml — 8 phases; RV-026 F-1→PHASE-02/EX-5, F-2→PHASE-06/EX-3, F-3→PHASE-05/EX-3, F-4→PHASE-08/EX-2
-- RV-027 (commitments), RV-028 (sequencing) — plan review ledgers
+- RV-027 (commitments), RV-028 (sequencing) — plan review ledgers, done: every finding verified
 - design.md — sections 1-6 drafted; RV-026 findings F-1..F-8 integrated
 
 ### Learned
