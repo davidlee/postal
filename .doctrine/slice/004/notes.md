@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-02 done (87ae7e8); PHASE-03 next
+fresh-as-of: 2026-12-18 · started · PHASE-03 done (b223998); PHASE-04 next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -24,6 +24,11 @@ fresh-as-of: 2026-12-18 · started · PHASE-02 done (87ae7e8); PHASE-03 next
   Choices beyond the design: `HARNESS [--jail-path DIR]` parsed in that order only; values and socket lengths checked before
   step 3; the foreign-/proc case runs the program as the session's own command (a fake /proc cannot hold a grandchild's pid);
   stdout `/dev/full` proves "prints after the registration" (a registration whose print failed stays)
+- PHASE-03 — `harness/{claude,codex,pi}`, `shell/postal.zsh`, `tests/blanking.test.ts`, package.json pi keys; zsh in flake
+  tools; `lint-sh` runs `zsh -n`. Claude/Codex fragments and the zsh file match the design exactly (VA-1); `harness/pi/postal.ts`
+  differs for eslint (`declare global` for the type assertion, a comment in the empty function): ledger C-34 `realisation`
+  variance. A harness started by a zsh function inherits `ZMX_NEW_RUNNER`, so its agent's shells carry it: under postal that
+  runner declines at step 1 (blank `POSTAL_SOCKET`), so it is benign. Gate green 17 s
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser

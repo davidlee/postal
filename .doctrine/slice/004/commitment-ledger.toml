@@ -1203,3 +1203,10 @@ basis = "RV-027 F-2 (plan review)"
 phase = "plan"
 retires = true
 successor = "C-58"
+
+[[variance]]
+commitment = "C-34"
+class = "realisation"
+change = "harness/pi/postal.ts is the snippet in a form eslint accepts, with the same behaviour: the kept value is typed by a `declare global { var postalSocket: string | undefined; }` augmentation in place of the banned `globalThis as { postalSocket?: string }` assertion, and the default export's body holds a comment (no-empty-function). Keeps the first value on globalThis, blanks POSTAL_SOCKET, exports a no-op default; tested over two loads."
+basis = "the user's turn of 2026-12-18 (PHASE-03 phase plan D1); eslint consistent-type-assertions and no-empty-function on the design text, observed at planning"
+phase = "PHASE-03"
