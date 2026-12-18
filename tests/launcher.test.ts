@@ -21,7 +21,7 @@ import {
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { sleep } from "../client/testing.ts";
-import { DEFAULTS } from "./launcher.ts";
+import { DEFAULTS } from "../launcher/postal-launch.ts";
 import {
   git,
   launchId,

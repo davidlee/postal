@@ -84,11 +84,11 @@ spikes/    throwaway probes from SL-001; not linted
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
 
-`just lint` covers both languages.
+`just lint` covers every language: Lisp, TypeScript and sh.
 
 ### The stub launcher and its tests
 
-`tests/launcher.ts` takes the six steps of the SL-003 design, section 2, and replaces itself with the harness. It is the model for the real launchers
+`launcher/postal-launch.ts` takes the six steps of the SL-003 design, section 2, and replaces itself with the harness. It is the model for the real launchers
 (IMP-001). `tests/harness.ts` is a harness that says what it was started with and connects with the real client.
 
 - **Never let a test reach the real `zmx`.** The user's sessions run on the same machine, and even `zmx list` can destroy one that is starting.

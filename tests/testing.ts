@@ -21,13 +21,13 @@ import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
 import { isJsonObject } from "../client/protocol.ts";
 import { Arrivals, sleep, within, type Message } from "../client/testing.ts";
-import type { Settings } from "./launcher.ts";
+import type { Settings } from "../launcher/postal-launch.ts";
 
 export type Environment = Record<string, string>;
 
 const REPOSITORY = resolve(import.meta.dirname, "..");
 const FAKE_ZMX = join(import.meta.dirname, "zmx");
-const LAUNCHER = join(import.meta.dirname, "launcher.ts");
+const LAUNCHER = join(REPOSITORY, "launcher", "postal-launch.ts");
 const HARNESS = [process.execPath, join(import.meta.dirname, "harness.ts")] as const;
 
 /** The path of a program on our own PATH. */

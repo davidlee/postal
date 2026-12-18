@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["client", "tests", "eslint.config.js"]
+  "include": ["client", "launcher", "tests", "eslint.config.js"]
 }

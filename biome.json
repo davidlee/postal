@@ -4,6 +4,7 @@
   "files": {
     "includes": [
       "client/**",
+      "launcher/**/*.ts",
       "tests/**",
       "*.js",
       "*.json",
