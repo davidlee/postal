@@ -33,17 +33,27 @@ Independent round-2 follow-up after a5da43c. Read the full RV-026 history, the c
 F-5: compared DEC-014, the current ~/flakes SPEC-003 surface and degradation tables (spec-003.md:146-171,294-309), and the proposal, launcher and test cases in design.md:129-136,308-327,395-425,663,688-700. With the exact proposed add-runtime body under bash -euo pipefail, a present command outside zmx was called and silently exited 1; a missing command inside or outside zmx emitted one warning. Each reached the fake bwrap marker with zero postal arguments. These checks corroborate the existing F-2 and F-5 verification turns, which appeared since the initial ledger read. F-8 records the separate four-versus-three row discrepancy at design.md:419-425 and 734.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Examined the new routed dispositions against the SL-004 design-run reviewing obligation and the design and VH notes. F-1's demonstrate response requires an ordinary test-PATH session through the runner and real shim to reach the TypeScript sibling and preserve a spaced argument (design.md:263-282). F-2's control uses the system-only overlay guard as the candidate and checks actual Darwin attribute absence, with a Linux home check for both binaries (design.md:474-488,702-703). F-4's control covers both a broker row without either variable at harness exec and a pi-research home without the extension on first start (notes.md:47-56). These three instrument responses remain answered for verification against authored phase criteria after slice phases. Contested F-3 so its control criterion expressly observes the registrar invocation and harness label through the generated launchers, and no call or warning with host integrations off despite the non-null Pi default (design.md:365-385,688-700). Verified the F-5 review disposition against accepted DEC-014, the separate SPEC-003 rows and §6 checks (design.md:335-347,395-425,695-700).
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
 [[finding]]
 id = "F-1"
-status = "verified"
+status = "answered"
 severity = "blocker"
 title = "Test PATH symlink breaks the real shim"
 detail = "Codex: the shim finds postal-launch.ts relative to $0; a symlink in the test bin/ makes $0 the link, so Node looks in bin/ (reproduced MODULE_NOT_FOUND). Design §2 'How the tests reach it'."
 disposition = "fix-now"
-response = "Correct. §2: the test PATH gets a two-line script that execs launcher/postal-launch by absolute path, never a symlink; the shim text states it must run by its real path. The package substitutes absolute paths, so profile symlinks are unaffected."
+response = """
+Route demonstrate. Repair is in design section 2: the test PATH entry for postal-launch is an executable script that execs launcher/postal-launch by its absolute path, never a symlink. Criterion: an ordinary end-to-end session started through launcher/postal-run, with the test PATH as built by tests/testing.ts, reaches the real sh shim, which finds postal-launch.ts beside itself and runs it under the PATH node, and a spaced argument survives. A passing unit test that calls main directly does not meet it. Host phase: the phase that builds the shim and retargets tests/testing.ts; it needs the shim and the runner both present.
+"""
+route = "demonstrate"
 
 [[finding.turn]]
 act = "raise"
@@ -60,14 +70,31 @@ act = "verify"
 role = "raiser"
 note = "Replayed the original PATH case with an executable test entry that execs the shim by its real absolute path. Node reached the TypeScript sibling and preserved a spaced argument. Design lines 263-282 require this shape and retain the ordinary runner-to-registrar test path. Design and isolated shell probe verified."
 
+[[finding.turn]]
+act = "reopen"
+role = "raiser"
+note = "Reopened solely to record a route through a fresh disposition. This turn raises no new defect."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "demonstrate"
+response = """
+Route demonstrate. Repair is in design section 2: the test PATH entry for postal-launch is an executable script that execs launcher/postal-launch by its absolute path, never a symlink. Criterion: an ordinary end-to-end session started through launcher/postal-run, with the test PATH as built by tests/testing.ts, reaches the real sh shim, which finds postal-launch.ts beside itself and runs it under the PATH node, and a spaced argument survives. A passing unit test that calls main directly does not meet it. Host phase: the phase that builds the shim and retargets tests/testing.ts; it needs the shim and the runner both present.
+"""
+
 [[finding]]
 id = "F-2"
-status = "verified"
+status = "answered"
 severity = "blocker"
 title = "Host overlay needs the Home Manager consumer and a Linux guard"
 detail = "Codex: overlays.nix only publishes flake.overlays; Home Manager applies hosts.nix homeModule's list (hosts.nix:101-110). terminal.utils is enabled on Draupnir (darwin) and the package is Linux-only, so an unguarded entry breaks that evaluation. Design §4."
 disposition = "fix-now"
-response = "Contest accepted: postal exports dev-tools for darwin, so a test of the system passed and exposed a throwing attribute. §4 guard now tests the package itself: optionalAttrs ((inputs.postal.packages.${system} or {}) ? postal-launcher). Checked with nix eval on a model attrset: x86_64-linux gets postal-launcher; aarch64-darwin and an unknown system get nothing. §4 and §6 add a check that the aarch64-darwin overlay exposes no postal-launcher."
+response = """
+Route control. Repair is in design section 4: the overlay guards on the postal-launcher package itself, not on the system's presence in postal's packages. Negative control: an overlay that tests only for the system and so exports a postal-launcher attribute that throws when forced on aarch64-darwin. The check must reject it; a lazy evaluation of Draupnir's home does not, because nothing forces the attribute. Criterion: the aarch64-darwin overlay output has no postal-launcher attribute (checked by attribute presence, not by evaluating a home), and a Linux home has both binaries; observe the check fail against the system-only guard. Host phase: the ~/flakes phase that adds the input, overlays/postal.nix and the hosts.nix wiring.
+"""
+route = "control"
 
 [[finding.turn]]
 act = "raise"
@@ -95,14 +122,31 @@ act = "verify"
 role = "raiser"
 note = "Revision 38 lines 483-488 and 702-703 guard the actual launcher attribute and require its absence on Darwin. Strictly evaluated the exact overlay expression against a model containing both Linux launcher packages and only dev-tools on aarch64-darwin. Both Linux systems expose their launcher and Darwin and an unknown system return empty attrsets. This closes the original producer-shape counterexample; actual Home Manager and package verification remain implementation checks."
 
+[[finding.turn]]
+act = "reopen"
+role = "raiser"
+note = "Reopened solely to record a route through a fresh disposition. This turn raises no new defect."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "control"
+response = """
+Route control. Repair is in design section 4: the overlay guards on the postal-launcher package itself, not on the system's presence in postal's packages. Negative control: an overlay that tests only for the system and so exports a postal-launcher attribute that throws when forced on aarch64-darwin. The check must reject it; a lazy evaluation of Draupnir's home does not, because nothing forces the attribute. Criterion: the aarch64-darwin overlay output has no postal-launcher attribute (checked by attribute presence, not by evaluating a home), and a Linux home has both binaries; observe the check fail against the system-only guard. Host phase: the ~/flakes phase that adds the input, overlays/postal.nix and the hosts.nix wiring.
+"""
+
 [[finding]]
 id = "F-3"
-status = "verified"
+status = "answered"
 severity = "major"
 title = "Jail checks can pass with production wiring missing"
 detail = "Codex: postalHarness defaults to null and no production call site sets it (dev-envs/flake.nix:151-177; named makers jailed-agents.nix:741 forward args). A test that enables the module directly can pass while no real shorthand registers. hostIntegrations=false with postalHarness set is untested. Design §3, §6."
 disposition = "fix-now"
-response = "Correct (named makers at jailed-agents.nix:741 forward args; dev-envs sets nothing). §3: the makers default postalHarness to their own agent name (claude/codex/pi), computed before args, so jailed-pi-research stays pi. §6: tests build jails through the production makers, including pi-research, and cover hostIntegrations=false with the harness set, postalHarness=null, and the shell jail."
+response = """
+Route control. Repair is in design sections 3 and 6: the named makers default postalHarness to their agent name before the caller's args, and the jail tests build jails through those production makers. Negative control: makers that leave postalHarness unset (null) by default, as dev-envs calls them today; the check must fail against it. A second incorrect candidate the check must also reject: a launcher that contains the postal-launch call but never reaches it. Criterion, by observed outcome rather than generated text: each jail built by the production claude, codex, pi and pi-research makers with no postalHarness argument is run with the stub postal-launch, and the stub records one call with the expected harness label (claude, codex, pi, and pi for pi-research). Off cases, run the same way: the shell jail, makeJailedPi with postalHarness null, and makeJailedPi with hostIntegrations false (despite pi's non-null default) each make no stub call and print no warning (design section 6, the off fixture). Host phase: the ~/flakes phase that adds agents/postal-launch.nix, the maker defaults and agents/postal-launch-test.nix.
+"""
+route = "control"
 
 [[finding.turn]]
 act = "raise"
@@ -119,14 +163,47 @@ act = "verify"
 role = "raiser"
 note = "The defaults are now set at the production maker, before the caller's args, so the existing dev-envs calls opt in, the pi-research name stays distinct from its pi registration label, and an explicit null still wins. Section 6 exercises all four maker paths, explicit opt-out, shell default and hostIntegrations=false with the named Pi default still in place. Verified at design level."
 
+[[finding.turn]]
+act = "reopen"
+role = "raiser"
+note = "Reopened solely to record a route through a fresh disposition. This turn raises no new defect."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "control"
+response = """
+Route control. Repair is in design sections 3 and 6: the named makers default postalHarness to their agent name before the caller's args, and the jail tests build jails through those production makers. Negative control: makers that leave postalHarness unset (null) by default, as dev-envs calls them today. The jail check must fail against that candidate: a jail built by the production claude, codex, pi and pi-research makers with no postalHarness argument must carry the postal-launch call and the right harness. Also covered: explicit null opts out, the shell jail is silent, hostIntegrations false keeps the default. Host phase: the ~/flakes phase that adds agents/postal-launch.nix, the maker defaults and agents/postal-launch-test.nix.
+"""
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+The control route and null-default negative control fit. The response stops at saying hostIntegrations false keeps the default, which describes the maker argument without specifying the test outcome. Design.md:365-371 and 395-398 require hostIntegrations=false to suppress the Postal runtime hook even with the non-null Pi default. Section 6, lines 699-700, requires no call and no warning in that fixture. Please make that observable outcome explicit in the criterion alongside the positive test: each generated production jail is run and invokes the stub with its expected harness label, including pi for pi-research. A launcher that contains the call but never reaches it would still defeat the check if the criterion only requires it to carry the call.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "control"
+response = """
+Route control. Repair is in design sections 3 and 6: the named makers default postalHarness to their agent name before the caller's args, and the jail tests build jails through those production makers. Negative control: makers that leave postalHarness unset (null) by default, as dev-envs calls them today; the check must fail against it. A second incorrect candidate the check must also reject: a launcher that contains the postal-launch call but never reaches it. Criterion, by observed outcome rather than generated text: each jail built by the production claude, codex, pi and pi-research makers with no postalHarness argument is run with the stub postal-launch, and the stub records one call with the expected harness label (claude, codex, pi, and pi for pi-research). Off cases, run the same way: the shell jail, makeJailedPi with postalHarness null, and makeJailedPi with hostIntegrations false (despite pi's non-null default) each make no stub call and print no warning (design section 6, the off fixture). Host phase: the ~/flakes phase that adds agents/postal-launch.nix, the maker defaults and agents/postal-launch-test.nix.
+"""
+
 [[finding]]
 id = "F-4"
-status = "verified"
+status = "answered"
 severity = "major"
 title = "Manual checks can pass with broken handoffs"
 detail = "Codex: VH 2 checks only a broker row, which exists before the runner exports anything; the harness could get neither variable. VH omits jailed-pi-research, whose separate home can lack the extension. notes VH 1-2."
 disposition = "fix-now"
-response = "Correct. VH 1-2 now check the harness's received environment (/proc/<pid>/environ) against the fresh registration and connect to the socket. VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin is installed."
+response = """
+Route control. Repair is in the VH list in SL-004 notes: VH 1-2 read the harness's received environment from /proc of the harness pid on the host, compare it to the fresh registration, and connect to the socket; VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin. Negative controls, both required (per the raiser): a launch whose broker row exists but whose harness received neither POSTAL_SOCKET nor POSTAL_RUN must fail VH 1-2; a jailed-pi-research start whose home lacks the pi extension must fail VH 3. Criterion: each VH step names its pass condition so that both candidates fail it. Host phase: the final verification phase, after the ~/flakes and host install phases; it needs a running broker on the real runtime directory.
+"""
+route = "control"
 
 [[finding.turn]]
 act = "raise"
@@ -143,6 +220,20 @@ act = "verify"
 role = "raiser"
 note = "VH 1-3 now require the actual harness exec environment and fresh run identity, a socket connection, and first-start blanking including pi-research. An isolated PID-namespaced bubblewrap probe confirmed the target process's initial environ was readable on the host and carried its injected variable. No production harness was exercised."
 
+[[finding.turn]]
+act = "reopen"
+role = "raiser"
+note = "Reopened solely to record a route through a fresh disposition. This turn raises no new defect."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "control"
+response = """
+Route control. Repair is in the VH list in SL-004 notes: VH 1-2 read the harness's received environment from /proc of the harness pid on the host, compare it to the fresh registration, and connect to the socket; VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin. Negative controls, both required (per the raiser): a launch whose broker row exists but whose harness received neither POSTAL_SOCKET nor POSTAL_RUN must fail VH 1-2; a jailed-pi-research start whose home lacks the pi extension must fail VH 3. Criterion: each VH step names its pass condition so that both candidates fail it. Host phase: the final verification phase, after the ~/flakes and host install phases; it needs a running broker on the real runtime directory.
+"""
+
 [[finding]]
 id = "F-5"
 status = "verified"
@@ -150,7 +241,10 @@ severity = "major"
 title = "The zmx-only warning changes DEC-014 without amending it"
 detail = "Codex: DEC-014 says a missing postal-launch warns in an enabled jail; the draft warns only when ZMX_SESSION is set. Either keep the warning or amend DEC-014 before SPEC-003 carries it. Also: cite flakes DEC-076/077/110/121 as precedents for the mount; DEC-131 is the authority for declared jails. Design §3."
 disposition = "fix-now"
-response = "Contest accepted. §3 SPEC-003 rows now qualify the silent case: postal-launch present and outside zmx is silent (step-1 decline); postal-launch missing warns inside zmx or not. §6 adds a separate jail check: present, outside zmx, called, declines, no warning, no postal arguments, beside the missing-command cases."
+response = """
+Route review. User ruling 2026-12-18 keeps DEC-014: a jail with postalHarness set warns when postal-launch is missing, inside zmx or not; postalHarness null is silent. Section 3 drops the ZMX_SESSION guard. The SPEC-003 degrade rows limit the silent row to postal-launch present outside zmx (step-1 decline) and keep the missing-command warning separate; section 6 tests the present-outside-zmx silent case independently of the missing-command cases. Settled in prose; verified in round 2 against the snippet with a fake bwrap.
+"""
+route = "review"
 
 [[finding.turn]]
 act = "raise"
@@ -177,6 +271,27 @@ response = "Contest accepted. §3 SPEC-003 rows now qualify the silent case: pos
 act = "verify"
 role = "raiser"
 note = "Revision 38 lines 419-425 and 695-697 distinguish a present command silently declining outside zmx from a missing command warning regardless of zmx. Ran the extracted add-runtime Bash fragment with a declining stub and with no command, each inside and outside zmx. Present calls the stub and is silent; missing warns once; both continue without Postal arguments. Full generated-jail verification remains an implementation check."
+
+[[finding.turn]]
+act = "reopen"
+role = "raiser"
+note = "Reopened solely to record a route through a fresh disposition. This turn raises no new defect."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Route review. User ruling 2026-12-18 keeps DEC-014: a jail with postalHarness set warns when postal-launch is missing, inside zmx or not; postalHarness null is silent. Section 3 drops the ZMX_SESSION guard. The SPEC-003 degrade rows limit the silent row to postal-launch present outside zmx (step-1 decline) and keep the missing-command warning separate; section 6 tests the present-outside-zmx silent case independently of the missing-command cases. Settled in prose; verified in round 2 against the snippet with a fake bwrap.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified on the review route. DEC-014 requires one missing-command warning in an enabled jail and silence when opted out. Design.md:308-310 checks PATH without conditioning the warning on ZMX_SESSION, and lines 365-371 and 397-401 exclude disabled integrations. The proposed SPEC-003 rows at lines 419-425 distinguish a present launcher declining silently outside zmx from a missing launcher warning in either environment. Section 6 tests those cases independently at lines 695-700. The mount and declared-jail precedents remain explicit at lines 344-347 and 395-401.
+"""
 
 [[finding]]
 id = "F-6"

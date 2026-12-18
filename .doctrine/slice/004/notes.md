@@ -26,7 +26,7 @@ fresh-as-of: 2026-12-18 · design/reviewing (rev 36) · ae9b07c
 - step 4 — Codex env_vars for the postal MCP server (inq-6)
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
-- RV-026 — concluded; F-1..F-7 verified, F-8 (nit) answered, awaiting raiser
+- RV-026 — concluded; design locked 2026-12-18 (run revision 44). F-1 (demonstrate), F-2..F-4 (control) stay answered: /plan must carry their criteria from the ledger onto phase criteria, then the raiser verifies after slice phases
 - pi git-pin install with postal devDependencies — assumption in design §5, to check first
 
 ## Further review passes
