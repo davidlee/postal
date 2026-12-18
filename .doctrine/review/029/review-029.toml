@@ -1,0 +1,70 @@
+id    = 29
+slug  = "phase-05-code-review-flakes-88770d0f-postal-launch-jail-module"
+title = "PHASE-05 code review: ~/flakes 88770d0f postal launch jail module"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Read ~/flakes 88770d0f in full against design §3/§6 and ledger C-19..C-24, C-47, C-57: module under set -euo pipefail (if-condition call, here-string reader, value with '=', exit codes other than 0/1), maker default ordering vs caller args, hostIntegrations drop, gateway wrap and subagent paths (add-runtime runs once, in the inner launcher), test oracle strength (exact single call, consecutive argv triples, jail-started proof, unknown key), off cases, README and SPEC-003 rows vs C-24, the existing tests' new warnings. Two findings."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-004"
+phase = "PHASE-05"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "postalHarness is spliced unescaped into every jail launcher's shell, with no check"
+detail = """Expected: a Nix value spliced into the launcher's bash is either escaped or checked at evaluation, as jailed-agents.nix already does for homeName (line 672 comment 'The name is spliced unescaped into a path and into the launcher's shell', assert at 732-733). Observed: postal-launch.nix:15 splices ${harness} bare into `postal-launch ${harness} --jail-path …`; makeJailedAgent accepts any postalHarness string (jailed-agents.nix postalHarness ? null) with no assert. A caller passing a value with a space or shell metacharacter (e.g. 'claude x' or 'pi;true') builds a launcher that word-splits or runs extra commands on the host, before bwrap. postal-launch refuses unknown names at runtime (launcher/postal-launch.ts:80, :367), but only after the shell has parsed the line. Callers are trusted Nix code, so this is an unchecked invariant, not an exploit. Suggest: an assert beside the homeName one, postalHarness == null || builtins.match "[a-z][a-z0-9-]*" postalHarness != null, naming jailed-${name}. Leaves the module's text (C-19) unchanged."""
+disposition = "fix-now"
+response = """Fixed in ~/flakes e3f68367: makeJailedAgent asserts postalHarness == null || matches [a-z][a-z0-9-]*, beside the homeName assert, with a throw naming jailed-<name>. Observed: makeJailedPi { postalHarness = "pi;true"; } throws 'postalHarness for jailed-pi must match …'; makeJailedPi {} still evaluates. agents checks jailed-agents, quotient-relay, zmx-state-relay, postal-launch pass. Module text (C-19) unchanged."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """Fixed in ~/flakes e3f68367: makeJailedAgent asserts postalHarness == null || matches [a-z][a-z0-9-]*, beside the homeName assert, with a throw naming jailed-<name>. Observed: makeJailedPi { postalHarness = "pi;true"; } throws 'postalHarness for jailed-pi must match …'; makeJailedPi {} still evaluates. agents checks jailed-agents, quotient-relay, zmx-state-relay, postal-launch pass. Module text (C-19) unchanged."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "nit"
+title = "Test derives each jail's expected harness label by a name-prefix rule instead of stating it"
+detail = """Expected: the route check's oracle is literal data, as C-57 states it (claude, codex, pi, and pi for pi-research). Observed: postal-launch-test.nix:107-111 computes the expected label with `if pkgs.lib.hasPrefix "pi" name then "pi" else name` over the attr names of `registering`. It still catches the target bugs (a pi-research jail registering as pi-research would fail), but the reader has to evaluate a rule to learn the expectation, and a future entry named e.g. pi-foo for a non-pi maker would silently expect pi. Suggest: each entry of `registering` carries its own harness, e.g. pi-research = { jail = agents.makeJailedPi {name = "pi-research";}; harness = "pi"; }."""
+disposition = "fix-now"
+response = "Fixed in ~/flakes e3f68367: each entry of registering is { jail; harness; } with the label stated (claude, codex, pi, pi); check_registers takes r.harness. checks.postal-launch passes."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed in ~/flakes e3f68367: each entry of registering is { jail; harness; } with the label stated (claude, codex, pi, pi); check_registers takes r.harness. checks.postal-launch passes."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
