@@ -1,0 +1,29 @@
+#!/bin/sh
+# postal-run — start a harness as a postal launch (SL-003 design §2, DEC-013).
+# postal-launch sees this environment unchanged: a blank POSTAL_SOCKET marks a
+# nested start (DEC-003). The harness never inherits the two variables from here.
+if [ $# -lt 2 ]; then
+  printf 'postal-run: usage: postal-run HARNESS COMMAND...\n' >&2
+  exit 2
+fi
+harness=$1
+shift
+
+socket= run=
+if output=$(postal-launch "$harness"); then
+  while IFS= read -r line; do
+    case $line in
+      POSTAL_SOCKET=*) socket=${line#*=} ;;
+      POSTAL_RUN=*) run=${line#*=} ;;
+    esac
+  done <<EOF
+$output
+EOF
+fi
+
+unset POSTAL_SOCKET POSTAL_RUN
+if [ -n "$socket" ] && [ -n "$run" ]; then
+  POSTAL_SOCKET=$socket POSTAL_RUN=$run
+  export POSTAL_SOCKET POSTAL_RUN
+fi
+exec "$@"

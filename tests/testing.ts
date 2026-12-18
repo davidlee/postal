@@ -137,7 +137,7 @@ export class TestProcess {
 }
 
 /** Variables that a session's shell sets for what it starts. */
-const SHELL_ADDS = new Set(["PWD", "SHLVL", "_"]);
+export const SHELL_ADDS = new Set(["PWD", "SHLVL", "_"]);
 
 /** What the stub harness was started with, without those. */
 export interface Harness {
