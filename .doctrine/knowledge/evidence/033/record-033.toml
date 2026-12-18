@@ -1,0 +1,25 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 33
+slug = "pi-git-install-omits-dev"
+title = "pi installs a git package with npm install --omit=dev, so postal's devDependencies install nothing"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-18"
+updated = "2026-12-18"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "pi 1.10.0, 2026-12-18: installGit clones the repository, checks out the ref, and, if package.json exists, runs npm install --omit=dev --legacy-peer-deps --no-audit --no-fund in the clone (getGitDependencyInstallArgs). postal has devDependencies only, so the install adds nothing. Run on a local clone of postal: exit 0 in 0.24 s, no node_modules."
+provenance = "inspection"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)

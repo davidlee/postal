@@ -1,0 +1,200 @@
+# Implementation plan for SL-004: the phases, their criteria and their links.
+# Runtime status lives under .doctrine/state/, never here.
+# `commitment-ledger.toml` links each criterion to the design text behind it.
+# Phase ids and criterion ids are immutable and never reused.
+# Paths without a prefix are in postal. `~/flakes/…` and `~/.config/…` are in
+# the $HOME git repository: commit there by path only, never `git add -A`.
+schema  = "doctrine.plan.overview"
+version = 1
+slice   = "SL-004"
+
+[specs]
+primary       = []
+collaborators = []
+
+[requirements]
+targets      = []
+dependencies = []
+
+[[phase]]
+id        = "PHASE-01"
+name      = "Runner: postal-run"
+objective = "Ship the POSIX sh runner that passes a harness the result of postal-launch, tested against a fake postal-launch, with sh lint in the gate."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked (run revision 44) and `just gate` is green (18 s on 2026-12-18)." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`launcher/postal-run` is the runner of design section 2 and keeps its four rules: it runs `postal-launch HARNESS` from PATH with its own environment unchanged, a blank `POSTAL_SOCKET` included, and lets its stderr through; it reads stdout line by line as `KEY=VALUE`, split at the first `=`, with no `eval`, and keeps only `POSTAL_SOCKET` and `POSTAL_RUN`; it removes both variables, and sets them again only when `postal-launch` exited 0 and gave both, not empty; it `exec`s COMMAND in every case, a missing `postal-launch` included. Fewer than two arguments: a usage line on stderr and exit 2." },
+  { id = "EX-2", text = "`tests/run.test.ts` covers the seven cases of design section 6 with a fake `postal-launch` first on PATH: the environment reaches it unchanged; a success sets both variables and passes the arguments intact; a decline, a failure and a missing `postal-launch` each start the harness with neither variable, also when it inherited them; `$(…)` in a value stays text; unknown keys are ignored and a result without both keys is a failure; the harness keeps the runner's pid; fewer than two arguments exit 2." },
+  { id = "EX-3", text = "`shellcheck` is in the flake's tools. A gate part `lint-sh` runs it on `launcher/postal-run` with zero warnings. `just gate` is green within its 30 s budget (POL-001)." },
+]
+verification = [
+  { id = "VT-1", expects = "The seven runner cases, each through the real `launcher/postal-run` and a fake `postal-launch`", test_file = "tests/run.test.ts", keywords = ["launcher/postal-run", "unchanged", "stays text", "unknown keys", "keeps its pid", "missing postal-launch"], waived = false },
+  { id = "VT-2", expects = "The gate runs shellcheck on the runner", test_file = "justfile", keywords = ["lint-sh", "shellcheck", "launcher/postal-run"], waived = false },
+  { id = "VA-1", expects = "Mutation check, by hand once: with an `eval` of each line in place of the split, the `$(…)` case fails; with the `unset` removed, the inherited-variable case fails. Recorded in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-02"
+name      = "Program: postal-launch and its shim"
+objective = "Move the stub's contract into the shipped program `launcher/postal-launch.ts` with its sh shim, and run every launcher and end-to-end session through `launcher/postal-run`."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-01 is complete: `launcher/postal-run` exists and is tested. RV-026 F-1 needs the runner and the shim both present." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`tests/launcher.ts` is moved (`git mv`), not copied, to `launcher/postal-launch.ts`. `start` and the exec are gone. It exports `register(harness, jailPath, settings?)`, undefined when step 1 declines and throwing when a later step fails, and `main(argv, settings?)` returning 0, 1 or 2. Step 1 stays a pure function of the environment; `Settings` (`limit`, `proc`) is changed only by tests. Steps 1 to 4 of SL-003 section 2 and the registration format are unchanged." },
+  { id = "EX-2", text = "`postal-launch HARNESS [--jail-path DIR]` follows the outcome table of design section 2. Registered: exactly `POSTAL_SOCKET`, `POSTAL_RUN` and `POSTAL_LAUNCH_DIR`, one line each, printed only after the registration file is in place, nothing on stderr, exit 0. Declined by step 1 (no `ZMX_SESSION`; no runtime directory by the broker's rule; `POSTAL_SOCKET` set, also when blank): nothing on either stream, exit 1. Failed (a later step fails or times out): nothing on stdout, one line `postal: no messaging: <why>` on stderr, exit 1. Usage (no harness, a harness name the broker refuses, an unknown option, a jail path that is not absolute): `postal-launch: usage: …` on stderr, exit 2." },
+  { id = "EX-3", text = "With `--jail-path DIR`, `POSTAL_SOCKET` is `DIR/postal.sock` and `confinement` is `jailed`; without it, `POSTAL_SOCKET` is `POSTAL_LAUNCH_DIR/postal.sock` and `confinement` is `unjailed`. Both socket paths are checked against the 107-byte limit. Every value is checked before the registration is written: none empty, none with a control character, each path absolute; a failed check is a failure with no registration. `POSTAL_RUNTIME_DIR` alone is enough for step 1." },
+  { id = "EX-4", text = "`launcher/postal-launch` is the two-line sh shim `exec node \"${0%/*}/postal-launch.ts\" \"$@\"`. `lint-sh` checks it with zero warnings." },
+  { id = "EX-5", text = "`tests/testing.ts`: `launcherCommand` starts sessions through `launcher/postal-run`. The test PATH gains `node`, linked to the Node that runs the tests, and `postal-launch`, an executable script that `exec`s `launcher/postal-launch` by its absolute path, never a symlink. A case that needs other `Settings` writes a script in its place that runs `main(argv, settings)` through `node --eval`. RV-026 F-1: an ordinary end-to-end session started through `launcher/postal-run`, with the test PATH as built by `tests/testing.ts`, reaches the real sh shim, which finds `postal-launch.ts` beside itself and runs it under the PATH node, and a spaced argument survives. A passing unit test that calls `main` directly does not meet it." },
+  { id = "EX-6", text = "`tests/launcher.test.ts` keeps every existing case, now through `postal-run`, and adds the six cases of design section 6; cases about the output alone run `postal-launch` directly and read its stdout and exit code. `tests/end-to-end.test.ts` keeps its cases, with sessions started through `postal-run`, so a live launch, a reachable socket and retirement are proven through the shipped runner, shim and program together." },
+  { id = "EX-7", text = "`tsconfig.json`, `eslint.config.js` and `biome.json` check `launcher`. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The new program cases: three keys after the file exists; jailed socket path and confinement; silent declines incl. a blank POSTAL_SOCKET; a newline in the runtime directory fails with no registration; usage exits 2; POSTAL_RUNTIME_DIR alone", test_file = "tests/launcher.test.ts", keywords = ["POSTAL_LAUNCH_DIR", "--jail-path", "\"jailed\"", "newline", "POSTAL_RUNTIME_DIR", "usage"], waived = false },
+  { id = "VT-2", expects = "RV-026 F-1: an ordinary session through postal-run reaches the real shim on the test PATH, and a spaced argument survives", test_file = "tests/launcher.test.ts", keywords = ["through postal-run", "spaced argument"], waived = false },
+  { id = "VT-3", expects = "The test host starts sessions through the runner and puts node and a postal-launch script, not a link, on the PATH", test_file = "tests/testing.ts", keywords = ["launcher/postal-run", "launcher/postal-launch", "node"], waived = false },
+  { id = "VT-4", expects = "lint-sh covers the shim", test_file = "justfile", keywords = ["launcher/postal-launch"], waived = false },
+  { id = "VA-1", expects = "Control for RV-026 F-1, by hand once: with the test PATH's `postal-launch` made a symlink to `launcher/postal-launch`, the F-1 case fails (Node cannot find `postal-launch.ts`). Restored, it passes. Recorded in the phase sheet." },
+  { id = "VA-2", expects = "`git log --follow launcher/postal-launch.ts` reaches `tests/launcher.ts`, and `tests/launcher.ts` no longer exists." },
+  { id = "VA-3", expects = "`just gate` is green within 30 s, and `tsc`, eslint and biome each report a file under `launcher/` among those they check." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-03"
+name      = "Blanking pieces and shell functions"
+objective = "Ship the static harness config that blanks the agent's shell, the pi package entry, and the zsh functions that start each harness through postal-run."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-02 is complete: `lint-sh` and the lint configuration for `launcher` exist, and this phase extends them." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`harness/claude/settings.json` is the fragment of design section 5: one `SessionStart` hook, no matcher, whose inline command appends `export POSTAL_SOCKET=` to `$CLAUDE_ENV_FILE` and does nothing when that is unset or empty." },
+  { id = "EX-2", text = "`harness/codex/config.toml` is the fragment of design section 5: its comment and `[shell_environment_policy]` with `set = { POSTAL_SOCKET = \"\" }`." },
+  { id = "EX-3", text = "`harness/pi/postal.ts` keeps the first value of `POSTAL_SOCKET` (or `\"\"`) on `globalThis` as `postalSocket`, set only on the first load, sets `process.env.POSTAL_SOCKET` to `\"\"`, and exports a default function that does nothing. `package.json` gains the keyword `pi-package` and `pi.extensions` = `[\"./harness/pi/postal.ts\"]`, and no `dependencies`." },
+  { id = "EX-4", text = "`tests/blanking.test.ts`: the Claude hook's command, run by `sh`, appends `export POSTAL_SOCKET=` to `$CLAUDE_ENV_FILE` and does nothing without it; the pi extension blanks the variable and keeps the first value, and a second load keeps it; the Codex fragment holds the table and the key (a text check)." },
+  { id = "EX-5", text = "`shell/postal.zsh` is the file of design section 4: `claude` and `pi` call `zmx-new` with `ZMX_NEW_RUNNER='postal-run <harness>'` for that call only; `codex` does so, with `--no-daemon`, only when its first argument is empty or a flag, and runs `zmx-new codex \"$@\"` without a runner for a subcommand. `lint-sh` runs `zsh -n shell/postal.zsh`." },
+  { id = "EX-6", text = "`tsconfig.json`, `eslint.config.js` and `biome.json` check `harness`. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The three blanking pieces, each run or read as its harness would", test_file = "tests/blanking.test.ts", keywords = ["CLAUDE_ENV_FILE", "export POSTAL_SOCKET=", "harness/pi/postal.ts", "postalSocket", "shell_environment_policy"], waived = false },
+  { id = "VT-2", expects = "The gate checks the zsh file's syntax", test_file = "justfile", keywords = ["zsh -n", "shell/postal.zsh"], waived = false },
+  { id = "VT-3", expects = "pi finds the extension through package.json", test_file = "package.json", keywords = ["pi-package", "./harness/pi/postal.ts"], waived = false },
+  { id = "VA-1", expects = "`shell/postal.zsh` and the two fragments read against design sections 4 and 5, character for character where the design gives the text." },
+  { id = "VA-2", expects = "`just gate` is green within 30 s, and `tsc`, eslint and biome each check `harness/pi/postal.ts`." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-04"
+name      = "Package and install guide"
+objective = "Package `postal-launcher` for Linux in postal's flake, and write the install guide and the Codex line for step 4."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-02 and PHASE-03 are complete: the package installs `launcher/` and `shell/postal.zsh`." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`flake.nix` has `packages.x86_64-linux.postal-launcher` and `packages.aarch64-linux.postal-launcher`, and none for `aarch64-darwin`, built as design section 4 gives it: `bin/postal-launch`, `bin/postal-run`, `lib/postal/postal-launch.ts`, `share/postal/postal.zsh`; the shim's whole `exec` line replaced with `substituteInPlace --replace-fail` by the store Node 24 and the store `.ts` path; an install check that runs `bin/postal-launch` with no arguments and requires exit 2. `dev-tools` and the devShell are unchanged but for `shellcheck` (PHASE-01)." },
+  { id = "EX-2", text = "`nix build .#postal-launcher` passes with the new files tracked by git. The built `bin/postal-launch` runs the store Node whatever PATH holds, and `bin/postal-run`'s `#!` names the store's sh." },
+  { id = "EX-3", text = "`docs/install.md` gives the four steps of design section 5 in order: `~/flakes` (input, overlay, `features/terminal.nix`, rebuild); `~/.config/zsh`; each home of the table (merge the fragments, pin `git:github.com/davidlee/postal@<commit>`, trust the Codex change if asked); check with VH items 3 and 6. `docs/harness-capabilities.md`'s Codex section gains one line: the postal MCP server's `env_vars` must name `POSTAL_SOCKET` and `POSTAL_RUN`, for step 4 (inq-6)." },
+]
+verification = [
+  { id = "VT-1", expects = "The package's shape in the flake", test_file = "flake.nix", keywords = ["postal-launcher", "substituteInPlace", "--replace-fail", "installCheckPhase", "nodejs_24"], waived = false },
+  { id = "VA-1", expects = "`nix build .#postal-launcher -L` passes; `env PATH=/nonexistent result/bin/postal-launch` exits 2; `nix eval .#packages.aarch64-darwin --apply builtins.attrNames` lists no `postal-launcher`. Control, by hand once: with the shim's `exec` line altered, the build fails at `--replace-fail`." },
+  { id = "VA-2", expects = "`docs/install.md` read against design section 5 and notes VH 3 and 6; `docs/harness-capabilities.md` has the one line." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-05"
+name      = "Jail module in ~/flakes/agents"
+objective = "Register each Claude, Codex and pi jail from its launcher, before bwrap, through a new add-runtime module, wired into the production makers and tested through them; revise ~/flakes SPEC-003."
+entrance_criteria = [
+  { id = "EN-1", text = "`just test` in `~/flakes` passes before any change, or its failures are recorded in the phase sheet as there before. The user's uncommitted files in the $HOME repository are listed, and are not touched or committed." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`~/flakes/agents/postal-launch.nix` is the module of design section 3, in the shape of `zmx-state-relay.nix`, with `jailDir = \"/run/postal\"`. Its `add-runtime` snippet warns once on stderr when `postal-launch` is not on PATH, inside zmx or not; otherwise calls `postal-launch <harness> --jail-path /run/postal` as an `if` condition, so its exit 1 never ends the launcher; on exit 0 requires `POSTAL_SOCKET`, `POSTAL_RUN` and `POSTAL_LAUNCH_DIR` present and not empty, ignoring other keys, and warns once if not; warns once if the reported directory does not exist; else appends `--ro-bind-try <dir> /run/postal` and `--setenv` for both variables to `RUNTIME_ARGS`. Every branch starts the jail." },
+  { id = "EX-2", text = "`makeJailedAgent` gains `postalHarness ? null`, and imports the module only under `hostIntegrations && postalHarness != null`. The named makers (`jailed-agents.nix:741`) pass `postalHarness = name` for claude, codex and pi, else null, before the caller's arguments, so `makeJailedPi { name = \"pi-research\"; }` registers as `pi` and an explicit `postalHarness = null` wins. `dev-envs` is unchanged." },
+  { id = "EX-3", text = "`~/flakes/agents/postal-launch-test.nix`, in the shape of `zmx-state-relay-test.nix`, with stub `postal-launch` scripts and the fake bwrap, builds every jail under test through the production makers and covers the cases of design section 6: success (the bind and both `--setenv` pairs on the bwrap line), failure, missing (inside zmx and outside), present outside zmx, incomplete result, missing directory, and off. RV-026 F-3: each jail built by the production claude, codex, pi and pi-research makers with no `postalHarness` argument is run with the stub `postal-launch`, and the stub records one call with the expected harness label (claude, codex, pi, and pi for pi-research). Off cases, run the same way: the shell jail, `makeJailedPi` with `postalHarness = null`, and `makeJailedPi` with `hostIntegrations = false` (despite pi's non-null default) each make no stub call and print no warning. The check fails against makers that leave `postalHarness` null by default, and against a launcher that contains the `postal-launch` call but never reaches it." },
+  { id = "EX-4", text = "`~/flakes/agents/flake.nix` has `checks.postal-launch` (Linux), and `~/flakes` `just test` builds it. `just test` passes." },
+  { id = "EX-5", text = "`~/flakes/agents/README.md` has a \"Postal launch\" section after \"zmx state relay\". `~/flakes` SPEC-003 is revised through its revision verb: § What each surface gets gains the postal row (the launch's directory at `/run/postal`, read-only; `POSTAL_SOCKET`, `POSTAL_RUN`; yes for Claude, Codex and pi; no; no), and § Degrade and refuse gains four rows: present outside zmx (silent), missing (one warning), failing (its own line), incomplete result or missing directory (one warning), each caught by `checks.postal-launch`. No host-facts row." },
+]
+verification = [
+  { id = "VA-1", expects = "`nix build path:$HOME/flakes/agents#checks.x86_64-linux.postal-launch` passes, and the test file builds jails with `makeJailedClaude`, `makeJailedCodex`, `makeJailedPi` (also `name = \"pi-research\"`, `postalHarness = null`, `hostIntegrations = false`) and the shell jail, never by importing the module directly." },
+  { id = "VA-2", expects = "Controls for RV-026 F-3, by hand once, each a temporary edit reverted after: (a) the named makers without the `postalHarness` default: the check fails; (b) the snippet's call kept in the text but inside a branch that is never taken (for example `if false; then …`): the check fails. Recorded in the phase sheet." },
+  { id = "VA-3", expects = "`~/flakes` `just test` passes; the SPEC-003 revision is applied in `~/flakes` doctrine and reads as EX-5 says; README section present." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-06"
+name      = "Host wiring in ~/flakes"
+objective = "Take postal as a root input of ~/flakes and add postal-launcher to Linux homes only, with a check that darwin gets no attribute."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-04 is complete: postal's flake exports `postal-launcher` for Linux." },
+  { id = "EN-2", text = "postal is pushed to `github:davidlee/postal` at a commit that holds PHASE-04, with the user's explicit consent given at that time (inq-3). No push happens without it." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`~/flakes/flake.nix` has the input `postal = { url = \"github:davidlee/postal\"; inputs.nixpkgs.follows = \"nixpkgs\"; };`. Only that input is locked (`nix flake update postal`), and the lock is committed alone as `chore: bump postal to <sha>`. The lock holds no local source." },
+  { id = "EX-2", text = "`~/flakes/overlays/postal.nix` guards on the package itself: `{inputs}: system: _: _: inputs.nixpkgs.lib.optionalAttrs ((inputs.postal.packages.${system} or {}) ? postal-launcher) { inherit (inputs.postal.packages.${system}) postal-launcher; }`. `hosts.nix` `homeModule` applies `(postalOverlay system)` after `agentsHostOverlay`. `features/terminal.nix`'s `utils` list gains `++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [postal-launcher]`, with the comment \"registers harness starts with postal (postal-launch, postal-run)\"." },
+  { id = "EX-3", text = "A check run by `just test` asserts: a Linux home's `home.packages` holds `postal-launcher`, with `postal-launch` and `postal-run` in its `bin/`; Draupnir's home evaluates; the `aarch64-darwin` overlay output has no `postal-launcher` attribute. RV-026 F-2: the aarch64-darwin overlay output has no postal-launcher attribute (checked by attribute presence, not by evaluating a home), and a Linux home has both binaries; observe the check fail against the system-only guard." },
+]
+verification = [
+  { id = "VA-1", expects = "`just test` in `~/flakes` passes with the new check, against the pushed lock, without `--override-input postal`." },
+  { id = "VA-2", expects = "Control for RV-026 F-2, by hand once: with `overlays/postal.nix` guarding on the system alone (`inputs.postal.packages ? ${system}`), the darwin assertion fails. Reverted, it passes. Recorded in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-07"
+name      = "Install on the host and in the harness homes"
+objective = "Put postal-launcher on the host, switch the zsh functions, merge the blanking config into the seven files of the five homes, and pin the pi extension, following docs/install.md."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-05 and PHASE-06 are complete." },
+  { id = "EN-2", text = "The user agrees, at that time, to `just home-switch` and to the hand edits of their harness homes and `~/.config/zsh`. Each home file is backed up before it is edited." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "After `just home-switch`, `postal-launch` and `postal-run` are on PATH from the home profile, and `share/postal/postal.zsh` sits beside them. The postal dev-env, reloaded, builds the jails with the new `agents/` module." },
+  { id = "EX-2", text = "`~/.config/zsh/functions.zsh` no longer defines `claude` or `codex`, and sources `postal.zsh` through `$commands[postal-run]` with the snippet of design section 4. In a new shell, `claude`, `codex` and `pi` are postal's functions." },
+  { id = "EX-3", text = "The seven files of design section 5's table are merged, each merge only adding: in the host home and the jail home `agent`, Claude's `settings.json` gains the hook, Codex's `config.toml` the table, pi's `settings.json` the pin; in the jail home `agent-research`, pi's `settings.json` gains a `packages` list with the pin. The pin is `git:github.com/davidlee/postal@<commit>`, the commit pushed at PHASE-06/EN-2." },
+  { id = "EX-4", text = "On the first pi start in each of the three pi homes, the pin installs without a warning (EVD-033's open part: the real pin from GitHub)." },
+  { id = "EX-5", text = "`docs/install.md` says what was done; any step that differed is corrected." },
+]
+verification = [
+  { id = "VA-1", expects = "`command -v postal-launch postal-run`; `whence -f claude codex pi` in a new zsh; a diff of each of the seven files against its backup shows only the additions of EX-3." },
+  { id = "VA-2", expects = "pi's first start in the host home, in `jpi` and in `jailed-pi-research` lists the postal package (`pi list`) with no install warning." },
+  { id = "VA-3", expects = "`docs/install.md` read against the steps actually taken in this phase." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-08"
+name      = "Verification by hand on the real broker"
+objective = "Run SL-004 notes VH 1-6 against a broker on the real runtime directory, with the negative controls of RV-026 F-4, and record the results."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-07 is complete. A broker runs on the real runtime directory: `just run \"$XDG_RUNTIME_DIR/postal\"`." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "VH items 1 to 6 of SL-004 notes pass as written there, each reading what the harness received (`/proc/<harness pid>/environ` on the host), not only the broker's row. Results, with the date and what was observed, are recorded under the VH list in notes." },
+  { id = "EX-2", text = "RV-026 F-4: VH 1-2 read the harness's received environment from /proc of the harness pid on the host, compare it to the fresh registration, and connect to the socket; VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin. Negative controls, both required: a launch whose broker row exists but whose harness received neither `POSTAL_SOCKET` nor `POSTAL_RUN` must fail VH 1-2; a jailed-pi-research start whose home lacks the pi extension must fail VH 3. Each VH step names its pass condition so that both candidates fail it; both controls are run and observed to fail." },
+  { id = "EX-3", text = "postal's `just gate` and `~/flakes` `just test` pass at the slice's final commits." },
+]
+verification = [
+  { id = "VH-1", expects = "VH 1: `jcl`, `jcx`, `jpi` and `jailed-pi-research` in zmx: live `jailed` launches; received `POSTAL_SOCKET=/run/postal/postal.sock` and the fresh `POSTAL_RUN`; `/run/postal` holds only that launch's socket; a connection succeeds." },
+  { id = "VH-2", expects = "VH 2: zsh `claude`, `codex`, `pi`: live `unjailed` launches; received the host socket path and the registration's `run`; a connection succeeds." },
+  { id = "VH-3", expects = "VH 3: in each of the seven, first start after install, the agent's shell has `POSTAL_SOCKET` set and empty; in the three unjailed, `postal-run claude env` prints no `POSTAL_` variable and the registration keeps the outer `run`." },
+  { id = "VH-4", expects = "VH 4: with no broker, a harness starts with both variables; a broker started later picks up the launch." },
+  { id = "VH-5", expects = "VH 5: with `postal-launch` off the PATH, a jail warns, inside zmx or not; a jail built with `postalHarness = null` is silent." },
+  { id = "VH-6", expects = "VH 6: with the Codex fragment installed, Codex starts without config errors." },
+  { id = "VH-7", expects = "RV-026 F-4 controls: (a) a harness started by a runner that calls `postal-launch` but exports nothing has a broker row and fails VH 1-2; (b) a `jailed-pi-research` start with the extension not loaded fails VH 3." },
+  { id = "VA-1", expects = "postal `just gate` and `~/flakes` `just test` both pass at the final commits." },
+]
+specs        = []
+requirements = []
