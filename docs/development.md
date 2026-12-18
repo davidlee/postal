@@ -12,8 +12,9 @@ To run both halves of the broker's tests, use `just test`: it compiles first. Tw
 ```
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
+launcher/  the launch: postal-launch (TypeScript, with an sh shim) and postal-run (sh)
 protocol/  examples of every message, read by the tests of both languages
-tests/     TypeScript: the stub launcher and harness, the tests that use them, and the end-to-end tests
+tests/     TypeScript: the stub harness, the launcher's and runner's tests, and the end-to-end tests
 spikes/    throwaway probes from SL-001; not linted
 ```
 
@@ -86,24 +87,28 @@ spikes/    throwaway probes from SL-001; not linted
 
 `just lint` covers every language: Lisp, TypeScript and sh.
 
-### The stub launcher and its tests
+### The launcher and its tests
 
-`launcher/postal-launch.ts` takes the six steps of the SL-003 design, section 2, and replaces itself with the harness. It is the model for the real launchers
-(IMP-001). `tests/harness.ts` is a harness that says what it was started with and connects with the real client.
+`launcher/postal-launch.ts` takes steps 1 to 4 of the SL-003 design, section 2, and prints the result as `KEY=VALUE` lines; `launcher/postal-launch`
+is its sh shim, and `launcher/postal-run` reads the result and replaces itself with the harness (SL-004 design, section 2). `tests/harness.ts` is a
+harness that says what it was started with and connects with the real client.
 
 - **Never let a test reach the real `zmx`.** The user's sessions run on the same machine, and even `zmx list` can destroy one that is starting.
   Start a launcher with `TestHost.startSession` (`tests/testing.ts`) and in no other way. Its environment is built from nothing, its `PATH` is one
-  directory with the fake `zmx`, and it refuses to start when that is not so.
+  directory with the fake `zmx`, and it refuses to start when that is not so. That directory also holds `node` and `postal-launch`, a script that
+  runs the real shim by its absolute path: never a link, since the shim finds `postal-launch.ts` beside its own path.
 - **`TestHost`** has a directory, a runtime directory and the fake's answer (`zmx(list, after)`, where `after` is shell code, for example to hang).
-  `startSession` starts a process that waits for `launch()`, so that the list can name its pid first. With `shell: true` the launcher runs two shells
-  below the session, as often as the test calls `launch()`. `startBroker` runs the real broker. All of it ends with the test, after a failure too.
-- **Settings:** the launcher has no variable and no argument that changes its rules. Tests that need a shorter limit or another `/proc` call `launch` from a
-  script (`settings` of `startSession`).
+  `startSession` starts a process that waits for `launch()`, so that the list can name its pid first, and then starts the harness through `postal-run`.
+  With `shell: true` the runner runs two shells below the session, as often as the test calls `launch()`. `runLauncher` runs `postal-launch` alone,
+  as the session's own command, and gives its exit code and output. `startBroker` runs the real broker. All of it ends with the test, after a
+  failure too.
+- **Settings:** the launcher has no variable and no argument that changes its rules. Tests that need a shorter limit or another `/proc` give `settings`:
+  the host's `postal-launch` then calls `main` with them from a script.
 
 ### The end-to-end tests
 
 `tests/end-to-end.test.ts` has one test for each case of the SL-003 design, section 6: the real broker as a process, a scratch database, the real client and
-the stub launcher. `just test-e2e` runs it together with the launcher's tests.
+the shipped runner, shim and launcher. `just test-e2e` runs it together with the launcher's tests.
 
 - **A restart** is a second `TestHost.startBroker`, on the same directory and database. End the first one with `stop()` (SIGTERM, gives the exit code) or
   `kill()` (a crash). `startBroker` waits until PostgreSQL has let go of the last broker's connection, and so of its lock.

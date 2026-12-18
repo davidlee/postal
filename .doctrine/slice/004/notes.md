@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-01 done (ee7c11d + lint-sh commit)
+fresh-as-of: 2026-12-18 · started · PHASE-02 done (edf767a + rewrite commit)
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -20,6 +20,10 @@ fresh-as-of: 2026-12-18 · started · PHASE-01 done (ee7c11d + lint-sh commit)
 - design.md — sections 1-6 drafted; RV-026 findings F-1..F-8 integrated
 - PHASE-01 — `launcher/postal-run`, `tests/run.test.ts`, shellcheck in flake tools, gate part `lint-sh`. Runner text differs from
   design §2 in one spot: `socket='' run=''` (shellcheck SC1007), same behaviour. VA-1 controls observed failing (phase sheet)
+- PHASE-02 — `launcher/postal-launch.ts` (moved, `register`/`main`), shim `launcher/postal-launch`, tests through `postal-run`.
+  Choices beyond the design: `HARNESS [--jail-path DIR]` parsed in that order only; values and socket lengths checked before
+  step 3; the foreign-/proc case runs the program as the session's own command (a fake /proc cannot hold a grandchild's pid);
+  stdout `/dev/full` proves "prints after the registration" (a registration whose print failed stays)
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser

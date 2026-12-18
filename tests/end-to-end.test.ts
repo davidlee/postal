@@ -1,6 +1,6 @@
 /**
  * The cases of brief section 8 that concern launches and attachments (design.md, section 6): the real broker, the real
- * client, the stub launcher, and a fake `zmx`.
+ * client, the shipped runner and launcher, and a fake `zmx`.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

@@ -124,7 +124,7 @@ lint-ts:
 # shellcheck the sh scripts, zero warnings
 [group('check')]
 lint-sh:
-  @shellcheck launcher/postal-run
+  @shellcheck launcher/postal-run launcher/postal-launch
 
 # typecheck the TypeScript
 [group('check')]

@@ -1,4 +1,4 @@
-/** The stub launcher, with the fake `zmx`, real processes, real repositories and, in one test, the real broker. */
+/** `postal-launch`, mostly through `postal-run`, with the fake `zmx`, real processes, real repositories and, in one test, the real broker. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -21,7 +21,13 @@ import {
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { sleep } from "../client/testing.ts";
-import { DEFAULTS } from "../launcher/postal-launch.ts";
+import {
+  DEFAULTS,
+  main,
+  register,
+  type Registered,
+  type Settings,
+} from "../launcher/postal-launch.ts";
 import {
   git,
   launchId,
@@ -427,8 +433,6 @@ const FAILURES: Record<string, Failure> = {
       host.replaceProgram("git", `#!/bin/sh\n${HANG}\n`);
     },
   },
-  "a harness name with a capital": { reason: /harness/, options: { harness: "cLaude" } },
-  "a harness name of 33 characters": { reason: /harness/, options: { harness: "x".repeat(33) } },
 };
 
 /** A creation time that gives the socket's path this length. */
@@ -505,11 +509,27 @@ void test("the harness starts though the reason cannot be written", async (t) =>
   notRegistered(host, await host.startSession({ before: "exec 2> /dev/full" }).launch());
 });
 
-void test("a harness that does not exist ends the launcher with 127", async (t) => {
+void test("a harness that does not exist ends the runner with 127", async (t) => {
   const session = new TestHost(t).startSession({ command: ["/no/such/harness"] });
   session.write("go");
   assert.equal(await session.finish(), 127);
-  assert.match(session.errors, /^postal: cannot start \/no\/such\/harness: .*\n$/m);
+  // sh says so, as it does for any command that it cannot run.
+  assert.match(session.errors, /postal-run: .*\/no\/such\/harness: No such file or directory\n$/);
+});
+
+void describe("a harness name that the broker refuses", { concurrency: 8 }, () => {
+  for (const harness of ["cLaude", "x".repeat(33)]) {
+    void test(`${harness}: a usage error, exit 2, and the harness starts with neither variable`, async (t) => {
+      const host = new TestHost(t);
+      const session = host.startSession({ harness });
+      host.zmx(line({ pid: session.pid }));
+      notRegistered(host, await session.launch());
+      assert.equal(await session.finish(), 0);
+      assert.match(session.errors, /^postal-launch: usage: .*harness name.*\n$/);
+      const alone = await new TestHost(t).runLauncher([harness]);
+      assert.deepEqual([alone.status, alone.stdout], [2, ""]);
+    });
+  }
 });
 
 void describe("the launcher's limits", { concurrency: 8 }, () => {
@@ -550,25 +570,28 @@ void test("registers nothing from a foreign /proc", async (t) => {
   ] as const) {
     const host = new TestHost(t);
     const proc = join(host.directory, "proc");
-    const { harness, session, id } = await launchWithProc(host, proc, status);
+    let ticks = 0;
+    // The program is the session's own command, so that this /proc, made before it starts, can hold its pid.
+    const outcome = await host.runLauncher(["claude"], {
+      settings: { proc },
+      prepare: (session) => {
+        ticks = startTicks(session.pid);
+        makeProc(proc, String(session.pid), status);
+      },
+    });
     if (registers) {
-      assert.equal(registered(host, harness, id)["start_ticks"], startTicks(session.pid));
+      assert.equal(outcome.status, 0, outcome.stderr);
+      assert.equal(host.registration(launchId(outcome.session))["start_ticks"], ticks);
     } else {
-      notRegistered(host, harness);
-      await session.finish();
-      assert.match(session.errors, /no messaging: .*(NSpid|status)/);
+      assert.equal(outcome.status, 1);
+      assert.deepEqual(host.registrations(), []);
+      assert.match(outcome.stderr, /^postal: no messaging: .*(NSpid|status).*\n$/);
     }
   }
 });
 
-/** A launcher for which all of /proc is real, but for its own status. */
-async function launchWithProc(
-  host: TestHost,
-  proc: string,
-  status: ((pid: string) => string) | undefined,
-): Promise<{ session: Session; harness: Harness; id: string }> {
-  const session = host.startSession({ settings: { proc } });
-  const pid = String(session.pid);
+/** A /proc that is the real one for PID and itself, but with STATUS for `self/status`. */
+function makeProc(proc: string, pid: string, status: ((pid: string) => string) | undefined): void {
   mkdirSync(join(proc, "self"), { recursive: true });
   for (const name of ["self/ns", "self/stat", "sys", pid]) {
     symlinkSync(join("/proc", name), join(proc, name));
@@ -576,8 +599,6 @@ async function launchWithProc(
   if (status !== undefined) {
     writeFileSync(join(proc, "self/status"), status(pid));
   }
-  host.zmx(line({ pid: session.pid }));
-  return { session, harness: await session.launch(), id: launchId(session) };
 }
 
 void test("the broker accepts its registration", async (t) => {
@@ -625,4 +646,146 @@ void test("refuses any zmx but the fake, and any runtime directory but its own",
   unlinkSync(join(bin, "zmx"));
   copyFileSync(join(other, "zmx"), join(bin, "zmx"));
   assert.throws(() => host.startSession(), /not the fake/);
+});
+
+void test("an ordinary session through postal-run reaches the real shim on the test PATH, and a spaced argument survives", async (t) => {
+  const host = new TestHost(t);
+  const given = ["a spaced argument", "", "*"];
+  const { harness, id } = await launchListed(host, { arguments: given });
+  registered(host, harness, id);
+  assert.deepEqual(harness.arguments, given);
+});
+
+/** The usage line's start. */
+const USAGE = /^postal-launch: usage: postal-launch HARNESS \[--jail-path DIR\]: .*\n$/;
+
+void describe("postal-launch alone", { concurrency: 8 }, () => {
+  void test("prints exactly POSTAL_SOCKET, POSTAL_RUN and POSTAL_LAUNCH_DIR, unjailed", async (t) => {
+    const host = new TestHost(t);
+    const { status, stdout, stderr, session } = await host.runLauncher(["claude"]);
+    const id = launchId(session);
+    const registration = host.registration(id);
+    assert.deepEqual([status, stderr], [0, ""]);
+    const run = String(registration["run"]);
+    const lines = [
+      `POSTAL_SOCKET=${host.socketPath(id)}`,
+      `POSTAL_RUN=${run}`,
+      `POSTAL_LAUNCH_DIR=${host.launchDirectory(id)}`,
+    ];
+    assert.equal(stdout, `${lines.join("\n")}\n`);
+    assert.equal(registration["confinement"], "unjailed");
+  });
+
+  void test("prints only after the registration file is in place: a print that fails finds it there", async (t) => {
+    const host = new TestHost(t);
+    const { status, stderr, session } = await host.runLauncher(["claude"], { stdout: "/dev/full" });
+    assert.equal(status, 1);
+    assert.match(stderr, /^postal: no messaging: .*ENOSPC.*\n$/);
+    assert.deepEqual(host.registrations(), [`${launchId(session)}.json`]);
+  });
+
+  void test('with --jail-path, reports the socket inside the jail and records "jailed"', async (t) => {
+    const host = new TestHost(t);
+    const jail = "/run/postal jail"; // A space, which the shim must pass on.
+    const { status, stdout, session } = await host.runLauncher([
+      "claude",
+      "--jail-path",
+      `${jail}/`,
+    ]);
+    const id = launchId(session);
+    assert.equal(status, 0);
+    assert.match(stdout, new RegExp(`^POSTAL_SOCKET=${jail}/postal\\.sock\n`));
+    assert.match(stdout, new RegExp(`\nPOSTAL_LAUNCH_DIR=${host.launchDirectory(id)}\n$`));
+    assert.equal(host.registration(id)["confinement"], "jailed");
+  });
+
+  void test("with --jail-path, checks the jail's socket path too: 107 bytes are fine, 108 are not", async (t) => {
+    for (const [bytes, status] of [
+      [107, 0],
+      [108, 1],
+    ] as const) {
+      const host = new TestHost(t);
+      const jail = `/${"j".repeat(bytes - "/postal.sock".length - 1)}`;
+      const outcome = await host.runLauncher(["claude", "--jail-path", jail]);
+      assert.equal(outcome.status, status, outcome.stderr);
+      if (status === 1) {
+        assert.match(outcome.stderr, /^postal: no messaging: .*108 bytes\n$/);
+        assert.deepEqual(host.registrations(), []);
+      }
+    }
+  });
+
+  const declines: Record<string, Record<string, string | undefined>> = {
+    "outside zmx": { ZMX_SESSION: undefined },
+    "without a runtime directory": { POSTAL_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: undefined },
+    "with POSTAL_SOCKET set but blank": { POSTAL_SOCKET: "" },
+  };
+  for (const [what, environment] of Object.entries(declines)) {
+    void test(`declines silently, with exit 1, ${what}`, async (t) => {
+      const host = new TestHost(t);
+      const outcome = await host.runLauncher(["claude"], { environment });
+      assert.deepEqual([outcome.status, outcome.stdout, outcome.stderr], [1, "", ""]);
+      assert.deepEqual(host.registrations(), []);
+      assert.ok(!existsSync(join(host.bin, "calls")), "zmx was not asked");
+    });
+  }
+
+  void test("fails with exit 1 and one stderr line, making nothing, when the runtime directory holds a newline", async (t) => {
+    const host = new TestHost(t);
+    const runtime = join(host.directory, "run\ntime");
+    const outcome = await host.runLauncher(["claude"], {
+      environment: { POSTAL_RUNTIME_DIR: runtime },
+    });
+    assert.deepEqual([outcome.status, outcome.stdout], [1, ""]);
+    assert.match(outcome.stderr, /^postal: no messaging: [^\n]*control character[^\n]*\n$/);
+    assert.ok(!existsSync(runtime), "the runtime directory was made");
+  });
+
+  const usage: Record<string, string[]> = {
+    "no harness": [],
+    "a harness name the broker refuses": ["Claude"],
+    "an unknown option": ["claude", "--jail"],
+    "a relative jail path": ["claude", "--jail-path", "run/postal"],
+    "a jail path that is missing": ["claude", "--jail-path"],
+    "a second harness": ["claude", "codex"],
+  };
+  for (const [what, launcherArguments] of Object.entries(usage)) {
+    void test(`exits 2 with a usage line for ${what}`, async (t) => {
+      const host = new TestHost(t);
+      const outcome = await host.runLauncher(launcherArguments);
+      assert.deepEqual([outcome.status, outcome.stdout], [2, ""]);
+      assert.match(outcome.stderr, USAGE);
+      assert.ok(!existsSync(join(host.bin, "calls")), "zmx was not asked");
+    });
+  }
+
+  void test("accepts POSTAL_RUNTIME_DIR without XDG_RUNTIME_DIR", async (t) => {
+    const host = new TestHost(t);
+    const environment = { POSTAL_RUNTIME_DIR: host.runtime, XDG_RUNTIME_DIR: undefined };
+    const { status, session } = await host.runLauncher(["claude"], { environment });
+    assert.equal(status, 0);
+    assert.deepEqual(host.registrations(), [`${launchId(session)}.json`]);
+  });
+
+  void test("has the API of design section 2 (compile-only: tsc checks it, nothing calls it)", () => {
+    // Never run: register and main read the real environment, and the tests run inside zmx.
+    const consumer = (): void => {
+      const registerAsDesigned: (
+        harness: string,
+        jailPath: string | undefined,
+        settings?: Partial<Settings>,
+      ) => Registered | undefined = register;
+      const mainAsDesigned: (argv: readonly string[], settings?: Partial<Settings>) => 0 | 1 | 2 =
+        main;
+      const result: Registered | undefined = registerAsDesigned("claude", undefined, { limit: 1 });
+      if (result !== undefined) {
+        const socket: string = result.socket;
+        const run: string = result.run;
+        const launchDirectory: string = result.launchDirectory;
+        assert.ok([socket, run, launchDirectory].every((value) => value !== ""));
+      }
+      assert.equal(mainAsDesigned(["claude"], { proc: "/proc" }), 0);
+    };
+    assert.equal(typeof consumer, "function");
+  });
 });

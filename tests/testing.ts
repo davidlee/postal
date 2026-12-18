@@ -27,7 +27,10 @@ export type Environment = Record<string, string>;
 
 const REPOSITORY = resolve(import.meta.dirname, "..");
 const FAKE_ZMX = join(import.meta.dirname, "zmx");
-const LAUNCHER = join(REPOSITORY, "launcher", "postal-launch.ts");
+const RUNNER = join(REPOSITORY, "launcher/postal-run");
+const SHIM = join(REPOSITORY, "launcher/postal-launch");
+/** The program's code, which a test with its own settings imports. */
+const PROGRAM = join(REPOSITORY, "launcher/postal-launch.ts");
 const HARNESS = [process.execPath, join(import.meta.dirname, "harness.ts")] as const;
 
 /** The path of a program on our own PATH. */
@@ -276,22 +279,44 @@ export interface SessionOptions {
   harness?: string;
   command?: readonly string[];
   arguments?: string[];
+  /** For this host's `postal-launch` from now on. */
   settings?: Partial<Settings>;
+  /** What the session runs in place of the runner and the harness. */
+  program?: readonly string[];
 }
 
-/** The program, or with settings the same function called from a script, because the program takes none. */
+/** The shipped runner, which starts the harness after `postal-launch` from the host's PATH. */
 function launcherCommand({
   harness = "claude",
   command = HARNESS,
   arguments: rest = [],
-  settings,
 }: SessionOptions): string[] {
+  return [RUNNER, harness, ...command, ...rest];
+}
+
+/**
+ * What the host's `postal-launch` runs: the real shim by its absolute path, never through a link, since the shim finds
+ * `postal-launch.ts` beside its own path (RV-026 F-1). With settings, the same `main` called from a script, because the
+ * program takes none.
+ */
+function launcherScript(settings: Partial<Settings> | undefined): string {
   if (settings === undefined) {
-    return [process.execPath, LAUNCHER, harness, ...command, ...rest];
+    return `#!/bin/sh\nexec ${shellWord(SHIM)} "$@"\n`;
   }
-  const values = [harness, [...command, ...rest], settings].map((value) => JSON.stringify(value));
-  const script = `import { launch } from ${JSON.stringify(LAUNCHER)}; launch(${values.join(", ")});`;
-  return [process.execPath, "--input-type=module-typescript", "--eval", script];
+  const script = `import { main } from ${JSON.stringify(PROGRAM)}; process.exitCode = main(process.argv.slice(1), ${JSON.stringify(settings)});`;
+  return `#!/bin/sh\nexec node --input-type=module-typescript --eval ${shellWord(script)} -- "$@"\n`;
+}
+
+/** TEXT as one word of sh. */
+function shellWord(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
+/** What the program alone did. */
+export interface Outcome {
+  status: number;
+  stdout: string;
+  stderr: string;
 }
 
 /** A directory below /tmp with all that a launcher may reach: its PATH, a runtime directory, and what the fake zmx says. */
@@ -323,6 +348,8 @@ export class TestHost {
     for (const name of ["cat", "git"]) {
       symlinkSync(ourProgram(name), join(this.bin, name));
     }
+    symlinkSync(process.execPath, join(this.bin, "node"));
+    this.#installLauncher(undefined);
     this.zmx("");
   }
 
@@ -343,6 +370,13 @@ export class TestHost {
   zmx(list: string, after = ""): void {
     writeFileSync(join(this.bin, "list"), list);
     writeFileSync(join(this.bin, "after"), after);
+  }
+
+  /** Puts `postal-launch` on the PATH, with SETTINGS for every launch of this host from now on. */
+  #installLauncher(settings: Partial<Settings> | undefined): void {
+    const path = join(this.bin, "postal-launch");
+    rmSync(path, { force: true });
+    writeFileSync(path, launcherScript(settings), { mode: 0o755 });
   }
 
   /** Puts a shell script in the place of a program on the launcher's PATH. */
@@ -370,19 +404,50 @@ export class TestHost {
 
   /** The only place that starts a launcher. */
   startSession(options: SessionOptions = {}): Session {
-    const environment: Environment = {};
-    for (const [name, value] of Object.entries({ ...this.environment, ...options.environment })) {
-      if (value !== undefined) {
-        environment[name] = value;
-      }
-    }
+    const changed = Object.entries({ ...this.environment, ...options.environment });
+    const environment = Object.fromEntries(
+      changed.filter((entry): entry is [string, string] => entry[1] !== undefined),
+    );
     this.#checkEnvironment(environment);
+    if (options.settings !== undefined) {
+      this.#installLauncher(options.settings);
+    }
     const script = `${options.before ?? ""}\n${options.shell === true ? BELOW_A_SHELL : AS_COMMAND}`;
     const shell = ourProgram("sh");
-    const command = [shell, "-c", script, shell, ...launcherCommand(options)];
+    const command = [shell, "-c", script, shell, ...(options.program ?? launcherCommand(options))];
     const session = new Session(command, options.directory ?? this.directory, environment);
     this.#cleanups.push(() => session.kill());
     return session;
+  }
+
+  /**
+   * Runs `postal-launch ARGUMENTS` alone, as the session's own command, and gives what it did. Its output goes to files,
+   * since a session's output is read as JSON lines; STDOUT may name another file, such as `/dev/full`. PREPARE runs once
+   * the session's pid is known, before the program starts.
+   */
+  async runLauncher(
+    launcherArguments: readonly string[],
+    {
+      stdout = join(this.directory, "stdout"),
+      prepare,
+      ...options
+    }: SessionOptions & { stdout?: string; prepare?: (session: Session) => void } = {},
+  ): Promise<Outcome & { session: Session }> {
+    const stderr = join(this.directory, "stderr");
+    const script = `exec postal-launch "$@" > ${shellWord(stdout)} 2> ${shellWord(stderr)}`;
+    const shell = ourProgram("sh");
+    const session = this.startSession({
+      ...options,
+      program: [shell, "-c", script, shell, ...launcherArguments],
+    });
+    this.zmx(line({ pid: session.pid }));
+    prepare?.(session);
+    session.write("go");
+    const status = await session.ended;
+    assert.ok(status !== null, "postal-launch ended by a signal");
+    const read = (path: string): string =>
+      path.startsWith(this.directory) ? readFileSync(path, "utf8") : "";
+    return { status, stdout: read(stdout), stderr: read(stderr), session };
   }
 
   launchDirectory(id: string): string {

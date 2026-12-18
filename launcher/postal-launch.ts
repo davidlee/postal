@@ -1,13 +1,12 @@
 /**
- * The stub launcher, a model for real ones: `node launcher.ts NAME COMMAND [ARGUMENT...]` registers the launch with the
- * broker if it can, and replaces itself with COMMAND in every case (design.md, "What a launcher must do").
+ * `postal-launch HARNESS [--jail-path DIR]` registers a launch with the broker, as steps 1 to 4 of the SL-003 design,
+ * section 2, ask, and prints what its reader needs (SL-004 design, section 2; DEC-013). It starts nothing: `postal-run`
+ * or the jail launcher starts the harness, and keeps the pid of the session's process.
  */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
-  accessSync,
   chmodSync,
-  constants,
   mkdirSync,
   readFileSync,
   readlinkSync,
@@ -32,25 +31,70 @@ export const DEFAULTS: Settings = { limit: 5000, proc: "/proc" };
 /** The longest path that Linux allows for a Unix socket, in bytes. */
 const SOCKET_PATH_LIMIT = 107;
 
-/** Starts COMMAND, an absolute path, as the harness NAME (such as `claude`) in place of this process. Never returns. */
-export function launch(
-  name: string,
-  command: readonly string[],
-  settings: Partial<Settings> = {},
-): never {
-  const environment = without(process.env, ["POSTAL_SOCKET", "POSTAL_RUN"]);
-  try {
-    const runtime = messagingRuntimeDirectory(process.env);
-    if (runtime !== undefined) {
-      const { socket, run } = register(name, runtime, { ...DEFAULTS, ...settings });
-      environment["POSTAL_SOCKET"] = socket;
-      environment["POSTAL_RUN"] = run;
-    }
-  } catch (error) {
-    // Nothing is half-registered that the harness could see: the variables are set only here, after a success.
-    complain(`no messaging: ${describe(error)}`);
+const USAGE = "postal-launch HARNESS [--jail-path DIR]";
+
+/** What a successful registration gives its reader. */
+export interface Registered {
+  socket: string; // as the harness sees it
+  run: string;
+  launchDirectory: string; // on the host
+}
+
+/**
+ * The program: parses argv, calls register, prints, and returns the exit code. Registered: the three lines, 0. Declined
+ * by step 1: nothing, 1. Failed: one line on stderr, 1. Usage: one line on stderr, 2.
+ */
+export function main(argv: readonly string[], settings: Partial<Settings> = {}): 0 | 1 | 2 {
+  const request = parse(argv);
+  if (typeof request === "string") {
+    complain(`postal-launch: usage: ${USAGE}: ${request}`);
+    return 2;
   }
-  return start(command, environment);
+  try {
+    const registered = register(request.harness, request.jailPath, settings);
+    if (registered === undefined) {
+      return 1; // Nothing went wrong: the start is outside zmx, or nested in an agent's shell.
+    }
+    // Only now, with the registration in place, so that no reader sees half a result.
+    const { socket, run, launchDirectory } = registered;
+    const output = `POSTAL_SOCKET=${socket}\nPOSTAL_RUN=${run}\nPOSTAL_LAUNCH_DIR=${launchDirectory}\n`;
+    if (writeSync(1, output) !== Buffer.byteLength(output)) {
+      throw new Error("the result was not written whole");
+    }
+    return 0;
+  } catch (error) {
+    complain(`postal: no messaging: ${describe(error)}`);
+    return 1;
+  }
+}
+
+/** The harness and the jail path, or why ARGV is not `HARNESS [--jail-path DIR]`. */
+function parse(
+  argv: readonly string[],
+): { harness: string; jailPath: string | undefined } | string {
+  const [harness, ...options] = argv;
+  if (harness === undefined) {
+    return "no harness";
+  }
+  if (!isHarnessName(harness)) {
+    return `the broker refuses the harness name ${harness}`;
+  }
+  const parsed = parseOptions(options);
+  return typeof parsed === "string" ? parsed : { harness, ...parsed };
+}
+
+function parseOptions(options: readonly string[]): { jailPath: string | undefined } | string {
+  const [option, jailPath, ...more] = options;
+  if (option === undefined) {
+    return { jailPath: undefined };
+  }
+  if (option !== "--jail-path") {
+    return `unknown option ${option}`;
+  }
+  if (jailPath?.startsWith("/") !== true) {
+    return `the jail path ${jailPath ?? "is missing and"} is not absolute`;
+  }
+  return more.length > 0 ? `unknown argument ${more.join(" ")}` : { jailPath };
 }
 
 /** Step 1: the runtime directory if this launch should have messaging, else undefined. */
@@ -74,21 +118,29 @@ function runtimeDirectory(environment: NodeJS.ProcessEnv): string | undefined {
   return directory === undefined ? undefined : withoutLastSlash(directory);
 }
 
-/** Steps 2 to 5: gives the harness its socket and run, or throws. */
-function register(
-  name: string,
-  runtime: string,
-  { limit, proc }: Settings,
-): { socket: string; run: string } {
+/**
+ * Steps 1 to 4. Undefined when step 1 declines; throws when a later step fails. With JAIL_PATH, the harness sees the
+ * launch's directory there, and the registration says `jailed`.
+ */
+export function register(
+  harness: string,
+  jailPath: string | undefined,
+  settings: Partial<Settings> = {},
+): Registered | undefined {
+  // Step 1.
+  const runtime = messagingRuntimeDirectory(process.env);
+  if (runtime === undefined) {
+    return undefined;
+  }
+  const { limit, proc } = { ...DEFAULTS, ...settings };
+
   // Step 2: the launch ID.
   requireOwnPidNamespace(proc);
   const session = findSession(process.env["ZMX_SESSION"] ?? "", ancestors(proc), limit);
   const id = launchId(session);
-  // Not `join`, which would change a path with `..`: the broker does not, and paths must be the same.
-  const socket = `${runtime}/launches/${id}/postal.sock`;
-  if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) {
-    throw new Error(`the socket path ${socket} is ${String(Buffer.byteLength(socket))} bytes`);
-  }
+  const { launchDirectory, socket } = launchPaths(runtime, id, jailPath);
+  const run = randomUUID();
+  checkValue("run", run, { path: false });
 
   // Step 3: the directories.
   for (const directory of ["", "/registrations", "/launches", `/launches/${id}`]) {
@@ -96,7 +148,6 @@ function register(
   }
 
   // Step 4: the registration.
-  const run = randomUUID();
   const registration = {
     version: 1,
     run,
@@ -104,32 +155,45 @@ function register(
     pid_namespace: pidNamespace(proc),
     start_ticks: session.startTicks,
     ...projectAndWorktree(limit),
-    harness: name,
-    confinement: "unjailed", // The stub has no jail, so the harness sees the path as we do.
+    harness,
+    confinement: jailPath === undefined ? "unjailed" : "jailed",
   };
   checkAgainstBroker(registration);
   writeRegistration(`${runtime}/registrations`, id, run, registration);
-
-  // Step 5. A launcher with a jail mounts the launch's directory here, and gives the path inside the jail.
-  return { socket, run };
+  return { socket, run, launchDirectory };
 }
 
 /**
- * Step 6: the harness takes our place and keeps our pid, so a session that started with us ends with it. Node leaves
- * SIGPIPE and SIGXFSZ ignored for the harness, which a launcher in another language need not do.
+ * The launch's directory and socket on the host, and the socket as the harness sees it. Checked before anything is made:
+ * the runtime directory comes from the environment, and a newline in it would split a reader's line.
  */
-function start(command: readonly string[], environment: NodeJS.ProcessEnv): never {
-  const [path = ""] = command;
-  try {
-    if (process.execve === undefined) {
-      throw new Error("process.execve needs Node 22.15 or newer");
+function launchPaths(
+  runtime: string,
+  id: string,
+  jailPath: string | undefined,
+): { launchDirectory: string; socket: string } {
+  // Not `join`, which would change a path with `..`: the broker does not, and paths must be the same.
+  const launchDirectory = `${runtime}/launches/${id}`;
+  const hostSocket = `${launchDirectory}/postal.sock`;
+  const socket = jailPath === undefined ? hostSocket : `${withoutLastSlash(jailPath)}/postal.sock`;
+  checkValue("runtime directory", runtime, { path: true });
+  checkValue("launch directory", launchDirectory, { path: true });
+  for (const path of [hostSocket, socket]) {
+    checkValue("socket path", path, { path: true });
+    if (Buffer.byteLength(path) > SOCKET_PATH_LIMIT) {
+      throw new Error(`the socket path ${path} is ${String(Buffer.byteLength(path))} bytes`);
     }
-    accessSync(path, constants.X_OK); // Most failures show here. One of execve itself aborts Node.
-    process.execve(path, [...command], environment);
-  } catch (error) {
-    complain(`cannot start ${path}: ${describe(error)}`);
   }
-  return process.exit(127);
+  return { launchDirectory, socket };
+}
+
+/** A value for a reader of `KEY=VALUE` lines: not empty, no control character, and a path must be absolute. */
+function checkValue(what: string, value: string, { path }: { path: boolean }): void {
+  if (value === "" || /\p{Cc}/u.test(value) || (path && !value.startsWith("/"))) {
+    throw new Error(
+      `the ${what} ${JSON.stringify(value)} is empty, has a control character or is not absolute`,
+    );
+  }
 }
 
 // Asking programs
@@ -292,9 +356,14 @@ function writeRegistration(directory: string, id: string, run: string, registrat
   }
 }
 
+/** The broker's rule for a harness name (broker/core/registration.lisp). */
+function isHarnessName(name: string): boolean {
+  return /^[a-z][a-z0-9-]{0,31}$/.test(name);
+}
+
 /** The rules of `parse-registration` (broker/core/registration.lisp) that the launcher can break. */
 function checkAgainstBroker(fields: { harness: string; project: string; worktree: string }): void {
-  if (!/^[a-z][a-z0-9-]{0,31}$/.test(fields.harness)) {
+  if (!isHarnessName(fields.harness)) {
     throw new Error(`the harness name ${fields.harness} is not allowed`);
   }
   if (!/^.{0,200}$/su.test(fields.project)) {
@@ -326,21 +395,23 @@ function isError(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
 
-/** One line. */
 function describe(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).replaceAll(/\s+/g, " ").trim();
+  return error instanceof Error ? error.message : String(error);
 }
 
-/** A standard error that cannot be written must not hold up the harness. */
+function oneLine(text: string): string {
+  return text.replaceAll(/\s+/g, " ").trim();
+}
+
+/** One line on standard error. One that cannot be written must not hold up the harness. */
 function complain(message: string): void {
   try {
-    writeSync(2, `postal: ${message}\n`);
+    writeSync(2, `${oneLine(message)}\n`);
   } catch {
     // Nobody is listening.
   }
 }
 
 if (import.meta.main) {
-  const [name = "", ...command] = process.argv.slice(2);
-  launch(name, command);
+  process.exitCode = main(process.argv.slice(2));
 }
