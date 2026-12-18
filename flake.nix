@@ -5,8 +5,10 @@
 # jsh. So this flake names no jail, agent, form or gateway.
 #
 # dev-envs reads tracked files only, so `git add` what the tools need.
+#
+# On Linux it also packages postal-launcher, the launch commands a host installs.
 {
-  description = "postal: tools, for dev-envs";
+  description = "postal: tools, for dev-envs; the launcher, for hosts";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -44,6 +46,31 @@
           env = {}; # set in every jail, form and shell
           hostEnv = []; # names forwarded from the launch environment when set
         };
+      };
+    }
+    # postal-launch reads /proc, so the launcher exists for Linux only.
+    // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+      # The host's launch commands and harness functions (SL-004 design §4).
+      postal-launcher = pkgs.stdenvNoCC.mkDerivation {
+        pname = "postal-launcher";
+        version = "0.1.0";
+        src = ./.; # the flake's tracked files
+        dontBuild = true;
+        installPhase = ''
+          install -Dm444 launcher/postal-launch.ts $out/lib/postal/postal-launch.ts
+          install -Dm555 launcher/postal-launch $out/bin/postal-launch
+          install -Dm555 launcher/postal-run $out/bin/postal-run
+          install -Dm444 shell/postal.zsh $out/share/postal/postal.zsh
+          substituteInPlace $out/bin/postal-launch --replace-fail \
+            'exec node "''${0%/*}/postal-launch.ts"' \
+            "exec ${pkgs.nodejs_24}/bin/node $out/lib/postal/postal-launch.ts"
+        '';
+        # Starts the real program once: Node, type stripping and every import load.
+        doInstallCheck = true;
+        installCheckPhase = ''
+          status=0; $out/bin/postal-launch > /dev/null 2>&1 || status=$?
+          [ "$status" -eq 2 ] # no harness: a usage error
+        '';
       };
     });
 

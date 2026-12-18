@@ -58,6 +58,7 @@ both unsupported cells on 2026-12-16.
   turn in the old conversation, which can read and acknowledge the mail. Mail still pending is mentioned at that prompt (EVD-028).
 - The broker keeps each launch's conversation across its own restart.
 - `codex queue` exits 0 even when no turn will follow. "Accepted" is all that the broker can claim.
+- The postal MCP server's `env_vars` must name `POSTAL_SOCKET` and `POSTAL_RUN` (SL-004, for step 4).
 
 **pi**
 

@@ -3,6 +3,8 @@
 The flake supplies the tools, and `just --list` shows the recipes. `just gate` runs every check and must pass before a commit
 that changes code (POL-001, the check gate). `just prove` is the part that needs no database.
 The gate prints its time against its budget.
+`nix build .#postal-launcher` (Linux) builds the package a host installs, and starts the launcher once to check it. `docs/install.md`
+installs it.
 
 **Side by side:** `just lint-lisp` comes first, because it writes the compiled files that every other Lisp reads. Then the parts in the
 `justfile`'s `gate-parts` run at once, each with a line `== NAME passed` or `== NAME FAILED` below its output. A part that failed shows all of its output. One
