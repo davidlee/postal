@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-19 · audit · RV-030 done (7 findings terminal; brief written); slice → reconcile next
+fresh-as-of: 2026-12-19 · done · RV-030 reconciled (design §1-§6, selectors, DEC-013); REV-001 abandoned (DEC not a REV target); closed
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
