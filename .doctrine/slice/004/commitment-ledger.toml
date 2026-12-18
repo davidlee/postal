@@ -1217,3 +1217,24 @@ class = "realisation"
 change = "~/flakes/agents/postal-launch.nix is the module text but for one line: `postal_socket= postal_run= postal_dir=` is written `postal_socket=''' postal_run=''' postal_dir='''` (the launcher reads `postal_socket='' postal_run='' postal_dir=''`), because the launcher's writeShellApplication runs shellcheck, which refuses the design text with SC1007. Same behaviour: three empty variables. PHASE-01 made the same change in postal-run."
 basis = "shellcheck SC1007 on the built jailed-pi launcher, observed in PHASE-05 (2026-12-18); precedent: PHASE-01's runner, notes Harvest"
 phase = "PHASE-05"
+
+[[variance]]
+commitment = "C-28"
+class = "intent"
+change = "The check that postal-launch and postal-run are in the package's bin/ is dropped. checks.factories stays evaluation-only; a Linux home's home.packages holding postal-launcher, Draupnir's home evaluating, and the darwin overlay's missing attribute are still checked. A broken binary is noticed in use, and postal's own installCheck runs postal-launch."
+basis = "the user's turn of 2026-12-18 (PHASE-06 phase plan): a binary check goes beyond evaluation and is not worth it"
+phase = "PHASE-06"
+
+[[variance]]
+commitment = "C-56"
+class = "intent"
+change = "The criterion's 'a Linux home has both binaries' becomes 'a Linux home's home.packages holds postal-launcher' (see the C-28 variance). The darwin attribute-presence check and its system-only-guard control (VA-2) are unchanged."
+basis = "the user's turn of 2026-12-18 (PHASE-06 phase plan)"
+phase = "PHASE-06"
+
+[[variance]]
+commitment = "C-29"
+class = "intent"
+change = "postal joins ~/flakes bin/dev-checkouts' input list, like the other inputs developed in a local checkout (DEC-037/038 there): read-only recipes, just test included, build postal from git+file:///home/david/dev/postal, and bin/upgrade pushes it and re-locks it with the rest. The first push (EN-2) and the lock-only bump commit stay. VA-1's 'without --override-input postal' no longer holds; the lock check of just test (no local source in flake.lock) still does."
+basis = "the user's turn of 2026-12-18 (PHASE-06 phase plan): treat postal uniformly so it is updated with everything else, valued over testing against the pushed lock"
+phase = "PHASE-06"
