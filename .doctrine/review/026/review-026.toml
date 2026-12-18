@@ -45,7 +45,7 @@ ref   = "SL-004"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "Test PATH symlink breaks the real shim"
 detail = "Codex: the shim finds postal-launch.ts relative to $0; a symlink in the test bin/ makes $0 the link, so Node looks in bin/ (reproduced MODULE_NOT_FOUND). Design §2 'How the tests reach it'."
@@ -84,9 +84,14 @@ response = """
 Route demonstrate. Repair is in design section 2: the test PATH entry for postal-launch is an executable script that execs launcher/postal-launch by its absolute path, never a symlink. Criterion: an ordinary end-to-end session started through launcher/postal-run, with the test PATH as built by tests/testing.ts, reaches the real sh shim, which finds postal-launch.ts beside itself and runs it under the PATH node, and a spaced argument survives. A passing unit test that calls main directly does not meet it. Host phase: the phase that builds the shim and retargets tests/testing.ts; it needs the shim and the runner both present.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Authored at PHASE-02/EX-5 with the routed criterion verbatim; VT-2 tests it; VA-1 is the control (a symlink on the test PATH must fail the case). Checked by a pi raiser pass and by hand against plan.toml."
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "Host overlay needs the Home Manager consumer and a Linux guard"
 detail = "Codex: overlays.nix only publishes flake.overlays; Home Manager applies hosts.nix homeModule's list (hosts.nix:101-110). terminal.utils is enabled on Draupnir (darwin) and the package is Linux-only, so an unguarded entry breaks that evaluation. Design §4."
@@ -136,9 +141,14 @@ response = """
 Route control. Repair is in design section 4: the overlay guards on the postal-launcher package itself, not on the system's presence in postal's packages. Negative control: an overlay that tests only for the system and so exports a postal-launcher attribute that throws when forced on aarch64-darwin. The check must reject it; a lazy evaluation of Draupnir's home does not, because nothing forces the attribute. Criterion: the aarch64-darwin overlay output has no postal-launcher attribute (checked by attribute presence, not by evaluating a home), and a Linux home has both binaries; observe the check fail against the system-only guard. Host phase: the ~/flakes phase that adds the input, overlays/postal.nix and the hosts.nix wiring.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Authored at PHASE-06/EX-3 (darwin overlay has no postal-launcher, by attribute presence; Linux home has both binaries); guard on the package at EX-2; VA-2 is the control (system-only guard must fail the darwin assertion). Checked by a pi raiser pass and by hand."
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Jail checks can pass with production wiring missing"
 detail = "Codex: postalHarness defaults to null and no production call site sets it (dev-envs/flake.nix:151-177; named makers jailed-agents.nix:741 forward args). A test that enables the module directly can pass while no real shorthand registers. hostIntegrations=false with postalHarness set is untested. Design §3, §6."
@@ -193,9 +203,14 @@ response = """
 Route control. Repair is in design sections 3 and 6: the named makers default postalHarness to their agent name before the caller's args, and the jail tests build jails through those production makers. Negative control: makers that leave postalHarness unset (null) by default, as dev-envs calls them today; the check must fail against it. A second incorrect candidate the check must also reject: a launcher that contains the postal-launch call but never reaches it. Criterion, by observed outcome rather than generated text: each jail built by the production claude, codex, pi and pi-research makers with no postalHarness argument is run with the stub postal-launch, and the stub records one call with the expected harness label (claude, codex, pi, and pi for pi-research). Off cases, run the same way: the shell jail, makeJailedPi with postalHarness null, and makeJailedPi with hostIntegrations false (despite pi's non-null default) each make no stub call and print no warning (design section 6, the off fixture). Host phase: the ~/flakes phase that adds agents/postal-launch.nix, the maker defaults and agents/postal-launch-test.nix.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Authored at PHASE-05/EX-3 by observed stub calls with labels claude/codex/pi/pi for jails built through the production makers, plus the off cases with no call and no warning; maker default at EX-2; VA-2 (a) null-default makers and (b) an unreachable call are both controls that must fail. Checked by a pi raiser pass and by hand."
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Manual checks can pass with broken handoffs"
 detail = "Codex: VH 2 checks only a broker row, which exists before the runner exports anything; the harness could get neither variable. VH omits jailed-pi-research, whose separate home can lack the extension. notes VH 1-2."
@@ -233,6 +248,11 @@ route = "control"
 response = """
 Route control. Repair is in the VH list in SL-004 notes: VH 1-2 read the harness's received environment from /proc of the harness pid on the host, compare it to the fresh registration, and connect to the socket; VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin. Negative controls, both required (per the raiser): a launch whose broker row exists but whose harness received neither POSTAL_SOCKET nor POSTAL_RUN must fail VH 1-2; a jailed-pi-research start whose home lacks the pi extension must fail VH 3. Criterion: each VH step names its pass condition so that both candidates fail it. Host phase: the final verification phase, after the ~/flakes and host install phases; it needs a running broker on the real runtime directory.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Authored at PHASE-08/EX-2 and in the notes.md VH list: VH 1-2 read /proc/<pid>/environ, compare it to the fresh registration and connect; jailed-pi-research is in VH 1 and 3; VH-7 runs both negative controls, the first through the unjailed and the jailed path. Checked by a pi raiser pass and by hand."
 
 [[finding]]
 id = "F-5"
