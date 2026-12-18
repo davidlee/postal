@@ -95,7 +95,17 @@ The shell and eca jails share `agent`, so they get this config too. That is harm
   (`cat >>`), so the file keeps its mode (0600). If Codex asks whether to
   trust the changed config, accept.
 - **pi**: add `git:github.com/davidlee/postal@<commit>` to the `packages` list of `settings.json`, as zmux and pi-zmx are pinned.
-  `<commit>` is a pushed commit of postal. pi installs the package without its development dependencies.
+  `<commit>` is the full SHA of a pushed commit of postal. `agent-research` has no `packages` list yet: the pin makes one. Do one
+  home at a time, with no other pi running or starting in that home, and start pi there at once (step 4 runs on that start): the
+  first start after the pin installs the package from GitHub, without its development dependencies, and prints a notice, not a
+  warning. pi writes `settings.json` without a final newline; this keeps it so, and the diff shows only the pin:
+
+  ```sh
+  pin=git:github.com/davidlee/postal@<commit>
+  printf '%s' "$(jq --arg p "$pin" '.packages += [$p]' f.pre-postal)" > f   # agent-research: '.packages = [$p]'
+  ```
+
+  Then `pi list` shows the pin (for a jail home, `HOME=<jail home> pi list`).
 
 ## 4. Check
 

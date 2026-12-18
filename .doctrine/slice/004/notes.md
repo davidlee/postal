@@ -102,3 +102,33 @@ Each launch check reads what the harness itself received, not only the broker's 
 4. With no broker running, a harness still starts, with both variables. When the broker then starts, it picks up the launch.
 5. With `postal-launch` off the PATH, a jail warns, inside zmx or not. A jail built with `postalHarness = null` is silent.
 6. With the Codex fragment installed, Codex starts without config errors. Nothing parses Codex config automatically.
+
+### Results, 2026-12-19 (PHASE-08)
+
+Broker: `just run "$XDG_RUNTIME_DIR/postal"`, dev database `postal`. "Received" was read from `/proc/<harness pid>/environ` on the
+host; jail-side facts through `/proc/<harness pid>/{root,mountinfo}`; connections with `socat` to the socket (jailed: through
+`/proc/<pid>/root`). Each launch was matched to its registration and broker row by `run`. Details: PHASE-08 phase sheet F1-F20.
+
+1. **Pass.** `jcl`, `jcx`, `jpi`, `jailed-pi-research`, each `zmx-new`'d into its own session: live `jailed` row with the right
+   harness; harness received `POSTAL_SOCKET=/run/postal/postal.sock` and the registration's run; `/run/postal` held only
+   `postal.sock`, mounted `ro`; connect succeeded. Each launch was retired when its harness exited (session process = outer bwrap).
+2. **Pass.** zsh `claude`, `codex`, `pi`: live `unjailed` row; received `…/launches/<id>/postal.sock` and the registration's run;
+   connect succeeded; retired when the harness exited.
+3. **Pass**, all seven: `POSTAL_SOCKET` set and empty in the agent's shell (checked with the harness's `!` escape). Unjailed: nested
+   `postal-run claude env` printed no `POSTAL_` variable and the registration kept the outer run. pi: each home's first start after
+   the pin installed postal at d883e00 (no `node_modules`) with no warning and `pi list` showed the pin, except the host, where an
+   unobserved start came first (ledger variance on C-36). One fresh jail home holding only the pin: same result (EX-5).
+4. **Pass**, unjailed and jailed: started with no broker, both variables received; after the broker started, rows appeared, the
+   socket connected, and in the same running jail `/run/postal` was `ro` and held only `postal.sock`.
+5. **Pass.** `postal-launch` off PATH: `postal: postal-launch not found; no messaging` outside and inside zmx, jail started. A
+   one-off jail with `postalHarness = null`: silent.
+6. **Pass.** Codex started without config errors, host and `agent`.
+
+Negative controls (RV-026 F-4), both observed failing: (a) a runner that calls `postal-launch` and exports nothing, and a `jcl` with
+a `postal-launch` wrapper first on PATH (real one, stdout discarded, exit 1): each had a live row and received neither variable, so
+failed 1-2 at the received check; (b) `jailed-pi-research` in the unpinned `agent-research` home: `POSTAL_SOCKET` kept the received
+path, failing 3.
+
+Observed beyond the list: a harness started inside an existing zmx shell runs in place (zmx-new), so the session's process is that
+shell. Its launch stays live after the harness exits and is retired when the shell exits. "Harness exits → launch retired" holds
+for starts that open their own session. Registrations of processes already gone were dropped by the broker at start.
