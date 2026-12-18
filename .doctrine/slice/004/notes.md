@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-06 done (~/flakes 806b297c + lock 932a9dc8); PHASE-07 next
+fresh-as-of: 2026-12-18 · started · PHASE-07 done (home gen 935; ~ b36e1b0e functions.zsh); PHASE-08 next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -45,6 +45,11 @@ fresh-as-of: 2026-12-18 · started · PHASE-06 done (~/flakes 806b297c + lock 93
   932a9dc8 `chore: bump postal to d883e00` (lock only). User decisions: no binary check; postal as a dev checkout (ledger
   variances C-28, C-56, C-29; EX-3/VA-1 amended, d883e00). VA-2 control observed failing. `just test` green. `docs/install.md`
   step 1 updated. Also committed for the user: ~ f7c9f6c2 `chore: lock emacs-overlay fb7b706` (EN-3)
+
+- PHASE-07 — `just home-switch` (gen 935): postal-launch/postal-run on PATH, postal.zsh's `claude`/`codex`/`pi` in new shells;
+  dev-env jails' inner launchers run postal-launch. Hook + table merged into host and `agent` Claude/Codex files (additions only;
+  backups `*.pre-postal-2026-12-18` beside each). `~` b36e1b0e functions.zsh. `agent`'s `.claude/settings.json` is tracked in `~`
+  and left uncommitted (EX-3). `docs/install.md` corrected to the steps taken
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser

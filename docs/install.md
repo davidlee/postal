@@ -45,7 +45,11 @@ As a dev checkout, postal is built from `~/dev/postal`'s committed files by the 
 `hosts.nix`'s `factoryChecks` (`checks.factories`, run by `just test`) checks that a Linux home carries `postal-launcher`, that
 Draupnir's does not, and that the `aarch64-darwin` overlay output has no `postal-launcher` attribute.
 
-Rebuild: `just home-switch`.
+Rebuild: `just home-switch`. Then `command -v postal-launch postal-run` names the home profile (`~/.nix-profile/bin`).
+
+A project's dev-env builds its jails from `~/flakes/agents`, so reload it (`direnv reload`) to get jails that register (DEC-014).
+The launchers on PATH (`jcl`, `jcx`, `jpi`) exec an inner `jailed-<harness>` script; that inner script is the one that runs
+`postal-launch`.
 
 Check: a Linux home's `home.packages` holds `postal-launcher`, with both commands in its `bin/`. A darwin home still evaluates, and
 its package set has no `postal-launcher` attribute.
@@ -70,6 +74,7 @@ has no `claude`, `codex` or `pi` function, and each name runs the plain command.
 ## 3. Each home
 
 Merge the fragments in `harness/` by hand into the seven files below. Jail homes are `~/.local/share/jail.nix/home/<name>`.
+Back up each file first (`cp -p f f.pre-postal`); then `diff -u f.pre-postal f` should show only added lines.
 
 | home | Claude `.claude/settings.json` | Codex `.codex/config.toml` | pi `.pi/agent/settings.json` |
 |---|---|---|---|
@@ -80,8 +85,14 @@ Merge the fragments in `harness/` by hand into the seven files below. Jail homes
 The shell and eca jails share `agent`, so they get this config too. That is harmless: they start no launch.
 
 - **Claude**: merge `harness/claude/settings.json` into `settings.json`. It adds one `SessionStart` entry to `hooks`; keep any
-  other hooks.
-- **Codex**: append `harness/codex/config.toml` (its `[shell_environment_policy]` table) to `config.toml`. If Codex asks whether to
+  other hooks. With no `SessionStart` key yet, jq does it without reformatting the rest when the file is already in jq's layout
+  (check `jq . f | diff - f` is empty first):
+
+  ```sh
+  jq --slurpfile fr harness/claude/settings.json '.hooks.SessionStart = $fr[0].hooks.SessionStart' f > f.new && cat f.new > f && rm f.new
+  ```
+- **Codex**: append `harness/codex/config.toml` (its `[shell_environment_policy]` table) to `config.toml`. Append in place
+  (`cat >>`), so the file keeps its mode (0600). If Codex asks whether to
   trust the changed config, accept.
 - **pi**: add `git:github.com/davidlee/postal@<commit>` to the `packages` list of `settings.json`, as zmux and pi-zmx are pinned.
   `<commit>` is a pushed commit of postal. pi installs the package without its development dependencies.
