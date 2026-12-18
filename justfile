@@ -121,10 +121,11 @@ lint-lisp:
 lint-ts:
   @npx eslint . --max-warnings 0
 
-# shellcheck the sh scripts, zero warnings
+# shellcheck the sh scripts, zero warnings, and check the zsh file's syntax
 [group('check')]
 lint-sh:
   @shellcheck launcher/postal-run launcher/postal-launch
+  @zsh -n shell/postal.zsh
 
 # typecheck the TypeScript
 [group('check')]

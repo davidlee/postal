@@ -28,6 +28,7 @@
         biome # the formatter; npm's binary does not start on NixOS
         git # the launcher asks it for the project and worktree
         shellcheck # lints the sh launcher scripts (`just lint-sh`)
+        zsh # checks shell/postal.zsh's syntax (`just lint-sh`)
       ];
   in {
     packages = forAll (pkgs: {

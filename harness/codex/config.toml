@@ -1,0 +1,3 @@
+# postal: a nested harness finds no socket (DEC-003).
+[shell_environment_policy]
+set = { POSTAL_SOCKET = "" }

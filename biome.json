@@ -4,6 +4,8 @@
   "files": {
     "includes": [
       "client/**",
+      "harness/**/*.ts",
+      "harness/**/*.json",
       "launcher/**/*.ts",
       "tests/**",
       "*.js",
