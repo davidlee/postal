@@ -59,18 +59,19 @@ The design run settled the rest: DEC-013 (command shape), DEC-014 (jails), DEC-0
 
 ## Summary
 
-**Done when**, with a broker running (`just run`):
+**Done when**, with a broker running on the real runtime directory (`just run "$XDG_RUNTIME_DIR/postal"`):
 
 - `jcl`, `jcx`, `jpi`, and the zsh `claude`, `codex` and `pi`, each become a live launch with the right harness and confinement, and the
   harness sees a reachable socket at `POSTAL_SOCKET`.
 - A jail sees only its own launch directory, read-only.
 - A harness started from an agent's shell inside a launch registers nothing and gets no socket.
-- Outside zmx, with no broker, or when a step fails or times out, the harness still starts, with neither variable.
+- Outside zmx, or when a step fails or times out, the harness still starts, with neither variable.
+- With no broker running, the harness still starts, with both variables. The socket appears when a broker starts (SL-003 design §2).
 - The shipped command's tests pass in postal's gate, and the `~/flakes` checks pass.
 
 **Risks**
 
-- Harness config is merged into about six homes by hand (DEC-015), and can drift. The install section and VH item 3 check it.
+- Harness config is merged by hand into 7 files in 5 homes (DEC-015), and can drift. The install section and VH items 3 and 6 (notes) check it.
 - Research closed the rest: real `zmx list` matches the parser; Node starts in about 50 ms and never execs the harness (DEC-013); Emacs
   starts harnesses through zsh.
 

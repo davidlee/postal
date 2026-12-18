@@ -6,14 +6,14 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · design/inquiring (rev 19) · a30ac9a
+fresh-as-of: 2026-12-18 · design/drafting (rev 24) · f1b9e84
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
-- DEC-013 — postal-launch reports, postal-run execs
+- DEC-013 — postal-launch reports, postal-run execs (amended: env order, silent decline)
 - DEC-014 — jail registration in add-runtime at /run/postal; warn when missing
-- DEC-015 — harness config ships in harness/, installed into homes
-- inq-2, inq-3, inq-6, inq-7, inq-8 — slice-local answers held in the design run (`doctrine design show SL-004`)
+- DEC-015 — harness config ships in harness/, installed into homes (amended: 7 files, 5 homes)
+- inq-2, inq-3, inq-6, inq-7, inq-8, inq-9 — slice-local answers held in the design run (`doctrine design show SL-004`)
 - IMP-001 closed as promoted to this slice
 
 ### Learned
@@ -21,7 +21,24 @@ fresh-as-of: 2026-12-18 · design/inquiring (rev 19) · a30ac9a
 - EVD-031 — pi gives a tool call its conversation ID (CHR-008, same session)
 
 ### Open
-- sufficiency-accepted — the user's act; a fresh agent is assessing sufficiency first
 - postal push to GitHub — needed by the ~/flakes input (inq-3); only with the user's consent
 - step 4 — Codex env_vars for the postal MCP server (inq-6)
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
+- IMP-002 — one command to bump pi git pins across homes (inq-9)
+- research baseline drifted (slice-004.md changed); restamp before drafting
+
+## Verification by hand (VH)
+
+Accepted by the user with inq-8 (2026-12-18); amended after the sufficiency review (DEC-013 silent decline, runtime directory).
+Run the broker on the real runtime directory: `just run "$XDG_RUNTIME_DIR/postal"`. `just run` takes a directory and sets
+`POSTAL_RUNTIME_DIR` (`justfile:136-139`); any other directory sees no launches. "Live launch" means the broker's launches table
+(psql) or its log, until step 4 brings postal queues. Record results here.
+
+1. `jcl`, `jcx` and `jpi` each appear as a live `jailed` launch with the right harness. Inside each jail, `/run/postal` holds only that
+   launch's socket, and the socket answers.
+2. The zsh `claude`, `codex` and `pi` each appear as a live `unjailed` launch.
+3. In each of the six, the agent's shell has `POSTAL_SOCKET` blank, and `postal-launch claude` run there exits 1 with no output (a
+   silent decline, DEC-013). That stands in for a nested harness.
+4. With no broker running, a harness still starts, with both variables. When the broker then starts, it picks up the launch.
+5. With `postal-launch` off the PATH, a jail warns. With the option turned off, it is silent.
+6. With the Codex fragment installed, Codex starts without config errors. Nothing parses Codex config automatically.

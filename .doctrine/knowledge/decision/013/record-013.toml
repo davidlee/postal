@@ -12,7 +12,7 @@ tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
 context = "SL-003 modelled the launcher as a Node program that execs the harness. Node leaves SIGPIPE and SIGXFSZ ignored across execve (SL-003 notes, PHASE-10), and a jail launcher needs the result as data, not an exec (SL-004 research X1)."
-choice = "postal-launch registers and prints POSTAL_SOCKET, POSTAL_RUN and POSTAL_LAUNCH_DIR, or exits 1 with nothing on stdout. A POSIX sh runner, postal-run, reads that and execs the harness in every case. --jail-path selects jailed confinement."
+choice = "postal-launch registers and prints POSTAL_SOCKET, POSTAL_RUN and POSTAL_LAUNCH_DIR, or exits 1 with nothing on stdout: silently when step 1 declines, with one stderr line when a later step fails. A POSIX sh runner, postal-run, passes its environment to postal-launch unchanged, reads the output, and execs the harness in every case. --jail-path selects jailed confinement."
 alternatives = ["Node runner that execs the harness: passes ignored SIGPIPE to every agent shell, and still needs a second form for jails", "Two forms of one Node command (runner and report): two paths to test for one contract"]
 rationale = "One form serves jailed and unjailed launches; the harness is never a child of Node; output read without eval, as hcom-run reads hcom-env."
 consequences = ["The names postal-launch and postal-run appear in ~/flakes and the zsh functions; folding them into step 4s postal CLI later is a rename in three places", "tests/launcher.ts loses its exec; the runner gets its own tests"]

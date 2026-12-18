@@ -15,7 +15,7 @@ context = "DEC-003, extended 2026-12-16: the agent shell blanks POSTAL_SOCKET al
 choice = "Postal ships the blanking pieces in harness/{claude,codex,pi}/; they are installed into the host and jail harness homes, as zmux harness hooks are. No launch-time flags."
 alternatives = ["Launch-time flags (--settings, -c, -e) from the jail module and postal-run: covers only launches through postal launchers, needs a postal input in agents/, and makes postal-run harness-aware"]
 rationale = "Static config covers every start: command claude, delegates, failed registrations. One precedent, zmux, already works this way."
-consequences = ["A hand merge into about six homes, which can drift; an install section in docs/", "Step 4 installs adapters the same way; the pi extension becomes the pi adapter"]
+consequences = ["A hand merge of 7 config files into 5 homes, which can drift; an install section in docs/", "Step 4 installs adapters the same way; the pi extension becomes the pi adapter"]
 decided_by = "user"
 decided_on = "2026-12-18"
 
