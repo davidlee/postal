@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-03 done (b223998); PHASE-04 next
+fresh-as-of: 2026-12-18 · started · PHASE-04 done (dceeb9a); PHASE-05 next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -29,6 +29,9 @@ fresh-as-of: 2026-12-18 · started · PHASE-03 done (b223998); PHASE-04 next
   differs for eslint (`declare global` for the type assertion, a comment in the empty function): ledger C-34 `realisation`
   variance. A harness started by a zsh function inherits `ZMX_NEW_RUNNER`, so its agent's shells carry it: under postal that
   runner declines at step 1 (blank `POSTAL_SOCKET`), so it is benign. Gate green 17 s
+- PHASE-04 — `flake.nix` `postal-launcher` (Linux only, design §4 text verbatim), `docs/install.md`, the Codex `env_vars` line,
+  two lines in `docs/development.md`. VA-1 held, control observed; no Node warning from the store `.ts` without a `package.json`.
+  The guide adds per-home config paths and the `--override-input` note until the push. Gate green 17 s
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
