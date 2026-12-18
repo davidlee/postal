@@ -52,6 +52,9 @@ fresh-as-of: 2026-12-18 · started · PHASE-07 done (home gen 935; ~ b36e1b0e fu
   and left uncommitted (EX-3). `docs/install.md` corrected to the steps taken
 
 ### Learned
+- dev-env jail launchers are a chain: `jcl`/`jcx`/`jpi` → zmx-new → `*-direct` → outer `jailed-<h>` (gateway checks) → inner
+  `jailed-<h>`, which holds the `postal-launch`/`/run/postal` lines (`jailed-pi-research` holds them directly). Grep the inner one
+- `~/.local/share/jail.nix/home/agent/.claude/settings.json` is tracked in `~`; host Claude/Codex and `agent` Codex files are not
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
 - EVD-031 — pi gives a tool call its conversation ID (CHR-008, same session)
 - EVD-033 — pi installs a git package with npm install --omit=dev
