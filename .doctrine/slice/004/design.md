@@ -731,7 +731,7 @@ overlay exposes no `postal-launcher` (section 4).
 | `agents/postal-launch-test.nix`, `agents/flake.nix` checks, `justfile` | new check, and run by `just test` |
 | `agents/README.md` | "Postal launch" section |
 | `flake.nix`, `overlays/postal.nix`, `hosts.nix` `homeModule`, `features/terminal.nix` | input, overlay, Linux-only package |
-| `.doctrine/spec/tech/003/spec-003.md` | postal row and three degrade rows, by revision |
+| `.doctrine/spec/tech/003/spec-003.md` | postal row and the four degrade rows of section 3, by revision |
 
 **Elsewhere:** `~/.config/zsh/functions.zsh` (section 4), and the seven files in the five homes (section 5), by hand. zmux: none.
 

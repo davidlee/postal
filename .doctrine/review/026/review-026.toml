@@ -19,6 +19,20 @@ note = """
 Replayed F-1 through F-7 against the materialised SL-004 design at design-run revision 36, the verification notes, the current Postal flake outputs, and the flakes production home and jail call sites. Verified F-1, F-3, F-4, F-6 and F-7 at design level, with isolated shell, procfs and bubblewrap probes where applicable. Contested F-2 after a Nix evaluation reproduced the invalid Darwin attribute, and F-5 because the proposed SPEC-003 rows overlap and the planned tests omit present-command silent decline outside zmx. Production package and real harness execution remain pending implementation.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Replayed the two remaining contested cases against materialised revision 38, the Postal producer output shape, DEC-014 and the exact revised overlay and jail snippets. F-2 and F-5 are verified with isolated Nix and Bash probes. F-1, F-3, F-4, F-6 and F-7 were verified in the previous pass. The full package, Home Manager and generated-jail checks remain implementation evidence."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Independent round-2 follow-up after a5da43c. Read the full RV-026 history, the commit diff and current SL-004 design. F-2: traced Home Manager's applied overlay list (~/flakes/hosts.nix:98-124 and overlays/agents-host.nix:5-8, versus publication in overlays.nix:1-6) and terminal.utils (features/terminal.nix:31-59) through Draupnir's aarch64-darwin metadata and personal profile (hosts/Draupnir/meta.nix:1-5, hosts/Draupnir/features.nix:5, features/profiles/personal-darwin.nix:5-7 and personal.nix:45). Evaluated the actual Postal Darwin outputs (postal/flake.nix:14-15,32-46; only dev-tools), reproduced the old guard exposing a missing attribute that errors when forced, and evaluated the exact corrected overlay with the designed Linux-only output shape (sentinel launcher values on both Linux systems). Using the existing Draupnir Home Manager configuration and extendModules to append the proposed overlay and the terminal package expression in memory, nix eval returned no postal-launcher in module pkgs and a home.packages count of 272, matching baseline. The package expression returned [] on Darwin and selected the sentinel on both Linux systems. This verifies the design wiring and guard; the actual package builds remain implementation checks (design.md:434-435,483-488,702-703).
+
+F-5: compared DEC-014, the current ~/flakes SPEC-003 surface and degradation tables (spec-003.md:146-171,294-309), and the proposal, launcher and test cases in design.md:129-136,308-327,395-425,663,688-700. With the exact proposed add-runtime body under bash -euo pipefail, a present command outside zmx was called and silently exited 1; a missing command inside or outside zmx emitted one warning. Each reached the fake bwrap marker with zero postal arguments. These checks corroborate the existing F-2 and F-5 verification turns, which appeared since the initial ledger read. F-8 records the separate four-versus-three row discrepancy at design.md:419-425 and 734.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
@@ -48,7 +62,7 @@ note = "Replayed the original PATH case with an executable test entry that execs
 
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "Host overlay needs the Home Manager consumer and a Linux guard"
 detail = "Codex: overlays.nix only publishes flake.overlays; Home Manager applies hosts.nix homeModule's list (hosts.nix:101-110). terminal.utils is enabled on Draupnir (darwin) and the package is Linux-only, so an unguarded entry breaks that evaluation. Design §4."
@@ -75,6 +89,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Contest accepted: postal exports dev-tools for darwin, so a test of the system passed and exposed a throwing attribute. §4 guard now tests the package itself: optionalAttrs ((inputs.postal.packages.${system} or {}) ? postal-launcher). Checked with nix eval on a model attrset: x86_64-linux gets postal-launcher; aarch64-darwin and an unknown system get nothing. §4 and §6 add a check that the aarch64-darwin overlay exposes no postal-launcher."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Revision 38 lines 483-488 and 702-703 guard the actual launcher attribute and require its absence on Darwin. Strictly evaluated the exact overlay expression against a model containing both Linux launcher packages and only dev-tools on aarch64-darwin. Both Linux systems expose their launcher and Darwin and an unknown system return empty attrsets. This closes the original producer-shape counterexample; actual Home Manager and package verification remain implementation checks."
 
 [[finding]]
 id = "F-3"
@@ -126,7 +145,7 @@ note = "VH 1-3 now require the actual harness exec environment and fresh run ide
 
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The zmx-only warning changes DEC-014 without amending it"
 detail = "Codex: DEC-014 says a missing postal-launch warns in an enabled jail; the draft warns only when ZMX_SESSION is set. Either keep the warning or amend DEC-014 before SPEC-003 carries it. Also: cite flakes DEC-076/077/110/121 as precedents for the mount; DEC-131 is the authority for declared jails. Design §3."
@@ -153,6 +172,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Contest accepted. §3 SPEC-003 rows now qualify the silent case: postal-launch present and outside zmx is silent (step-1 decline); postal-launch missing warns inside zmx or not. §6 adds a separate jail check: present, outside zmx, called, declines, no warning, no postal arguments, beside the missing-command cases."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Revision 38 lines 419-425 and 695-697 distinguish a present command silently declining outside zmx from a missing command warning regardless of zmx. Ran the extracted add-runtime Bash fragment with a declining stub and with no command, each inside and outside zmx. Present calls the stub and is silent; missing warns once; both continue without Postal arguments. Full generated-jail verification remains an implementation check."
 
 [[finding]]
 id = "F-6"
@@ -201,6 +225,38 @@ response = "Correct. §5 states the limit: if the pinned extension fails to inst
 act = "verify"
 role = "raiser"
 note = "Section 5 makes loading the pinned extension a prerequisite for blanking and calls for checking the real pin in a fresh jail home. VH 3 observes a set-empty marker on the first start in each configured pi home, including research. Verified the design obligation, not the eventual installation. The overwrite example at design lines 603-604 only applies if the inherited socket variable was unset and the nested start can reach the registrar in a matching zmx session."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "nit"
+title = "The SPEC-003 change inventory lists three of the four degradation rows"
+detail = """
+Design.md:419-425 defines four degradation rows for the ~/flakes SPEC-003 revision. The implementation inventory at design.md:734 directs the same revision to add three. If the revision author uses the inventory as the checklist, one documented condition could be omitted even while checks.postal-launch covers it (inference). Make the inventory refer to all four rows in §3 or enumerate them there. The presence-versus-missing behavior addressed by F-5 is correctly specified in §3 and exercised separately in §6.
+"""
+disposition = "fix-now"
+response = """
+Correct. The section 6 inventory row for SPEC-003 now reads: postal row and the four degrade rows of section 3, by revision. Section 3 stays the single place that lists them.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Correct. The section 6 inventory row for SPEC-003 now reads: postal row and the four degrade rows of section 3, by revision. Section 3 stays the single place that lists them.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified. The SPEC-003 inventory at .doctrine/slice/004/design.md:734 now directs the revision to include the postal surface row and all four degradation rows from §3. Lines 419-425 list the surface row and four cases: present outside zmx, missing in either environment, failure, and incomplete result or missing directory. The inventory and §3 now agree.
+"""
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
