@@ -25,7 +25,7 @@ fresh-as-of: 2026-12-18 · plan/ready · 1f587f4
 - EVD-033 — pi installs a git package with npm install --omit=dev
 
 ### Open
-- postal push to GitHub — needed by the ~/flakes input (inq-3); only with the user's consent
+- postal push to GitHub — needed by the ~/flakes input (inq-3). The user consented on 2026-12-18 ("i consent to push"); the push happens at PHASE-06/EN-2, after PHASE-04 is committed
 - step 4 — Codex env_vars for the postal MCP server (inq-6)
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
