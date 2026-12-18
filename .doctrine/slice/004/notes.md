@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-04 done (dceeb9a); PHASE-05 next
+fresh-as-of: 2026-12-18 · started · PHASE-05 done (~/flakes 88770d0f); PHASE-06 next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -32,6 +32,11 @@ fresh-as-of: 2026-12-18 · started · PHASE-04 done (dceeb9a); PHASE-05 next
 - PHASE-04 — `flake.nix` `postal-launcher` (Linux only, design §4 text verbatim), `docs/install.md`, the Codex `env_vars` line,
   two lines in `docs/development.md`. VA-1 held, control observed; no Node warning from the store `.ts` without a `package.json`.
   The guide adds per-home config paths and the `--override-input` note until the push. Gate green 17 s
+- PHASE-05 — in `~/flakes` (88770d0f): `agents/postal-launch.nix`, `postalHarness` on `makeJailedAgent` and the maker defaults,
+  `agents/postal-launch-test.nix` (`checks.postal-launch`, in `just test`), fixture fakes for codex and eca, README section,
+  ~/flakes REV-024 (SPEC-003 rows). Module differs from the design in one line for shellcheck SC1007: ledger C-19 variance.
+  VA-2 controls observed failing. `just test` green after fixing a stale orrery expectation in `bin/dev-checkouts-test`
+  (e61b939f, at the user's request); jail tests without a stub now print the DEC-014 warning, results unchanged
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser

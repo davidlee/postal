@@ -1210,3 +1210,10 @@ class = "realisation"
 change = "harness/pi/postal.ts is the snippet in a form eslint accepts, with the same behaviour: the kept value is typed by a `declare global { var postalSocket: string | undefined; }` augmentation in place of the banned `globalThis as { postalSocket?: string }` assertion, and the default export's body holds a comment (no-empty-function). Keeps the first value on globalThis, blanks POSTAL_SOCKET, exports a no-op default; tested over two loads."
 basis = "the user's turn of 2026-12-18 (PHASE-03 phase plan D1); eslint consistent-type-assertions and no-empty-function on the design text, observed at planning"
 phase = "PHASE-03"
+
+[[variance]]
+commitment = "C-19"
+class = "realisation"
+change = "~/flakes/agents/postal-launch.nix is the module text but for one line: `postal_socket= postal_run= postal_dir=` is written `postal_socket=''' postal_run=''' postal_dir='''` (the launcher reads `postal_socket='' postal_run='' postal_dir=''`), because the launcher's writeShellApplication runs shellcheck, which refuses the design text with SC1007. Same behaviour: three empty variables. PHASE-01 made the same change in postal-run."
+basis = "shellcheck SC1007 on the built jailed-pi launcher, observed in PHASE-05 (2026-12-18); precedent: PHASE-01's runner, notes Harvest"
+phase = "PHASE-05"
