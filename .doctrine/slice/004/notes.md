@@ -30,7 +30,7 @@ fresh-as-of: 2026-12-18 · design/locked (rev 44) · 433394b
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
 - RV-026 — concluded; design locked 2026-12-18 (run revision 44). F-1 (demonstrate), F-2..F-4 (control) stay answered: /plan must carry their criteria from the ledger onto phase criteria, then the raiser verifies after slice phases
-- pi git-pin install with postal devDependencies — closed at planning by EVD-033 (npm install --omit=dev); the real pin from GitHub is observed in PHASE-07/EX-4
+- pi git-pin install with postal devDependencies — closed at planning by EVD-033 (npm install --omit=dev); the real pin from GitHub is observed in PHASE-08/EX-4 and EX-5
 
 ## Further review passes
 

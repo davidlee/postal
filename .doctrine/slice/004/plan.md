@@ -42,8 +42,9 @@ test runs and commit rules, and one at a time is simpler.
   of phase 7 needs one with the extension. The design pushed "when the slice lands"; the user's brief put it before the input phase. The
   commitment ledger records this as a realisation variance on C-29. Consent is asked when phase 6 starts.
 - **Install, then verify (7, 8).** Phase 7 changes the user's machine and harness homes, so it waits for both `~/flakes` phases and asks
-  first. Phase 7 writes the pi pins but starts no pi: the first start in each home is phase 8's, where it witnesses both the uncached
-  install from GitHub and VH 3's blanking (RV-027 F-1). Phase 8 is RV-026 F-4's host: VH 1-6 on a real broker, with both negative
+  first. Phase 7 writes the pi pins. The pi homes are shared with other work, so
+  phase 8 removes any postal checkout just before each observed start; that start witnesses both the uncached install from GitHub and
+  VH 3's blanking (RV-027 F-1, RV-028 F-6). One fresh jail home witnesses the install from nothing (RV-027 F-9). Phase 8 is RV-026 F-4's host: VH 1-6 on a real broker, with both negative
   controls, through both the unjailed and the jailed path.
 
 ## Choices made here, within the design
@@ -65,7 +66,9 @@ test runs and commit rules, and one at a time is simpler.
 
 ## Plan review
 
-RV-027 (commitments, Codex) and RV-028 (sequencing) reviewed the first draft. Every finding is answered `fix-now` in this revision.
+RV-027 (commitments, Codex) and RV-028 (sequencing) reviewed the first draft. Every finding is answered `fix-now`. The second round's findings
+are answered in the next revision. PHASE-07's EX-4 and VA-2 were dropped then; those ids are retired and never reused (RV-027 F-13).
+The four routed-finding rows C-50 to C-53 are retired for an extraction slip and replaced by C-55 to C-58 (RV-027 F-2).
 
 ## Risks
 

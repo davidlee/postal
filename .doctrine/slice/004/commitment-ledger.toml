@@ -699,8 +699,8 @@ quote = '''
 **pi's blanking depends on the extension loading.** pi starts even when a pinned package fails to install or load, and then its
 shells keep `POSTAL_SOCKET` as the harness got it. A nested start from such a shell would register over the outer run. This is a
 stated limit, and VH item 3 checks it in every pi home, on the first start after the pin is added.'''
-satisfied_by = ["PHASE-07/EX-4", "PHASE-08/EX-1", "PHASE-08/EX-2", "PHASE-08/EX-4"]
-how = "no pi start before PHASE-08; the first start after the pin, in every pi home, witnesses install and blanking; F-4's control (b)"
+satisfied_by = ["PHASE-08/EX-1", "PHASE-08/EX-2", "PHASE-08/EX-4"]
+how = "any earlier checkout is removed before the observed start; the first start after the pin, in every pi home, witnesses install and blanking; F-4's control (b)"
 verdict = "proportionate"
 
 [[commitment]]
@@ -712,8 +712,8 @@ quote = '''
 others). zmux has none, so its pin does not show this. If pi runs a full `npm install` on the clone, the install is slow but still works,
 because the extension imports nothing. If it fails, the fallback is to pin a path inside the repository, or to ship the extension in a
 small package of its own. Either is a change to the install section only.'''
-satisfied_by = ["PHASE-08/EX-4"]
-how = "checked at planning by inspection and a local run (EVD-033); the real, uncached pin from GitHub is observed on the first start in each pi home"
+satisfied_by = ["PHASE-08/EX-4", "PHASE-08/EX-5"]
+how = "checked at planning by inspection and a local run (EVD-033); the real, uncached pin from GitHub is observed in each pi home and in one fresh jail home"
 verdict = "proportionate"
 note = "EVD-033 (2026-12-18): pi 1.10.0 runs npm install --omit=dev in the clone; postal has devDependencies only, so nothing installs. No fallback needed."
 
@@ -915,6 +915,17 @@ id = "C-50"
 kind = "explicit"
 source = { review = "RV-026", finding = "F-1" }
 quote = '''
+Route demonstrate. Repair is in design section 2: the test PATH entry for postal-launch is an executable script that execs launcher/postal-launch by its absolute path, never a symlink. Criterion: an ordinary end-to-end session started through launcher/postal-run, with the test PATH as built by tests/testing.ts, reaches the real sh shim, which finds postal-launch.ts beside itself and runs it under the PATH node, and a spaced argument survives. A passing unit test that calls main directly does not meet it. Host phase: the phase that builds the shim and retargets tests/testing.ts; it needs the shim and the runner both present.'''
+satisfied_by = ["PHASE-02/EX-5"]
+how = "criterion copied into EX-5, verified by VT-2 and the symlink control VA-1; PHASE-02 is the first phase with both shim and runner"
+verdict = "proportionate"
+note = "retired: the quote dropped the final newline of the response; see C-55"
+
+[[commitment]]
+id = "C-55"
+kind = "explicit"
+source = { review = "RV-026", finding = "F-1" }
+quote = '''
 Route demonstrate. Repair is in design section 2: the test PATH entry for postal-launch is an executable script that execs launcher/postal-launch by its absolute path, never a symlink. Criterion: an ordinary end-to-end session started through launcher/postal-run, with the test PATH as built by tests/testing.ts, reaches the real sh shim, which finds postal-launch.ts beside itself and runs it under the PATH node, and a spaced argument survives. A passing unit test that calls main directly does not meet it. Host phase: the phase that builds the shim and retargets tests/testing.ts; it needs the shim and the runner both present.
 '''
 satisfied_by = ["PHASE-02/EX-5"]
@@ -923,6 +934,17 @@ verdict = "proportionate"
 
 [[commitment]]
 id = "C-51"
+kind = "explicit"
+source = { review = "RV-026", finding = "F-2" }
+quote = '''
+Route control. Repair is in design section 4: the overlay guards on the postal-launcher package itself, not on the system's presence in postal's packages. Negative control: an overlay that tests only for the system and so exports a postal-launcher attribute that throws when forced on aarch64-darwin. The check must reject it; a lazy evaluation of Draupnir's home does not, because nothing forces the attribute. Criterion: the aarch64-darwin overlay output has no postal-launcher attribute (checked by attribute presence, not by evaluating a home), and a Linux home has both binaries; observe the check fail against the system-only guard. Host phase: the ~/flakes phase that adds the input, overlays/postal.nix and the hosts.nix wiring.'''
+satisfied_by = ["PHASE-06/EX-3"]
+how = "criterion copied into EX-3; the system-only-guard control is VA-2; PHASE-06 adds the input, overlay and hosts.nix wiring"
+verdict = "proportionate"
+note = "retired: the quote dropped the final newline of the response; see C-56"
+
+[[commitment]]
+id = "C-56"
 kind = "explicit"
 source = { review = "RV-026", finding = "F-2" }
 quote = '''
@@ -937,6 +959,17 @@ id = "C-52"
 kind = "explicit"
 source = { review = "RV-026", finding = "F-3" }
 quote = '''
+Route control. Repair is in design sections 3 and 6: the named makers default postalHarness to their agent name before the caller's args, and the jail tests build jails through those production makers. Negative control: makers that leave postalHarness unset (null) by default, as dev-envs calls them today; the check must fail against it. A second incorrect candidate the check must also reject: a launcher that contains the postal-launch call but never reaches it. Criterion, by observed outcome rather than generated text: each jail built by the production claude, codex, pi and pi-research makers with no postalHarness argument is run with the stub postal-launch, and the stub records one call with the expected harness label (claude, codex, pi, and pi for pi-research). Off cases, run the same way: the shell jail, makeJailedPi with postalHarness null, and makeJailedPi with hostIntegrations false (despite pi's non-null default) each make no stub call and print no warning (design section 6, the off fixture). Host phase: the ~/flakes phase that adds agents/postal-launch.nix, the maker defaults and agents/postal-launch-test.nix.'''
+satisfied_by = ["PHASE-05/EX-3"]
+how = "criterion copied into EX-3; both negative candidates are VA-2; PHASE-05 adds the module, the maker defaults and the test"
+verdict = "proportionate"
+note = "retired: the quote dropped the final newline of the response; see C-57"
+
+[[commitment]]
+id = "C-57"
+kind = "explicit"
+source = { review = "RV-026", finding = "F-3" }
+quote = '''
 Route control. Repair is in design sections 3 and 6: the named makers default postalHarness to their agent name before the caller's args, and the jail tests build jails through those production makers. Negative control: makers that leave postalHarness unset (null) by default, as dev-envs calls them today; the check must fail against it. A second incorrect candidate the check must also reject: a launcher that contains the postal-launch call but never reaches it. Criterion, by observed outcome rather than generated text: each jail built by the production claude, codex, pi and pi-research makers with no postalHarness argument is run with the stub postal-launch, and the stub records one call with the expected harness label (claude, codex, pi, and pi for pi-research). Off cases, run the same way: the shell jail, makeJailedPi with postalHarness null, and makeJailedPi with hostIntegrations false (despite pi's non-null default) each make no stub call and print no warning (design section 6, the off fixture). Host phase: the ~/flakes phase that adds agents/postal-launch.nix, the maker defaults and agents/postal-launch-test.nix.
 '''
 satisfied_by = ["PHASE-05/EX-3"]
@@ -945,6 +978,17 @@ verdict = "proportionate"
 
 [[commitment]]
 id = "C-53"
+kind = "explicit"
+source = { review = "RV-026", finding = "F-4" }
+quote = '''
+Route control. Repair is in the VH list in SL-004 notes: VH 1-2 read the harness's received environment from /proc of the harness pid on the host, compare it to the fresh registration, and connect to the socket; VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin. Negative controls, both required (per the raiser): a launch whose broker row exists but whose harness received neither POSTAL_SOCKET nor POSTAL_RUN must fail VH 1-2; a jailed-pi-research start whose home lacks the pi extension must fail VH 3. Criterion: each VH step names its pass condition so that both candidates fail it. Host phase: the final verification phase, after the ~/flakes and host install phases; it needs a running broker on the real runtime directory.'''
+satisfied_by = ["PHASE-08/EX-2"]
+how = "criterion copied into EX-2; both controls run as VH-7; PHASE-08 is the final verification phase, after the ~/flakes and host install phases, on a real broker"
+verdict = "proportionate"
+note = "retired: the quote dropped the final newline of the response; see C-58"
+
+[[commitment]]
+id = "C-58"
 kind = "explicit"
 source = { review = "RV-026", finding = "F-4" }
 quote = '''
@@ -1063,10 +1107,6 @@ criterion = "PHASE-07/VA-1"
 proves = ["PHASE-07/EX-1", "PHASE-07/EX-2", "PHASE-07/EX-3"]
 
 [[proof]]
-criterion = "PHASE-07/VA-2"
-proves = ["PHASE-07/EX-4"]
-
-[[proof]]
 criterion = "PHASE-07/VA-3"
 proves = ["PHASE-07/EX-5"]
 
@@ -1106,6 +1146,10 @@ proves = ["PHASE-08/EX-3"]
 criterion = "PHASE-08/VA-2"
 proves = ["PHASE-08/EX-4"]
 
+[[proof]]
+criterion = "PHASE-08/VA-3"
+proves = ["PHASE-08/EX-5"]
+
 [[variance]]
 commitment = "C-29"
 class = "realisation"
@@ -1119,3 +1163,39 @@ class = "realisation"
 change = "Three existing launcher cases change expectation, as the outcome table of section 2 requires: the two refused harness names (launcher.test.ts:430-431) become usage errors with exit 2; a harness that does not exist (:508-513) still ends with 127, with the message of sh in place of that of the stub. All other cases are kept unchanged."
 basis = "RV-028 F-1 (plan review); design.md sec-2 outcome table"
 phase = "plan"
+
+[[variance]]
+commitment = "C-50"
+class = "intent"
+change = "Extraction correction: the quote dropped the final newline of the response to RV-026 F-1, so it was not equal to it. What must hold is unchanged; C-55 quotes the response exactly."
+basis = "RV-027 F-2 (plan review)"
+phase = "plan"
+retires = true
+successor = "C-55"
+
+[[variance]]
+commitment = "C-51"
+class = "intent"
+change = "Extraction correction: the quote dropped the final newline of the response to RV-026 F-2, so it was not equal to it. What must hold is unchanged; C-56 quotes the response exactly."
+basis = "RV-027 F-2 (plan review)"
+phase = "plan"
+retires = true
+successor = "C-56"
+
+[[variance]]
+commitment = "C-52"
+class = "intent"
+change = "Extraction correction: the quote dropped the final newline of the response to RV-026 F-3, so it was not equal to it. What must hold is unchanged; C-57 quotes the response exactly."
+basis = "RV-027 F-2 (plan review)"
+phase = "plan"
+retires = true
+successor = "C-57"
+
+[[variance]]
+commitment = "C-53"
+class = "intent"
+change = "Extraction correction: the quote dropped the final newline of the response to RV-026 F-4, so it was not equal to it. What must hold is unchanged; C-58 quotes the response exactly."
+basis = "RV-027 F-2 (plan review)"
+phase = "plan"
+retires = true
+successor = "C-58"

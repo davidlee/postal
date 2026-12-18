@@ -21,12 +21,17 @@ Checked and found sound: phase order vs needs (P1->P2->P3->P4->push->P6; P5 inde
 Findings F-1..F-5.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Round 2: verified F-1..F-4 against 16683e7 (plan.toml, plan.md, commitment-ledger.toml). Contested F-5: the git-add step landed on PHASE-05/EN-1, not PHASE-06, which creates the root-flake file. Checked the new defects asked about: PHASE-06/EN-3 is sound, with VA-1 --stat confirming it. PHASE-02's two-commit split is sound: commit 1 touches only the three references and the config includes, and is green by the import graph. PHASE-07/08 first pi start: raised F-6."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-02 EX-6 'keeps every existing case' contradicts EX-1/EX-2: three existing cases cannot pass through postal-run unchanged, so the phase cannot end green as written"
 detail = '''
@@ -51,9 +56,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct (launcher.test.ts:430-431, 508-513). PHASE-02/EX-6 names the three cases whose expectation changes as the design's outcome table requires; recorded as a realisation variance on C-43."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 16683e7: PHASE-02/EX-6 names the three cases (launcher.test.ts:430-431 become usage, exit 2; :508-513 keeps 127 with sh's message); plan.md records the variance on C-43."
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-06 commits ~/flakes/flake.lock 'alone' and PHASE-07 edits a tracked home file, but both already carry the user's uncommitted changes; no entry criterion of either phase handles it"
 detail = """
@@ -81,9 +91,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct (flake.lock orrery bump; agent pi settings.json). PHASE-06/EN-3: the user's change to flakes/flake.lock is committed or set aside by the user first; VA-1 checks the bump commit names only flake.lock. PHASE-07/EX-3: home files are edited, not committed by the slice."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 16683e7: PHASE-06/EN-3 gates on a clean flakes/flake.lock; VA-1 checks the bump commit's --stat names only flakes/flake.lock; PHASE-07/EX-3 keeps the user's uncommitted agent pi settings.json change and commits no home file."
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-01 EX-3 'shellcheck is in the flake's tools' is not proven by the gate: on the host shellcheck comes from the home profile; in a dev-env jail it is absent until the env is reloaded"
 detail = """
@@ -112,9 +127,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct. PHASE-01/VT-3 floors shellcheck in flake.nix; EX-3 notes a jail needs a dev-env reload to see it. The zsh risk row is dropped."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 16683e7: PHASE-01/EX-3 adds the jail reload; VT-3 requires shellcheck in flake.nix, so the host profile alone cannot satisfy it; the zsh risk row is replaced."
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-02 is the largest phase and plan.md's 'cannot be split without a red build' is not so: a pure git mv step is green alone, and committing it alone is what makes VA-2 (git log --follow) reliable"
 detail = """
@@ -142,6 +162,11 @@ role = "responder"
 disposition = "fix-now"
 response = "Accepted. PHASE-02/EX-1: the pure move, with references and config includes updated, is its own green commit before the rewrite; VA-2 depends on it."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified in 16683e7: PHASE-02/EX-1 makes the pure move (references and config includes updated) its own green commit before the rewrite; plan.md explains it. From the import graph (tests/testing.ts:24,31; tests/launcher.test.ts:24) that commit is green, an inference I have not run."
+
 [[finding]]
 id = "F-5"
 status = "answered"
@@ -159,7 +184,7 @@ Inference: without naming factoryChecks, an executor may add a new check and a n
 Suggested: EX-3 names `checks.factories` in hosts.nix as the check's home; PHASE-06 states that new ~/flakes root files are git-added by path before `just test`.
 """
 disposition = "fix-now"
-response = "Correct. PHASE-06/EX-3 places the assertions in hosts.nix factoryChecks (checks.factories); new ~/flakes files are git-added by path before just test."
+response = "Accepted. The git-add rule moved from PHASE-05/EN-1 to PHASE-06/EX-2, for overlays/postal.nix."
 
 [[finding.turn]]
 act = "raise"
@@ -170,6 +195,58 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Correct. PHASE-06/EX-3 places the assertions in hosts.nix factoryChecks (checks.factories); new ~/flakes files are git-added by path before just test."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+Half fixed. The factoryChecks part is done: PHASE-06/EX-3 names hosts.nix factoryChecks (checks.factories).
+The git-add part landed in the wrong phase. The sentence "New files are `git add`ed by path before `just test`, which reads tracked files only" was added to PHASE-05/EN-1 (plan.toml PHASE-05). PHASE-05's new files are under agents/. just test reads them through `path:` (justfile: `nix build "path:{{justfile_directory()}}/agents#checks…"`, and tree_override `--override-input agents path:…/agents`), so tracking does not matter for them.
+The phase that needs the step is PHASE-06. It creates `~/flakes/overlays/postal.nix` and edits hosts.nix and features/terminal.nix. The root flake is read as `.`, a git+file source of the $HOME repo, which sees only tracked files. Neither PHASE-06's entry criteria (EN-1..EN-3) nor its exit criteria (EX-1..EX-3) say it. An executor who reads only PHASE-06's phase sheet will still hit a missing-path failure on the first `just test`.
+Fix: move the sentence to PHASE-06, for example in EX-2 ("overlays/postal.nix is `git add`ed by path before `just test`"), or state it there as well.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. The git-add rule moved from PHASE-05/EN-1 to PHASE-06/EX-2, for overlays/postal.nix."
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "major"
+title = "PHASE-07/EX-4 'no pi is started' cannot be enforced: the pi homes are shared with pi starts outside the slice, so PHASE-08/EX-4's 'first start' precondition can fail with no stated recovery"
+detail = """
+Expected: if PHASE-08/EX-4 and VH 3 depend on each pi home's first start after the pin is written, the plan either keeps the gap between writing the pin and that start under the executor's control, or says how to reset a home whose pin was installed early.
+
+Observed:
+- PHASE-07/EX-4: "No pi is started in any of the three pi homes after its pin is written: the first start belongs to PHASE-08". PHASE-08/EX-4 and VA-2 need each home to hold "no postal checkout before" that start.
+- The jail home `agent` is shared by every specDev jail in every project. ~/flakes/agents/gateway-jail.nix comments that the persisted home "shares with every jail on it", and dev-envs/flake.nix gives the jails profile = "specDev". `ls -lt ~/.local/share/jail.nix/home/agent/.pi/agent/sessions` shows `--workspace-orrery--` last used 2026-12-18 13:39, so it is in daily use by another project. jailed-claude also starts pi as a subagent (dev-envs/flake.nix: `subagents = ["pi"]`).
+- The host home ~/.pi/agent holds sessions for `--home-david-dev-postal--` (2026-12-16) and others. My inference is that these are quotient pi_agent runs. quotient is the user's default research delegate (global CLAUDE.md), and the pi-orchestrate and super-orchestrator skills that could drive these phases start pi workers.
+- pi installs a git package listed in settings.json on start (EVD-033, as plan.md describes it). Inference: any such start between PHASE-07 and PHASE-08 clones the pin unobserved. VH 3's "first start after the pin" and EX-4's "uncached install from GitHub" then cannot be observed in that home.
+
+Two consequences:
+1. EX-4 is a criterion on behaviour the executor does not control: the user's other sessions, pi subagents, and the orchestrator's own pi workers.
+2. PHASE-08/VA-2 detects a violated precondition but gives no recovery, so PHASE-08 would be stuck.
+
+Suggested:
+- PHASE-08 gains an entry step: just before each home's first start, remove that home's postal checkout under pi's git install directory (for example `~/.pi/agent/git/github.com/davidlee/postal`), or record it as already installed and observe a reinstall.
+- Alternatively, write each pi pin at the start of PHASE-08, not in PHASE-07.
+- Either way, say that the user's own pi use and quotient or pi workers in these homes are paused, or harmless, between the pin and the observed start.
+"""
+disposition = "fix-now"
+response = "Correct. PHASE-08/EX-4 removes any postal checkout under pi's git install directory just before each observed start, so a start by other work in a shared home cannot spoil the observation. PHASE-07's no-start criterion is dropped."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct. PHASE-08/EX-4 removes any postal checkout under pi's git install directory just before each observed start, so a start by other work in a shared home cannot spoil the observation. PHASE-07's no-start criterion is dropped."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
