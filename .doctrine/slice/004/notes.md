@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-05 done (~/flakes 88770d0f); PHASE-06 next
+fresh-as-of: 2026-12-18 · started · PHASE-05 done (~/flakes 88770d0f, review fixes e3f68367; RV-029 done); PHASE-06 next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -37,6 +37,8 @@ fresh-as-of: 2026-12-18 · started · PHASE-05 done (~/flakes 88770d0f); PHASE-0
   ~/flakes REV-024 (SPEC-003 rows). Module differs from the design in one line for shellcheck SC1007: ledger C-19 variance.
   VA-2 controls observed failing. `just test` green after fixing a stale orrery expectation in `bin/dev-checkouts-test`
   (e61b939f, at the user's request); jail tests without a stub now print the DEC-014 warning, results unchanged
+- RV-029 — PHASE-05 code review, done: F-1 `postalHarness` asserted at evaluation (`[a-z][a-z0-9-]*`, as `homeName`), F-2 test
+  states expected harness labels; both fixed in ~/flakes e3f68367. ~/flakes memory `mem.fact.jail-nix.add-runtime-shellcheck`
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
