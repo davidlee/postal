@@ -18,13 +18,14 @@
 
     # The broker's Lisp libraries, from nixpkgs; there is no second lockfile.
     lispLibs = ps: with ps; [fiveam jzon postmodern];
+    lisp = pkgs: pkgs.sbcl.withPackages lispLibs;
 
     # Every tool the project's gate needs. No agents, and no Doctrine: jails and
     # shells use the host's install (DEC-128).
     tools = pkgs:
       with pkgs; [
         just
-        (sbcl.withPackages lispLibs)
+        (lisp pkgs)
         postgresql_18 # the host's major version; `dev-db` (dev-envs) runs it
         nodejs_24 # runs TypeScript directly; eslint and tsc come from `npm ci`
         biome # the formatter; npm's binary does not start on NixOS
@@ -70,6 +71,43 @@
         installCheckPhase = ''
           status=0; $out/bin/postal-launch > /dev/null 2>&1 || status=$?
           [ "$status" -eq 2 ] # no harness: a usage error
+        '';
+      };
+
+      # The broker as a program, for a user service (CHR-007). It starts as
+      # `just run` does (docs/development.md), from files compiled here: the
+      # store maps to itself, so a start writes no compiled files.
+      postal-broker = pkgs.stdenvNoCC.mkDerivation {
+        pname = "postal-broker";
+        version = "0.1.0";
+        src = ./broker;
+        nativeBuildInputs = [pkgs.makeWrapper];
+        dontBuild = true;
+        installPhase = ''
+          share=$out/share/postal/broker
+          mkdir -p $share && cp -r . $share
+          # Where ASDF finds the broker, and its compiled files beside it.
+          cat > $out/share/postal/asdf.lisp <<EOF
+          (require :asdf)
+          (asdf:initialize-source-registry
+           '(:source-registry (:directory "$share/") :inherit-configuration))
+          (asdf:initialize-output-translations
+           '(:output-translations ("$share/" t) :inherit-configuration))
+          EOF
+          HOME=$TMPDIR ${lisp pkgs}/bin/sbcl --noinform --non-interactive \
+            --load $out/share/postal/asdf.lisp --eval '(asdf:load-system "postal-broker")'
+          makeWrapper ${lisp pkgs}/bin/sbcl $out/bin/postal-broker --add-flags \
+            "--noinform --non-interactive --load $out/share/postal/asdf.lisp --load $share/scripts/start.lisp"
+        '';
+        # Starts the real program once, where it can write nothing: every file
+        # loads compiled, and without its settings it fails with 1, the code a
+        # supervisor restarts.
+        doInstallCheck = true;
+        installCheckPhase = ''
+          chmod -R a-w $out
+          status=0; env -i HOME=/nonexistent $out/bin/postal-broker 2> err || status=$?
+          cat err
+          [ "$status" -eq 1 ] && grep -q 'the broker fails' err
         '';
       };
     });
