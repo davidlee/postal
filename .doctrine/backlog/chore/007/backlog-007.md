@@ -20,3 +20,9 @@ How the program starts, stops and logs is in `docs/development.md`.
   a socket cannot be reopened that way.
 
 **Check:** agents that were running before a restart of the service have messaging after it, without a restart of their own.
+
+**Deployed 2026-12-19.** Package `postal-broker` (postal 940c41a); unit in `agents.postal` (`~/flakes` e8c1b4a3); `docs/install.md` step 5.
+The log's output is the unit's own journal stream, so `write-log` is unchanged. Verified: it starts on the host and registers the
+existing launches from their files; `systemctl --user restart` stops it with exit 0 and its launches remain; after SIGKILL it starts
+again in 5 s (`NRestarts=1`). **Open:** "agents have messaging after a restart" cannot be checked until step 4 gives them mail. Check
+it then, and close this.

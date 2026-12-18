@@ -16,3 +16,8 @@ superuser.
 
 This limits damage from a broker bug. It does not stop other host processes of the same user, which already have superuser
 access.
+
+**Done 2026-12-19.** `agents.postal` in `~/flakes` (`features/agents/postal.nix`, commit e8c1b4a3), not the `postgresql` feature: the
+role belongs with its consumer. Verified after the switch: the broker connects as `postal` (`pg_stat_activity`); `rolsuper`,
+`rolcreatedb` and `rolcreaterole` are false; the user's own role still connects; `postal` cannot connect to the user's database
+(peer authentication fails).

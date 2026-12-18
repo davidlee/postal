@@ -5,10 +5,10 @@ id = 5
 slug = "broker-database-role-and-peer-mapping-in-the-nixos-config"
 title = "Broker database role and peer mapping in the NixOS config"
 kind = "chore"
-status = "open"
-resolution = ""                 # seeded empty so `backlog edit` sets it in place
+status = "resolved"
+resolution = "done"
 created = "2026-12-15"
-updated = "2026-12-15"
+updated = "2026-12-18"
 tags = []
 
 # outbound-only. Cross-kind structural edges (e.g. references with a role
