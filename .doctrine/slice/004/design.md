@@ -263,7 +263,8 @@ SL-003 §2 step 2 allows.
 ### The shim
 
 `launcher/postal-launch` is two lines of sh: it runs `node` on `postal-launch.ts` from the shim's own directory. In the repository that
-uses the `node` on PATH (Node 24, from the dev tools). The flake package replaces both with store paths at build time
+uses the `node` on PATH (Node 24, from the dev tools). It must be run by its real path, not through a symlink, because `$0` names
+the link. The flake package replaces both with store paths at build time
 (`substituteInPlace`), so an installed `postal-launch` runs the Node it was built with, whatever PATH holds. That matters because the
 jail module runs it on the launching PATH.
 
@@ -272,7 +273,8 @@ jail module runs it on the launching PATH.
 The test host gives a launcher a PATH that holds only what it may use (`tests/testing.ts:298-307`). It gains two entries:
 
 - `node`, linked to the Node that runs the tests, so the real shim works.
-- `postal-launch`: a link to `launcher/postal-launch` for ordinary cases. A case that needs other `Settings` (a short `limit`, a fake
+- `postal-launch`: for ordinary cases, a two-line script that `exec`s `launcher/postal-launch` by its absolute path. Never a symlink:
+  the shim finds `postal-launch.ts` beside `$0`, and a link would make `$0` the test's `bin/`. A case that needs other `Settings` (a short `limit`, a fake
   `proc`) writes a small script in its place instead, which runs `main(argv, settings)` through `node --eval`, as `launcherCommand` does
   today.
 
@@ -303,22 +305,24 @@ in {
   inherit jailDir;
   options = with combinators; [
     (add-runtime ''
-      if [ -n "''${ZMX_SESSION:-}" ]; then
-        if ! command -v postal-launch > /dev/null; then
-          printf 'postal: postal-launch not found; no messaging\n' >&2
-        elif postal_out=$(postal-launch ${harness} --jail-path ${jailDir}); then
-          postal_socket= postal_run= postal_dir=
-          while IFS= read -r postal_line; do
-            case $postal_line in
-              POSTAL_SOCKET=*) postal_socket=''${postal_line#*=} ;;
-              POSTAL_RUN=*) postal_run=''${postal_line#*=} ;;
-              POSTAL_LAUNCH_DIR=*) postal_dir=''${postal_line#*=} ;;
-            esac
-          done <<< "$postal_out"
-          if [ -n "$postal_socket" ] && [ -n "$postal_run" ] && [ -n "$postal_dir" ]; then
-            RUNTIME_ARGS+=(--ro-bind "$postal_dir" ${jailDir})
-            RUNTIME_ARGS+=(--setenv POSTAL_SOCKET "$postal_socket" --setenv POSTAL_RUN "$postal_run")
-          fi
+      if ! command -v postal-launch > /dev/null; then
+        printf 'postal: postal-launch not found; no messaging\n' >&2
+      elif postal_out=$(postal-launch ${harness} --jail-path ${jailDir}); then
+        postal_socket= postal_run= postal_dir=
+        while IFS= read -r postal_line; do
+          case $postal_line in
+            POSTAL_SOCKET=*) postal_socket=''${postal_line#*=} ;;
+            POSTAL_RUN=*) postal_run=''${postal_line#*=} ;;
+            POSTAL_LAUNCH_DIR=*) postal_dir=''${postal_line#*=} ;;
+          esac
+        done <<< "$postal_out"
+        if [ -z "$postal_socket" ] || [ -z "$postal_run" ] || [ -z "$postal_dir" ]; then
+          printf 'postal: postal-launch gave no complete result; no messaging\n' >&2
+        elif [ ! -d "$postal_dir" ]; then
+          printf 'postal: launch directory %s is missing; no messaging\n' "$postal_dir" >&2
+        else
+          RUNTIME_ARGS+=(--ro-bind-try "$postal_dir" ${jailDir})
+          RUNTIME_ARGS+=(--setenv POSTAL_SOCKET "$postal_socket" --setenv POSTAL_RUN "$postal_run")
         fi
       fi
     '')
@@ -328,17 +332,24 @@ in {
 
 What the snippet keeps:
 
-- **It runs only inside a zmx session.** Outside one, `postal-launch` would decline anyway, and a warning there would only be noise.
-  This narrows DEC-014's "missing warns" to the starts that could have had messaging. The zmx state relay checks the same variable first.
+- **It warns when `postal-launch` is missing, inside zmx or not** (DEC-014). An enabled jail expects messaging, so a missing command is
+  a broken install, not an absent layer. A jail that should not expect it sets `postalHarness = null` (below). Outside zmx,
+  `postal-launch` itself declines silently.
 - **A failure never stops the jail.** The launcher is a `writeShellApplication`, with `set -euo pipefail`. `postal-launch` is called as
   an `if` condition, so its exit 1 does not end the script. Its own stderr line, if any, reaches the terminal unchanged.
-- **The bind is the launch's directory, read-only**, never the socket file and never the runtime directory as a whole (flakes DEC-076,
-  DEC-077, DEC-121). The broker creates `postal.sock` in it after the jail starts. The jail sees the socket appear because the
+- **bwrap would refuse a missing bind source**, and then the jail would not start. So the snippet checks that the reported directory
+  exists before it adds anything, and binds with `--ro-bind-try`. If the directory disappears between the check and the mount, bwrap
+  mounts nothing, and the harness starts with a socket path that leads nowhere. That is the same outcome as a broker that is not
+  running.
+- **The bind is the launch's directory, read-only**, never the socket file and never the runtime directory as a whole. flakes DEC-076
+  and DEC-077 (bind a socket's directory read-only) and DEC-121 (never all of `$XDG_RUNTIME_DIR`) are the precedents; DEC-110 is why
+  it is a runtime argument. The broker creates `postal.sock` in it after the jail starts. The jail sees the socket appear because the
   directory, not the file, is bound.
 - **`--setenv` is visible in `/proc/<pid>/cmdline`** (`jailed-agents.nix:20-22`: "treat argv as public"). The socket path and the run
   ID are not secrets. The run ID lets a reader claim to be that run when it says `hello`. Any host process can already read the
   registration files, so this exposes nothing new.
-- **The reader follows section 2's rule:** a result only on exit 0, all three keys present and not empty, unknown keys ignored.
+- **The reader follows section 2's rule:** a result only on exit 0, all three keys present and not empty, unknown keys ignored. An
+  incomplete result on exit 0 is a broken `postal-launch`, so it warns.
 
 ### Wiring
 
@@ -359,41 +370,58 @@ What the snippet keeps:
       }).options
 ```
 
-The jails set it as follows:
+The named makers set it, so the production jails need no change in `dev-envs`. They are generated at `jailed-agents.nix:741`, one per
+agent. Each passes its own agent's name as the default, before the caller's arguments:
 
-| jail | `postalHarness` | home |
-|---|---|---|
-| `jailed-claude` | `"claude"` | `agent` |
-| `jailed-codex` | `"codex"` | `agent` |
-| `jailed-pi` | `"pi"` | `agent` |
-| `jailed-pi-research` | `"pi"` | `agent-research` |
-| `jailed-shell`, `jailed-eca` | `null` | `agent` |
-| declared jails | never: `hostIntegrations = false` (flakes DEC-131, REQ-031) | ephemeral |
+```nix
+lib.nameValuePair "makeJailed${capitalise name}" (args:
+  makeJailedAgent ({
+    inherit name agent;
+    postalHarness = if lib.elem name ["claude" "codex" "pi"] then name else null;
+  } // args))
+```
+
+The default is computed from the maker, not from `args.name`, so `jailed-pi-research` (`makeJailedPi { name = "pi-research"; }`)
+still registers as `pi`.
+
+| jail (`dev-envs/flake.nix:151-177`) | made by | `postalHarness` | home |
+|---|---|---|---|
+| `jailed-claude` | `makeJailedClaude` | `"claude"` | `agent` |
+| `jailed-codex` | `makeJailedCodex` | `"codex"` | `agent` |
+| `jailed-pi` | `makeJailedPi` | `"pi"` | `agent` |
+| `jailed-pi-research` | `makeJailedPi` | `"pi"` | `agent-research` |
+| `jailed-shell` | `makeJailedAgent` | `null` | `agent` |
+| `jailed-eca` (`features/agents.nix`) | `makeJailedEca` | `null` | `agent` |
+| declared jails (`dev-envs/flake.nix:187`) | `makeJailedPi` | `"pi"`, but `hostIntegrations = false` drops it | ephemeral |
+
+Declared jails stay out because `hostIntegrations = false` drops every host facility (flakes DEC-131, REQ-031), whatever
+`postalHarness` says.
 
 One argument names the harness and turns the module on or off. A separate on/off switch would need the harness name anyway. A jail
-that should have no messaging sets `postalHarness = null`, and then nothing runs and nothing warns (DEC-014).
+that should not expect messaging sets `postalHarness = null`, and then nothing runs and nothing warns (DEC-014).
 
 ```mermaid
 flowchart TD
-  start["jail launcher (bash, host)"] --> zmx{"ZMX_SESSION set?"}
-  zmx -- no --> bwrap["exec bwrap"]
-  zmx -- yes --> found{"postal-launch on PATH?"}
-  found -- no --> warn["stderr: postal-launch not found"] --> bwrap
+  start["jail launcher (bash, host)"] --> found{"postal-launch on PATH?"}
+  found -- no --> warn["stderr: postal-launch not found"] --> bwrap["exec bwrap"]
   found -- yes --> call["postal-launch HARNESS --jail-path /run/postal"]
   call -- "exit 1 (declined: silent; failed: its own line)" --> bwrap
-  call -- "exit 0, three keys" --> args["RUNTIME_ARGS += ro-bind, setenv x2"] --> bwrap
+  call -- "exit 0" --> check{"three keys, directory exists?"}
+  check -- no --> warn2["stderr: incomplete result or missing directory"] --> bwrap
+  check -- yes --> args["RUNTIME_ARGS += ro-bind-try, setenv x2"] --> bwrap
 ```
 
-This shows the jail launcher's choices before bwrap. Every branch ends in the jail starting. Only the last one gives the jail
-messaging.
+This shows the jail launcher's choices before bwrap, for a jail with `postalHarness` set. Every branch ends in the jail starting. Only
+the last one gives the jail messaging.
 
 ### ~/flakes governance
 
 - **SPEC-003**, by revision, as IMP-070 added the zmx state row:
   - § What each surface gets: `| postal launch: the launch's directory at /run/postal, read-only; POSTAL_SOCKET, POSTAL_RUN | yes, for
     Claude, Codex and pi | no | no |`.
-  - § Degrade and refuse: three rows. Outside zmx: no messaging, silent. `postal-launch` missing: one warning, no messaging.
-    `postal-launch` failing: its own line, no messaging. All are caught by `checks.postal-launch`.
+  - § Degrade and refuse: four rows. Outside zmx: no messaging, silent. `postal-launch` missing: one warning, no messaging.
+    `postal-launch` failing: its own line, no messaging. An incomplete result or a missing directory: one warning, no messaging. All
+    are caught by `checks.postal-launch`.
 - **No host-facts row** (flakes DEC-109). `/run/postal` is a path inside the jail, a constant of the module, like `/run/zmx-state`.
 - **`agents/README.md`**: a "Postal launch" section after "zmx state relay" (`README.md:591-611`).
 
@@ -444,12 +472,18 @@ exits 2.
 
 ### ~/flakes
 
+Home Manager does not read `flake.overlays`. It applies the list in `hosts.nix`'s `homeModule` (`hosts.nix:101-110`), which is where
+zmux's overlay and the host agents overlay sit. The `utils` terminal feature is also enabled on Draupnir, a darwin host
+(`features/profiles/personal.nix:45`), and the package exists only for Linux. So:
+
 | file | change |
 |---|---|
 | `flake.nix` | input `postal = { url = "github:davidlee/postal"; inputs.nixpkgs.follows = "nixpkgs"; };` |
-| `overlays/postal.nix` | new: `{inputs}: system: final: prev: { inherit (inputs.postal.packages.${system}) postal-launcher; }` |
-| overlay list | adds `overlays/postal.nix`, beside `overlays/agents.nix` |
-| `features/terminal.nix` | `postal-launcher # registers harness starts with postal (postal-launch, postal-run)`, after `zmx-state` |
+| `overlays/postal.nix` | new, in the shape of `overlays/agents-host.nix`: `{inputs}: system: _: _: inputs.nixpkgs.lib.optionalAttrs (inputs.postal.packages ? ${system}) { inherit (inputs.postal.packages.${system}) postal-launcher; }` |
+| `hosts.nix` | `homeModule`'s overlay list gains `(postalOverlay system)`, after `agentsHostOverlay` |
+| `features/terminal.nix` | the `utils` list gains `++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [postal-launcher]`, with the comment "registers harness starts with postal (postal-launch, postal-run)" |
+
+Checks: a Linux home's `home.packages` holds `postal-launcher`, with both commands in its `bin/`, and Draupnir's home still evaluates.
 
 The postal repository is public, so a `github:` input works for anyone who builds `~/flakes`. `agents/` takes no postal input
 (section 3).
@@ -566,7 +600,11 @@ pinned today (inq-9). pi finds the extension through postal's `package.json`, as
 "pi": { "extensions": ["./harness/pi/postal.ts"] }
 ```
 
-**Assumption, to check first:** pi installs a git package without trouble from postal's `devDependencies` (eslint, TypeScript and
+**pi's blanking depends on the extension loading.** pi starts even when a pinned package fails to install or load, and then its
+shells keep `POSTAL_SOCKET` as the harness got it. A nested start from such a shell would register over the outer run. This is a
+stated limit, and VH item 3 checks it in every pi home, on the first start after the pin is added.
+
+**Assumption, to check first, through the real pin in a fresh jail home:** pi installs a git package without trouble from postal's `devDependencies` (eslint, TypeScript and
 others). zmux has none, so its pin does not show this. If pi runs a full `npm install` on the clone, the install is slow but still works,
 because the extension imports nothing. If it fails, the fallback is to pin a path inside the repository, or to ship the extension in a
 small package of its own. Either is a change to the install section only.
@@ -645,13 +683,20 @@ retirement are proven through the shipped runner, shim and program together.
 - the pi extension blanks `process.env.POSTAL_SOCKET` and keeps the first value; a second load keeps it
 - the Codex fragment holds the table and the key (a text check; VH item 6 proves Codex reads it)
 
-**`agents/postal-launch-test.nix`**, in the shape of `zmx-state-relay-test.nix`, with stub `postal-launch` scripts on PATH:
+**`agents/postal-launch-test.nix`**, in the shape of `zmx-state-relay-test.nix`, with stub `postal-launch` scripts on PATH. The
+jails under test are built by the production makers, not by importing the module directly, so the test fails if the wiring is
+missing:
 
-- success: `--ro-bind DIR /run/postal` and both `--setenv` pairs on the bwrap line
+- `makeJailedClaude {}`, `makeJailedCodex {}`, `makeJailedPi {}` and `makeJailedPi { name = "pi-research"; }` each call
+  `postal-launch` with their harness name (`claude`, `codex`, `pi`, `pi`)
+- success: `--ro-bind-try DIR /run/postal` and both `--setenv` pairs on the bwrap line
 - failure: the stub's stderr line passes through, no postal arguments, and the jail starts
-- missing: one warning on stderr, no postal arguments, and the jail starts
-- outside zmx: no call and no warning
-- off (`postalHarness = null`): no call and no warning, with `postal-launch` missing
+- missing: one warning on stderr, no postal arguments, and the jail starts, inside zmx and outside it
+- an incomplete result, and a reported directory that does not exist: one warning, no postal arguments, and the jail starts
+- off: `makeJailedAgent` for the shell, `makeJailedPi { postalHarness = null; }`, and `makeJailedPi { hostIntegrations = false; }`
+  each make no call and print no warning, with `postal-launch` missing
+
+**`~/flakes` host evaluation:** a Linux home's packages include `postal-launcher`, and Draupnir's home evaluates (section 4).
 
 ### Code impact
 
@@ -678,10 +723,10 @@ retirement are proven through the shipped runner, shim and program together.
 | path | change |
 |---|---|
 | `agents/postal-launch.nix` | new module |
-| `agents/jailed-agents.nix` | `postalHarness ? null`; wiring; set for the Claude, Codex and pi jails |
+| `agents/jailed-agents.nix` | `postalHarness ? null`; wiring; the named makers' default (`:741`) |
 | `agents/postal-launch-test.nix`, `agents/flake.nix` checks, `justfile` | new check, and run by `just test` |
 | `agents/README.md` | "Postal launch" section |
-| `flake.nix`, `overlays/postal.nix`, overlay list, `features/terminal.nix` | input, overlay, package |
+| `flake.nix`, `overlays/postal.nix`, `hosts.nix` `homeModule`, `features/terminal.nix` | input, overlay, Linux-only package |
 | `.doctrine/spec/tech/003/spec-003.md` | postal row and three degrade rows, by revision |
 
 **Elsewhere:** `~/.config/zsh/functions.zsh` (section 4), and the seven files in the five homes (section 5), by hand. zmux: none.

@@ -34,18 +34,23 @@ Run the broker on the real runtime directory: `just run "$XDG_RUNTIME_DIR/postal
 `POSTAL_RUNTIME_DIR` (`justfile:136-139`); any other directory sees no launches. "Live launch" means the broker's launches table
 (psql) or its log, until step 4 brings postal queues. Record results here.
 
-1. `jcl`, `jcx` and `jpi` each appear as a live `jailed` launch with the right harness. Inside each jail, `/run/postal` holds only that
-   launch's socket, and the socket answers.
-2. The zsh `claude`, `codex` and `pi` each appear as a live `unjailed` launch.
-3. In each of the six, the agent's shell has `POSTAL_SOCKET` set and empty
+Each launch check reads what the harness itself received, not only the broker's row, which exists before any variable is exported.
+"Received" means `/proc/<harness pid>/environ` on the host: the environment the harness started with, before any extension blanks it.
+
+1. `jcl`, `jcx`, `jpi`, and `jailed-pi-research` started in a zmx session, each appear as a live `jailed` launch with the right harness.
+   The harness received `POSTAL_SOCKET=/run/postal/postal.sock` and the `POSTAL_RUN` of the fresh registration file. Inside each jail,
+   `/run/postal` holds only that launch's socket, and a connection to it succeeds.
+2. The zsh `claude`, `codex` and `pi` each appear as a live `unjailed` launch. The harness received the launch's host socket path as
+   `POSTAL_SOCKET` and the registration's `run` as `POSTAL_RUN`, and a connection to that socket succeeds.
+3. In each of the seven, on the first start after the config and the pi pin are installed, the agent's shell has `POSTAL_SOCKET` set and empty
    (`[ "${POSTAL_SOCKET+set}" = set ] && [ -z "$POSTAL_SOCKET" ]`).
    - In the three unjailed launches, `ZMX_SESSION` is set too. Then `postal-run claude env` prints no `POSTAL_` variable, and the
      launch's registration file still holds the outer harness's `run`. That stands in for a nested harness: zmx-new gives an agent's
      shell, which has no terminal, no runner at all.
-   - In the three jails, nothing can register: there is no `ZMX_SESSION` and no postal command inside a jail. The blank variable is
+   - In the four jails, nothing can register: there is no `ZMX_SESSION` and no postal command inside a jail. The blank variable is
      what step 4's tools will read.
    - The case where the outer harness's own registration failed needs no item of its own: blanking is static config (DEC-015), the
      same whether the outer harness registered or not.
 4. With no broker running, a harness still starts, with both variables. When the broker then starts, it picks up the launch.
-5. With `postal-launch` off the PATH, a jail warns. With the option turned off, it is silent.
+5. With `postal-launch` off the PATH, a jail warns, inside zmx or not. A jail built with `postalHarness = null` is silent.
 6. With the Codex fragment installed, Codex starts without config errors. Nothing parses Codex config automatically.

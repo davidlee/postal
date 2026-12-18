@@ -35,18 +35,22 @@ The design run settled the rest: DEC-013 (command shape), DEC-014 (jails), DEC-0
 ## Scope & Objectives
 
 - **`postal-launch` and `postal-run`** (DEC-013), in `launcher/`. `postal-launch` runs steps 1–4 of the contract and prints
-  `POSTAL_SOCKET`, `POSTAL_RUN` and `POSTAL_LAUNCH_DIR`, or exits 1 with "no messaging". `--jail-path` makes a launch `jailed`. `postal-run`
-  is a POSIX sh runner that exports the two variables and execs the harness in every case. Packaged in postal's flake as
+  `POSTAL_SOCKET`, `POSTAL_RUN` and `POSTAL_LAUNCH_DIR`, or exits 1: silently when step 1 declines, with "no messaging" when a
+  later step fails. `--jail-path` makes a launch `jailed`. `postal-run`
+  is a POSIX sh runner that passes its environment to `postal-launch` unchanged, exports the two variables, and execs the harness in
+  every case. Packaged in postal's flake as
   `postal-launcher`, with the stub launcher's tests moved onto it.
 - **Jail module** (DEC-014, `~/flakes/agents`): registers in `add-runtime`, binds `launches/<id>/` read-only at `/run/postal`, sets both
-  variables, for the Claude, Codex and pi jails under `hostIntegrations`. Warns when `postal-launch` is missing, unless turned off. Plus
+  variables, for the Claude, Codex and pi jails under `hostIntegrations`, named by `postalHarness`, which the named makers set (null turns it off).
+  Warns when `postal-launch` is missing. Plus
   tests, README and a `~/flakes` SPEC-003 revision.
 - **Host install:** `~/flakes` takes postal as a root input (`github:davidlee/postal`), adds it by an overlay, and lists `postal-launcher`
   in `features/terminal.nix`. Postal is pushed when the slice lands, with the user's consent.
 - **Shell functions:** postal ships `shell/postal.zsh` with `claude`, `codex` and a new `pi`, each with `ZMX_NEW_RUNNER='postal-run
   <harness>'`. `~/.config/zsh` sources it and drops its own `claude` and `codex`.
 - **Shell blanking** (DEC-015, DEC-003 extended): postal ships `harness/claude/`, `harness/codex/` and `harness/pi/postal.ts`; they are
-  installed into the host and jail harness homes, with an install section in `docs/`.
+  installed into the host and jail harness homes (7 files, 5 homes); the pi extension by a git pin of postal (inq-9). An install
+  section in `docs/install.md`.
 
 ## Non-Goals
 
