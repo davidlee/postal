@@ -27,6 +27,7 @@
         nodejs_24 # runs TypeScript directly; eslint and tsc come from `npm ci`
         biome # the formatter; npm's binary does not start on NixOS
         git # the launcher asks it for the project and worktree
+        shellcheck # lints the sh launcher scripts (`just lint-sh`)
       ];
   in {
     packages = forAll (pkgs: {

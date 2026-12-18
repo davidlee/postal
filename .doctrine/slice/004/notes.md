@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · plan/ready · 82ffbe8 (push consent recorded)
+fresh-as-of: 2026-12-18 · started · PHASE-01 done (ee7c11d + lint-sh commit)
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -18,6 +18,8 @@ fresh-as-of: 2026-12-18 · plan/ready · 82ffbe8 (push consent recorded)
 - plan.toml, plan.md, commitment-ledger.toml — 8 phases; RV-026 F-1→PHASE-02/EX-5, F-2→PHASE-06/EX-3, F-3→PHASE-05/EX-3, F-4→PHASE-08/EX-2
 - RV-027 (commitments), RV-028 (sequencing) — plan review ledgers, done: every finding verified
 - design.md — sections 1-6 drafted; RV-026 findings F-1..F-8 integrated
+- PHASE-01 — `launcher/postal-run`, `tests/run.test.ts`, shellcheck in flake tools, gate part `lint-sh`. Runner text differs from
+  design §2 in one spot: `socket='' run=''` (shellcheck SC1007), same behaviour. VA-1 controls observed failing (phase sheet)
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
@@ -29,7 +31,7 @@ fresh-as-of: 2026-12-18 · plan/ready · 82ffbe8 (push consent recorded)
 - step 4 — Codex env_vars for the postal MCP server (inq-6)
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
-- RV-026 — concluded; design locked 2026-12-18 (run revision 44). F-1 (demonstrate), F-2..F-4 (control) stay answered: /plan must carry their criteria from the ledger onto phase criteria, then the raiser verifies after slice phases
+- RV-026 — done 2026-12-18: F-1..F-4 verified against the authored phases (cc440fa). The phase criteria still have to be met in execution
 - pi git-pin install with postal devDependencies — closed at planning by EVD-033 (npm install --omit=dev); the real pin from GitHub is observed in PHASE-08/EX-4 and EX-5
 
 ## Further review passes

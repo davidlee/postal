@@ -41,7 +41,7 @@ gate:
 gate-parts: static-parts (part "test-core") (part "test-client") (part "test-e2e") test-parts
 
 [parallel, private]
-static-parts: (part "fmt-check") (part "typecheck") (part "lint-ts")
+static-parts: (part "fmt-check") (part "typecheck") (part "lint-ts") (part "lint-sh")
 
 [parallel, private]
 test-parts: (part "test-broker") (part "test-program")
@@ -107,9 +107,9 @@ test-client:
 test-e2e: db-up compile
   @eval "$(dev-db env)" && shopt -s failglob && node --test --test-timeout=60000 tests/*.test.ts
 
-# lint both languages
+# lint every language
 [group('check')]
-lint: lint-lisp lint-ts
+lint: lint-lisp lint-ts lint-sh
 
 # recompile the broker from scratch; any warning, style warnings included, fails
 [group('check')]
@@ -120,6 +120,11 @@ lint-lisp:
 [group('check')]
 lint-ts:
   @npx eslint . --max-warnings 0
+
+# shellcheck the sh scripts, zero warnings
+[group('check')]
+lint-sh:
+  @shellcheck launcher/postal-run
 
 # typecheck the TypeScript
 [group('check')]

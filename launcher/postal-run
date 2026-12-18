@@ -9,7 +9,7 @@ fi
 harness=$1
 shift
 
-socket= run=
+socket='' run=''
 if output=$(postal-launch "$harness"); then
   while IFS= read -r line; do
     case $line in
