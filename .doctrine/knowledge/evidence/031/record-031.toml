@@ -1,0 +1,25 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 31
+slug = "pi-tool-conversation-id"
+title = "pi gives a tool call the ID of the conversation that made it"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-18"
+updated = "2026-12-18"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In pi 1.10.0 a tool's execute() receives ctx as its fifth argument, and ctx.sessionManager.getSessionId() is the ID of the session that made the call. /new, /resume, /fork and /clone replace the extension runtime: the old ctx throws when used, and the new runtime gets the new session's ID. /tree keeps the session and its ID."
+provenance = "inspection"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)

@@ -63,6 +63,9 @@ both unsupported cells on 2026-12-16.
 
 - The extension makes a turn ID in `before_agent_start`.
 - It sets its own time limit there, because pi waits for a slow handler without one.
+- A tool sends `ctx.sessionManager.getSessionId()` from the `ctx` of each call (DEC-008), and does not keep a session manager across
+  calls. After a session switch the old `ctx` throws, so a late call fails instead of naming another conversation. Read in the docs
+  and the source, not run (EVD-031).
 
 ## Not shown
 
