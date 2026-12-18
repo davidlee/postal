@@ -419,7 +419,8 @@ the last one gives the jail messaging.
 - **SPEC-003**, by revision, as IMP-070 added the zmx state row:
   - § What each surface gets: `| postal launch: the launch's directory at /run/postal, read-only; POSTAL_SOCKET, POSTAL_RUN | yes, for
     Claude, Codex and pi | no | no |`.
-  - § Degrade and refuse: four rows. Outside zmx: no messaging, silent. `postal-launch` missing: one warning, no messaging.
+  - § Degrade and refuse: four rows. `postal-launch` present, outside zmx: no messaging, silent (it declines at step 1).
+    `postal-launch` missing, inside zmx or not: one warning, no messaging.
     `postal-launch` failing: its own line, no messaging. An incomplete result or a missing directory: one warning, no messaging. All
     are caught by `checks.postal-launch`.
 - **No host-facts row** (flakes DEC-109). `/run/postal` is a path inside the jail, a constant of the module, like `/run/zmx-state`.
@@ -479,11 +480,12 @@ zmux's overlay and the host agents overlay sit. The `utils` terminal feature is 
 | file | change |
 |---|---|
 | `flake.nix` | input `postal = { url = "github:davidlee/postal"; inputs.nixpkgs.follows = "nixpkgs"; };` |
-| `overlays/postal.nix` | new, in the shape of `overlays/agents-host.nix`: `{inputs}: system: _: _: inputs.nixpkgs.lib.optionalAttrs (inputs.postal.packages ? ${system}) { inherit (inputs.postal.packages.${system}) postal-launcher; }` |
+| `overlays/postal.nix` | new, in the shape of `overlays/agents-host.nix`: `{inputs}: system: _: _: inputs.nixpkgs.lib.optionalAttrs ((inputs.postal.packages.${system} or {}) ? postal-launcher) { inherit (inputs.postal.packages.${system}) postal-launcher; }`. The guard tests the package itself: postal exports `dev-tools` for darwin too, so a test of the system alone would pass there and expose an attribute that throws |
 | `hosts.nix` | `homeModule`'s overlay list gains `(postalOverlay system)`, after `agentsHostOverlay` |
 | `features/terminal.nix` | the `utils` list gains `++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [postal-launcher]`, with the comment "registers harness starts with postal (postal-launch, postal-run)" |
 
-Checks: a Linux home's `home.packages` holds `postal-launcher`, with both commands in its `bin/`, and Draupnir's home still evaluates.
+Checks: a Linux home's `home.packages` holds `postal-launcher`, with both commands in its `bin/`; Draupnir's home still evaluates;
+and on `aarch64-darwin` the overlaid package set has no `postal-launcher` attribute.
 
 The postal repository is public, so a `github:` input works for anyone who builds `~/flakes`. `agents/` takes no postal input
 (section 3).
@@ -692,11 +694,13 @@ missing:
 - success: `--ro-bind-try DIR /run/postal` and both `--setenv` pairs on the bwrap line
 - failure: the stub's stderr line passes through, no postal arguments, and the jail starts
 - missing: one warning on stderr, no postal arguments, and the jail starts, inside zmx and outside it
+- present, outside zmx: `postal-launch` is called and declines, with no warning and no postal arguments
 - an incomplete result, and a reported directory that does not exist: one warning, no postal arguments, and the jail starts
 - off: `makeJailedAgent` for the shell, `makeJailedPi { postalHarness = null; }`, and `makeJailedPi { hostIntegrations = false; }`
   each make no call and print no warning, with `postal-launch` missing
 
-**`~/flakes` host evaluation:** a Linux home's packages include `postal-launcher`, and Draupnir's home evaluates (section 4).
+**`~/flakes` host evaluation:** a Linux home's packages include `postal-launcher`; Draupnir's home evaluates; the `aarch64-darwin`
+overlay exposes no `postal-launcher` (section 4).
 
 ### Code impact
 

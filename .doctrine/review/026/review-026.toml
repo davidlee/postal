@@ -10,13 +10,21 @@ raiser    = "raiser"
 responder = "responder"
 rounds_base = 0
 contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Replayed F-1 through F-7 against the materialised SL-004 design at design-run revision 36, the verification notes, the current Postal flake outputs, and the flakes production home and jail call sites. Verified F-1, F-3, F-4, F-6 and F-7 at design level, with isolated shell, procfs and bubblewrap probes where applicable. Contested F-2 after a Nix evaluation reproduced the invalid Darwin attribute, and F-5 because the proposed SPEC-003 rows overlap and the planned tests omit present-command silent decline outside zmx. Production package and real harness execution remain pending implementation.
+"""
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-004"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "Test PATH symlink breaks the real shim"
 detail = "Codex: the shim finds postal-launch.ts relative to $0; a symlink in the test bin/ makes $0 the link, so Node looks in bin/ (reproduced MODULE_NOT_FOUND). Design §2 'How the tests reach it'."
@@ -33,6 +41,11 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct. §2: the test PATH gets a two-line script that execs launcher/postal-launch by absolute path, never a symlink; the shim text states it must run by its real path. The package substitutes absolute paths, so profile symlinks are unaffected."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Replayed the original PATH case with an executable test entry that execs the shim by its real absolute path. Node reached the TypeScript sibling and preserved a spaced argument. Design lines 263-282 require this shape and retain the ordinary runner-to-registrar test path. Design and isolated shell probe verified."
+
 [[finding]]
 id = "F-2"
 status = "answered"
@@ -40,7 +53,7 @@ severity = "blocker"
 title = "Host overlay needs the Home Manager consumer and a Linux guard"
 detail = "Codex: overlays.nix only publishes flake.overlays; Home Manager applies hosts.nix homeModule's list (hosts.nix:101-110). terminal.utils is enabled on Draupnir (darwin) and the package is Linux-only, so an unguarded entry breaks that evaluation. Design §4."
 disposition = "fix-now"
-response = "Correct (hosts.nix:101-110; terminal.utils enabled on Draupnir, personal.nix:45). §4: overlays/postal.nix yields the package only where postal builds it; hosts.nix homeModule applies it after agentsHostOverlay; terminal.nix adds it under isLinux. Checks: a Linux home has both binaries; Draupnir's home evaluates. §6 updated."
+response = "Contest accepted: postal exports dev-tools for darwin, so a test of the system passed and exposed a throwing attribute. §4 guard now tests the package itself: optionalAttrs ((inputs.postal.packages.${system} or {}) ? postal-launcher). Checked with nix eval on a model attrset: x86_64-linux gets postal-launcher; aarch64-darwin and an unknown system get nothing. §4 and §6 add a check that the aarch64-darwin overlay exposes no postal-launcher."
 
 [[finding.turn]]
 act = "raise"
@@ -52,9 +65,20 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct (hosts.nix:101-110; terminal.utils enabled on Draupnir, personal.nix:45). §4: overlays/postal.nix yields the package only where postal builds it; hosts.nix homeModule applies it after agentsHostOverlay; terminal.nix adds it under isLinux. Checks: a Linux home has both binaries; Draupnir's home evaluates. §6 updated."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = "Home Manager overlay injection and the Linux package-list guard are now in place. The overlay predicate at design line 482 still tests whether packages has the system, although Postal already exports packages.aarch64-darwin.dev-tools (flake.nix lines 14 and 32-35) and the design retains it. The predicate is true on Darwin and the overlay exports a postal-launcher attribute whose value throws when forced. Reproduced the missing attribute using nix-instantiate with the real output shape. A lazy home evaluation can pass while this broken attribute is still exported. Guard the actual postal-launcher attribute (or the Linux platform) and assert the Darwin overlay does not expose it."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Contest accepted: postal exports dev-tools for darwin, so a test of the system passed and exposed a throwing attribute. §4 guard now tests the package itself: optionalAttrs ((inputs.postal.packages.${system} or {}) ? postal-launcher). Checked with nix eval on a model attrset: x86_64-linux gets postal-launcher; aarch64-darwin and an unknown system get nothing. §4 and §6 add a check that the aarch64-darwin overlay exposes no postal-launcher."
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Jail checks can pass with production wiring missing"
 detail = "Codex: postalHarness defaults to null and no production call site sets it (dev-envs/flake.nix:151-177; named makers jailed-agents.nix:741 forward args). A test that enables the module directly can pass while no real shorthand registers. hostIntegrations=false with postalHarness set is untested. Design §3, §6."
@@ -71,9 +95,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct (named makers at jailed-agents.nix:741 forward args; dev-envs sets nothing). §3: the makers default postalHarness to their own agent name (claude/codex/pi), computed before args, so jailed-pi-research stays pi. §6: tests build jails through the production makers, including pi-research, and cover hostIntegrations=false with the harness set, postalHarness=null, and the shell jail."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The defaults are now set at the production maker, before the caller's args, so the existing dev-envs calls opt in, the pi-research name stays distinct from its pi registration label, and an explicit null still wins. Section 6 exercises all four maker paths, explicit opt-out, shell default and hostIntegrations=false with the named Pi default still in place. Verified at design level."
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Manual checks can pass with broken handoffs"
 detail = "Codex: VH 2 checks only a broker row, which exists before the runner exports anything; the harness could get neither variable. VH omits jailed-pi-research, whose separate home can lack the extension. notes VH 1-2."
@@ -90,6 +119,11 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct. VH 1-2 now check the harness's received environment (/proc/<pid>/environ) against the fresh registration and connect to the socket. VH 1 and 3 include jailed-pi-research; VH 3 runs on the first start after the pin is installed."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "VH 1-3 now require the actual harness exec environment and fresh run identity, a socket connection, and first-start blanking including pi-research. An isolated PID-namespaced bubblewrap probe confirmed the target process's initial environ was readable on the host and carried its injected variable. No production harness was exercised."
+
 [[finding]]
 id = "F-5"
 status = "answered"
@@ -97,7 +131,7 @@ severity = "major"
 title = "The zmx-only warning changes DEC-014 without amending it"
 detail = "Codex: DEC-014 says a missing postal-launch warns in an enabled jail; the draft warns only when ZMX_SESSION is set. Either keep the warning or amend DEC-014 before SPEC-003 carries it. Also: cite flakes DEC-076/077/110/121 as precedents for the mount; DEC-131 is the authority for declared jails. Design §3."
 disposition = "fix-now"
-response = "User ruling 2026-12-18: keep DEC-014 — warn when postal-launch is missing unless configured not to expect it (postalHarness = null). §3 drops the ZMX_SESSION guard; postal-launch declines silently outside zmx by itself. SPEC-003 rows, §6 tests, VH 5 and slice scope updated. §3 now cites DEC-076/077/121 as precedents and DEC-110 for runtime args; DEC-131 for declared jails."
+response = "Contest accepted. §3 SPEC-003 rows now qualify the silent case: postal-launch present and outside zmx is silent (step-1 decline); postal-launch missing warns inside zmx or not. §6 adds a separate jail check: present, outside zmx, called, declines, no warning, no postal arguments, beside the missing-command cases."
 
 [[finding.turn]]
 act = "raise"
@@ -109,9 +143,20 @@ role = "responder"
 disposition = "fix-now"
 response = "User ruling 2026-12-18: keep DEC-014 — warn when postal-launch is missing unless configured not to expect it (postalHarness = null). §3 drops the ZMX_SESSION guard; postal-launch declines silently outside zmx by itself. SPEC-003 rows, §6 tests, VH 5 and slice scope updated. §3 now cites DEC-076/077/121 as precedents and DEC-110 for runtime args; DEC-131 for declared jails."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = "The launcher snippet, slice scope and VH 5 now implement the DEC-014 ruling. Design lines 419-424 still propose an unqualified outside-zmx silent SPEC-003 row, which overlaps the required outside-zmx warning when the command is missing. Section 6 likewise covers absent command outside zmx but has no explicit installed-command outside-zmx silent-decline case although the spec text promises that coverage. Limit the silent row to the enabled launcher with postal-launch present, then test that case independently of the missing-command warning."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Contest accepted. §3 SPEC-003 rows now qualify the silent case: postal-launch present and outside zmx is silent (step-1 decline); postal-launch missing warns inside zmx or not. §6 adds a separate jail check: present, outside zmx, called, declines, no warning, no postal arguments, beside the missing-command cases."
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Fail-open ends before bwrap applies the mount"
 detail = "Codex: bwrap exits before the harness when a mandatory bind source is missing (reproduced). A launch directory removed after registration, or a stale postal-launch reporting a missing directory, stops the jail. Design §3."
@@ -128,9 +173,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Correct. §3: the snippet checks the reported directory exists (else one warning, no args) and binds with --ro-bind-try, so a directory removed after the check mounts nothing and the jail still starts, with a socket path that leads nowhere. Incomplete exit-0 results warn too. Tests added in §6."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The draft rejects missing and incomplete outputs before adding bwrap arguments and uses --ro-bind-try for an absent source at mount time. Replayed the original absent-source case with real bwrap: the harness started and received the specified environment despite no socket at the path. This verifies the reported startup failure. The race leaves a dangling path for that jail lifetime, whereas broker downtime can recover when the directory was mounted; clarify the equivalence in lines 342-343 as startup behavior only."
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "pi blanking depends on the extension loading"
 detail = "Codex: a cold pin install in a jail can fail while pi still starts, and then the shell is not blanked. The planned test loads the extension directly and cannot see that. Design §5, §6."
@@ -146,6 +196,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Correct. §5 states the limit: if the pinned extension fails to install or load, pi starts with its shells unblanked. The git-packaging assumption is checked through the real pin in a fresh jail home, and VH 3 checks blanking in every pi home on the first start after the pin."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Section 5 makes loading the pinned extension a prerequisite for blanking and calls for checking the real pin in a fresh jail home. VH 3 observes a set-empty marker on the first start in each configured pi home, including research. Verified the design obligation, not the eventual installation. The overwrite example at design lines 603-604 only applies if the inherited socket variable was unset and the nested start can reach the registrar in a matching zmx session."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
