@@ -1,0 +1,46 @@
+memory_uid = "mem_01a2895eca987f3091d41e6d1d071cd1"
+memory_key = "mem.fact.postal.launch-lifetime-in-place"
+schema_version = 1
+memory_type = "fact"
+status = "active"
+title = "A harness started inside a zmx shell keeps its launch live until that shell exits"
+summary = "zmx-new runs in place inside a session, so the session's process (the shell) owns the launch; harness exit does not retire it"
+created = "2026-12-18"
+updated = "2026-12-18"
+
+[scope]
+paths = ["launcher"]
+globs = []
+commands = []
+tags = ["postal", "launcher", "zmx"]
+workspace = "default"
+repo = "github.com/davidlee/postal"
+repo_id_kind = "remote"
+repo_id_confidence = "high"
+
+[git]
+anchor_kind = "commit"
+commit = "61b40dff4dc389d04f7dc9f06275d4fba96d3a58"
+tree = "456e9883c837e626cf663a6c8c58174ca0c52237"
+ref_name = "refs/heads/main"
+checkout_state_id = ""
+base_commit = "61b40dff4dc389d04f7dc9f06275d4fba96d3a58"
+verified_sha = ""
+normalizer = ""
+
+[review]
+verification_state = "unverified"
+reviewed = ""
+review_by = ""
+
+[trust]
+trust_level = "medium"
+
+[ranking]
+severity = "none"
+weight = 0
+
+[[source]]
+kind = "slice"
+ref = "SL-004"
+

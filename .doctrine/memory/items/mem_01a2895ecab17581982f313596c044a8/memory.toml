@@ -1,0 +1,46 @@
+memory_uid = "mem_01a2895ecab17581982f313596c044a8"
+memory_key = "mem.pattern.postal.inspect-jailed-harness-from-host"
+schema_version = 1
+memory_type = "pattern"
+status = "active"
+title = "Inspect a jailed harness from the host through /proc/<pid>"
+summary = "read a jail's received env, /run/postal, mounts and socket from the host via /proc/<harness pid>/{environ,root,mountinfo}; no tool needed inside the jail"
+created = "2026-12-18"
+updated = "2026-12-18"
+
+[scope]
+paths = []
+globs = []
+commands = []
+tags = ["postal", "jail", "verification"]
+workspace = "default"
+repo = "github.com/davidlee/postal"
+repo_id_kind = "remote"
+repo_id_confidence = "high"
+
+[git]
+anchor_kind = "checkout_state"
+commit = ""
+tree = "456e9883c837e626cf663a6c8c58174ca0c52237"
+ref_name = "refs/heads/main"
+checkout_state_id = "f26818d15a78b09711822ff81c26dd14efbe9b0efc089cd3a3d25177bc0004ab"
+base_commit = "61b40dff4dc389d04f7dc9f06275d4fba96d3a58"
+verified_sha = ""
+normalizer = "forget.checkout.v1"
+
+[review]
+verification_state = "unverified"
+reviewed = ""
+review_by = ""
+
+[trust]
+trust_level = "medium"
+
+[ranking]
+severity = "none"
+weight = 0
+
+[[source]]
+kind = "slice"
+ref = "SL-004"
+

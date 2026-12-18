@@ -6,7 +6,7 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-18 · started · PHASE-07 done (home gen 935; ~ b36e1b0e functions.zsh); PHASE-08 next
+fresh-as-of: 2026-12-19 · started · PHASE-08 done (VH 1-6 pass; controls fail as required); slice → audit next
 
 ### Produced
 - research.md (gitignored, `research/`) — governance and code map across postal, ~/flakes, zmux
@@ -51,6 +51,12 @@ fresh-as-of: 2026-12-18 · started · PHASE-07 done (home gen 935; ~ b36e1b0e fu
   backups `*.pre-postal-2026-12-18` beside each). `~` b36e1b0e functions.zsh. `agent`'s `.claude/settings.json` is tracked in `~`
   and left uncommitted (EX-3). `docs/install.md` corrected to the steps taken
 
+- PHASE-08 — VH 1-6 pass on the real broker, both RV-026 F-4 controls observed failing; results under "Verification by hand".
+  Pins (d883e00) written in host, `agent`, `agent-research` and a one-off fresh home (removed). Ledger variance on C-36: the host's
+  first start after the pin went unobserved (user: skip the re-run). install.md pin step corrected (EX-6). Gates: postal `just
+  gate` 18 s, `~/flakes` `just test` green at 8e63ad70. Home files left modified in `~` for the user: host and `agent` pi
+  `settings.json`, `agent` Claude `settings.json`
+
 ### Learned
 - dev-env jail launchers are a chain: `jcl`/`jcx`/`jpi` → zmx-new → `*-direct` → outer `jailed-<h>` (gateway checks) → inner
   `jailed-<h>`, which holds the `postal-launch`/`/run/postal` lines (`jailed-pi-research` holds them directly). Grep the inner one
@@ -58,6 +64,8 @@ fresh-as-of: 2026-12-18 · started · PHASE-07 done (home gen 935; ~ b36e1b0e fu
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
 - EVD-031 — pi gives a tool call its conversation ID (CHR-008, same session)
 - EVD-033 — pi installs a git package with npm install --omit=dev
+- mem.fact.postal.launch-lifetime-in-place — a start inside a zmx shell runs in place; its launch lives until the shell exits
+- mem.pattern.postal.inspect-jailed-harness-from-host — /proc/<pid>/{environ,root,mountinfo} for VH checks
 
 ### Open
 - postal push — done at PHASE-06/EN-2 (d883e00). Later pushes now go through `~/flakes` `bin/upgrade`, which pushes every dev checkout, postal included
