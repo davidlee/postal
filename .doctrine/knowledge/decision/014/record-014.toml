@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 14
+slug = "jail-registration"
+title = "Jails register in the launcher add-runtime, mount at /run/postal, and warn when postal is missing"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-18"
+updated = "2026-12-18"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "DEC-013 makes postal-launch report-only. Jail binds and env set at launch go through add-runtime (flakes DEC-110). Host tools are found on the launching PATH (quotient-relay.nix, zmx-state-relay.nix)."
+choice = "An add-runtime module in ~/flakes/agents, under hostIntegrations, for the Claude, Codex and pi jails; in-jail path /run/postal; missing postal-launch warns, unless turned off by the option."
+alternatives = ["Silent when missing, as quotient and zmx are: the user asked for a warning, since messaging is expected in every agent jail", "Refuse to start the jail on failure: SL-003 starts the harness in every case"]
+rationale = "Follows the zmx-state relay shape. /run/postal keeps the socket path short and known. A warning makes a missing install visible without blocking work."
+consequences = ["The in-jail path lives only in ~/flakes; postal takes it as --jail-path", "A jail that should have no messaging must set the option off to stay quiet"]
+decided_by = "user"
+decided_on = "2026-12-18"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-004"

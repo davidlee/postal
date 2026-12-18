@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 13
+slug = "launch-reports-runner-execs"
+title = "postal-launch only registers and reports; postal-run starts the harness"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-18"
+updated = "2026-12-18"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "SL-003 modelled the launcher as a Node program that execs the harness. Node leaves SIGPIPE and SIGXFSZ ignored across execve (SL-003 notes, PHASE-10), and a jail launcher needs the result as data, not an exec (SL-004 research X1)."
+choice = "postal-launch registers and prints POSTAL_SOCKET, POSTAL_RUN and POSTAL_LAUNCH_DIR, or exits 1 with nothing on stdout. A POSIX sh runner, postal-run, reads that and execs the harness in every case. --jail-path selects jailed confinement."
+alternatives = ["Node runner that execs the harness: passes ignored SIGPIPE to every agent shell, and still needs a second form for jails", "Two forms of one Node command (runner and report): two paths to test for one contract"]
+rationale = "One form serves jailed and unjailed launches; the harness is never a child of Node; output read without eval, as hcom-run reads hcom-env."
+consequences = ["The names postal-launch and postal-run appear in ~/flakes and the zsh functions; folding them into step 4s postal CLI later is a rename in three places", "tests/launcher.ts loses its exec; the runner gets its own tests"]
+decided_by = "user"
+decided_on = "2026-12-18"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-004"

@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 15
+slug = "harness-config-in-homes"
+title = "Postal ships harness config in harness/; it is installed into each harness home"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-18"
+updated = "2026-12-18"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "DEC-003, extended 2026-12-16: the agent shell blanks POSTAL_SOCKET also when the harness had no socket, or a nested harness registers over the main run. Nothing generates harness config in jails; jail homes are persisted (SL-004 research X3)."
+choice = "Postal ships the blanking pieces in harness/{claude,codex,pi}/; they are installed into the host and jail harness homes, as zmux harness hooks are. No launch-time flags."
+alternatives = ["Launch-time flags (--settings, -c, -e) from the jail module and postal-run: covers only launches through postal launchers, needs a postal input in agents/, and makes postal-run harness-aware"]
+rationale = "Static config covers every start: command claude, delegates, failed registrations. One precedent, zmux, already works this way."
+consequences = ["A hand merge into about six homes, which can drift; an install section in docs/", "Step 4 installs adapters the same way; the pi extension becomes the pi adapter"]
+decided_by = "user"
+decided_on = "2026-12-18"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-004"

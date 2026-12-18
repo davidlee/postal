@@ -27,30 +27,34 @@ unjailed:  claude / codex   (zsh functions, ~/.config/zsh/functions.zsh)
 | Where the registration logic lives | Postal ships it: a command built from `tests/launcher.ts`, exported by postal's flake. One implementation of the contract, beside the broker that reads it. |
 | Which repo holds the slice | Postal. The other repos are named surface. |
 | Jailed launches | The jail launcher in `~/flakes/agents` calls the command from an `add-runtime` snippet, mounts the launch directory read-only, and sets the variables to the in-jail path. |
-| Unjailed launches | The zsh functions pass the command as `zmx-new`'s runner, with the harness name: `ZMX_NEW_RUNNER='postal-launch claude'`. It replaces `hcom-run`, which is not used (zmux DEC-022). |
+| Unjailed launches | Zsh functions pass a runner to `zmx-new`, with the harness name. It replaces `hcom-run`, which is not used (zmux DEC-022). |
 | zmux | Unchanged, as zmux DEC-022 says. IMP-001's mention of zmux was wrong. |
 
-Command name `postal-launch` is a placeholder until design.
+The design run settled the rest: DEC-013 (command shape), DEC-014 (jails), DEC-015 (harness config). See `design.md`.
 
 ## Scope & Objectives
 
-- **The shipped command.** Steps 1–4 of the contract (check, find the launch ID, create the launch directory, write the registration), then
-  either exec the harness with `POSTAL_SOCKET` and `POSTAL_RUN` set (runner form), or report the launch directory and run ID to a jail
-  launcher (jail form). Starts the harness, or lets it start, in every case. Packaged in postal's flake, with the stub launcher's tests
-  moved onto it.
-- **Jail launchers** (`~/flakes/agents`): an option that registers, binds `launches/<id>/` read-only, and sets both variables, for Claude,
-  Codex and pi. The socket path length is checked on the host and in the jail.
-- **Unjailed launches** (`~/.config/zsh/functions.zsh`): `claude` and `codex` use the new runner; `pi` gets a function of its own.
-- **Codex config** names `POSTAL_RUN` as well as `POSTAL_SOCKET` in its MCP server's `env_vars`.
-- **Agent shell blanks `POSTAL_SOCKET`** in each real harness, also when the harness had no socket (DEC-003, extended 2026-12-16), so a
-  nested harness neither registers over the main run nor uses its socket.
+- **`postal-launch` and `postal-run`** (DEC-013), in `launcher/`. `postal-launch` runs steps 1–4 of the contract and prints
+  `POSTAL_SOCKET`, `POSTAL_RUN` and `POSTAL_LAUNCH_DIR`, or exits 1 with "no messaging". `--jail-path` makes a launch `jailed`. `postal-run`
+  is a POSIX sh runner that exports the two variables and execs the harness in every case. Packaged in postal's flake as
+  `postal-launcher`, with the stub launcher's tests moved onto it.
+- **Jail module** (DEC-014, `~/flakes/agents`): registers in `add-runtime`, binds `launches/<id>/` read-only at `/run/postal`, sets both
+  variables, for the Claude, Codex and pi jails under `hostIntegrations`. Warns when `postal-launch` is missing, unless turned off. Plus
+  tests, README and a `~/flakes` SPEC-003 revision.
+- **Host install:** `~/flakes` takes postal as a root input (`github:davidlee/postal`), adds it by an overlay, and lists `postal-launcher`
+  in `features/terminal.nix`. Postal is pushed when the slice lands, with the user's consent.
+- **Shell functions:** postal ships `shell/postal.zsh` with `claude`, `codex` and a new `pi`, each with `ZMX_NEW_RUNNER='postal-run
+  <harness>'`. `~/.config/zsh` sources it and drops its own `claude` and `codex`.
+- **Shell blanking** (DEC-015, DEC-003 extended): postal ships `harness/claude/`, `harness/codex/` and `harness/pi/postal.ts`; they are
+  installed into the host and jail harness homes, with an install section in `docs/`.
 
 ## Non-Goals
 
-- Adapters and agent tools in the real harnesses: step 4.
+- Adapters and agent tools in the real harnesses: step 4. So is Codex's `env_vars` for the postal MCP server.
 - Running the broker as a service (CHR-007) and its database role (CHR-005).
 - Changing zmux, or the registration format (DEC-006, DEC-009).
 - Harnesses other than Claude Code, Codex and pi.
+- Removing the `hcom` packages and function from `~/flakes` and `~/.config/zsh`: a `~/flakes` backlog item.
 - Launches not started through the jail launchers or the zsh functions.
 
 ## Summary
@@ -64,15 +68,13 @@ Command name `postal-launch` is a placeholder until design.
 - Outside zmx, with no broker, or when a step fails or times out, the harness still starts, with neither variable.
 - The shipped command's tests pass in postal's gate, and the `~/flakes` checks pass.
 
-**Risks and open questions**
+**Risks**
 
-- The `zmx list` line format comes from research notes. The stub's parser never met real output (SL-003 notes, "Open").
-- Where each harness's shell blanking is configured, for jailed and unjailed runs: harness config, a hook, or an extension.
-- Node on every interactive harness start: start-up time, and Node leaves SIGPIPE and SIGXFSZ ignored in what it execs (SL-003 notes,
-  PHASE-10).
-- How `~/flakes` takes postal's package: a flake input, and what a postal change then costs to roll out.
-- Emacs (`dl-zmx.el`) may start harnesses without the zsh functions. To check in research.
+- Harness config is merged into about six homes by hand (DEC-015), and can drift. The install section and VH item 3 check it.
+- Research closed the rest: real `zmx list` matches the parser; Node starts in about 50 ms and never execs the harness (DEC-013); Emacs
+  starts harnesses through zsh.
 
 ## Follow-Ups
 
-- None yet.
+- Step 4: Codex `env_vars` naming `POSTAL_SOCKET` and `POSTAL_RUN` in the postal MCP server entry.
+- `~/flakes` backlog: remove the `hcom` packages and function.
