@@ -1,10 +1,12 @@
 Decided by the user, 2026-12-18, in the SL-004 design (inq-1). Amended by the user, 2026-12-18, after the sufficiency review: the
-runner's environment order, and a silent decline.
+runner's environment order, and a silent decline. Reconciled 2026-12-19 (SL-004 RV-030 F-6): the decline names the broker's rule for
+the runtime directory, `POSTAL_RUNTIME_DIR` if set and not empty, else `XDG_RUNTIME_DIR/postal` (`POSTAL_RUNTIME_DIR` alone is
+enough), as design §2 and `launcher/postal-launch.ts` do; the stub moved to `launcher/postal-launch.ts`.
 
 ```
 postal-launch HARNESS [--jail-path DIR]
   success: stdout POSTAL_SOCKET=..., POSTAL_RUN=..., POSTAL_LAUNCH_DIR=...; exit 0
-  declined (step 1: not under zmx, no XDG_RUNTIME_DIR, or POSTAL_SOCKET set): no output; exit 1
+  declined (step 1: not under zmx, no runtime directory by the broker's rule, or POSTAL_SOCKET set): no output; exit 1
   failed (a later step failed or timed out): empty stdout, one stderr line "postal: no messaging: <why>"; exit 1
   usage error: exit 2
 

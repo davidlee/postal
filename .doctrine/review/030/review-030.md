@@ -97,3 +97,29 @@ POSTAL_SOCKET included" and VH 3's nested `postal-run claude env` bear on it. So
 ### Not for reconcile
 - F-5: tolerated (no write).
 - F-7: done as follow-up, ~/flakes CHR-036 (0ffba1da). notes.md "Open" line is updated at harvest.
+
+## Reconciliation Outcome
+
+### Direct edits applied
+- design.md §1: a third case under "What then holds the session's pid" (in-place start: the shell is the session's process);
+  the lifetime invariant stated for starts that open their own session; a new accepted limit (F-1).
+- design.md §6 "Left for later": step 4 accounts for in-place launches before delivering mail to a run (F-1).
+- design.md §4: checks in `checks.factories`, evaluation only, no bin/ check (C-28/C-56). "Order of work": pushed at PHASE-06,
+  lock `chore: bump postal to d883e00`, postal a `~/flakes` dev checkout (C-29). §6 host evaluation matches (F-2).
+- design.md §2 postal-run listing `socket='' run=''`; §3 module listing `'''` with an SC1007 note (C-19); §3 Wiring: the
+  `postalHarness` evaluation assertion (RV-029 F-1); §5 pi extension as shipped, with the reason (C-34) (F-3).
+- Selector registry: `slice selector rm 4 eslint.config.js`; `slice selector add 4 --intent design-target docs/development.md`.
+  Mirror: §2 names `tsconfig.json` and `biome.json` (ESLint follows tsconfig); §6 code-impact drops `eslint.config.js`, adds
+  `docs/development.md`. `doctrine slice conformance 4`: undelivered 0, undeclared only the three F-5 rows (F-4).
+- design.md is now ahead of its locked run (revision 44). `design adopt` refuses on a locked run and says that at reconcile the
+  document is edited directly. That is what was done.
+
+### Governance
+- DEC-013 amended in place with `doctrine knowledge edit` (body and consequences), since a DEC cannot be a REV target (F-6).
+  REV-001 (`reconcile-sl-004`) was opened for it and abandoned with no rows; the narrative is in revision-001.md.
+
+### Withdrawn / tolerated / follow-up
+- F-5: tolerated: the slice's own `.doctrine` files in conformance's undeclared cell.
+- F-7: follow-up, ~/flakes CHR-036 (0ffba1da).
+
+Reconcile pass complete; handoff to /close.

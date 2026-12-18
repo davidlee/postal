@@ -91,10 +91,6 @@ selector = "tsconfig.json"
 intent = "design-target"
 
 [[selector]]
-selector = "eslint.config.js"
-intent = "design-target"
-
-[[selector]]
 selector = "biome.json"
 intent = "design-target"
 
@@ -105,6 +101,11 @@ intent = "design-target"
 [[selector]]
 selector = "docs/harness-capabilities.md"
 intent = "design-target"
+
+[[selector]]
+selector = "docs/development.md"
+intent = "design-target"
+note = "RV-030 F-4: PHASE-04 launcher section"
 
 [[relation]]
 label = "governed_by"

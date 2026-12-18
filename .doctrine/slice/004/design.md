@@ -56,6 +56,14 @@ What then holds the session's pid differs:
 - **Jailed:** the launcher `exec`s bwrap, so the outer bwrap process on the host is the session's process. The harness is bwrap's child
   (PID 2 inside the jail, another pid on the host). bwrap waits for it and exits with it, so the session's process ends when the
   harness does. That is the lifetime invariant the broker relies on: it watches the session's process, whatever runs in it.
+- **Inside an existing zmx session:** zmx-new cannot nest. It runs the runner-wrapped command in place, so the session's process is
+  the shell the user typed in, and the harness (or bwrap) is its descendant. `postal-launch` still finds the session, because the
+  shell is its ancestor.
+
+So the lifetime invariant holds for starts that open their own session, such as a harness started from a terminal outside zmx. It
+does not hold for a start in place. That launch stays live after the harness exits, and the broker retires it when the shell exits.
+A second start in the same shell registers under the same launch ID with a new `run`, which replaces the first (observed in
+PHASE-08; RV-030 F-1).
 
 ### Which starts register
 
@@ -96,6 +104,7 @@ The paths disagree on one-shots, and this slice accepts that:
 - Seven config files in five homes are merged by hand, and can drift (DEC-015). The install section and VH items 3 and 6 check them.
 - A nested start reaches `postal-run` only with a terminal on both ends (the table above). Blanking (section 5) covers the rest.
 - The one-shot disagreement between the two paths (the table above).
+- A start inside an existing zmx session lives as long as the shell, not the harness, and a re-start there replaces its run (above).
 
 <!-- doctrine:section sec-2 -->
 ## 2. postal-launch and postal-run
@@ -118,7 +127,8 @@ tests/
 ```
 
 `tests/launcher.ts` is moved, not copied: one implementation of the contract. The tests stay in `tests/` with the other end-to-end
-tests (inq-2). `tsconfig.json` and the lint configuration add `launcher` and `harness` (section 5) to what they check.
+tests (inq-2). `tsconfig.json` and `biome.json` add `launcher` and `harness` (section 5) to what they check. ESLint needs no change:
+it reads the project through `tsconfig.json` (`projectService`).
 
 ### postal-launch
 
@@ -208,7 +218,7 @@ fi
 harness=$1
 shift
 
-socket= run=
+socket='' run=''
 if output=$(postal-launch "$harness"); then
   while IFS= read -r line; do
     case $line in
@@ -308,7 +318,7 @@ in {
       if ! command -v postal-launch > /dev/null; then
         printf 'postal: postal-launch not found; no messaging\n' >&2
       elif postal_out=$(postal-launch ${harness} --jail-path ${jailDir}); then
-        postal_socket= postal_run= postal_dir=
+        postal_socket=''' postal_run=''' postal_dir='''
         while IFS= read -r postal_line; do
           case $postal_line in
             POSTAL_SOCKET=*) postal_socket=''${postal_line#*=} ;;
@@ -329,6 +339,9 @@ in {
   ];
 }
 ```
+
+The empty assignments are written `''` (Nix `'''`), as in `postal-run`: the launcher's `writeShellApplication` runs shellcheck, which
+refuses `name=` followed by another word (SC1007; ledger C-19).
 
 What the snippet keeps:
 
@@ -383,6 +396,9 @@ lib.nameValuePair "makeJailed${capitalise name}" (args:
 
 The default is computed from the maker, not from `args.name`, so `jailed-pi-research` (`makeJailedPi { name = "pi-research"; }`)
 still registers as `pi`.
+
+`makeJailedAgent` asserts at evaluation that a non-null `postalHarness` matches `[a-z][a-z0-9-]*`, as it does for `homeName`, so a
+bad name fails the build rather than every start (RV-029 F-1).
 
 | jail (`dev-envs/flake.nix:151-177`) | made by | `postalHarness` | home |
 |---|---|---|---|
@@ -484,16 +500,21 @@ zmux's overlay and the host agents overlay sit. The `utils` terminal feature is 
 | `hosts.nix` | `homeModule`'s overlay list gains `(postalOverlay system)`, after `agentsHostOverlay` |
 | `features/terminal.nix` | the `utils` list gains `++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [postal-launcher]`, with the comment "registers harness starts with postal (postal-launch, postal-run)" |
 
-Checks: a Linux home's `home.packages` holds `postal-launcher`, with both commands in its `bin/`; Draupnir's home still evaluates;
-and on `aarch64-darwin` the overlaid package set has no `postal-launcher` attribute.
+Checks, in `hosts.nix` `factoryChecks` (`checks.factories`), evaluation only: a Linux home's `home.packages` holds
+`postal-launcher`; Draupnir's home still evaluates; and on `aarch64-darwin` the overlaid package set has no `postal-launcher`
+attribute. No check builds the package to look in its `bin/` (the user's decision, ledger C-28): a broken binary is noticed in use, and
+postal's own install check runs `postal-launch`.
 
 The postal repository is public, so a `github:` input works for anyone who builds `~/flakes`. `agents/` takes no postal input
 (section 3).
 
-**Order of work.** The input needs a pushed commit, and postal is 89 commits ahead of `origin/main`. Until the push, `~/flakes` is
-built and tested with `--override-input postal path:/home/david/dev/postal`, as `~/flakes` already does for `agents`
-(`justfile:14,18`). When the slice lands, and with the user's consent, postal is pushed, and `~/flakes` locks the input
-(`nix flake update postal`) and commits the lock as `chore: bump postal to <sha>`.
+**Order of work.** The input needs a pushed commit. With the user's consent, postal was pushed when the `~/flakes` input phase began
+(PHASE-06), not at slice end, so `~/flakes` locks a real commit and the pi pin names one (ledger C-29). `~/flakes` locked the input
+and committed the lock alone as `chore: bump postal to d883e00`.
+
+postal is one of `~/flakes`' dev checkouts (`bin/dev-checkouts`, as the other inputs developed in a local checkout): its read-only
+recipes, `just test` included, build postal from the local checkout, and `bin/upgrade` pushes postal and locks it again with the rest.
+`just test`'s lock check still refuses a local source in `flake.lock`.
 
 ### Shell functions
 
@@ -587,12 +608,19 @@ value is stored on `globalThis`, and only the first load sets it.
 ```ts
 // postal: the agent's shell inherits this process's environment, so the
 // variable is blanked (DEC-003). Step 4's adapter reads the kept value.
-const kept = globalThis as { postalSocket?: string };
-kept.postalSocket ??= process.env["POSTAL_SOCKET"] ?? "";
+declare global {
+  var postalSocket: string | undefined;
+}
+globalThis.postalSocket ??= process.env["POSTAL_SOCKET"] ?? "";
 process.env["POSTAL_SOCKET"] = "";
 
-export default function postal(): void {}
+export default function postal(): void {
+  // Loading the extension does the work; pi needs a default export.
+}
 ```
+
+The `declare global` augmentation types the kept value without a type assertion, and the comment keeps the function from being
+empty; postal's lint refuses both (ledger C-34).
 
 The extension is installed by a git pin, `git:github.com/davidlee/postal@<commit>`, in each pi `settings.json`, as zmux and pi-zmx are
 pinned today (inq-9). pi finds the extension through postal's `package.json`, as it does for zmux's:
@@ -699,8 +727,8 @@ missing:
 - off: `makeJailedAgent` for the shell, `makeJailedPi { postalHarness = null; }`, and `makeJailedPi { hostIntegrations = false; }`
   each make no call and print no warning, with `postal-launch` missing
 
-**`~/flakes` host evaluation:** a Linux home's packages include `postal-launcher`; Draupnir's home evaluates; the `aarch64-darwin`
-overlay exposes no `postal-launcher` (section 4).
+**`~/flakes` host evaluation** (`checks.factories`): a Linux home's `home.packages` holds `postal-launcher`; Draupnir's home
+evaluates; the `aarch64-darwin` overlay exposes no `postal-launcher` (section 4). Evaluation only; nothing builds the package there.
 
 ### Code impact
 
@@ -718,8 +746,9 @@ overlay exposes no `postal-launcher` (section 4).
 | `flake.nix` | `packages.<linux>.postal-launcher`; `shellcheck` in the tools |
 | `justfile` | `lint-sh` part in the gate |
 | `package.json` | `pi-package` keyword and `pi.extensions` |
-| `tsconfig.json`, `eslint.config.js`, `biome.json` | include `launcher` and `harness` |
+| `tsconfig.json`, `biome.json` | include `launcher` and `harness` (ESLint follows `tsconfig.json`) |
 | `docs/install.md` | new |
+| `docs/development.md` | the package build line, `launcher/` in the layout, the launcher and its tests |
 | `docs/harness-capabilities.md` | one Codex line, for step 4 |
 
 **~/flakes**
@@ -739,6 +768,7 @@ overlay exposes no `postal-launcher` (section 4).
 
 - Step 4: adapters and agent tools, the postal MCP server and its Codex `env_vars`, and reading the pi extension's kept socket.
 - Step 4 decides whether a jail registers a one-shot start (section 1).
+- Step 4 accounts for starts in place before it delivers mail to a run: such a launch outlives its harness (section 1).
 - `codex resume` and other subcommands get no launch until zmux's classifier changes (section 1).
 - IMP-002: one command to bump pi pins in every home.
 - A `~/flakes` backlog item: remove `hcom` packages and the `hcom-run` path.
