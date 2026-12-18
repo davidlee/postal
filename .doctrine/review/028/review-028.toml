@@ -1,0 +1,175 @@
+id    = 28
+slug  = "sl-004-plan-review-sequencing"
+title = "SL-004 plan review: sequencing"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "sequencing"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Sequencing pass over SL-004 plan.toml, plan.md, commitment-ledger.toml (no `needs` edges; one gated_by, C-29 -> PHASE-06/EN-2, consistent), design §2/§6, against the trees: postal tests/launcher.ts, tests/testing.ts, tests/launcher.test.ts, tsconfig/eslint/biome, justfile, flake.nix; ~/flakes justfile (test recipe, lock checks, local_override, bin/dev-checkouts), agents/flake.nix checks, jailed-agents.nix makers and commonPkgs, gateway-jail.nix wrap, envrc/dev-envs.sh, dev-envs/flake.nix, hosts.nix homeModule/factoryChecks; $HOME repo status.
+Checked and found sound: phase order vs needs (P1->P2->P3->P4->push->P6; P5 independent; P7 after P5+P6; P8 last); push/consent placement (nothing before PHASE-06 needs the push; postal is public on GitHub; postal is not in dev-checkouts, so just test uses the lock without --override-input postal); PHASE-06 github lock passes just test's lock checks (postal's lock has only github nixpkgs); PHASE-05 VA-1 command matches justfile's agents-check form; the dev-env picks up a local agents/ change without a push (dev-envs.sh overrides agents with path:$HOME/flakes/agents and watches agents/*.nix); PHASE-02 retarget can be one green step apart from F-1 below; VT test_files can hold their keywords. Parallel candidates: PHASE-05 beside PHASE-01..04 (plan.md names it); PHASE-06 does not need PHASE-05 and touches disjoint ~/flakes files, so 5 and 6 may swap or run side by side.
+Findings F-1..F-5.
+"""
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-004"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "major"
+title = "PHASE-02 EX-6 'keeps every existing case' contradicts EX-1/EX-2: three existing cases cannot pass through postal-run unchanged, so the phase cannot end green as written"
+detail = '''
+Expected: PHASE-02 can end green with every exit criterion met as worded. EX-6 (and design §6 "Key tests", design.md:659) says tests/launcher.test.ts "keeps every existing case ... now through postal-run".
+
+Observed (tree, read 2026-12-18):
+1. tests/launcher.test.ts:508-513 "a harness that does not exist ends the launcher with 127" asserts stderr matches /^postal: cannot start \/no\/such\/harness: .*\n$/m. That line is written by the stub's start() (tests/launcher.ts:121-133, complain(`cannot start ...`) at :130). EX-1 removes start and the exec; postal-run's `exec "$@"` fails in sh instead. Command: `/bin/sh -c 'exec /no/such/harness'` -> "/bin/sh: line 1: /no/such/harness: No such file or directory", exit 127. Exit code survives; the asserted message does not.
+2. tests/launcher.test.ts:430-431 "a harness name with a capital" / "of 33 characters" are FAILURES entries with reason /harness/; failToRegister (:451-457) then asserts stderr matches /^postal: no messaging: .*\n$/. EX-2 (design.md:134) makes a harness name the broker refuses a usage error: `postal-launch: usage: …` on stderr, exit 2. Through postal-run the harness still starts (env assertions pass) but the stderr assertion fails.
+
+Inference: an executor must edit these cases' expectations to reach green, which literally breaks EX-6 "keeps every existing case", or must keep them and fail the gate. Either way PHASE-02 cannot close cleanly as written. Since the wording is quoted from locked design §6, the fix is a recorded realisation variance plus EX-6 naming the cases whose expectations change (127 case: exit 127 kept, message is sh's; harness-name cases: move from FAILURES to the usage cases of VT-1). Not severe in effort, but it is an exit criterion that cannot be met.
+'''
+disposition = "fix-now"
+response = "Correct (launcher.test.ts:430-431, 508-513). PHASE-02/EX-6 names the three cases whose expectation changes as the design's outcome table requires; recorded as a realisation variance on C-43."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct (launcher.test.ts:430-431, 508-513). PHASE-02/EX-6 names the three cases whose expectation changes as the design's outcome table requires; recorded as a realisation variance on C-43."
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "major"
+title = "PHASE-06 commits ~/flakes/flake.lock 'alone' and PHASE-07 edits a tracked home file, but both already carry the user's uncommitted changes; no entry criterion of either phase handles it"
+detail = """
+Expected: a phase that must commit a file "alone" (PHASE-06 EX-1: "Only that input is locked ... and the lock is committed alone as `chore: bump postal to <sha>`") is gated on that file having no foreign changes, or says what to do with them. The plan's only such guard is PHASE-05 EN-1 (list the user's uncommitted files, touch none), and it sits on PHASE-05, not on the phases that write those files.
+
+Observed:
+- `git -C ~ status --porcelain` (2026-12-18) lists ` M flakes/flake.lock` and ` M .local/share/jail.nix/home/agent/.pi/agent/settings.json`, among 8 modified files.
+- `git -C ~ diff -- flakes/flake.lock`: the user's own uncommitted bump of the `orrery` node (rev f21667b4 -> 0f170726).
+- `.local/share/jail.nix/home/agent/.pi/agent/settings.json` is the jail home `agent`'s pi settings, one of the seven files PHASE-07 EX-3 merges into.
+
+Inference: `nix flake update postal` writes into an already-dirty lock; committing flakes/flake.lock by path (the plan's rule, plan.toml:5-6) would sweep the orrery bump into "chore: bump postal", and "Only that input is locked" could not be shown from the diff. PHASE-07 edits a tracked $HOME file with user changes and says nothing about whether that file is committed. The state may change before execution, which is why it needs a gate rather than a one-time note.
+
+Suggested: PHASE-06 EN-3 "flakes/flake.lock has no uncommitted change, or the user has committed or discarded it, at that time"; VA-1 adds `git -C ~ show --stat HEAD` naming only flakes/flake.lock and a diff limited to the postal nodes. PHASE-07 states whether the home files it edits in the $HOME repo are committed, and backs up from the working copy (it already requires a backup).
+"""
+disposition = "fix-now"
+response = "Correct (flake.lock orrery bump; agent pi settings.json). PHASE-06/EN-3: the user's change to flakes/flake.lock is committed or set aside by the user first; VA-1 checks the bump commit names only flake.lock. PHASE-07/EX-3: home files are edited, not committed by the slice."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct (flake.lock orrery bump; agent pi settings.json). PHASE-06/EN-3: the user's change to flakes/flake.lock is committed or set aside by the user first; VA-1 checks the bump commit names only flake.lock. PHASE-07/EX-3: home files are edited, not committed by the slice."
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "minor"
+title = "PHASE-01 EX-3 'shellcheck is in the flake's tools' is not proven by the gate: on the host shellcheck comes from the home profile; in a dev-env jail it is absent until the env is reloaded"
+detail = """
+Expected: the gate that ends PHASE-01 proves EX-3, and is green wherever the phase is executed.
+
+Observed:
+- `command -v shellcheck zsh` in this (host, unjailed) shell: /home/david/.nix-profile/bin/shellcheck, /home/david/.nix-profile/bin/zsh. postal's tools (flake.nix `tools`) hold neither today.
+- Jails take the project's dev-tools as built when the env was entered (postal/.envrc -> ~/flakes/envrc/dev-envs.sh:57-60, project = git+file of the checkout; dev-envs/flake.nix:138 extraPkgs = tools). The jail's common packages hold zsh but not shellcheck (~/flakes/agents/jailed-agents.nix:91-93).
+
+Inference: (a) on the host, `lint-sh` passes even if shellcheck is never added to flake.nix, so VT-2 (justfile keywords) plus a green gate do not prove EX-3's first sentence; (b) a worker executing PHASE-01 inside a jail (jcl/jpi) gets "shellcheck: not found" after adding it to flake.nix, until direnv reloads and the jail restarts, so the phase cannot end green in that seat without a step the plan does not name. 
+
+Related: plan.md's risk row "Phase 3: add zsh to the tools if the gate cannot find it" is moot for jails (zsh is in commonPkgs) and, if acted on, contradicts PHASE-04 EX-1 ("dev-tools ... unchanged but for shellcheck").
+
+Suggested: PHASE-01 VA: `nix build .#dev-tools` (or `nix eval`) lists shellcheck, or `lint-sh` runs shellcheck from the store path; and a note that a jailed executor reloads the env after the flake change. Drop or reword the zsh risk row.
+"""
+disposition = "fix-now"
+response = "Correct. PHASE-01/VT-3 floors shellcheck in flake.nix; EX-3 notes a jail needs a dev-env reload to see it. The zsh risk row is dropped."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct. PHASE-01/VT-3 floors shellcheck in flake.nix; EX-3 notes a jail needs a dev-env reload to see it. The zsh risk row is dropped."
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "minor"
+title = "PHASE-02 is the largest phase and plan.md's 'cannot be split without a red build' is not so: a pure git mv step is green alone, and committing it alone is what makes VA-2 (git log --follow) reliable"
+detail = """
+Expected: plan.md's sizing rationale holds against the tree, and VA-2 ("`git log --follow launcher/postal-launch.ts` reaches `tests/launcher.ts`") is guaranteed by the plan, not by luck.
+
+Observed:
+- The only importers of tests/launcher.ts are tests/testing.ts:24 (`type Settings`), :31 (LAUNCHER path) and tests/launcher.test.ts:24 (`DEFAULTS`). tsconfig.json "include" is ["client","tests","eslint.config.js"]; eslint uses projectService (eslint.config.js:20-23); biome includes client/** and tests/**.
+- So "git mv tests/launcher.ts launcher/postal-launch.ts; retarget the three references; add `launcher` to tsconfig/eslint/biome" is a step with no behaviour change: sessions still run `node launcher/postal-launch.ts NAME COMMAND` and exec as today. That is green on its own (inference from the import graph; not run).
+- git records no rename: --follow relies on content similarity (default 50%) in the commit that moves the file. PHASE-02 in one commit both moves the 346-line file and rewrites it (drops launch/start, tests/launcher.ts:36-56 and :121-133, adds main, --jail-path, output, value checks).
+
+Inference: plan.md ("cannot be split without a red build") is true only of retargeting launcherCommand, not of the move. If PHASE-02 lands as one commit, VA-2 may fail by rename detection, and the phase stays the largest of the slice (move + API change + shim + test-host rework incl. the Settings-script mechanism + rewriting every existing case + 6 new cases + F-1 case + F-1 control + config). 
+
+Suggested: make the move its own first task/commit within PHASE-02 (or a PHASE-02 task list ordering: move+configs, commit; then program; then shim + test host retarget), and say so in EX-1/VA-2. No new phase is needed.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-02/EX-1: the pure move, with references and config includes updated, is its own green commit before the rewrite; VA-2 depends on it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-02/EX-1: the pure move, with references and config includes updated, is its own green commit before the rewrite; VA-2 depends on it."
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "minor"
+title = "PHASE-06 EX-3 leaves the check's home unnamed though checks.factories (hosts.nix factoryChecks) already evaluates every home, Draupnir included, under just test; and overlays/postal.nix must be git-added before just test can see it"
+detail = """
+Expected: PHASE-06's check is placed where ~/flakes already does host evaluation (no parallel check), and the phase's green step accounts for how the root flake reads files.
+
+Observed:
+- ~/flakes/hosts.nix:174-262 `factoryChecks` is "Evaluation-only checks on the factories", exposed as `checks.factories` (hosts.nix:264), which `just test` builds (justfile `test`, second nix build line). It already uses `expect` messages over `homeConfigurations` incl. `"${username}@Draupnir"` and `darwinConfigurations`, and evaluates every home's `c.pkgs` (the zmx-unwrapped line). The postal assertions (Linux home.packages holds postal-launcher with both bins; `(postalOverlay "aarch64-darwin") {} {}` has no `postal-launcher` attribute) fit as three more `expect` rows.
+- The root flake is read as `.` on Linux (justfile: `flake := if os() == "macos" {...} else { "." }`), and `git -C ~/flakes rev-parse --show-toplevel` is /home/david: the flake is a git+file source of the $HOME repo, so an untracked new file (overlays/postal.nix) is invisible to `just test` and `home-switch`. (agents/ is read via `path:` and does not have this constraint, which is why PHASE-05 does not hit it.)
+
+Inference: without naming factoryChecks, an executor may add a new check and a new justfile line, duplicating the home evaluation. Without a `git add -- flakes/overlays/postal.nix` step (by path, per plan.toml:5-6), the first `just test` fails with a missing path, which plan.md's risk table mentions for postal only.
+
+Suggested: EX-3 names `checks.factories` in hosts.nix as the check's home; PHASE-06 states that new ~/flakes root files are git-added by path before `just test`.
+"""
+disposition = "fix-now"
+response = "Correct. PHASE-06/EX-3 places the assertions in hosts.nix factoryChecks (checks.factories); new ~/flakes files are git-added by path before just test."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Correct. PHASE-06/EX-3 places the assertions in hosts.nix factoryChecks (checks.factories); new ~/flakes files are git-added by path before just test."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

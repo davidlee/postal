@@ -15,11 +15,14 @@ fresh-as-of: 2026-12-18 · design/locked (rev 44) · 433394b
 - DEC-015 — harness config ships in harness/, installed into homes (amended: 7 files, 5 homes)
 - inq-2, inq-3, inq-6, inq-7, inq-8, inq-9 — slice-local answers held in the design run (`doctrine design show SL-004`)
 - IMP-001 closed as promoted to this slice
+- plan.toml, plan.md, commitment-ledger.toml — 8 phases; RV-026 F-1→PHASE-02/EX-5, F-2→PHASE-06/EX-3, F-3→PHASE-05/EX-3, F-4→PHASE-08/EX-2
+- RV-027 (commitments), RV-028 (sequencing) — plan review ledgers
 - design.md — sections 1-6 drafted; RV-026 findings F-1..F-8 integrated
 
 ### Learned
 - EVD-032 — real `zmx list` (zmx 1.0.2) matches the launcher's parser
 - EVD-031 — pi gives a tool call its conversation ID (CHR-008, same session)
+- EVD-033 — pi installs a git package with npm install --omit=dev
 
 ### Open
 - postal push to GitHub — needed by the ~/flakes input (inq-3); only with the user's consent
@@ -27,7 +30,7 @@ fresh-as-of: 2026-12-18 · design/locked (rev 44) · 433394b
 - ~/flakes backlog — remove hcom packages and function (inq-7); not yet minted
 - IMP-002 — one command to bump pi git pins across homes (inq-9)
 - RV-026 — concluded; design locked 2026-12-18 (run revision 44). F-1 (demonstrate), F-2..F-4 (control) stay answered: /plan must carry their criteria from the ledger onto phase criteria, then the raiser verifies after slice phases
-- pi git-pin install with postal devDependencies — assumption in design §5, to check first
+- pi git-pin install with postal devDependencies — closed at planning by EVD-033 (npm install --omit=dev); the real pin from GitHub is observed in PHASE-07/EX-4
 
 ## Further review passes
 
