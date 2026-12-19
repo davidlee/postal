@@ -1,0 +1,5 @@
+Each request type declares what decide needs: the sender launch, the named recipient launch, the request-ID record, and for retirement the pending mail the launch leaves. The broker loads that inside the one transaction (DEC-011) and passes it to decide as plain data; decide stays pure (DEC-012). A request-ID record with the same content returns the stored result and no facts; with other content, a refusal. Retirement yields stranded facts and one notice per sender in the retirement transaction. Rejected: load the whole project (grows with the mailbox, wider lock); a read function in decide (impure). User decision, 2026-12-19.
+
+
+
+**Correction (2026-12-19, drafting):** brief §6 says one stranded notice for each stranded *message*, not one per sender. The notice goes to that message's sender if the sender is still live. A stranded notice that itself strands produces no notice.

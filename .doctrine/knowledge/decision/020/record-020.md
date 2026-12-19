@@ -1,0 +1,1 @@
+status carries launch, conversation, attachments and the pending count. No wake column is stored and no wake field is returned. Step 5 adds both in its own migration; a new response field keeps protocol version 1 (DEC-007). User decision, 2026-12-19.

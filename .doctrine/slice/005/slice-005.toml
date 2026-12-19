@@ -1,6 +1,6 @@
 id = 5
 slug = "mailbox"
-title = "Mailbox, CLI and agent tools"
+title = "Mailbox and agent tools"
 status = "design"
 created = "2026-12-18"
 updated = "2026-12-18"
@@ -45,6 +45,62 @@ intent = "scope-relevant"
 [[selector]]
 selector = "package.json"
 intent = "scope-relevant"
+
+[[selector]]
+selector = "broker/migrations"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/core"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/store.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/broker.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/postal-broker.asd"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/t"
+intent = "design-target"
+
+[[selector]]
+selector = "client/protocol.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/connection.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/tools.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/inbox-text.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "mcp"
+intent = "design-target"
+
+[[selector]]
+selector = "harness"
+intent = "design-target"
+
+[[selector]]
+selector = "protocol/examples"
+intent = "design-target"
+
+[[selector]]
+selector = "docs/install.md"
+intent = "design-target"
 
 [[relation]]
 label = "governed_by"

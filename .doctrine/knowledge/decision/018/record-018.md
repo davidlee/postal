@@ -1,0 +1,1 @@
+The human mailbox needs a reader, and the human socket arrives with the CLI slice (DEC-017). Meanwhile send to human is refused: 'the human mailbox arrives with the CLI'. Nothing is stored that no one can read. Rejected: store it for later (an agent would believe it reached the human); read human through the launch socket (breaks ADR-001). User decision, 2026-12-19.
