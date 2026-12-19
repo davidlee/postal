@@ -17,7 +17,7 @@ One shared command (a just module, or similar) that bumps a named pin to a commi
 once. It covers postal, zmux and pi-zmx. Where it lives (postal, zmux or `~/flakes`) is open: it serves all three, so `~/flakes` may
 be the better home.
 
-## Done (2026-12-19) — in `~/flakes`, uncommitted
+## Done (2026-12-19) — nix-config 2d80c9b1 (not pushed)
 
 `~/flakes` won: it serves postal, zmux and pi-zmx, and `bin/dev-checkouts path` already locates their checkouts.
 
@@ -40,3 +40,6 @@ Not covered: the host's Nix pin (`nix flake update postal`), which `just update-
 
 Full `~/flakes` `just test` stops in `checks.llm-gateway`, unrelated to this change: the "lock" commit c669c83a brought in a
 litellm without `_is_off_peak`, which `features/agents/gateway/gateway-test` `price_now` imports.
+
+Update (2026-12-20): the user fixed `gateway-test` in c66aaa92. With that, the full `just test` passes, and system and home
+are switched.
