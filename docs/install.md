@@ -108,6 +108,21 @@ The shell and eca jails share `agent`, so they get this config too. That is harm
 
   Then `pi list` shows the pin (for a jail home, `HOME=<jail home> pi list`).
 
+- **postal for jailed Claude and Codex** (jail home `agent` only; CHR-010): a jail sees only its own Nix closure, so the adapters
+  that jailed Claude and Codex will run (SL-005) live in the home, at `~/.local/lib/postal`. `~/flakes` puts node 24 on the PATH of
+  every jail that starts a postal launch. Unpack a pushed commit there with `npm pack`, not `npm install`: Node will not strip
+  types from files under `node_modules`. On the host, from a scratch directory:
+
+  ```sh
+  commit=<full sha>   # the same commit as the pi pin
+  dest=~/.local/share/jail.nix/home/agent/.local/lib/postal
+  npm pack --silent "github:davidlee/postal#$commit"
+  rm -rf "$dest" && mkdir -p "$dest" && tar -xzf postal-*.tgz -C "$dest" --strip-components=1
+  echo "$commit" > "$dest/COMMIT"
+  ```
+
+  To bump it, repeat with the new commit. `COMMIT` records which commit is installed.
+
 ## 4. Check
 
 Do these on the first start of each harness after step 3, with the broker running (step 5).
@@ -126,6 +141,13 @@ Do these on the first start of each harness after step 3, with the broker runnin
    pi blanks the variable only if its postal extension loads. pi starts even when a pinned package fails to install, so check
    every pi home.
 2. With the Codex fragment installed, Codex starts without config errors. Nothing checks Codex config automatically.
+3. In `jcl` and `jcx`, the agent's shell runs postal's TypeScript from the home:
+
+   ```sh
+   node --input-type=module -e "import {LINE_LIMIT} from '$HOME/.local/lib/postal/client/lines.ts'; console.log(LINE_LIMIT)"
+   ```
+
+   It prints `1048576`.
 
 The full list of checks by hand is in SL-004's `notes.md`, "Verification by hand", items 1-6. These are items 3 and 6.
 
