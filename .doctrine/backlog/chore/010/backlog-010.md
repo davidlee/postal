@@ -32,8 +32,10 @@ whole repository (3.7 MB). A `files` list in `package.json` could trim it, and w
 - [x] Installed at commit `1c992cd` (the host's Nix pin). The pi pins in the homes are at `d883e00`, so they need a bump (IMP-002).
   On the host, Node imports `client/lines.ts` from the install.
 - [x] flakes `just test`, full suite: exit 0. postal `just gate`: green.
-- [ ] Live: the flakes change reaches `jcl`/`jcx` only once nix-config is pushed and dev-envs re-locks `agents`, or under the
-  read-only recipes' local override. Then run the check in `docs/install.md` §4 item 3 in `jcl` and `jcx`.
+- [x] Landed (2026-12-19, nix-config 85d8dfe4, pushed). In the installed `jcl` and `jcx`, the inner jail sets `PATH` with
+  `nodejs-24.22.3/bin`, along with `POSTAL_RUN`, `POSTAL_SOCKET` and `POSTAL_LAUNCH_DIR`, and mounts
+  `jail.nix/home/agent` as `~`. Checked by reading the launcher scripts in the store.
+- [ ] Run the check in `docs/install.md` §4 item 3 interactively in `jcl` and `jcx`, then close.
 
 **Check:** inside `jcl` and `jcx`, `node` resolves, and it imports a module from the installed package (for example
 `client/lines.ts`) by type stripping.
