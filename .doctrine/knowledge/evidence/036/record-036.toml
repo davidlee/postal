@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 36
+slug = "codex-meta-thread-id"
+title = "Codex sends the thread ID as threadId in a tool call's _meta, equal to the main conversation's hook session_id"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-20"
+updated = "2026-12-20"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3 the _meta of a tools/call to a stdio MCP server has the key threadId, and in a main conversation it equals the session_id of that conversation's SessionStart and UserPromptSubmit hooks: unjailed, jailed, and after /new."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-005"

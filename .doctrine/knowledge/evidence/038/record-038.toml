@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 38
+slug = "mcp-args-no-tilde"
+title = "A home-relative path in an MCP server's args does not work: neither Codex nor Claude expands the tilde"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-20"
+updated = "2026-12-20"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "codex-cli 0.177.3 and Claude Code 2.1.353 start a stdio MCP server without a shell, so ~ in its args is not expanded and the server fails. With required = true Codex then does not start. Claude expands ${HOME} in args; Codex does not expand $HOME. An absolute path works in both, and sh -c works in Codex."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-005"

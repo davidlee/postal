@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 35
+slug = "hook-environment"
+title = "Claude and Codex hooks get POSTAL_SOCKET and POSTAL_RUN, jailed and unjailed, also after Claude blanks the shell's"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-20"
+updated = "2026-12-20"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "Claude Code 2.1.353 and codex-cli 0.177.3 run SessionStart and UserPromptSubmit command hooks with the event as JSON on stdin and with a non-blank POSTAL_SOCKET and POSTAL_RUN in the environment, jailed and unjailed. This holds after Claude's blanking SessionStart hook: the agent's shell then has a blank POSTAL_SOCKET and the next prompts' hooks do not."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-005"

@@ -1,5 +1,6 @@
 // Hook script shared by Claude and Codex: hook.ts <claude|codex>
 // It logs the event. When a main-session turn starts, it also prints pending mail as context. It always exits 0.
+// With POSTAL_PROBE_LOG set, it also appends the event and its two postal variables to that file.
 import { appendFileSync } from "node:fs";
 import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
@@ -53,7 +54,8 @@ async function report(harness: Harness, socket: string, input: Input) {
 
 if (import.meta.main) {
   const input: Input = JSON.parse(await text(process.stdin));
-  const { CLAUDE_ENV_FILE: envFile, POSTAL_SOCKET: socket } = process.env;
+  const { CLAUDE_ENV_FILE: envFile, POSTAL_SOCKET: socket, POSTAL_RUN: run, POSTAL_PROBE_LOG: probeLog } = process.env;
+  if (probeLog) appendFileSync(probeLog, `${JSON.stringify({ harness: process.argv[2], event: input, socket, run })}\n`);
   // Claude runs this file before each shell command, so a nested harness finds no socket (DEC-003).
   if (envFile && input.hook_event_name === "SessionStart") appendFileSync(envFile, "export POSTAL_SOCKET=\n");
   if (socket) await report(process.argv[2] as Harness, socket, input);

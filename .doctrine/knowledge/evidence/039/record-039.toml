@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 39
+slug = "codex-hook-trust"
+title = "Codex skips a hook that the user has not trusted, and codex exec says nothing about it"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-20"
+updated = "2026-12-20"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In codex-cli 0.177.3 a command hook whose hash is not in [hooks.state] of config.toml did not run under codex exec. The run succeeded and its output named no skipped hook. With --dangerously-bypass-hook-trust the same hook ran."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-005"

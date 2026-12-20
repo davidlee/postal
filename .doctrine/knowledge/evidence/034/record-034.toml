@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 34
+slug = "pi-register-tool"
+title = "pi calls a tool registered with registerTool, takes plain JSON Schema, and starts each session with session_start"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-20"
+updated = "2026-12-20"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "In pi 1.10.0 (jailed, RPC mode) an extension registers tools with pi.registerTool; the agent calls them and execute(toolCallId, params, signal, onUpdate, ctx) reads ctx.sessionManager.getSessionId() as the calling session's ID. parameters may be a plain JSON Schema object. A thrown error and a result with isError: true both reach the model as error results. Every start and switch fires session_start with the new ID; a captured old ctx then throws."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-005"

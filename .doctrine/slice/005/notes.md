@@ -70,3 +70,23 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-02: in facts, `:content` and `:result` are JSON text, `:refs` is a list, and in `:claim-set` a missing key keeps while NIL clears;
   the design leaves the Lisp form open. (decided)
 - PHASE-02: a process test expected exactly migration 1 after a start; it now expects that some are recorded. (decided)
+- PHASE-01: the jailed probes ran a copy of the real jail script with the SL-002 mounts and an empty jail home, not a temporary edit of
+  `flake.nix`. That edit would have changed the jails and pi forms that PHASE-02 uses. (decided)
+- PHASE-01: `spikes/hook.ts` gained `POSTAL_PROBE_LOG`, which records the event and the two postal variables. (decided)
+
+## Probes (PHASE-01)
+
+2026-12-20: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.353. All run by the sub-orchestrator; no worker was used.
+
+| criterion | result | record |
+|---|---|---|
+| EX-1 pi tools and session events | positive | EVD-034 |
+| EX-2 hooks and their environment, jailed and unjailed | positive | EVD-035 |
+| EX-3 Codex `_meta.threadId` equals the hook's `session_id` | positive | EVD-036 |
+| EX-5 Claude's user-scope MCP file: `~/.claude.json`, key `mcpServers` | positive | EVD-037 |
+
+Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks PHASE-07, 08 or 09:
+
+- **Negative, needs `/consult` before PHASE-10:** `~` in an MCP server's `args` is not expanded (EVD-038). Design §4's `node ~/.local/lib/...` fails in
+  both harnesses, and with `required = true` Codex does not start. Hook commands do expand it.
+- Codex skips an untrusted hook without a message (EVD-039). The install guide needs the approval step and a check.

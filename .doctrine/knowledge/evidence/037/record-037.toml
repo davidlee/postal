@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 37
+slug = "claude-user-mcp-file"
+title = "Claude reads user-scope MCP servers from the key mcpServers of .claude.json in the home"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-20"
+updated = "2026-12-20"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "Claude Code 2.1.353 reads user-scope MCP servers from the top-level key mcpServers of ~/.claude.json, or of .claude.json in CLAUDE_CONFIG_DIR when that is set. A start lists them with source user, jailed and unjailed. It does not read mcpServers from ~/.claude/settings.json or ~/.claude/.mcp.json."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-005"
