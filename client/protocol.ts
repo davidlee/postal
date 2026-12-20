@@ -59,6 +59,11 @@ export function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** `Array.isArray` alone would give `any[]`. */
+export function isJsonArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
 export function hookHello(fields: { id: string; run: string }): Request {
   return { type: "hello", version: 1, role: "hook", ...fields };
 }
@@ -115,6 +120,34 @@ export function ackRequest(fields: { id: string; deliveries: string[] }): Reques
 
 export function statusRequest(fields: { id: string; message: string }): Request {
   return { type: "status", ...fields };
+}
+
+/** The requests that follow a `hello`. */
+export type RequestType = Exclude<Request["type"], "hello">;
+
+/** The fields of a request of type `T`, without its type and ID. */
+export type RequestFields<T extends RequestType> = Omit<
+  Extract<Request, { type: T }>,
+  "type" | "id"
+>;
+
+const BUILDERS: { [T in RequestType]: (fields: { id: string } & RequestFields<T>) => Request } = {
+  "report-conversation": conversationReport,
+  "list-agents": listAgentsRequest,
+  "self-identify": selfIdentifyRequest,
+  send: sendRequest,
+  inbox: inboxRequest,
+  reply: replyRequest,
+  ack: ackRequest,
+  status: statusRequest,
+};
+
+export function buildRequest<T extends RequestType>(
+  type: T,
+  id: string,
+  fields: RequestFields<T>,
+): Request {
+  return BUILDERS[type]({ id, ...fields });
 }
 
 /** True for 1 to 200 characters, none of them control characters. Characters are code points. */

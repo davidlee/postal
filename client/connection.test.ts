@@ -5,11 +5,14 @@ import { Worker } from "node:worker_threads";
 import {
   connectAdapter,
   DEFAULT_TIMES,
+  PostalUnavailable,
   type Adapter,
   type State,
   type Times,
+  type Unavailable,
 } from "./connection.ts";
 import { LINE_LIMIT } from "./lines.ts";
+import { buildRequest, messageLine, type RequestFields, type RequestType } from "./protocol.ts";
 import {
   Arrivals,
   freeSocketPath,
@@ -95,8 +98,18 @@ async function expectReport(adapter: Adapter, connection: FakeConnection): Promi
   await within(report, "the answer to one more report");
 }
 
-async function expectFailure(report: Promise<void>, reason: RegExp): Promise<void> {
-  await assert.rejects(within(report, "a failure"), reason);
+async function expectFailure(answered: Promise<unknown>, reason: RegExp): Promise<void> {
+  await assert.rejects(within(answered, "a failure"), reason);
+}
+
+/** Checks the error's type too: an error of the broker is no `PostalUnavailable`. */
+async function expectUnavailable(answered: Promise<unknown>, reason: Unavailable): Promise<void> {
+  await assert.rejects(within(answered, reason), (error) => {
+    assert.ok(error instanceof PostalUnavailable, String(error));
+    assert.equal(error.reason, reason);
+    assert.ok(error.message.startsWith(`${reason}: `), error.message);
+    return true;
+  });
 }
 
 void test("a blank socket path means no connection", async (t) => {
@@ -107,6 +120,7 @@ void test("a blank socket path means no connection", async (t) => {
       const client = startAdapter(t, options);
       await expectStates(client, "no-socket");
       await expectFailure(client.adapter.reportConversation("x"), /no socket/);
+      await expectFailure(client.adapter.request("inbox", {}), /^Error: no socket for postal$/);
       await client.adapter.close();
       assert.equal(client.states.count, 1);
     }
@@ -260,6 +274,8 @@ void test("a report that fails unseen does not end the process", async (t) => {
     const options = { socketPath: "${await freeSocketPath(t)}", run: "${RUN}" };
     connectAdapter(options, { retry: 5, answer: 10 }).reportConversation("too late");
     connectAdapter(options).reportConversation("");
+    connectAdapter(options, { retry: 5, answer: 10 }).request("inbox", {});
+    connectAdapter({ ...options, run: "" }).request("inbox", {});
     connectAdapter({ ...options, run: "" }).reportConversation("no socket");
     const closing = connectAdapter(options);
     closing.reportConversation("closed");
@@ -288,6 +304,27 @@ void test("sends again with the same id, in order", async (t) => {
   await within(Promise.all(reports), "all answers");
   assert.equal(new Set([...sent, ...again].map((request) => request["id"])).size, 4);
   await expectReport(adapter, next);
+});
+
+void test("sends a request again as it was, however often the connection is lost", async (t) => {
+  const { adapter, broker, connection } = await startConnected(t);
+  const answered = [
+    adapter.request("send", { to: "worker@1-1", text: "one", follows: undefined }),
+    adapter.reportConversation("two"),
+    adapter.request("ack", { deliveries: [SOME_ID] }),
+  ];
+  const sent = [await connection.message(), await connection.message(), await connection.message()];
+  let current = connection;
+  for (let round = 0; round < 2; round += 1) {
+    current.end();
+    current = await accepted(broker);
+    const again = [await current.message(), await current.message(), await current.message()];
+    assert.deepEqual(again, sent);
+  }
+  current.send({ type: "result", id: sent[0]?.["id"], value: { message: "m" } });
+  current.send({ type: "result", id: sent[1]?.["id"], value: { more: 1 } });
+  current.send({ type: "result", id: sent[2]?.["id"], value: {} });
+  assert.deepEqual(await within(Promise.all(answered), "all"), [{ message: "m" }, undefined, {}]);
 });
 
 void test("sends nothing but hello until that is accepted", async (t) => {
@@ -335,7 +372,7 @@ void test("fails after the time limit", async (t) => {
   const { adapter, broker, connection } = await startConnected(t, SHORT);
   const report = adapter.reportConversation("slow");
   const request = await connection.message();
-  await expectFailure(report, /no answer/);
+  await expectUnavailable(report, "no-answer");
   // Neither this late answer nor one that nobody asked for changes anything.
   connection.answer(request);
   connection.send({ type: "result", id: SOME_ID, value: {} });
@@ -344,8 +381,8 @@ void test("fails after the time limit", async (t) => {
 
   const lost = adapter.reportConversation("the broker stops");
   await broker.stop();
-  await expectFailure(lost, /no answer/);
-  await expectFailure(adapter.reportConversation("nobody listens"), /no answer/);
+  await expectUnavailable(lost, "no-answer");
+  await expectUnavailable(adapter.reportConversation("nobody listens"), "not-sent");
   await broker.start();
   await expectReport(adapter, await accepted(broker)); // Without the ones that failed.
 });
@@ -375,6 +412,47 @@ void test("gives up a hello without an answer and tries again", async (t) => {
   assert.equal(broker.accepted, 2);
 });
 
+void test("the two reasons tell what to do", () => {
+  assert.match(new PostalUnavailable("not-sent").message, /^not-sent: .*again is safe/);
+  assert.match(
+    new PostalUnavailable("no-answer").message,
+    /^no-answer: .*check postal_status or postal_inbox before sending again/,
+  );
+});
+
+void test("a request is not-sent until it has been written to an accepted connection", async (t) => {
+  const broker = await startBroker(t);
+  const { adapter } = startAdapter(t, { socketPath: broker.socketPath }, SHORT);
+  const unaccepted = adapter.request("inbox", {});
+  const silent = await broker.connection();
+  assert.equal((await silent.message())["type"], "hello");
+  await expectUnavailable(unaccepted, "not-sent");
+  assert.equal(silent.received, 1);
+});
+
+void test("a request that was written stays no-answer, whatever happens to the connection", async (t) => {
+  const times = { retry: 5, answer: 600 };
+  const client = await startConnected(t, times);
+  const { adapter, broker, connection } = client;
+  const written = adapter.request("inbox", {});
+  await connection.message();
+  await broker.stop();
+  await expectStates(client, "connecting");
+  const later = adapter.request("status", { message: SOME_ID }); // Nobody has it yet.
+  await sleep(50); // About ten attempts.
+  await broker.start();
+  const next = await accepted(broker);
+  assert.deepEqual(
+    [(await next.message())["type"], (await next.message())["type"]],
+    ["inbox", "status"],
+  );
+  await broker.stop();
+  await Promise.all([
+    expectUnavailable(written, "no-answer"),
+    expectUnavailable(later, "no-answer"),
+  ]);
+});
+
 void test("an error answer fails the report, and the connection stays", async (t) => {
   const { adapter, connection } = await startConnected(t);
   for (const code of ["internal", "old-run"]) {
@@ -383,6 +461,77 @@ void test("an error answer fails the report, and the connection stays", async (t
     await expectFailure(report, new RegExp(`${code}.*the fake broker refuses`));
   }
   await expectReport(adapter, connection);
+});
+
+void test("an error answer fails the request with its code and message", async (t) => {
+  const { adapter, connection } = await startConnected(t);
+  const answered = adapter.request("inbox", {});
+  const { id } = await connection.message();
+  connection.send({ type: "error", id, code: "not-yours", message: "no: it is not" });
+  await assert.rejects(within(answered, "the error"), (error) => {
+    assert.ok(error instanceof Error && !(error instanceof PostalUnavailable));
+    assert.equal(error.message, "not-yours: no: it is not");
+    return true;
+  });
+  await expectReport(adapter, connection);
+});
+
+void test("a request sends its fields with an id, and gives the value of the result", async (t) => {
+  const { adapter, connection } = await startConnected(t);
+  const ids = new Set<unknown>();
+  const expectRequest = async <T extends RequestType>(
+    type: T,
+    fields: RequestFields<T>,
+    sent: object = fields,
+  ): Promise<void> => {
+    const answered = adapter.request(type, fields);
+    const { id, ...rest } = await connection.message();
+    assert.match(String(id), UUID);
+    ids.add(id);
+    assert.deepEqual(rest, { type, ...sent });
+    const value = { of: type, "é\n": [null, { deep: [1, "😀"] }] };
+    connection.send({ type: "result", id, value });
+    assert.deepEqual(await within(answered, type), value);
+  };
+  await expectRequest("list-agents", {});
+  await expectRequest("list-agents", { all: false });
+  await expectRequest("self-identify", { conversation: { current: true } });
+  await expectRequest(
+    "self-identify",
+    { conversation: { id: "c" }, role: null, summary: undefined, refs: ["a"] },
+    { conversation: { id: "c" }, role: null, refs: ["a"] },
+  );
+  await expectRequest("send", {
+    to: "worker@1-1",
+    text: "\u0000\n😀",
+    quiet: true,
+    follows: SOME_ID,
+  });
+  await expectRequest("inbox", {});
+  await expectRequest("reply", { delivery: SOME_ID, text: "x" });
+  await expectRequest("ack", { deliveries: [SOME_ID, SOME_ID] });
+  await expectRequest("status", { message: SOME_ID });
+  await expectRequest("report-conversation", { conversation: "c" });
+  assert.equal(ids.size, 10);
+});
+
+void test("a request that is too long for a line fails at once, and the others go on", async (t) => {
+  const { adapter, broker, connection } = await startConnected(t);
+  const waiting = adapter.request("inbox", {});
+  const first = await connection.message();
+  const empty = buildRequest("reply", SOME_ID, { delivery: SOME_ID, text: "" });
+  const room = LINE_LIMIT - (Buffer.byteLength(messageLine(empty)) - 1);
+  // Two octets each, so that counting characters is wrong.
+  const longest = "é".repeat(Math.floor(room / 2)) + "x".repeat(room % 2);
+  const tooLong = adapter.request("reply", { delivery: SOME_ID, text: `${longest}x` });
+  await expectFailure(tooLong, /^Error: too-long: the request has more than 1 MiB$/);
+  const fits = adapter.request("reply", { delivery: SOME_ID, text: longest });
+  const second = await connection.message();
+  assert.equal(second["text"], longest);
+  connection.answer(second);
+  connection.answer(first);
+  await within(Promise.all([fits, waiting]), "both answers");
+  assert.equal(broker.accepted, 1);
 });
 
 void test("answers unknown-type to a request of the broker", async (t) => {
@@ -465,10 +614,11 @@ void test("more reports at once than the system takes all arrive", async (t) => 
 void test("close ends everything at once", async (t) => {
   const client = await startConnected(t);
   const { adapter, broker, connection } = client;
-  const reports = [adapter.reportConversation("a"), adapter.reportConversation("b")];
+  const reports = [adapter.reportConversation("a"), adapter.request("inbox", {})];
   await connection.message();
   await within(adapter.close(), "the close");
-  for (const report of [...reports, adapter.reportConversation("after")]) {
+  reports.push(adapter.reportConversation("after"), adapter.request("inbox", {}));
+  for (const report of reports) {
     await expectFailure(report, /closed/);
   }
   await within(connection.ended, "the end");

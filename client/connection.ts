@@ -1,10 +1,10 @@
 /** Connecting, reconnecting, matching answers to requests. */
 import { randomUUID } from "node:crypto";
 import { Socket } from "node:net";
-import { lineSplitter } from "./lines.ts";
+import { LINE_LIMIT, lineSplitter } from "./lines.ts";
 import {
   adapterHello,
-  conversationReport,
+  buildRequest,
   isConversation,
   messageLine,
   readMessage,
@@ -12,6 +12,8 @@ import {
   type Answer,
   type ErrorAnswer,
   type Request,
+  type RequestFields,
+  type RequestType,
   type Wake,
 } from "./protocol.ts";
 
@@ -32,7 +34,36 @@ const UNREAD_LIMIT = 300;
 
 export type State = "no-socket" | "connecting" | "connected";
 
+/** Why a request failed without an answer. */
+export type Unavailable = "not-sent" | "no-answer";
+
+const UNAVAILABLE: Record<Unavailable, string> = {
+  "not-sent": "postal could not be reached, so nothing was done, and trying again is safe",
+  "no-answer":
+    "postal did not answer in time, and may have done it or not: check postal_status or postal_inbox before sending again",
+};
+
+const CLOSED = "the connection to postal is closed";
+const TOO_LONG = "too-long: the request has more than 1 MiB";
+
+/** The time limit of a request has passed. Its message begins with the reason, as that of a broker's error does with its code. */
+export class PostalUnavailable extends Error {
+  override readonly name = "PostalUnavailable";
+  readonly reason: Unavailable;
+
+  constructor(reason: Unavailable) {
+    super(`${reason}: ${UNAVAILABLE[reason]}`);
+    this.reason = reason;
+  }
+}
+
 export interface Adapter {
+  /**
+   * Sends one request, with one ID for the whole wait, also after a reconnect, and gives the value of its result. Fails
+   * with `code: message` for an error of the broker, with `PostalUnavailable` after the time limit, and at once without
+   * a socket, after `close`, and for a request too long for a line.
+   */
+  request<T extends RequestType>(type: T, fields: RequestFields<T>): Promise<object>;
   reportConversation(conversation: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -156,56 +187,95 @@ export function openConnection(
 }
 
 /** Node ends a process for a rejection that nobody looks at. The harness may ignore this one. */
-function harmless(promise: Promise<void>): Promise<void> {
+function harmless<T>(promise: Promise<T>): Promise<T> {
   promise.catch(() => undefined);
   return promise;
+}
+
+function rejected(message: string): Promise<never> {
+  return harmless(Promise.reject(new Error(message)));
+}
+
+type Outcome = { ok: true; value: object } | { ok: false; error: Error };
+
+interface Waiting {
+  request: Request;
+  sent: boolean;
+  settle: (outcome: Outcome) => void;
 }
 
 /** Requests without an answer, in the order in which they were made. */
 class WaitingRequests {
   readonly #limit: number;
-  readonly #waiting = new Map<string, { request: Request; settle: (error?: Error) => void }>();
+  readonly #waiting = new Map<string, Waiting>();
 
   constructor(limit: number) {
     this.#limit = limit;
   }
 
-  add(request: Request): Promise<void> {
+  add(request: Request, connection: Connection | undefined): Promise<object> {
     return new Promise((resolve, reject) => {
-      const settle = (error?: Error): void => {
+      const settle = (outcome: Outcome): void => {
         clearTimeout(timer);
         this.#waiting.delete(request.id);
-        if (error === undefined) {
-          resolve();
+        if (outcome.ok) {
+          resolve(outcome.value);
         } else {
-          reject(error);
+          reject(outcome.error);
         }
       };
+      const entry: Waiting = { request, sent: false, settle };
       const timer = setTimeout(() => {
-        settle(new Error("no answer from postal in time"));
+        const reason: Unavailable = entry.sent ? "no-answer" : "not-sent";
+        settle({ ok: false, error: new PostalUnavailable(reason) });
       }, this.#limit).unref();
-      this.#waiting.set(request.id, { request, settle });
+      this.#waiting.set(request.id, entry);
+      if (connection !== undefined) {
+        this.#write(entry, connection);
+      }
     });
+  }
+
+  /** The one place that marks a request sent. */
+  #write(entry: Waiting, connection: Connection): void {
+    entry.sent = true;
+    connection.send(entry.request);
   }
 
   /** Does nothing for an answer to a request that has failed, or that never was. */
   take(answer: Answer): void {
-    const error =
-      answer.type === "error" ? new Error(`${answer.code}: ${answer.message}`) : undefined;
-    this.#waiting.get(answer.id ?? "")?.settle(error);
+    const outcome: Outcome =
+      answer.type === "error"
+        ? { ok: false, error: new Error(`${answer.code}: ${answer.message}`) }
+        : { ok: true, value: answer.value };
+    this.#waiting.get(answer.id ?? "")?.settle(outcome);
   }
 
   failAll(error: Error): void {
     for (const { settle } of this.#waiting.values()) {
-      settle(error);
+      settle({ ok: false, error });
     }
   }
 
   sendAll(connection: Connection): void {
-    for (const { request } of this.#waiting.values()) {
-      connection.send(request);
+    for (const entry of this.#waiting.values()) {
+      this.#write(entry, connection);
     }
   }
+}
+
+type SendRequest = <T extends RequestType>(type: T, fields: RequestFields<T>) => Promise<object>;
+
+function reportThrough(send: SendRequest, conversation: string): Promise<void> {
+  if (!isConversation(conversation)) {
+    // The broker would refuse it, and one that is too long for a line would cost the connection.
+    return Promise.reject(new Error("a conversation has 1 to 200 characters, no control ones"));
+  }
+  return send("report-conversation", { conversation }).then(() => undefined);
+}
+
+function tooLong(request: Request): boolean {
+  return Buffer.byteLength(messageLine(request)) - 1 > LINE_LIMIT;
 }
 
 function withoutSocket(onState?: (state: State) => void): Adapter {
@@ -215,8 +285,10 @@ function withoutSocket(onState?: (state: State) => void): Adapter {
       onState?.("no-socket");
     }
   });
+  const noSocket = (): Promise<never> => rejected("no socket for postal");
   return {
-    reportConversation: () => harmless(Promise.reject(new Error("no socket for postal"))),
+    request: noSocket,
+    reportConversation: noSocket,
     close: (): Promise<void> => {
       closed = true;
       return Promise.resolve();
@@ -285,28 +357,24 @@ export function connectAdapter(
     }
   });
 
-  const report = (conversation: string): Promise<void> => {
+  const request = <T extends RequestType>(type: T, fields: RequestFields<T>): Promise<object> => {
     if (closed) {
-      return Promise.reject(new Error("the connection to postal is closed"));
+      return rejected(CLOSED);
     }
-    if (!isConversation(conversation)) {
-      // The broker would refuse it, and one that is too long for a line would cost the connection.
-      return Promise.reject(new Error("a conversation has 1 to 200 characters, no control ones"));
+    const message = buildRequest(type, randomUUID(), fields);
+    if (tooLong(message)) {
+      return rejected(TOO_LONG);
     }
-    const request = conversationReport({ id: randomUUID(), conversation });
-    const answered = waiting.add(request);
-    if (state === "connected") {
-      connection.send(request);
-    }
-    return answered;
+    return harmless(waiting.add(message, state === "connected" ? connection : undefined));
   };
   return {
-    reportConversation: (conversation) => harmless(report(conversation)),
+    request,
+    reportConversation: (conversation) => harmless(reportThrough(request, conversation)),
     close: (): Promise<void> => {
       closed = true;
       clearTimeout(timer);
       connection.close();
-      waiting.failAll(new Error("the connection to postal is closed"));
+      waiting.failAll(new Error(CLOSED));
       return Promise.resolve();
     },
   };

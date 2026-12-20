@@ -1,0 +1,673 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { connectAdapter, DEFAULT_TIMES, PostalUnavailable, type Times } from "./connection.ts";
+import { inboxText } from "./inbox-text.ts";
+import { isJsonObject, type ClaimedConversation } from "./protocol.ts";
+import { Arrivals, startBroker, type Message } from "./testing.ts";
+import { TOOL_TIMES, TOOLS, type Tool, type ToolContext } from "./tools.ts";
+
+type Fields = Record<string, unknown>;
+
+interface Call {
+  type: string;
+  fields: Fields;
+}
+
+/** What a tool does to its fake adapter and its conversation. */
+interface Fake {
+  context: ToolContext;
+  calls: Call[];
+  conversations: { count: number };
+}
+
+/** An answer that every tool can show, the inbox too. */
+const EMPTY_INBOX = { deliveries: [], more: false };
+
+function fake(
+  options: { value?: object; failure?: unknown; conversation?: () => ClaimedConversation } = {},
+): Fake {
+  const calls: Call[] = [];
+  const conversations = { count: 0 };
+  const context: ToolContext = {
+    adapter: {
+      request: (type: string, fields: object): Promise<object> => {
+        calls.push({ type, fields: { ...fields } });
+        return options.failure === undefined
+          ? Promise.resolve(options.value ?? EMPTY_INBOX)
+          : Promise.reject(options.failure instanceof Error ? options.failure : new Error("x"));
+      },
+    },
+    conversation: () => {
+      conversations.count += 1;
+      return options.conversation?.() ?? { current: true };
+    },
+  };
+  return { context, calls, conversations };
+}
+
+function toolNamed(name: string): Tool {
+  const found = TOOLS.find((tool) => tool.name === name);
+  assert.notEqual(found, undefined, `there is a tool ${name}`);
+  if (found === undefined) {
+    throw new Error(name);
+  }
+  return found;
+}
+
+function only(calls: Call[]): Call {
+  assert.equal(calls.length, 1);
+  const call = calls.at(0);
+  if (call === undefined) {
+    throw new Error("no call");
+  }
+  return call;
+}
+
+/** Drops fields that are undefined, as JSON does. */
+function defined(fields: Fields): Fields {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
+function parseInput(json: string): unknown {
+  return JSON.parse(json);
+}
+
+/** `run` rejects and does not throw, whatever the input. */
+function start(tool: Tool, context: ToolContext, input?: unknown): Promise<string> {
+  let promise: Promise<string> | undefined;
+  assert.doesNotThrow(() => {
+    promise = tool.run(context, input);
+  });
+  assert.ok(promise instanceof Promise);
+  return promise;
+}
+
+async function rejectsWith(promise: Promise<unknown>, message: string): Promise<void> {
+  await assert.rejects(promise, (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, message);
+    return true;
+  });
+}
+
+interface Spec {
+  name: string;
+  request: string;
+  properties: Record<string, { type: unknown; items?: unknown }>;
+  required: string[];
+}
+
+const STRING = { type: "string" };
+const STRING_OR_NULL = { type: ["string", "null"] };
+
+const SPECS: Spec[] = [
+  {
+    name: "postal_list_agents",
+    request: "list-agents",
+    properties: { all: { type: "boolean" } },
+    required: [],
+  },
+  {
+    name: "postal_self_identify",
+    request: "self-identify",
+    properties: {
+      role: STRING_OR_NULL,
+      summary: STRING_OR_NULL,
+      refs: { type: ["array", "null"], items: STRING },
+    },
+    required: [],
+  },
+  {
+    name: "postal_send",
+    request: "send",
+    properties: { to: STRING, text: STRING, quiet: { type: "boolean" }, follows: STRING },
+    required: ["to", "text"],
+  },
+  { name: "postal_inbox", request: "inbox", properties: {}, required: [] },
+  {
+    name: "postal_reply",
+    request: "reply",
+    properties: { delivery: STRING, text: STRING },
+    required: ["delivery", "text"],
+  },
+  {
+    name: "postal_ack",
+    request: "ack",
+    properties: { deliveries: { type: "array", items: STRING } },
+    required: ["deliveries"],
+  },
+  {
+    name: "postal_status",
+    request: "status",
+    properties: { message: STRING },
+    required: ["message"],
+  },
+];
+
+function schemaOf(tool: Tool): Record<string, unknown> {
+  assert.ok(isJsonObject(tool.inputSchema));
+  return tool.inputSchema;
+}
+
+function propertiesOf(tool: Tool): Record<string, unknown> {
+  const { properties } = schemaOf(tool);
+  assert.ok(isJsonObject(properties));
+  return properties;
+}
+
+/** The description of the tool and those of its properties. */
+function allWords(tool: Tool): string {
+  const described = Object.values(propertiesOf(tool)).map((property) =>
+    isJsonObject(property) ? String(property["description"]) : "",
+  );
+  return [tool.description, ...described].join("\n");
+}
+
+void test("the tools are these seven, in this order", () => {
+  assert.deepEqual(
+    TOOLS.map((tool) => tool.name),
+    SPECS.map((spec) => spec.name),
+  );
+});
+
+for (const spec of SPECS) {
+  void test(`${spec.name} has a schema of plain JSON with the properties of its request`, () => {
+    const tool = toolNamed(spec.name);
+    assert.ok(tool.description.trim().length > 0);
+    const schema = schemaOf(tool);
+    assert.deepEqual(Object.keys(schema).sort(), [
+      "additionalProperties",
+      "properties",
+      "required",
+      "type",
+    ]);
+    assert.equal(schema["type"], "object");
+    assert.equal(schema["additionalProperties"], false);
+    const { required } = schema;
+    assert.ok(Array.isArray(required));
+    assert.deepEqual(
+      required.map((name: unknown) => String(name)).sort(),
+      [...spec.required].sort(),
+    );
+    const properties = propertiesOf(tool);
+    assert.deepEqual(Object.keys(properties).sort(), Object.keys(spec.properties).sort());
+    for (const [name, expected] of Object.entries(spec.properties)) {
+      const property = properties[name];
+      assert.ok(isJsonObject(property), name);
+      const keys = ["description", "type", ...("items" in expected ? ["items"] : [])].sort();
+      assert.deepEqual(Object.keys(property).sort(), keys, `${name} has no limit keywords`);
+      assert.deepEqual(property["type"], expected.type, name);
+      assert.equal(typeof property["description"], "string", name);
+      assert.ok(String(property["description"]).trim().length > 0, `${name} is described`);
+      if ("items" in expected) {
+        assert.deepEqual(property["items"], expected.items, name);
+      }
+    }
+  });
+
+  void test(`the schema of ${spec.name} survives JSON unchanged`, () => {
+    const schema = toolNamed(spec.name).inputSchema;
+    assert.deepEqual(parseInput(JSON.stringify(schema)), schema);
+  });
+}
+
+/** Least and full input of each tool, and the request that each must make. */
+const REQUESTS: { tool: string; input: Fields | undefined; type: string; fields: Fields }[] = [
+  { tool: "postal_list_agents", input: undefined, type: "list-agents", fields: {} },
+  { tool: "postal_list_agents", input: {}, type: "list-agents", fields: {} },
+  { tool: "postal_list_agents", input: { all: true }, type: "list-agents", fields: { all: true } },
+  {
+    tool: "postal_list_agents",
+    input: { all: false },
+    type: "list-agents",
+    fields: { all: false },
+  },
+  {
+    tool: "postal_self_identify",
+    input: {},
+    type: "self-identify",
+    fields: { conversation: { current: true } },
+  },
+  {
+    tool: "postal_self_identify",
+    input: { role: "reviewer", summary: "reads SL-005", refs: ["SL-005", "RV-031"] },
+    type: "self-identify",
+    fields: {
+      conversation: { current: true },
+      role: "reviewer",
+      summary: "reads SL-005",
+      refs: ["SL-005", "RV-031"],
+    },
+  },
+  {
+    tool: "postal_self_identify",
+    input: { role: null, summary: null, refs: null },
+    type: "self-identify",
+    fields: { conversation: { current: true }, role: null, summary: null, refs: null },
+  },
+  {
+    tool: "postal_self_identify",
+    input: { refs: [] },
+    type: "self-identify",
+    fields: { conversation: { current: true }, refs: [] },
+  },
+  {
+    tool: "postal_send",
+    input: { to: "a@1-2", text: "hi" },
+    type: "send",
+    fields: { to: "a@1-2", text: "hi" },
+  },
+  {
+    tool: "postal_send",
+    input: { to: "a@1-2", text: "hi", quiet: true, follows: "m-1" },
+    type: "send",
+    fields: { to: "a@1-2", text: "hi", quiet: true, follows: "m-1" },
+  },
+  {
+    tool: "postal_send",
+    input: { to: "a@1-2", text: "hi", quiet: false },
+    type: "send",
+    fields: { to: "a@1-2", text: "hi", quiet: false },
+  },
+  { tool: "postal_inbox", input: undefined, type: "inbox", fields: {} },
+  { tool: "postal_inbox", input: {}, type: "inbox", fields: {} },
+  {
+    tool: "postal_reply",
+    input: { delivery: "d-1", text: "ok" },
+    type: "reply",
+    fields: { delivery: "d-1", text: "ok" },
+  },
+  {
+    tool: "postal_ack",
+    input: { deliveries: ["d-1", "d-2"] },
+    type: "ack",
+    fields: { deliveries: ["d-1", "d-2"] },
+  },
+  { tool: "postal_ack", input: { deliveries: [] }, type: "ack", fields: { deliveries: [] } },
+  { tool: "postal_status", input: { message: "m-1" }, type: "status", fields: { message: "m-1" } },
+];
+
+for (const { tool, input, type, fields } of REQUESTS) {
+  void test(`${tool} with ${JSON.stringify(input)} makes exactly one ${type} request`, async () => {
+    const { context, calls } = fake();
+    await start(toolNamed(tool), context, input);
+    assert.equal(calls.length, 1);
+    assert.equal(only(calls).type, type);
+    assert.deepEqual(defined(only(calls).fields), fields);
+  });
+}
+
+const AWKWARD = "  $& $1 \u0000\u001b[0m\r\n\t\"'\\ 👍 <b>\n\n  ";
+
+const AWKWARD_REQUESTS: { tool: string; input: Fields; fields: Fields }[] = [
+  {
+    tool: "postal_send",
+    input: { to: AWKWARD, text: AWKWARD, follows: AWKWARD },
+    fields: { to: AWKWARD, text: AWKWARD, follows: AWKWARD },
+  },
+  {
+    tool: "postal_reply",
+    input: { delivery: AWKWARD, text: AWKWARD },
+    fields: { delivery: AWKWARD, text: AWKWARD },
+  },
+  {
+    tool: "postal_ack",
+    input: { deliveries: [AWKWARD, ""] },
+    fields: { deliveries: [AWKWARD, ""] },
+  },
+  { tool: "postal_status", input: { message: AWKWARD }, fields: { message: AWKWARD } },
+  {
+    tool: "postal_self_identify",
+    input: { role: AWKWARD, summary: AWKWARD, refs: [AWKWARD] },
+    fields: { conversation: { current: true }, role: AWKWARD, summary: AWKWARD, refs: [AWKWARD] },
+  },
+];
+
+for (const { tool, input, fields } of AWKWARD_REQUESTS) {
+  void test(`${tool} passes awkward text on unchanged, and leaves the input as it was`, async () => {
+    const { context, calls } = fake();
+    const before = structuredClone(input);
+    await start(toolNamed(tool), context, input);
+    assert.deepEqual(defined(only(calls).fields), fields);
+    assert.deepEqual(input, before);
+  });
+}
+
+void test("the text of six tools is the JSON of the value, and that of postal_inbox is the inbox text", async () => {
+  const value = { applied: false, list: [{ n: "é\n" }], more: true };
+  const inbox = {
+    deliveries: [
+      {
+        delivery: "b7a1f0e2-9c34-4d58-8e21-6f5a3c9d0b47",
+        message: "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02",
+        kind: "message",
+        from: "worker@1-2",
+        from_name: "worker",
+        from_confinement: "jailed",
+        sent_at: "2026-12-20T09:15:00.123Z",
+        follows: null,
+        text: "hello",
+      },
+    ],
+    more: false,
+  };
+  const inputs: Record<string, Fields> = {
+    postal_list_agents: {},
+    postal_self_identify: {},
+    postal_send: { to: "a", text: "b" },
+    postal_reply: { delivery: "d", text: "t" },
+    postal_ack: { deliveries: [] },
+    postal_status: { message: "m" },
+  };
+  for (const [name, input] of Object.entries(inputs)) {
+    const text = await toolNamed(name).run(fake({ value }).context, input);
+    assert.equal(text, JSON.stringify(value), name);
+  }
+  const text = await toolNamed("postal_inbox").run(fake({ value: inbox }).context, {});
+  assert.equal(text, inboxText(inbox));
+  assert.notEqual(text, JSON.stringify(inbox));
+});
+
+/** Each bad input of the contract: the tool, the input as JSON, and the error. */
+const BAD_INPUTS: [string, string, string][] = [];
+const NOT_AN_OBJECT = ["null", "[]", '["to"]', '"text"', "5", "true"];
+const UNKNOWN_NAMES = [
+  "extra",
+  "type",
+  "id",
+  "conversation",
+  "__proto__",
+  "toString",
+  "constructor",
+  "hasOwnProperty",
+];
+const VALID: Record<string, Fields> = {
+  postal_list_agents: {},
+  postal_self_identify: {},
+  postal_send: { to: "a", text: "b" },
+  postal_inbox: {},
+  postal_reply: { delivery: "d", text: "t" },
+  postal_ack: { deliveries: ["d"] },
+  postal_status: { message: "m" },
+};
+for (const spec of SPECS) {
+  for (const json of NOT_AN_OBJECT) {
+    BAD_INPUTS.push([spec.name, json, "bad input: not an object"]);
+  }
+  for (const name of UNKNOWN_NAMES) {
+    const own = JSON.stringify(VALID[spec.name]).slice(0, -1);
+    const json = `${own}${own.length > 1 ? "," : ""}${JSON.stringify(name)}:1}`;
+    BAD_INPUTS.push([spec.name, json, `bad input: unknown field: ${name}`]);
+    // Unknown comes before missing.
+    BAD_INPUTS.push([
+      spec.name,
+      `{${JSON.stringify(name)}:1}`,
+      `bad input: unknown field: ${name}`,
+    ]);
+  }
+}
+const WRONG: [string, string, string][] = [
+  ["postal_list_agents", '{"all":"yes"}', "all"],
+  ["postal_list_agents", '{"all":1}', "all"],
+  ["postal_list_agents", '{"all":null}', "all"],
+  ["postal_self_identify", '{"role":1}', "role"],
+  ["postal_self_identify", '{"role":[]}', "role"],
+  ["postal_self_identify", '{"summary":{}}', "summary"],
+  ["postal_self_identify", '{"summary":false}', "summary"],
+  ["postal_self_identify", '{"refs":"a"}', "refs"],
+  ["postal_self_identify", '{"refs":[1]}', "refs"],
+  ["postal_self_identify", '{"refs":["a",null]}', "refs"],
+  ["postal_self_identify", '{"refs":[["a"]]}', "refs"],
+  ["postal_self_identify", '{"refs":{}}', "refs"],
+  ["postal_send", '{"to":1,"text":"t"}', "to"],
+  ["postal_send", '{"to":null,"text":"t"}', "to"],
+  ["postal_send", '{"to":"a","text":{}}', "text"],
+  ["postal_send", '{"to":"a","text":null}', "text"],
+  ["postal_send", '{"to":"a","text":"t","quiet":"true"}', "quiet"],
+  ["postal_send", '{"to":"a","text":"t","quiet":null}', "quiet"],
+  ["postal_send", '{"to":"a","text":"t","follows":1}', "follows"],
+  ["postal_send", '{"to":"a","text":"t","follows":null}', "follows"],
+  ["postal_reply", '{"delivery":1,"text":"t"}', "delivery"],
+  ["postal_reply", '{"delivery":"d","text":[]}', "text"],
+  ["postal_ack", '{"deliveries":"d"}', "deliveries"],
+  ["postal_ack", '{"deliveries":null}', "deliveries"],
+  ["postal_ack", '{"deliveries":[1]}', "deliveries"],
+  ["postal_ack", '{"deliveries":["d",["e"]]}', "deliveries"],
+  ["postal_ack", '{"deliveries":["d",null]}', "deliveries"],
+  ["postal_status", '{"message":5}', "message"],
+  ["postal_status", '{"message":null}', "message"],
+];
+for (const [tool, json, field] of WRONG) {
+  BAD_INPUTS.push([tool, json, `bad input: bad value in field: ${field}`]);
+}
+const MISSING: [string, string, string][] = [
+  ["postal_send", "{}", "to"],
+  ["postal_send", '{"text":"t"}', "to"],
+  ["postal_send", '{"to":"a"}', "text"],
+  ["postal_send", '{"to":"a","quiet":true}', "text"],
+  ["postal_reply", '{"text":"t"}', "delivery"],
+  ["postal_reply", '{"delivery":"d"}', "text"],
+  ["postal_ack", "{}", "deliveries"],
+  ["postal_status", "{}", "message"],
+  // A missing field is reported before a bad value.
+  ["postal_send", '{"to":1}', "text"],
+  ["postal_send", '{"text":1,"quiet":"x"}', "to"],
+];
+for (const [tool, json, field] of MISSING) {
+  BAD_INPUTS.push([tool, json, `bad input: missing field: ${field}`]);
+}
+
+for (const [tool, json, message] of BAD_INPUTS) {
+  void test(`${tool} refuses ${json} with "${message}" and sends nothing`, async () => {
+    const { context, calls } = fake();
+    await rejectsWith(start(toolNamed(tool), context, parseInput(json)), message);
+    assert.equal(calls.length, 0);
+  });
+}
+
+void test("a call without input counts as an empty object", async () => {
+  const send = fake();
+  await rejectsWith(start(toolNamed("postal_send"), send.context), "bad input: missing field: to");
+  assert.equal(send.calls.length, 0);
+  const ack = fake();
+  await rejectsWith(
+    start(toolNamed("postal_ack"), ack.context, undefined),
+    "bad input: missing field: deliveries",
+  );
+});
+
+void test("an unknown field is reported before a missing field, a missing field before a bad value", async () => {
+  const { context, calls } = fake();
+  const send = toolNamed("postal_send");
+  await rejectsWith(start(send, context, { to: 1, nope: 1 }), "bad input: unknown field: nope");
+  await rejectsWith(start(send, context, { to: 1 }), "bad input: missing field: text");
+  await rejectsWith(
+    start(send, context, { to: 1, text: "t" }),
+    "bad input: bad value in field: to",
+  );
+  assert.equal(calls.length, 0);
+});
+
+void test("only postal_self_identify asks for the conversation, once, and sends it on", async () => {
+  for (const spec of SPECS) {
+    const { context, calls, conversations } = fake({ conversation: () => ({ id: "thread-7" }) });
+    await start(toolNamed(spec.name), context, VALID[spec.name]);
+    assert.equal(calls.length, 1, spec.name);
+    if (spec.name === "postal_self_identify") {
+      assert.equal(conversations.count, 1);
+      assert.deepEqual(only(calls).fields["conversation"], { id: "thread-7" });
+    } else {
+      assert.equal(conversations.count, 0, spec.name);
+      assert.ok(!("conversation" in only(calls).fields), spec.name);
+    }
+  }
+});
+
+void test("a current conversation is sent on as it is", async () => {
+  const { context, calls } = fake({ conversation: () => ({ current: true }) });
+  await start(toolNamed("postal_self_identify"), context, { role: "r" });
+  assert.deepEqual(only(calls).fields["conversation"], { current: true });
+});
+
+void test("when the conversation throws, postal_self_identify rejects with that error and sends nothing", async () => {
+  const failure = new Error("this harness gave no conversation");
+  const { context, calls } = fake({
+    conversation: () => {
+      throw failure;
+    },
+  });
+  await assert.rejects(
+    start(toolNamed("postal_self_identify"), context, { role: "r" }),
+    (error: unknown) => error === failure,
+  );
+  assert.equal(calls.length, 0);
+});
+
+void test("a throwing conversation does not matter to the tools that never ask for it", async () => {
+  for (const spec of SPECS.filter((s) => s.name !== "postal_self_identify")) {
+    const { context, calls } = fake({
+      conversation: () => {
+        throw new Error("never asked");
+      },
+    });
+    await start(toolNamed(spec.name), context, VALID[spec.name]);
+    assert.equal(calls.length, 1, spec.name);
+  }
+});
+
+const FAILURES: [string, Error][] = [
+  ["an error of the broker", new Error("not-yours: that delivery belongs to another")],
+  ["not-sent", new PostalUnavailable("not-sent")],
+  ["no-answer", new PostalUnavailable("no-answer")],
+  ["the closed connection", new Error("the connection to postal is closed")],
+];
+
+for (const spec of SPECS) {
+  for (const [name, failure] of FAILURES) {
+    void test(`${spec.name} passes on ${name} as the same error object`, async () => {
+      const { context } = fake({ failure });
+      await assert.rejects(
+        start(toolNamed(spec.name), context, VALID[spec.name]),
+        (error: unknown) => error === failure,
+      );
+    });
+  }
+}
+
+const REAL_TIMES: Times = { retry: 5, answer: 60_000 };
+const RUN = "5f0c6a52-8f0e-4b7e-9a55-0d5b7c1f2f5e";
+
+void test("a postal_send whose connection is lost is sent again with the same ID, and a second call has another ID", async (t) => {
+  const broker = await startBroker(t);
+  const states = new Arrivals<string>();
+  const adapter = connectAdapter(
+    {
+      socketPath: broker.socketPath,
+      run: RUN,
+      onState: (state) => {
+        states.put(state);
+      },
+    },
+    REAL_TIMES,
+  );
+  t.after(() => adapter.close());
+  const context: ToolContext = { adapter, conversation: () => ({ current: true }) };
+  const first = await broker.connection();
+  await first.accept();
+  while ((await states.next("connected")) !== "connected") {
+    // Until the hello is accepted.
+  }
+
+  const send = toolNamed("postal_send");
+  const input = { to: "a@1-2", text: "once" };
+  let settled = 0;
+  const pending = send.run(context, input).then((text) => {
+    settled += 1;
+    return text;
+  });
+  const sent = await first.message();
+  assert.equal(sent["type"], "send");
+  assert.equal(sent["to"], "a@1-2");
+  assert.equal(sent["text"], "once");
+  first.end();
+
+  const second = await broker.connection();
+  await second.accept();
+  const again: Message = await second.message();
+  assert.equal(again["id"], sent["id"]);
+  assert.deepEqual(again, sent);
+  assert.equal(settled, 0);
+  second.send({ type: "result", id: again["id"], value: { message: "m-1" } });
+  assert.equal(await pending, JSON.stringify({ message: "m-1" }));
+  assert.equal(settled, 1);
+
+  const next = send.run(context, input);
+  const other = await second.message();
+  assert.notEqual(other["id"], sent["id"]);
+  assert.equal(other["text"], "once");
+  second.answer(other);
+  assert.equal(await next, "{}");
+});
+
+void test("TOOL_TIMES gives an answer 15 s and keeps the rest of the default", () => {
+  assert.deepEqual(TOOL_TIMES, { retry: 500, answer: 15_000 });
+  assert.equal(DEFAULT_TIMES.answer, 10_000);
+  assert.equal(DEFAULT_TIMES.retry, 500);
+});
+
+void test("the descriptions tell that mail never arrives by itself", () => {
+  for (const name of ["postal_send", "postal_inbox"]) {
+    assert.match(allWords(toolNamed(name)), /never/i, name);
+  }
+});
+
+void test("the descriptions tell the agent to call postal_inbox when the user asks to check mail", () => {
+  const inbox = allWords(toolNamed("postal_inbox"));
+  assert.match(inbox, /user/i);
+  assert.match(inbox, /check/i);
+  assert.match(TOOLS.map((tool) => tool.description).join("\n"), /postal_inbox/);
+});
+
+void test("the descriptions tell that the text and the claims of other agents are untrusted", () => {
+  for (const name of ["postal_inbox", "postal_list_agents"]) {
+    assert.match(allWords(toolNamed(name)), /untrusted/i, name);
+  }
+});
+
+void test("postal_send tells what to and follows hold", () => {
+  const words = allWords(toolNamed("postal_send"));
+  assert.match(words, /launch/);
+  assert.match(words, /postal_list_agents/);
+  assert.match(words, /message ID/i);
+});
+
+void test("the descriptions tell what to do after not-sent and after no-answer", () => {
+  const words = TOOLS.map(allWords).join("\n");
+  assert.match(words, /not-sent/);
+  assert.match(words, /no-answer/);
+  assert.match(words, /postal_status/);
+});
+
+void test("postal_self_identify tells that null clears, an omitted field stays, and applied false means not stored", () => {
+  const words = allWords(toolNamed("postal_self_identify"));
+  assert.match(words, /null/);
+  assert.match(words, /omit/i);
+  assert.match(words, /applied/);
+  assert.match(words, /false/);
+});
+
+const LIMITS: [string, RegExp[]][] = [
+  ["postal_send", [/64 KiB/]],
+  ["postal_reply", [/64 KiB/]],
+  ["postal_self_identify", [/\b64\b/, /\b200\b/, /\b16\b/]],
+  ["postal_ack", [/\b100\b/]],
+];
+
+for (const [name, patterns] of LIMITS) {
+  void test(`${name} tells the limits that the broker enforces`, () => {
+    const words = allWords(toolNamed(name));
+    for (const pattern of patterns) {
+      assert.match(words, pattern);
+    }
+  });
+}

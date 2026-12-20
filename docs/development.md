@@ -89,6 +89,10 @@ spikes/    throwaway probes from SL-001; not linted
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
 
+- **The agent tools** are one table, `client/tools.ts`, for the MCP server and the pi extension. Each tool checks its input against the schema that
+  the harness sees, makes one request and gives the text for the agent; an error's message is that text. Connect with `TOOL_TIMES`, and in a test with
+  short `times`. `client/inbox-text.ts` words the inbox.
+
 `just lint` covers every language: Lisp, TypeScript and sh.
 
 ### The launcher and its tests
