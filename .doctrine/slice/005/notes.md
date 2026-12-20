@@ -100,6 +100,13 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 - PHASE-03: the result of `self-identify` has `applied` and `agent` (the caller's `list-agents` entry); the design names the entry but no key. (decided)
 - PHASE-03: an `ack` may name no delivery, or one twice; the design sets no lower bound. PHASE-04 must make one fact for a repeated ID. (decided)
 - PHASE-03: `launch-id-from` reads the shape of a launch ID without a runtime directory, for `send`'s `to`. `parse-launch-id` uses it. (decided)
+- PHASE-04: one input, `mail-received`, carries a request and a read-set struct that `mail` owns, instead of design §3's input for each type. A
+  standing (`:live`, `:retired`) replaces `stored-launch` there, because `mail` may not import `decide`. (decided)
+- PHASE-04: the new IDs for a notice are minted for every undelivered delivery, also when no notice follows. The rule stays in the core. (decided)
+- PHASE-04: `inbox` keeps the order of the read. SQL sorts and limits by `sent_at`, and the core has only its text. (decided)
+- PHASE-04: the 960 KiB is the whole answer line without its line ending, counted with `more` as `false`, so at most one byte is unused. (decided)
+- PHASE-04: `status` is the sender's: a message that the caller only received gives `not-yours`, as brief §4 says "for a sent message". (decided)
+- PHASE-04: after a claim that applies, `claim_age_s` in the result is 0. `ack` answers each distinct ID once. (decided)
 
 ## Workers: PHASE-02 and PHASE-03
 
@@ -109,3 +116,10 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 | 02 migration and writers | the orchestrator | The SQL was taken from the design by a script. A brief would have cost more than the work. |
 | 03 tests and 139 examples | Sonnet, 164k tokens, 9 min | Accepted with one lint fix. It proved its own tests with a throwaway implementation and mutations. |
 | 03 implementation | pi `implement`, $0.07, 2 min | Accepted with small tidies. A fixed interface file was enough of a brief. |
+
+## Workers: PHASE-04
+
+| Task | Worker | Outcome |
+|---|---|---|
+| contract tests | Sonnet, 198k tokens, 14 min | Accepted. Mutations proved its tables. One gap: no row where a repeated ID is not adjacent. |
+| implementation | pi `implement`, $0.10, 3.6 min | All tests passed at first hand-back. Reading it found a wrong order for a repeated `ack` ID, and an inbox that encoded the whole prefix again for each count, although the brief said once. The orchestrator fixed both, after a red test for the first. |
