@@ -94,6 +94,12 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
   then EX-3, EX-4 and EX-6 (limits, log, atomic writes), which completes the phase. EX-5 holds for both. Why: a PHASE-12 would move
   criteria whose ids are fixed, and change the ledger, for the same result. (decided)
 
+- RV-032 fix-now: postal's Codex hooks in `harness/codex/hooks.json` have no `timeout`, as the `config.toml` tables had none; the old
+  tables are removed by the guide's awk (tested on a copy of the old fragment); their two trust entries may stay. (decided)
+- RV-032 fix-now: F-10's text is the field error plus the form, "bad value in field: to: a launch ID from list-agents, like
+  postal.12@...", through an optional fifth element of a field rule. F-11's `not-yours` text is shared by reply, ack and status, so it
+  stays. F-17's text is the ruling's, "postal: POSTAL_RUN is missing; no messaging"; the adapter state stays `no-socket`. (decided)
+
 ## Probes (PHASE-01)
 
 2026-12-20: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.353. All run by the sub-orchestrator; no worker was used.
