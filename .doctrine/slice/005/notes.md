@@ -68,6 +68,11 @@ Started 2026-12-20 with `/super-orchestrator`, in the main worktree, on `main`. 
   holds the name it gave. The answer names no project and no launch.
 - **A send whose answer was lost (user, 2026-12-20):** SL-005 stays as designed; IMP-004 has the problem.
 
+- **PHASE-11 (user, 2026-12-20):** agreed to the push of `main`; to the edits of the host, `agent` and `agent-research` homes (files, entries, pi
+  pins) after the broker upgrade; and to stopping and starting the live broker for two checks. The user runs the upgrade, because
+  `just home-switch` also builds their uncommitted changes in `~/flakes`.
+- **Codex's hooks (user, 2026-12-20):** they stay in `config.toml`, with the warning about two files.
+
 ## Autonomy log
 
 One line per decision: phase, what, why, tier (decided / deferred / escalated).
