@@ -117,6 +117,17 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 - PHASE-05: `list-agents` and `status` answer in the order of the launch ID and of the delivery ID; the design sets none. (decided)
 - PHASE-05: `follows` may name a stranded notice that the caller received: it is a message the caller received. No test depends on it. (decided)
 - PHASE-05: a name is reused if a live launch of any project holds it, as a launch's name is not bound to a project. (decided)
+- PHASE-05: a name held by a live launch of another project answers `name-reused`. Design §3 says "a live launch", of no project, so a test now fixes it. The
+  answer has the name only, yet tells the sender that some project has a live launch of that name. Open for the user. (decided, reported)
+- PHASE-05: PostgreSQL's text of a failed check can put mail text into the log. Only a fault in the broker reaches it: RSK-003. (deferred)
+- PHASE-06: the begin and end lines carry the delivery ID. With one fixed line, a text could hold its own end line; the broker mints the ID after the text
+  is written. For `/audit`: design §4 says "fixed delimiters". (decided)
+- PHASE-06: a request whose line is over 1 MiB fails at once with `too-long`. Sent, it would end the connection at every attempt, for the other requests too. (decided)
+- PHASE-06: a tool checks its input (unknown, missing, wrong type) before it sends. Not every harness does, and a field `id` or `type` would change the
+  request. The limits are only told in the descriptions: the broker enforces them. (decided)
+- PHASE-06: an inbox entry that the client does not know is shown as one line of JSON, so that a newer broker hides no mail. (decided)
+- PHASE-06: after `no-answer`, design §4 tells the agent to check `postal_status` or `postal_inbox`. That settles a `reply` (is its delivery still pending?), but not a
+  `send`: the agent never got the message ID. The texts follow the design. For `/audit`. (reported)
 
 ## Workers: PHASE-02 and PHASE-03
 
@@ -143,3 +154,15 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 
 24 mutants in a scratch copy were all caught: the caller taken from elsewhere, reads before the lock, another project's launches, no record read, undelivered mail not read, and others.
 A trap: a file restored with its old modification time is not compiled again, so the last mutant stays. Touch it.
+
+## Workers: PHASE-05, second part, and PHASE-06
+
+| Task | Worker | Outcome |
+|---|---|---|
+| 05 tests of EX-3, EX-4, EX-6 | the orchestrator | About 200 lines on known helpers. All passed against the finished wiring; 28 mutants were all caught. |
+| 06 `connection.test.ts` | the orchestrator | 10 tests red against stubs. A mutant showed that one did not wait for the client to see the lost connection; fixed. |
+| 06 `tools.test.ts`, `inbox-text.test.ts` | Sonnet, 83k tokens, 6 min | Accepted unchanged: 360 cases from tables, red against stubs, proved with a throwaway implementation. |
+| 06 `connection.ts` | pi `implement`, $0.04, 1.7 min | Accepted unchanged. |
+| 06 `tools.ts`, `inbox-text.ts` | pi `implement`, about 2 min | All tests passed at first hand-back. Reading it found one type written twice, a schema copied for nothing and vague descriptions. The orchestrator halved the checking code and rewrote the descriptions. |
+
+Stubs with the real signatures let the tests be type-checked and fail at assertions before any code exists.
