@@ -178,8 +178,11 @@ When the server is already there, this says so and changes nothing.
 
 ### Codex
 
-Append the two parts of `harness/codex/config.toml` to `.codex/config.toml`: first the table that blanks the variable, then the server and the
-hooks. Each part is skipped when its table is there. Appending keeps the file's mode, and the approvals of the hooks before it.
+There are two files. `.codex/config.toml` gets the table that blanks the variable and the MCP server, and `.codex/hooks.json` gets the hooks:
+with hooks in both files Codex warns at each start (RV-032 F-8), and the hooks of your own are already in `hooks.json`.
+
+Append the two parts of `harness/codex/config.toml` to `.codex/config.toml`: first the table that blanks the variable, then the server. Each part
+is skipped when its table is there. Appending keeps the file's mode, and the approvals of the hooks before it.
 
 ```sh
 for home in ~ "$jail"; do
@@ -196,12 +199,48 @@ done
 The diff has only added lines. If the file already had a `[shell_environment_policy]` table of your own, its `set` needs
 `POSTAL_SOCKET = ""`.
 
+Merge `harness/codex/hooks.json` into `.codex/hooks.json` with the command of Claude's hooks. It creates the file when there is none, adds each
+entry that is not there yet, and keeps your own hooks; a second run adds nothing.
+
+```sh
+for home in ~ "$jail"; do
+  f=$home/.codex/hooks.json
+  [ -e "$f" ] || echo '{}' > "$f"
+  cp -np "$f" "$f.$old"
+  jq --slurpfile new harness/codex/hooks.json 'reduce ($new[0].hooks | to_entries[]) as $e (.;
+    .hooks[$e.key] |= (. // []) + ($e.value - (. // [])))' "$f" > "$f.new" &&
+    cat "$f.new" > "$f"
+  rm "$f.new"
+  diff -u "$f.$old" "$f"
+done
+```
+
+The diff adds one `SessionStart` and one `UserPromptSubmit` entry with `postal-hook.ts`.
+
+**From an install of 094478f or earlier**, postal's hooks are also at the end of `.codex/config.toml`: the comment "postal: report the
+conversation", then `[[hooks.SessionStart]]`, `[[hooks.SessionStart.hooks]]`, `type` and `command`, and the same four lines for
+`UserPromptSubmit`. Take them out, or Codex runs each hook twice:
+
+```sh
+for home in ~ "$jail"; do
+  f=$home/.codex/config.toml
+  awk '/^# postal: report the conversation/ { skip = 1 }
+    skip && /^command = "node ~\/\.local\/lib\/postal\/hook\/postal-hook\.ts"$/ { if (++n == 2) skip = 0; next }
+    !skip' "$f" > "$f.new" && cat "$f.new" > "$f"
+  rm "$f.new"
+  diff -u "$f.$old" "$f"
+done
+```
+
+The diff removes those ten lines and nothing else. Their approvals, the tables `[hooks.state."<home>/.codex/config.toml:session_start:0:0"]`
+and `[hooks.state."<home>/.codex/config.toml:user_prompt_submit:0:0"]`, are then unused; you may delete them by hand.
+
 **Approve the hooks.** Codex runs a hook only when its user has approved it, and `codex exec` does not mention one that it skips (EVD-039). So
 start Codex once in each home: `codex` on the host and `jcx` in a project with jails. It shows "Hooks need review". Choose "Review
-hooks", check that both commands are `node ~/.local/lib/postal/hook/postal-hook.ts`, and trust them. Do this again whenever the command in
-the configuration changes. An update of postal's files does not need it.
+hooks", check that both commands are `node ~/.local/lib/postal/hook/postal-hook.ts`, and trust them. Do this again whenever the command or
+the file of a hook changes: hooks moved from `config.toml` to `hooks.json` need approval again. An update of postal's files does not need it.
 
-A home that also has a `.codex/hooks.json` gets a warning that Codex loads hooks from two files. Both work.
+If Codex warns that it loads hooks from both `hooks.json` and `config.toml`, a hook table is left in `config.toml`: take it out as above.
 
 ### pi
 
@@ -228,8 +267,10 @@ The diff shows only the pin, if the file was in jq's layout: pi writes this file
 
 Do these on the first start of each harness after step 3, with the broker running (step 5).
 
-1. In each of the seven starts (zsh `claude`, `codex`, `pi`; `jcl`, `jcx`, `jpi`, `jailed-pi-research`), the agent's shell has
-   `POSTAL_SOCKET` set and empty:
+1. In each of the seven starts (zsh `claude`, `codex`, `pi`; `jcl`, `jcx`, `jpi`, `zmx-new jailed-pi-research`), the agent's shell has
+   `POSTAL_SOCKET` set and empty. Start `jailed-pi-research` through `zmx-new`, as `jcl`, `jcx` and `jpi` do for theirs: postal
+   registers a launch only inside a zmx session (`launcher/postal-launch.ts` reads `ZMX_SESSION`), and started bare it has no mailbox
+   (RV-032 F-9).
 
    ```sh
    [ "${POSTAL_SOCKET+set}" = set ] && [ -z "$POSTAL_SOCKET" ]
@@ -311,7 +352,7 @@ their old adapters, reconnect to the new broker, and need no restart.
 4. In the checkout of postal, set the three variables of step 3 again. If the host or `agent` has no `.local/lib/postal/COMMIT`, do "postal's files" of
    step 3 **before** the next point, or Codex does not start.
 5. If `harness/` has changed, or a home has no entry for postal's server yet, merge again ("Claude" and "Codex" of step 3). The commands only add. So first take out
-   an entry that has changed: from `settings.json` and `config.toml` by hand, and the Claude server with
+   an entry that has changed: from `settings.json`, `config.toml` and `hooks.json` by hand, and the Claude server with
    `HOME=<home> command claude mcp remove --scope user postal`. Approve new or changed Codex hooks.
 6. Start each harness again when it suits, and do step 4's checks.
 
@@ -322,8 +363,8 @@ entries out of the homes, or Codex does not start:
 
 1. Claude: remove the two entries with `postal-hook.ts` from `.claude/settings.json`, and run
    `HOME=<home> command claude mcp remove --scope user postal`.
-2. Codex: remove from `.codex/config.toml` the table `[mcp_servers.postal]`, and both hooks with `postal-hook.ts`. Each hook is four lines: `[[hooks.EVENT]]`,
-   `[[hooks.EVENT.hooks]]`, `type` and `command`.
+2. Codex: remove the table `[mcp_servers.postal]` from `.codex/config.toml`, and the two entries with `postal-hook.ts` from `.codex/hooks.json`.
+   An install of 094478f or earlier has those hooks in `config.toml` instead; take them out as in step 3, "Codex".
 3. Leave the entries that blank `POSTAL_SOCKET`.
 
 The `.pre-postal-…` files show what was there, but the harnesses have written to theirs since, so do not copy them back.

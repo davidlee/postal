@@ -22,6 +22,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const CLAUDE = join(ROOT, "harness/claude/settings.json");
 const CLAUDE_SERVERS = join(ROOT, "harness/claude/claude.json");
 const CODEX = join(ROOT, "harness/codex/config.toml");
+const CODEX_HOOKS = join(ROOT, "harness/codex/hooks.json");
 const PI = join(ROOT, "harness/pi/postal.ts");
 
 function readJson(path: string): Record<string, unknown> {
@@ -30,9 +31,9 @@ function readJson(path: string): Record<string, unknown> {
   return value;
 }
 
-/** The hook commands of the fragment for an event. No entry has a matcher, so Claude runs all of them. */
-function claudeCommands(event: string): string[] {
-  const hooks = readJson(CLAUDE)["hooks"];
+/** The hook commands of a fragment for an event. No entry has a matcher, so the harness runs all of them. */
+function hookCommands(fragment: string, event: string): string[] {
+  const hooks = readJson(fragment)["hooks"];
   assert.ok(isJsonObject(hooks));
   const entries: unknown = hooks[event];
   assert.ok(Array.isArray(entries), event);
@@ -49,7 +50,7 @@ function claudeCommands(event: string): string[] {
 
 /** The fragment's one command that writes Claude's environment file. */
 function blankingCommand(): string {
-  const [command, ...others] = claudeCommands("SessionStart").filter((text) =>
+  const [command, ...others] = hookCommands(CLAUDE, "SessionStart").filter((text) =>
     text.includes("CLAUDE_ENV_FILE"),
   );
   assert.ok(command !== undefined && others.length === 0, "one blanking command");
@@ -144,31 +145,15 @@ async function loadPiTwice(t: TestContext, environment: Environment): Promise<Lo
   }));
 }
 
-void describe("harness/claude/settings.json", () => {
-  void test("its blanking SessionStart hook, run by sh, appends export POSTAL_SOCKET= to CLAUDE_ENV_FILE", (t) => {
-    const directory = place(t);
-    const file = join(directory, "env");
-    writeFileSync(file, "a=1\n");
-    runHook(directory, { CLAUDE_ENV_FILE: file });
-    assert.equal(readFileSync(file, "utf8"), "a=1\nexport POSTAL_SOCKET=\n");
-  });
-
-  for (const [name, environment] of [
-    ["unset", {}],
-    ["empty", { CLAUDE_ENV_FILE: "" }],
-  ] satisfies [string, Environment][]) {
-    void test(`its blanking hook does nothing when CLAUDE_ENV_FILE is ${name}`, (t) => {
-      const directory = place(t);
-      runHook(directory, environment);
-      assert.deepEqual(readdirSync(directory), []);
-    });
-  }
-
+/** Each of the fragment's SessionStart and UserPromptSubmit hooks, run by sh from a home laid out as installed, reports the conversation. */
+function checkHooksRunFromTheHome(fragment: string): void {
   for (const event of ["SessionStart", "UserPromptSubmit"]) {
-    void test(`its ${event} hooks run postal-hook.ts from the home`, async (t) => {
+    void test(`its ${event} hook runs postal-hook.ts from the home`, async (t) => {
       const broker = await startBroker(t);
       const home = installedHome(t);
-      const commands = claudeCommands(event).filter((text) => text.includes("postal-hook.ts"));
+      const commands = hookCommands(fragment, event).filter((text) =>
+        text.includes("postal-hook.ts"),
+      );
       assert.equal(commands.length, 1);
       const hook = spawn("sh", ["-c", ...commands], {
         env: {
@@ -191,6 +176,29 @@ void describe("harness/claude/settings.json", () => {
       await connection.ended;
     });
   }
+}
+
+void describe("harness/claude/settings.json", () => {
+  void test("its blanking SessionStart hook, run by sh, appends export POSTAL_SOCKET= to CLAUDE_ENV_FILE", (t) => {
+    const directory = place(t);
+    const file = join(directory, "env");
+    writeFileSync(file, "a=1\n");
+    runHook(directory, { CLAUDE_ENV_FILE: file });
+    assert.equal(readFileSync(file, "utf8"), "a=1\nexport POSTAL_SOCKET=\n");
+  });
+
+  for (const [name, environment] of [
+    ["unset", {}],
+    ["empty", { CLAUDE_ENV_FILE: "" }],
+  ] satisfies [string, Environment][]) {
+    void test(`its blanking hook does nothing when CLAUDE_ENV_FILE is ${name}`, (t) => {
+      const directory = place(t);
+      runHook(directory, environment);
+      assert.deepEqual(readdirSync(directory), []);
+    });
+  }
+
+  checkHooksRunFromTheHome(CLAUDE);
 });
 
 void describe("harness/claude/claude.json", () => {
@@ -269,12 +277,25 @@ void describe("harness/codex/config.toml", () => {
     runSilently("sh", ["-c", script ?? ""], home, { HOME: home });
   });
 
-  void test("its SessionStart and UserPromptSubmit hooks have the commands of Claude's", () => {
-    for (const event of ["SessionStart", "UserPromptSubmit"]) {
-      const command = claudeCommands(event).find((text) => text.includes("postal-hook.ts"));
-      assert.deepEqual(table(`[[hooks.${event}]]`), []);
-      const hook = ['type = "command"', `command = ${JSON.stringify(command)}`];
-      assert.deepEqual(table(`[[hooks.${event}.hooks]]`), hook);
+  void test("has no hooks: they are in hooks.json (RV-032 F-8)", () => {
+    const lines = readFileSync(CODEX, "utf8").split("\n");
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith("[")),
+      ["[shell_environment_policy]", "[mcp_servers.postal]"],
+    );
+  });
+});
+
+void describe("harness/codex/hooks.json", () => {
+  void test("has only a SessionStart and a UserPromptSubmit hook, each the command of Claude's", () => {
+    const hooks = readJson(CODEX_HOOKS)["hooks"];
+    assert.ok(isJsonObject(hooks));
+    assert.deepEqual(Object.keys(hooks), ["SessionStart", "UserPromptSubmit"]);
+    for (const event of Object.keys(hooks)) {
+      const claude = hookCommands(CLAUDE, event).filter((text) => text.includes("postal-hook.ts"));
+      assert.deepEqual(hookCommands(CODEX_HOOKS, event), claude);
     }
   });
+
+  checkHooksRunFromTheHome(CODEX_HOOKS);
 });
