@@ -257,3 +257,10 @@ The user prompted the agents for checks 10 to 12 and the first pair of 13. The s
 - **14, pass.** `jcl` sent to `jpi`; the seat quit `jpi` before it read. Journal: `launch-retired … process-ended`, `delivery-stranded`,
   `notice-sent`; `jcl`'s inbox showed the stranded notice naming the message and the retired launch.
 - `jcx` also warns of 5 settings it ignores in the jail home's `config.toml` (`exec_policy` and others): the user's, not postal's.
+- **16, pass.** Broker stopped 08:20:30. The user started `codex` (postal.13) and `jcx` (postal.14): both started, `/mcp` showed `postal`
+  connected with 7 tools. Broker started 08:20:54; it registered both launches from their registration files and took their conversations;
+  `postal_list_agents` worked in both.
+- **18:** `just gate` and `~/flakes` `just test` passed after the install (above); only notes changed since.
+
+All checks of PHASE-11 pass. For audit: the bare `jailed-pi-research` start in the checklist and guide, the `to` error text, the two IDs of
+`postal_reply`, and the Codex hooks warning (open with the user).
