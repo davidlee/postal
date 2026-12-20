@@ -31,6 +31,7 @@ const RUNNER = join(REPOSITORY, "launcher/postal-run");
 const SHIM = join(REPOSITORY, "launcher/postal-launch");
 /** The program's code, which a test with its own settings imports. */
 const PROGRAM = join(REPOSITORY, "launcher/postal-launch.ts");
+const MCP_SERVER = join(REPOSITORY, "mcp/postal-mcp.ts");
 const HARNESS = [process.execPath, join(import.meta.dirname, "harness.ts")] as const;
 
 /** The path of a program on our own PATH. */
@@ -233,6 +234,29 @@ export interface ListedOptions extends SessionOptions {
   created?: string;
 }
 
+/** What a client needs: the two variables of its harness. */
+export interface Place {
+  socketPath: string;
+  run: string;
+}
+
+/** A session whose launcher has registered it. */
+export interface Launched extends Place {
+  session: Session;
+  id: string;
+}
+
+export function placeOf({ environment }: Harness): Place {
+  const { POSTAL_SOCKET: socketPath, POSTAL_RUN: run } = environment;
+  assert.ok(typeof socketPath === "string" && typeof run === "string", "no messaging");
+  return { socketPath, run };
+}
+
+export async function startLaunch(host: TestHost, options?: ListedOptions): Promise<Launched> {
+  const { session, harness, id } = await launchListed(host, options);
+  return { session, id, ...placeOf(harness) };
+}
+
 /** The real broker, and what `broker.lisp` adds to it. */
 export class Broker extends TestProcess {
   /** The instances of the adapters attached to the launch, newest first. */
@@ -250,6 +274,32 @@ export class Broker extends TestProcess {
     return () => {
       this.write("go on");
     };
+  }
+}
+
+/** The MCP server, as a harness starts it. The test is its client, with one request at a time. */
+export class McpServer extends TestProcess {
+  #lastId = 0;
+
+  /** Gives the result of one request. The next line must be its answer, so an answer too many fails the request after it. */
+  async request(method: string, parameters: object = {}): Promise<Message> {
+    this.#lastId += 1;
+    const id = this.#lastId;
+    this.write(JSON.stringify({ jsonrpc: "2.0", id, method, params: parameters }));
+    const { result, ...rest } = await this.message("jsonrpc");
+    assert.deepEqual(rest, { jsonrpc: "2.0", id });
+    assert.ok(isJsonObject(result));
+    return result;
+  }
+
+  /** Calls a tool, and gives the text that the agent reads. That of an error begins with `isError: `. */
+  async call(tool: string, input: object = {}, meta: object = {}): Promise<string> {
+    const result = await this.request("tools/call", { name: tool, arguments: input, _meta: meta });
+    const { content, isError } = result;
+    assert.ok(Array.isArray(content) && content.length === 1);
+    const part: unknown = content[0];
+    assert.ok(isJsonObject(part) && part["type"] === "text" && typeof part["text"] === "string");
+    return `${isError === true ? "isError: " : ""}${part["text"]}`;
   }
 }
 
@@ -448,6 +498,15 @@ export class TestHost {
     const read = (path: string): string =>
       path.startsWith(this.directory) ? readFileSync(path, "utf8") : "";
     return { status, stdout: read(stdout), stderr: read(stderr), session };
+  }
+
+  /** Starts `postal-mcp.ts --harness HARNESS` with the two variables that a harness passes on, and nothing else. */
+  startMcpServer(harness: string, { socketPath, run }: Place): McpServer {
+    const command = [process.execPath, MCP_SERVER, "--harness", harness];
+    const environment = { POSTAL_SOCKET: socketPath, POSTAL_RUN: run };
+    const server = new McpServer(command, this.directory, environment);
+    this.#cleanups.push(() => server.kill());
+    return server;
   }
 
   launchDirectory(id: string): string {

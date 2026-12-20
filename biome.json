@@ -7,6 +7,7 @@
       "harness/**/*.ts",
       "harness/**/*.json",
       "launcher/**/*.ts",
+      "mcp/**/*.ts",
       "tests/**",
       "*.js",
       "*.json",

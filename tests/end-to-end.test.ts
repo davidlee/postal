@@ -14,47 +14,25 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createConnection, createServer, type Socket } from "node:net";
-import { join } from "node:path";
+import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { describe, test, type TestContext } from "node:test";
 import { connectAdapter, type Adapter } from "../client/connection.ts";
 import { conversationReport, hookHello, messageLine } from "../client/protocol.ts";
 import { reportConversation } from "../client/report.ts";
 import { Arrivals } from "../client/testing.ts";
+import { Relay } from "./relay.ts";
 import {
-  launchListed,
   line,
+  placeOf,
+  startLaunch,
   TestHost,
   until,
   type Broker,
-  type Harness,
-  type ListedOptions,
+  type Launched,
+  type Place,
   type Session,
 } from "./testing.ts";
-
-/** What a client needs: the two variables of its harness. */
-interface Place {
-  socketPath: string;
-  run: string;
-}
-
-/** A session whose launcher has registered it. */
-interface Launched extends Place {
-  session: Session;
-  id: string;
-}
-
-function placeOf({ environment }: Harness): Place {
-  const { POSTAL_SOCKET: socketPath, POSTAL_RUN: run } = environment;
-  assert.ok(typeof socketPath === "string" && typeof run === "string", "no messaging");
-  return { socketPath, run };
-}
-
-async function startLaunch(host: TestHost, options?: ListedOptions): Promise<Launched> {
-  const { session, harness, id } = await launchListed(host, options);
-  return { session, id, ...placeOf(harness) };
-}
 
 /** Reports as a hook does, but with time enough for a busy machine. */
 function hookReports(place: Place, conversation: string): Promise<boolean> {
@@ -104,53 +82,6 @@ function connectHere(t: TestContext, place: Place): { adapter: Adapter; states: 
   );
   t.after(() => adapter.close());
   return { adapter, states };
-}
-
-/** Passes connections on to a launch's socket, so that a test can break them. */
-class Relay {
-  readonly socketPath: string;
-  #pairs: { client: Socket; broker: Socket }[] = [];
-
-  constructor(t: TestContext, host: TestHost, target: string) {
-    this.socketPath = join(host.directory, "relay");
-    const server = createServer((client) => {
-      const pair = { client, broker: createConnection(target) };
-      this.#pairs.push(pair);
-      this.#join(pair);
-    }).listen(this.socketPath);
-    t.after(() => {
-      server.close();
-      this.breakConnections()();
-    });
-  }
-
-  #join(pair: { client: Socket; broker: Socket }): void {
-    const { client, broker } = pair;
-    client.on("error", () => undefined); // `close` follows.
-    broker.on("error", () => undefined);
-    client.on("data", (part) => broker.write(part));
-    broker.on("data", (part) => client.write(part));
-    broker.on("close", () => client.destroy());
-    client.on("close", () => {
-      if (this.#pairs.includes(pair)) {
-        broker.destroy();
-      }
-    });
-  }
-
-  /** Ends the connections for the clients alone. Gives a function that ends them for the broker. */
-  breakConnections(): () => void {
-    const broken = this.#pairs;
-    this.#pairs = [];
-    for (const { client } of broken) {
-      client.destroy();
-    }
-    return () => {
-      for (const { broker } of broken) {
-        broker.destroy();
-      }
-    };
-  }
 }
 
 /** Waits until the launch has COUNT attachments, and gives their instances, newest first. */

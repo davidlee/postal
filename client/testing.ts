@@ -112,8 +112,8 @@ export class FakeConnection {
     return hello;
   }
 
-  answer(request: Message): void {
-    this.send({ type: "result", id: request["id"], value: {} });
+  answer(request: Message, value: object = {}): void {
+    this.send({ type: "result", id: request["id"], value });
   }
 
   refuse(request: Message, code: string): void {
@@ -213,10 +213,14 @@ export interface Ended {
 }
 
 /** Runs TypeScript in a process of its own, which is killed if it does not end by itself. */
-export function runScript(t: TestContext, source: string): Promise<Ended> {
+export function runScript(
+  t: TestContext,
+  source: string,
+  environment: Record<string, string> = {},
+): Promise<Ended> {
   const child = spawn(process.execPath, ["--input-type=module-typescript", "--eval", source], {
     cwd: import.meta.dirname, // For imports such as "./report.ts".
-    env: {},
+    env: environment,
     stdio: ["ignore", "pipe", "pipe"],
     timeout: LIMIT,
     killSignal: "SIGKILL",

@@ -99,10 +99,10 @@ test-only +names:
 test-core:
   @{{sbcl}} --eval '(asdf:test-system "postal-broker/core")'
 
-# Run the TypeScript client's tests. failglob: without a file, `node --test` would pass.
+# Run the tests of the TypeScript client and of the MCP server. failglob: without a file, `node --test` would pass.
 [group('check')]
 test-client:
-  @shopt -s failglob; node --test --test-timeout=20000 client/*.test.ts
+  @shopt -s failglob; node --test --test-timeout=20000 client/*.test.ts mcp/*.test.ts
 
 # They start brokers side by side, so compile first. Each wait in them has a limit of its own, and a test with several
 # starts can take over 20 s on a busy machine, so the limit for a test is only there for one that hangs.

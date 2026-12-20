@@ -14,6 +14,7 @@ To run both halves of the broker's tests, use `just test`: it compiles first. Tw
 ```
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
+mcp/       TypeScript: the MCP server of Claude and Codex
 launcher/  the launch: postal-launch (TypeScript, with an sh shim) and postal-run (sh)
 protocol/  examples of every message, read by the tests of both languages
 tests/     TypeScript: the stub harness, the launcher's and runner's tests, and the end-to-end tests
@@ -84,7 +85,7 @@ spikes/    throwaway probes from SL-001; not linted
 - **Lint** (`just lint-ts`) is typescript-eslint's strict rules with zero warnings, copied from malebolge. `just typecheck`
   runs `tsc --noEmit`.
 - **Formatter:** Biome (`just fmt`), from the flake. npm's Biome binary does not start on NixOS.
-- **Test runner:** `node --test`. `just test-client` runs `client/*.test.ts` and needs no broker and no database. `just test-e2e` runs
+- **Test runner:** `node --test`. `just test-client` runs `client/*.test.ts` and `mcp/*.test.ts` and needs no broker and no database. `just test-e2e` runs
   `tests/*.test.ts` and needs both.
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
@@ -92,6 +93,9 @@ spikes/    throwaway probes from SL-001; not linted
 - **The agent tools** are one table, `client/tools.ts`, for the MCP server and the pi extension. Each tool checks its input against the schema that
   the harness sees, makes one request and gives the text for the agent; an error's message is that text. Connect with `TOOL_TIMES`, and in a test with
   short `times`. `client/inbox-text.ts` words the inbox.
+- **The MCP server** is `mcp/postal-mcp.ts --harness claude|codex`, a process on standard input and output. `mcp/server.ts` serves any two streams, so its
+  tests need no process. Standard output is for the protocol alone. A failed call is a result with `isError`, which the agent reads; only a message that is
+  no request, or an unknown method, gets a JSON-RPC error. It ends when its input closes.
 
 `just lint` covers every language: Lisp, TypeScript and sh.
 
@@ -127,6 +131,8 @@ the shipped runner, shim and launcher. `just test-e2e` runs it together with the
 - **The stub harness** also reports a conversation, by its adapter or as a hook (`session.report`, `session.hook`).
 - **`Relay`** stands between an adapter and the socket, and breaks their connection. `broker.hang()` gives
   a broker that accepts and does not answer. Do not stop one with SIGSTOP: when the test run is killed, it would stay.
+- **The MCP server's tests** are in `tests/mcp.test.ts`: `host.startMcpServer(harness, place)` starts it as a child process, with the test as its client.
+  `Relay` can also lose a broker's answers (`loseAnswers`), for a restart after the broker has stored a request.
 - **What stays behind:** nothing after a test that fails. When the test run itself is killed, its brokers and sessions end, but its directory
   `/tmp/postal-launcher-*` and its database `postal_test_*` in the throwaway cluster stay. `just db-reset` throws all of those databases away.
 
