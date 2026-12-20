@@ -10,6 +10,14 @@ raiser    = "raiser"
 responder = "responder"
 rounds_base = 0
 contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Conformance audit of SL-005 (mailbox and agent tools) against design.md, plan VT criteria and governance. Examined: PHASE-11 live checks 10-18 on the installed broker and all seven launch forms; just gate and doctrine check gate (pass, before and after fixes); verify-vt (all pass); slice conformance (undeclared/undelivered traced to bare-directory selectors, F-1); broker journal for message text (none); commitment ledger. 19 findings, all verified: 7 design-wrong routed to the Reconciliation Brief, 1 follow-up (IMP-004), 2 tolerated, 9 fix-now landed in 4415b78, 22ea05e, f4ab451 and installed live at 3d4e8a9 (F-8 confirmed after the user re-approved the Codex hooks). Cache re-primed after the fix batch. No blockers.
+"""
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-005"
@@ -262,7 +270,7 @@ note = "brief entry / ruling recorded in review-032.md (1b6499f)"
 
 [[finding]]
 id = "F-8"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected Codex to start without warnings after the install; observed a warning at each start about hooks in two files"
 detail = """
@@ -293,6 +301,11 @@ User ruling (2026-12-21, audit): move postal's Codex hooks into hooks.json. harn
 into `.codex/hooks.json` (jq, only adding); the guide says to approve the hooks again. Then the seat moves the entries in the host and `agent`
 homes and the user approves them once in each. EX-2's wording is immutable: the commitment ledger records the variance (F-12).
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "User approved the moved hooks in host codex and jcx (2026-12-21); the hooks warning no longer appears. Hooks now load from hooks.json only (f4ab451, installed at 3d4e8a9)."
 
 [[finding]]
 id = "F-9"

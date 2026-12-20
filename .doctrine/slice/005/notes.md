@@ -6,21 +6,21 @@ disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-20 · design locked (run revision 42) · f170c8e (nothing committed since)
+fresh-as-of: 2026-12-21 · audit concluded (RV-032) · 73b2248
 
 ### Produced
-- SL-005 design locked: design.md, run dr-01a28cc2 at revision 42; RV-031 disposed waived (informal passes); slice scope and selectors updated
-- DEC-016..DEC-024 from the run; DEC-025 minted (conversation reports wired); corrections appended to DEC-022 and DEC-023
-- uncommitted: design.md, slice-005.md/.toml, notes.md, DEC-022/023/025 records; gate (`doctrine check gate`) not run, no code changed
+- PHASE-01..PHASE-11 completed; commits in "Autonomy log" and the "Workers" sections; EVD-034..EVD-040 from the probes and install
+- installed live: broker and homes at 3d4e8a9 (Home Manager 941); "Install (PHASE-11)" and "Audit (RV-032)" below
+- RV-032: 19 findings verified, concluded; Reconciliation Brief in `review-032.md`
 
 ### Learned
-- none routed to memory. Process fact for the notes: a quotient `judgement` pi run cannot write into the checkout (read-only), so its report must come back as the final reply.
+- phase sheets swept: their decisions and findings already sit in the "Workers" sections and the EVD records; nothing new routed to memory
+- `nix flake update postal` in `~/flakes` also moves another input: replace only postal's lock node
 
 ### Open
-- CLI follow-up slice, not yet created
-- `docs/brief-v0.1.md` §9 build order stale
-- plan's first probes: pi `registerTool`, Codex hooks and env, Codex `_meta.threadId` (EVD-027), 960 KiB inbox budget
-- RSK-002, CHR-009 carried from the slice
+- reconcile RV-032's brief (design-wrong F-1..F-5, F-14, F-16; F-12/F-13 ledger and RV-031)
+- IMP-004 (lost send), CLI follow-up slice not yet created, `docs/brief-v0.1.md` §9 stale
+- nix-config commits are the user's
 
 ## Review passes (RV-031)
 
