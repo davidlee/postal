@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a29262-e703-7ff1-9fff-4222af697dc6"
+recorded_at = "2026-12-20T07:38:04.931504538Z"
+kind = "friction"
+summary = "Workers share the session's scratch directory"
+detail = "In SL-005 PHASE-07 a Sonnet worker removed a scratch copy of the orchestrator's: both had named it 'w'. Name a directory for each worker in its brief."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
