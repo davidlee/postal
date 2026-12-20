@@ -1,0 +1,584 @@
+id    = 32
+slug  = "reconciliation-review-of-sl-005"
+title = "reconciliation review of SL-005"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "reconciliation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-005"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "minor"
+title = "Expected design-target selectors to match the delivered files; observed bare directories that match nothing"
+detail = """
+`doctrine slice conformance 005`: undelivered (7) = broker/core, broker/migrations, broker/t, harness, hook, mcp, protocol/examples; undeclared 213,
+almost all under those directories. `review prime` says "skipped non-file selector: hook / mcp / protocol/examples". The selectors in
+slice-005.toml are bare directory names, which the registry reads as file paths. Outside them and `.doctrine/`, the undeclared paths are the
+tests and config the plan expected (client/*.test.ts, client/testing.ts, tests/*.ts, biome.json, tsconfig.json, justfile) and spikes/hook.ts
+(PHASE-01's probe log, autonomy log). Conformant: 9.
+"""
+disposition = "design-wrong"
+response = """
+The registry, not the code, is wrong: the design-target selectors need `/**` (broker/core/**, broker/migrations/**, broker/t/**, harness/**,
+hook/**, mcp/**, protocol/examples/**), and the tests and config the plan named (client/*.test.ts, client/testing.ts, tests/**, biome.json,
+tsconfig.json, justfile) belong as design-target too. spikes/hook.ts stays undeclared: a PHASE-01 probe change, logged. Reconciliation
+Brief, per-slice: `doctrine slice selector rm` / `add`, design.md §6 as its mirror.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The registry, not the code, is wrong: the design-target selectors need `/**` (broker/core/**, broker/migrations/**, broker/t/**, harness/**,
+hook/**, mcp/**, protocol/examples/**), and the tests and config the plan named (client/*.test.ts, client/testing.ts, tests/**, biome.json,
+tsconfig.json, justfile) belong as design-target too. spikes/hook.ts stays undeclared: a PHASE-01 probe change, logged. Reconciliation
+Brief, per-slice: `doctrine slice selector rm` / `add`, design.md §6 as its mirror.
+"""
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "minor"
+title = "Expected design §4's MCP server command to start the server; observed it fails, and the install uses another form"
+detail = """
+Design §4 and PHASE-10 EX-1/EX-2 give `node ~/.local/lib/postal/mcp/postal-mcp.ts`. EVD-038: `~` is not expanded in MCP `args`, in Claude or
+Codex; with `required = true` Codex then does not start. Implemented (seat ruling 46c7cbb, notes "Autonomy log" PHASE-10): Claude
+`command = "node"`, `args = ["${HOME}/.local/lib/postal/mcp/postal-mcp.ts", ...]` (harness/claude/claude.json); Codex `command = "sh"`,
+`args = ["-c", "exec node ~/.local/lib/postal/mcp/postal-mcp.ts --harness codex"]` (harness/codex/config.toml). PHASE-11 checks 10 and 16
+show both working, jailed and not. The design text still names the failing form.
+"""
+disposition = "design-wrong"
+response = """
+The implemented forms are right and were seen working (EVD-038, PHASE-11 checks 10, 16). Design §4 names a command that cannot work.
+Reconciliation Brief, per-slice: design.md §4 gets the two forms and cites EVD-038. PHASE-10 EX-1/EX-2 stay as written (immutable); the
+commitment ledger records the variance (F-12).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The implemented forms are right and were seen working (EVD-038, PHASE-11 checks 10, 16). Design §4 names a command that cannot work.
+Reconciliation Brief, per-slice: design.md §4 gets the two forms and cites EVD-038. PHASE-10 EX-1/EX-2 stay as written (immutable); the
+commitment ledger records the variance (F-12).
+"""
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "nit"
+title = "Expected fixed begin/end delimiters around inbox text (design §4); observed lines that carry the delivery ID"
+detail = """
+notes.md PHASE-06: with one fixed line a message text could contain its own end line; the delivery ID is minted after the text is written,
+so a delimiter carrying it cannot be forged by the sender. client/inbox-text.ts; seen live: "--- begin message e73424e5-... ---". Better than
+the design; the design text is stale.
+"""
+disposition = "design-wrong"
+response = """
+The delivery-ID delimiter is the better rule (a sender cannot forge an end line). Reconciliation Brief, per-slice: design.md §4 describes it.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The delivery-ID delimiter is the better rule (a sender cannot forge an end line). Reconciliation Brief, per-slice: design.md §4 describes it.
+"""
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "nit"
+title = "Expected one broker input per request type (design §3); observed one input, mail-received, with a read set"
+detail = """
+notes.md PHASE-04: `mail-received` carries the request and a read-set struct owned by `mail`; a standing (`:live`, `:retired`) replaces
+`stored-launch` because `mail` may not import `decide`. broker/core/mail.lisp, broker/core/decide.lisp. Behaviour is unchanged; the design's
+description of the core's inputs is stale.
+"""
+disposition = "design-wrong"
+response = """
+An internal shape with the same behaviour; the module boundary (mail does not import decide) is the reason. Reconciliation Brief,
+per-slice: design.md §3's description of the core's inputs.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+An internal shape with the same behaviour; the module boundary (mail does not import decide) is the reason. Reconciliation Brief,
+per-slice: design.md §3's description of the core's inputs.
+"""
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "minor"
+title = "Expected DEC-016 to describe the install; observed the host home also gets ~/.local/lib/postal"
+detail = """
+DEC-016 (and CHR-010) speak of postal's files in the jail home only. An unjailed Claude or Codex runs the same paths, so PHASE-10 installs
+them in the host's home too (notes.md PHASE-10; docs/install.md step 3, "postal's files"). Installed and checked in PHASE-11 (COMMIT files,
+check 10 for the three unjailed starts). The decision record's text no longer matches.
+"""
+disposition = "design-wrong"
+response = """
+The host install is needed and was checked in PHASE-11. Reconciliation Brief, governance: DEC-016's text gets the host home (REV, or the
+knowledge edit verb for a decision record); CHR-010 likewise if it is still open.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The host install is needed and was checked in PHASE-11. Reconciliation Brief, governance: DEC-016's text gets the host home (REV, or the
+knowledge edit verb for a decision record); CHR-010 likewise if it is still open.
+"""
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "major"
+title = "Expected a send whose answer was lost to be checkable (design §4); observed the agent cannot tell whether it was stored"
+detail = """
+Design §4: after `no-answer` the tool text tells the agent to check `postal_status` or `postal_inbox` before sending again. `status` needs the
+message ID, which was in the lost answer; the sender's inbox does not show its own sends. So the agent may send twice or not at all. A lost
+`reply` is checkable (its delivery stays pending). Reported in PHASE-06, logged as IMP-004 on the user's direction (ee7ec62). Not seen live:
+check 12's send during a broker restart got one answer.
+"""
+disposition = "follow-up"
+response = """
+IMP-004 already holds it, logged on the user's direction (ee7ec62), with two options (a sent-mail list, or a retry key). It changes the
+tools or the protocol, which is beyond a reconcile edit. Design §4's text is accurate about what the tool says; the gap is the missing means.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = """
+IMP-004 already holds it, logged on the user's direction (ee7ec62), with two options (a sent-mail list, or a retry key). It changes the
+tools or the protocol, which is beyond a reconcile edit. Design §4's text is accurate about what the tool says; the gap is the missing means.
+"""
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "minor"
+title = "Expected a name to be private to its project; observed name-reused reveals a live launch of that name in any project"
+detail = """
+notes.md PHASE-05: a name held by a live launch of another project answers `name-reused`, as design §3 says "a live launch" with no project.
+The answer carries only the name. Reported; the user accepted it (notes "Implementation run", ee7ec62).
+"""
+disposition = "tolerated"
+response = """
+The user accepted it (notes.md "Implementation run", ee7ec62): the answer carries only a name, and names are per-launch counters
+(`postal.N`) that carry no project content. Revisit with F-14: if mail stays inside a project, this leak matters less still.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = """
+The user accepted it (notes.md "Implementation run", ee7ec62): the answer carries only a name, and names are per-launch counters
+(`postal.N`) that carry no project content. Revisit with F-14: if mail stays inside a project, this leak matters less still.
+"""
+
+[[finding]]
+id = "F-8"
+status = "answered"
+severity = "minor"
+title = "Expected Codex to start without warnings after the install; observed a warning at each start about hooks in two files"
+detail = """
+PHASE-10 EX-2 puts postal's Codex hooks in `config.toml`. Both real homes already have `~/.codex/hooks.json` (the user's zmx-state hooks).
+Codex then warns "loading hooks from both ... hooks.json and ... config.toml; prefer a single representation" (EVD-040; seen live in
+postal.9, postal.12, postal.13, postal.14). Both sets run: the zmx state and the conversation reports were both seen in PHASE-11. Ending the
+warning means postal's hooks go into hooks.json, which changes EX-2. Open with the user since PHASE-10.
+"""
+disposition = "fix-now"
+response = """
+User ruling (2026-12-21, audit): move postal's Codex hooks into hooks.json. harness/codex gains a hooks.json fragment and loses the
+[[hooks...]] tables from config.toml (the server entry stays); the PHASE-10 fragment test and docs/install.md step 3 "Codex" change to merge
+into `.codex/hooks.json` (jq, only adding); the guide says to approve the hooks again. Then the seat moves the entries in the host and `agent`
+homes and the user approves them once in each. EX-2's wording is immutable: the commitment ledger records the variance (F-12).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+User ruling (2026-12-21, audit): move postal's Codex hooks into hooks.json. harness/codex gains a hooks.json fragment and loses the
+[[hooks...]] tables from config.toml (the server entry stays); the PHASE-10 fragment test and docs/install.md step 3 "Codex" change to merge
+into `.codex/hooks.json` (jq, only adding); the guide says to approve the hooks again. Then the seat moves the entries in the host and `agent`
+homes and the user approves them once in each. EX-2's wording is immutable: the commitment ledger records the variance (F-12).
+"""
+
+[[finding]]
+id = "F-9"
+status = "answered"
+severity = "minor"
+title = "Expected the install guide and phase sheet to start every listed harness with a mailbox; observed jailed-pi-research gets none"
+detail = """
+docs/install.md step 4 item 1 lists `jailed-pi-research` among the seven starts, as a plain command. postal registers only inside a zmx
+session (launcher/postal-launch.ts:101, `ZMX_SESSION`); `jpi`, `jcl`, `jcx` wrap their jail in `zmx-new`, `jailed-pi-research` has no such
+shorthand. Started bare in PHASE-11 check 10 it answered "no socket for postal" and the broker logged no registration; `zmx-new
+jailed-pi-research` registered as postal.11.
+"""
+disposition = "fix-now"
+response = """
+docs/install.md step 4 item 1: start `jailed-pi-research` as `zmx-new jailed-pi-research` and say why (postal registers only inside a zmx
+session). The phase sheet is disposable runtime state; its finding is harvested into notes.md (done, a8edea3).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+docs/install.md step 4 item 1: start `jailed-pi-research` as `zmx-new jailed-pi-research` and say why (postal registers only inside a zmx
+session). The phase sheet is disposable runtime state; its finding is harvested into notes.md (done, a8edea3).
+"""
+
+[[finding]]
+id = "F-10"
+status = "answered"
+severity = "minor"
+title = "Expected a send to a bare name to say what to use; observed 'bad-message: bad value in field: to'"
+detail = """
+PHASE-11 check 13: jailed Claude (Haiku) sent to `postal.12`; the broker refused before storing, with `bad value in field: to`. The tool's
+description says `to` is "a `launch` from postal_list_agents, copied as given" (client/tools.ts:197), and the agent recovered by itself. The
+error does not name the expected form. The name is what agents see first in the list, so the slip will recur.
+"""
+disposition = "fix-now"
+response = """
+Small and recurring: the broker's refusal for a `to` that is not a launch ID names the expected form, e.g. "to must be a launch ID from
+list-agents, like postal.12@2647005-1797801115". Test first in broker/t (the field error for `to`), then the text.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Small and recurring: the broker's refusal for a `to` that is not a launch ID names the expected form, e.g. "to must be a launch ID from
+list-agents, like postal.12@2647005-1797801115". Test first in broker/t (the field error for `to`), then the text.
+"""
+
+[[finding]]
+id = "F-11"
+status = "answered"
+severity = "nit"
+title = "Expected agents to pass postal_reply a delivery ID; observed a message ID on the first try"
+detail = """
+PHASE-11 check 13: unjailed Claude (Haiku) first gave postal_reply a message ID, was refused, then used the delivery ID. The description says
+"The delivery ID from postal_inbox that this replies to" (client/tools.ts:236). The inbox shows both IDs per entry. Cost: one failed call.
+"""
+disposition = "tolerated"
+response = """
+The description is correct and the broker refused cleanly; the agent recovered in one call. Changing the field name would change the
+protocol for a one-call cost. If F-10's fix touches reply's errors, its `not-yours` text may say "a delivery ID from postal_inbox" too.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = """
+The description is correct and the broker refused cleanly; the agent recovered in one call. Changing the field name would change the
+protocol for a one-call cost. If F-10's fix touches reply's errors, its `not-yours` text may say "a delivery ID from postal_inbox" too.
+"""
+
+[[finding]]
+id = "F-12"
+status = "answered"
+severity = "nit"
+title = "Expected the commitment ledger to record each decided deviation as a variance; observed none"
+detail = """
+.doctrine/slice/005/commitment-ledger.toml has 55 commitments and no `[[variance]]`. Deviations decided during the run (F-2 MCP command,
+F-3 delimiters, F-4 input type, F-5 host install, the self-identify result shape, the hook's 1 s from process start) were logged only in
+notes.md. lib:reference/commitment-ledger.md wants them linked to their commitment.
+"""
+disposition = "fix-now"
+response = """
+Reconciliation Brief, per-slice: commitment-ledger.toml gains a [[variance]] for each of F-2, F-3, F-4, F-5, the self-identify result shape,
+and the hook's 1 s from process start, each linked to its commitment and citing notes.md.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Reconciliation Brief, per-slice: commitment-ledger.toml gains a [[variance]] for each of F-2, F-3, F-4, F-5, the self-identify result shape,
+and the hook's 1 s from process start, each linked to its commitment and citing notes.md.
+"""
+
+[[finding]]
+id = "F-13"
+status = "answered"
+severity = "nit"
+title = "Expected SL-005's design review ledger to be concluded; observed RV-031 active, empty, await=raiser"
+detail = """
+`doctrine review show RV-031`: design facet, target SL-005, 0 findings, rounds 0, brief unfilled. The design was locked (DEC-020 and the
+design run) without using it, so it stays active in `review list` and reads as unfinished work.
+"""
+disposition = "fix-now"
+response = """
+Conclude RV-031 as raiser with a basis saying the design was locked through the design run without this ledger (or withdraw nothing: it has
+no findings). Reconcile does it before close.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Conclude RV-031 as raiser with a basis saying the design was locked through the design run without this ledger (or withdraw nothing: it has
+no findings). Reconcile does it before close.
+"""
+
+[[finding]]
+id = "F-14"
+status = "answered"
+severity = "major"
+title = "Expected mail to stay inside the sender's project (cross-project mail is a non-goal); observed send delivers to a live launch of any project"
+detail = """
+slice-005.md non-goals: "Emacs and zp front ends, cross-project mail, history search (§2)". Design §3's `send` rules set no project
+condition. Code: broker/broker.lisp:206 `send-reads` reads the recipient's standing by ID only; broker/store.lisp:176 `read-standing` has no
+project filter; broker/core/mail.lisp accepts any live launch. Only `list-agents` filters by project (design §3 table line 155; store.lisp).
+No test sends across projects (broker/t/mail-test.lisp covers the filter only for list-agents and name-reused).
+Inference: an agent that learns a launch ID of another project (from the human, or by guessing a name the name-reused answer confirms, F-7,
+plus pid and start ticks) can write to it, including a jailed sender to an unjailed agent of another project (RSK-001). The launch ID's pid and
+start ticks are hard to guess from inside a jail, which has its own pid namespace. Found by the independent design read, verified here.
+"""
+disposition = "design-wrong"
+response = """
+User ruling (2026-12-21, audit): allow it and say so. Addressing is per launch, discovery per project: `list-agents` shows only the caller's
+project, and `send`/`reply` reach any live launch whose ID the sender has. Reconciliation Brief, per-slice: slice-005.md's non-goal becomes
+"cross-project discovery" (no listing or naming of other projects' launches), and design.md §3's `send` rules say that the recipient may be
+in any project. A test pins delivery across projects (fix-now, with the batch).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+User ruling (2026-12-21, audit): allow it and say so. Addressing is per launch, discovery per project: `list-agents` shows only the caller's
+project, and `send`/`reply` reach any live launch whose ID the sender has. Reconciliation Brief, per-slice: slice-005.md's non-goal becomes
+"cross-project discovery" (no listing or naming of other projects' launches), and design.md §3's `send` rules say that the recipient may be
+in any project. A test pins delivery across projects (fix-now, with the batch).
+"""
+
+[[finding]]
+id = "F-15"
+status = "answered"
+severity = "minor"
+title = "Expected the stranded notice to say the message was not acknowledged; observed 'Nobody read your message'"
+detail = """
+Design §2: a delivery strands if it is still pending at retirement; pending = neither acknowledged nor stranded. Reading with postal_inbox
+does not acknowledge. client/inbox-text.ts:74 says "Nobody read your message ... has retired", locked by client/inbox-text.test.ts. A
+recipient that read and did not ack makes the notice false. postal_status's description has it right ("retired without acknowledging it").
+"""
+disposition = "fix-now"
+response = """
+Wording and its tests: "Nobody acknowledged your message ... : <recipient> has retired." (client/inbox-text.ts:74 and
+client/inbox-text.test.ts). Test first. Needs a reinstall of the client files to reach the homes (docs/install.md step 6).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Wording and its tests: "Nobody acknowledged your message ... : <recipient> has retired." (client/inbox-text.ts:74 and
+client/inbox-text.test.ts). Test first. Needs a reinstall of the client files to reach the homes (docs/install.md step 6).
+"""
+
+[[finding]]
+id = "F-16"
+status = "answered"
+severity = "nit"
+title = "Expected request-conflict for the same ID with another type (design §3 table); observed it only for recorded request types"
+detail = """
+Design §3 error table: `request-conflict` = "The same ID with another type or other content". The flowchart and the rules check the record
+only for send, reply, ack and self-identify; broker/core/mail.lisp:425-431 does the same, so an inbox, status or list-agents reusing a send's
+ID is answered normally. The code follows the flowchart; the table overstates.
+"""
+disposition = "design-wrong"
+response = """
+The flowchart and rules are the intended behaviour: only recorded types replay. Reconciliation Brief, per-slice: design.md §3 error table,
+`request-conflict` = "The same ID as a recorded request (send, reply, ack, self-identify) with another type or other content".
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The flowchart and rules are the intended behaviour: only recorded types replay. Reconciliation Brief, per-slice: design.md §3 error table,
+`request-conflict` = "The same ID as a recorded request (send, reply, ack, self-identify) with another type or other content".
+"""
+
+[[finding]]
+id = "F-17"
+status = "answered"
+severity = "nit"
+title = "Expected 'no socket for postal' only when the socket is missing; observed it also when POSTAL_RUN is missing"
+detail = """
+client/connection.ts:310: `!isSet(socketPath) || !isSet(run)` goes to `withoutSocket`, whose text (:288) is "no socket for postal". Design
+§4's failure table covers only "no socket, or a blank one". A Codex home whose `env_vars` forwards the socket but not the run would get a
+misleading text.
+"""
+disposition = "fix-now"
+response = """
+A distinct text when the socket is set but POSTAL_RUN is not ("postal: POSTAL_RUN is missing; no messaging"), test first in
+client/connection.test.ts. Design §4's failure table gains the row (per-slice, Reconciliation Brief).
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+A distinct text when the socket is set but POSTAL_RUN is not ("postal: POSTAL_RUN is missing; no messaging"), test first in
+client/connection.test.ts. Design §4's failure table gains the row (per-slice, Reconciliation Brief).
+"""
+
+[[finding]]
+id = "F-18"
+status = "answered"
+severity = "nit"
+title = "Expected protocol examples to show real answers; observed an applied self-identify with claim_age_s 12"
+detail = """
+protocol/examples/valid-answers/result-of-self-identify.json: "applied":true with "claim_age_s":12. The PHASE-04 decision and
+broker/core/mail.lisp:245 answer 0 after a claim that applies. Examples are checked for shape only, so nothing fails.
+"""
+disposition = "fix-now"
+response = """
+Set claim_age_s to 0 in protocol/examples/valid-answers/result-of-self-identify.json.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Set claim_age_s to 0 in protocol/examples/valid-answers/result-of-self-identify.json.
+"""
+
+[[finding]]
+id = "F-19"
+status = "answered"
+severity = "nit"
+title = "Expected the log to record claim refs as given; observed them lower-cased"
+detail = """
+broker/broker.lisp:83-87 `fact-line` prints `:refs` with `~(~A~)`, a lower-casing directive: `SL-005` is logged as `(sl-005)`. The store
+keeps them as given. Log fidelity only; claims are not mail text, so the no-mail-text rule holds (checked: no test message text in today's
+journal, only byte counts).
+"""
+disposition = "fix-now"
+response = """
+broker/broker.lisp fact-line prints refs as given (`~A` over the strings, or the JSON text), test first in broker/t. One line.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+broker/broker.lisp fact-line prints refs as given (`~A` over the strings, or the JSON text), test first in broker/t. One line.
+"""
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

@@ -264,3 +264,10 @@ The user prompted the agents for checks 10 to 12 and the first pair of 13. The s
 
 All checks of PHASE-11 pass. For audit: the bare `jailed-pi-research` start in the checklist and guide, the `to` error text, the two IDs of
 `postal_reply`, and the Codex hooks warning (open with the user).
+
+## Audit (RV-032), 2026-12-21
+
+User rulings at audit:
+- F-14: mail across projects is allowed by launch ID; discovery stays per project. The non-goal becomes "cross-project discovery".
+- F-8: postal's Codex hooks move into `.codex/hooks.json`, beside the user's zmx-state hooks; the warning then ends.
+- The fix-now findings are fixed now, by one sub-orchestrator charter, before reconcile.
