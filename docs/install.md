@@ -1,8 +1,14 @@
 # Installing postal on a host
 
-These steps register each harness start with postal and blank `POSTAL_SOCKET` in every agent's shell (SL-004), and run the
-broker as a user service (CHR-005, CHR-007). Do them in this order. Steps 1 and 2 are for the host. Step 3 is for each home: the
-host's and each jail's. Step 4 checks the result. Step 5 is the broker.
+After these steps, the broker runs as a user service, each start of Claude, Codex or pi is registered with it, and the agents in
+them have postal's tools. The agent's own shell sees an empty `POSTAL_SOCKET`.
+
+Each letter-and-number code in this guide names a record in `.doctrine/`, which `doctrine show CODE` prints: `DEC` is a decision, `EVD` an
+observation, `CHR` and `IMP` a piece of work, `SL` a change, `RV` a review with findings `F-1` and so on.
+
+- **On a new host**, do step 1, start the broker (step 5), and then do steps 2, 3 and 4.
+- **To bring an installed postal to a new commit**, follow step 6. The broker always goes first.
+- **To go back**, follow step 7.
 
 The package, `postal-launcher`, exists for Linux only: `postal-launch` reads `/proc`. It holds:
 
@@ -74,54 +80,149 @@ has no `claude`, `codex` or `pi` function, and each name runs the plain command.
 
 ## 3. Each home
 
-Merge the fragments in `harness/` by hand into the seven files below. Jail homes are `~/.local/share/jail.nix/home/<name>`.
-Back up each file first (`cp -p f f.pre-postal`); then `diff -u f.pre-postal f` should show only added lines.
+A harness reads its settings from its home: the host's, `~`, or that of its jail, below `~/.local/share/jail.nix/home/`.
 
-| home | Claude `.claude/settings.json` | Codex `.codex/config.toml` | pi `.pi/agent/settings.json` |
-|---|---|---|---|
-| host (`~`) | merge the hook | add the table | add the pin |
-| jail home `agent` | merge the hook | add the table | add the pin |
-| jail home `agent-research` | — | — | add the pin; it has no `packages` list yet |
+| home | postal in `.local/lib/postal` | Claude | Codex | pi |
+|---|---|---|---|---|
+| host, `~` | install | merge | merge | add the pin |
+| jail home `agent` | install | merge | merge | add the pin |
+| jail home `agent-research` | — | — | — | add the pin |
 
-The shell and eca jails share `agent`, so they get this config too. That is harmless: they start no launch.
+Treat any other jail home in which Claude, Codex or pi runs in the same way. The shell and eca jails share `agent`, so they get this configuration too. That is harmless: they start no launch.
 
-- **Claude**: merge `harness/claude/settings.json` into `settings.json`. It adds one `SessionStart` entry to `hooks`; keep any
-  other hooks. With no `SessionStart` key yet, jq does it without reformatting the rest when the file is already in jq's layout
-  (check `jq . f | diff - f` is empty first):
+Do them in the order below: postal's files first. **Codex does not start** when its configuration names postal's server and the server cannot
+start (EVD-024), for example because `~/.local/lib/postal` or `node` is missing. A broker that is down is no such problem: the
+server starts without one.
 
-  ```sh
-  jq --slurpfile fr harness/claude/settings.json '.hooks.SessionStart = $fr[0].hooks.SessionStart' f > f.new && cat f.new > f && rm f.new
-  ```
-- **Codex**: append `harness/codex/config.toml` (its `[shell_environment_policy]` table) to `config.toml`. Append in place
-  (`cat >>`), so the file keeps its mode (0600). If Codex asks whether to
-  trust the changed config, accept.
-- **pi**: add `git:github.com/davidlee/postal@<commit>` to the `packages` list of `settings.json`, as zmux and pi-zmx are pinned.
-  `<commit>` is the full SHA of a pushed commit of postal. `agent-research` has no `packages` list yet: the pin makes one. Do one
-  home at a time, with no other pi running or starting in that home, and start pi there at once (step 4 runs on that start): the
-  first start after the pin installs the package from GitHub, without its development dependencies, and prints a notice, not a
-  warning. pi writes `settings.json` without a final newline; this keeps it so, and the diff shows only the pin:
+Run the commands in a checkout of postal at the commit to install. Set these first; the commit must be pushed, because npm and pi
+fetch it from GitHub:
 
-  ```sh
-  pin=git:github.com/davidlee/postal@<commit>
-  printf '%s' "$(jq --arg p "$pin" '.packages += [$p]' f.pre-postal)" > f   # agent-research: '.packages = [$p]'
-  ```
+```sh
+commit=$(git rev-parse HEAD)
+jail=~/.local/share/jail.nix/home/agent
+old=pre-postal-$(git rev-parse --short HEAD)
+```
 
-  Then `pi list` shows the pin (for a jail home, `HOME=<jail home> pi list`).
+Each command below can be run again: what is there already is not added a second time. Before the first change, each file is copied to
+one that ends in `.$old`; a second run leaves that copy alone.
 
-- **postal for jailed Claude and Codex** (jail home `agent` only; CHR-010): a jail sees only its own Nix closure, so the adapters
-  that jailed Claude and Codex will run (SL-005) live in the home, at `~/.local/lib/postal`. `~/flakes` puts node 24 on the PATH of
-  every jail that starts a postal launch. Unpack a pushed commit there with `npm pack`, not `npm install`: Node will not strip
-  types from files under `node_modules`. On the host, from a scratch directory:
+### postal's files
 
-  ```sh
-  commit=<full sha>   # the same commit as the pi pin
-  dest=~/.local/share/jail.nix/home/agent/.local/lib/postal
-  npm pack --silent "github:davidlee/postal#$commit"
-  rm -rf "$dest" && mkdir -p "$dest" && tar -xzf postal-*.tgz -C "$dest" --strip-components=1
-  echo "$commit" > "$dest/COMMIT"
-  ```
+Claude and Codex run two programs from `~/.local/lib/postal`: the MCP server `mcp/postal-mcp.ts`, which has the agent's tools, and the
+hook `hook/postal-hook.ts`, which tells the broker the current conversation. Both import from `client/`, so the install is the whole
+package. It has no `dependencies`, so nothing else is installed with it.
 
-  To bump it, repeat with the new commit. `COMMIT` records which commit is installed.
+```sh
+for home in ~ "$jail"; do
+  (
+    set -e
+    scratch=$(mktemp -d) dest=$home/.local/lib/postal
+    cd "$scratch"
+    npm pack --silent "github:davidlee/postal#$commit"
+    rm -rf "$dest.new"
+    mkdir -p "$dest.new"
+    tar -xzf postal-*.tgz -C "$dest.new" --strip-components=1
+    echo "$commit" > "$dest.new/COMMIT"
+    rm -rf "$dest"
+    mv "$dest.new" "$dest"
+    rm -rf "$scratch"
+  )
+done
+```
+
+Use `npm pack` and not `npm install`: Node does not strip types from files below `node_modules`. `COMMIT` records what is installed,
+and `just pi-pin` (step 6) updates only a home that has it.
+
+Both programs need Node 24 or later, as `node`. Each jail has it on its `PATH` (CHR-010). On the host, Claude takes `node` from its own
+`PATH`, and Codex runs its hooks in a login shell, so check both:
+
+```sh
+node --version
+"$SHELL" -lc 'node --version'
+```
+
+### Claude
+
+There are two files. `.claude/settings.json` gets the hooks, and `.claude.json`, beside the directory `.claude`, gets the MCP server: Claude reads
+no server from `settings.json` (EVD-037).
+
+The first command adds each entry of `harness/claude/settings.json` that is not there yet, and keeps all other hooks. It writes the file in
+jq's layout, so `jq . "$f" | diff - "$f"` should be empty before it. Otherwise the diff at the end also shows changes of layout.
+
+```sh
+for home in ~ "$jail"; do
+  f=$home/.claude/settings.json
+  mkdir -p "$home/.claude"
+  [ -e "$f" ] || echo '{}' > "$f"
+  cp -np "$f" "$f.$old"
+  jq --slurpfile new harness/claude/settings.json 'reduce ($new[0].hooks | to_entries[]) as $e (.;
+    .hooks[$e.key] |= (. // []) + ($e.value - (. // [])))' "$f" > "$f.new" &&
+    cat "$f.new" > "$f"
+  rm "$f.new"
+  diff -u "$f.$old" "$f"
+done
+```
+
+The diff adds one `SessionStart` entry with `CLAUDE_ENV_FILE` (unless it was there), and one `SessionStart` and one `UserPromptSubmit`
+entry with `postal-hook.ts`. It removes nothing except that a line before an added entry may gain a comma.
+
+Let Claude itself add the server, because a running Claude also writes to `.claude.json`. `command` avoids the zsh function of step 2:
+
+```sh
+for home in ~ "$jail"; do
+  HOME=$home command claude mcp add-json --scope user postal "$(jq -c .mcpServers.postal harness/claude/claude.json)"
+done
+```
+
+When the server is already there, this says so and changes nothing.
+
+### Codex
+
+Append the two parts of `harness/codex/config.toml` to `.codex/config.toml`: first the table that blanks the variable, then the server and the
+hooks. Each part is skipped when its table is there. Appending keeps the file's mode, and the approvals of the hooks before it.
+
+```sh
+for home in ~ "$jail"; do
+  f=$home/.codex/config.toml new=harness/codex/config.toml
+  mkdir -p "$home/.codex"
+  [ -e "$f" ] || : > "$f"
+  cp -np "$f" "$f.$old"
+  grep -q '^\[shell_environment_policy\]' "$f" || { echo; sed '/^$/,$d' "$new"; } >> "$f"
+  grep -q '^\[mcp_servers\.postal\]' "$f" || sed -n '/^$/,$p' "$new" >> "$f"
+  diff -u "$f.$old" "$f"
+done
+```
+
+The diff has only added lines. If the file already had a `[shell_environment_policy]` table of your own, its `set` needs
+`POSTAL_SOCKET = ""`.
+
+**Approve the hooks.** Codex runs a hook only when its user has approved it, and `codex exec` does not mention one that it skips (EVD-039). So
+start Codex once in each home: `codex` on the host and `jcx` in a project with jails. It shows "Hooks need review". Choose "Review
+hooks", check that both commands are `node ~/.local/lib/postal/hook/postal-hook.ts`, and trust them. Do this again whenever the command in
+the configuration changes. An update of postal's files does not need it.
+
+A home that also has a `.codex/hooks.json` gets a warning that Codex loads hooks from two files. Both work.
+
+### pi
+
+pi needs its pin only: the package holds postal's extension, which has the tools and reports the conversation. Add
+`git:github.com/davidlee/postal@<commit>` to the `packages` list of `.pi/agent/settings.json`. Do one home at a time, with no
+other pi running or starting in it, and start pi there at once: that start fetches the package.
+
+```sh
+f=~/.pi/agent/settings.json
+[ -e "$f" ] || { mkdir -p "${f%/*}" && echo '{}' > "$f"; }
+cp -np "$f" "$f.$old"
+pins=$(jq --arg pin "git:github.com/davidlee/postal@$commit" \
+  'if any(.packages[]?; tostring | contains("davidlee/postal@")) then . else .packages += [$pin] end' "$f") &&
+  printf '%s' "$pins" > "$f"
+diff -u "$f.$old" "$f"
+```
+
+The other two files are `$jail/.pi/agent/settings.json` and the same file in `agent-research`.
+
+The diff shows only the pin, if the file was in jq's layout: pi writes this file without a final newline, and so does the command. A pin that is there already stays at its commit: step 6 moves it. Then
+`pi list` shows the pin (for a jail home, `HOME=<jail home> pi list`).
 
 ## 4. Check
 
@@ -140,16 +241,18 @@ Do these on the first start of each harness after step 3, with the broker runnin
 
    pi blanks the variable only if its postal extension loads. pi starts even when a pinned package fails to install, so check
    every pi home.
-2. With the Codex fragment installed, Codex starts without config errors. Nothing checks Codex config automatically.
-3. In `jcl` and `jcx`, the agent's shell runs postal's TypeScript from the home:
+2. In Claude and in Codex, on the host and in the jail, `/mcp` lists the server `postal` as connected, with 7 tools.
+3. In each of the seven starts, tell the agent: "Call postal_self_identify with the role test." The result must say `"applied":true`. That
+   shows the tools, the broker and the report of the conversation together. `false` means that the broker does not know the conversation, so the hook
+   did not run or failed:
 
-   ```sh
-   node --input-type=module -e "import {LINE_LIMIT} from '$HOME/.local/lib/postal/client/lines.ts'; console.log(LINE_LIMIT)"
-   ```
+   | harness | look at |
+   |---|---|
+   | Codex | `/hooks` shows whether both hooks are approved. "hook exited with code 127" means that a login shell finds no `node`; 1, that postal's files are missing. |
+   | Claude | `/hooks` lists both hooks. `claude --debug` shows how each run ended. |
+   | all | The broker's log has a line `conversation-changed` for each new conversation: `journalctl --user -u postal-broker`. |
 
-   It prints `1048576`.
-
-The full list of checks by hand is in SL-004's `notes.md`, "Verification by hand", items 1-6. These are items 3 and 6.
+The other checks by hand are in SL-004's `notes.md`, "Verification by hand".
 
 ## 5. The broker
 
@@ -167,7 +270,8 @@ requires `services.postgresql`.
   unit cannot be ordered after `postgresql.service`. `TimeoutStopSec=15` ends a stop that waits on a hanging database. Its output
   is its own journal stream, so the log never waits (RV-025 F-9). Rebuild with `just home-switch`.
 
-The broker applies its migrations when it opens the database.
+The broker applies its migrations when it opens the database. The second one adds the mailbox. From then on the database holds mail that exists
+nowhere else, and it has no backup yet (CHR-009).
 
 Check:
 
@@ -177,3 +281,79 @@ psql -U postal -d postal -tAc 'select rolsuper from pg_roles where rolname = cur
 psql -d "$USER" -tAc 'select 1'                           # the user's own role still connects
 systemctl --user restart postal-broker                    # running agents keep messaging, without a restart of their own
 ```
+
+## 6. Upgrade
+
+The broker goes first: it understands older adapters, but it refuses a request that it does not know (DEC-007). Running agents keep
+their old adapters, reconnect to the new broker, and need no restart.
+
+1. Push the commit, and keep the checkout in `~/dev/postal` clean at it: `just home-switch` builds the broker from there.
+2. Upgrade the broker and the launcher, in `~/flakes`:
+
+   ```sh
+   nix flake update postal
+   just home-switch
+   ```
+
+   Check that the new broker runs and has migrated. The last number is that of the newest file in `broker/migrations/`:
+
+   ```sh
+   systemctl --user status postal-broker
+   psql -U postal -d postal -tAc 'select number from schema_migrations order by 1'
+   ```
+3. Move everything else to the same commit, in `~/flakes`. The command is from IMP-002:
+
+   ```sh
+   just pi-pin postal
+   ```
+
+   It changes the pi pin in all three homes, and installs `.local/lib/postal` again in each home that has a `COMMIT` file there.
+4. In the checkout of postal, set the three variables of step 3 again. If the host or `agent` has no `.local/lib/postal/COMMIT`, do "postal's files" of
+   step 3 **before** the next point, or Codex does not start.
+5. If `harness/` has changed, or a home has no entry for postal's server yet, merge again ("Claude" and "Codex" of step 3). The commands only add. So first take out
+   an entry that has changed: from `settings.json` and `config.toml` by hand, and the Claude server with
+   `HOME=<home> command claude mcp remove --scope user postal`. Approve new or changed Codex hooks.
+6. Start each harness again when it suits, and do step 4's checks.
+
+## 7. Go back
+
+**Harnesses only.** This needs no change of the broker or the database, and is usually enough. For a commit that has no `mcp/` or `hook/`, first take postal's
+entries out of the homes, or Codex does not start:
+
+1. Claude: remove the two entries with `postal-hook.ts` from `.claude/settings.json`, and run
+   `HOME=<home> command claude mcp remove --scope user postal`.
+2. Codex: remove from `.codex/config.toml` the table `[mcp_servers.postal]`, and both hooks with `postal-hook.ts`. Each hook is four lines: `[[hooks.EVENT]]`,
+   `[[hooks.EVENT.hooks]]`, `type` and `command`.
+3. Leave the entries that blank `POSTAL_SOCKET`.
+
+The `.pre-postal-…` files show what was there, but the harnesses have written to theirs since, so do not copy them back.
+Then, in `~/flakes`: `just pi-pin postal <older commit>`.
+
+**The broker too.** Take the harnesses back first. Once the migration `0002` has been applied, an older broker does not start: "The database
+has a newer migration than this broker" (the condition `newer-database`). The table `schema_migrations` holds the number. **Both ways
+below delete all mail, and there is no backup (CHR-009).** Stop the broker first:
+
+```sh
+systemctl --user stop postal-broker
+```
+
+Either remove the mailbox and keep the launches:
+
+```sh
+psql -U postal -d postal -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+drop view pending_deliveries;
+drop table requests, claims, strandings, acknowledgements, deliveries, messages;
+delete from schema_migrations where number = 2;
+commit;
+SQL
+```
+
+or recreate the database. The broker then registers the launches again from their files:
+
+```sh
+psql -d postgres -c 'drop database postal' -c 'create database postal owner postal'
+```
+
+Then start the older broker. `home-manager generations` lists the generations of the home: run `activate` in the one before the upgrade,
+and start the service if it is not running. This takes back everything else in that generation too.

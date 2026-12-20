@@ -8,6 +8,24 @@
             "command": "[ -z \"${CLAUDE_ENV_FILE:-}\" ] || printf 'export POSTAL_SOCKET=\\n' >> \"$CLAUDE_ENV_FILE\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.local/lib/postal/hook/postal-hook.ts"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.local/lib/postal/hook/postal-hook.ts"
+          }
+        ]
       }
     ]
   }

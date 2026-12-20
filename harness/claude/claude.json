@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "postal": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${HOME}/.local/lib/postal/mcp/postal-mcp.ts", "--harness", "claude"]
+    }
+  }
+}

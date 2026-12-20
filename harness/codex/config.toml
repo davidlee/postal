@@ -1,3 +1,22 @@
 # postal: a nested harness finds no socket (DEC-003).
 [shell_environment_policy]
 set = { POSTAL_SOCKET = "" }
+
+# postal: the agent's tools. `sh` expands `~`; Codex does not. Codex does not start without this server, and it
+# then starts the server again at each switch of the conversation (EVD-024).
+[mcp_servers.postal]
+command = "sh"
+args = ["-c", "exec node ~/.local/lib/postal/mcp/postal-mcp.ts --harness codex"]
+required = true
+env_vars = ["POSTAL_SOCKET", "POSTAL_RUN"]
+
+# postal: report the conversation. Codex runs a hook only after its user has approved it.
+[[hooks.SessionStart]]
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "node ~/.local/lib/postal/hook/postal-hook.ts"
+
+[[hooks.UserPromptSubmit]]
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "node ~/.local/lib/postal/hook/postal-hook.ts"
