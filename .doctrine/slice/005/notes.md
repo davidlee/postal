@@ -249,3 +249,11 @@ The user prompted the agents for checks 10 to 12 and the first pair of 13. The s
   first gave `postal_reply` a message ID, then the delivery ID: the two IDs are easy to confuse (for audit).
 - **15, pass.** `postal_send` to `human`: `human-unavailable: the human mailbox arrives with the CLI`; no message stored.
 - Codex shows its startup warning about hooks in both `hooks.json` and `config.toml` (open with the user since PHASE-10); both run.
+- **13, jailed, pass:** `jcl` (postal.11), `jcx` (postal.12), `jpi` (postal.13), each pair both ways; jailed to unjailed: `jcx` and postal.8.
+  Each reply `follows` its message. A send to a bare name (`postal.12`) was refused, `bad-message: bad value in field: to`, and nothing was
+  stored; the agent then used the launch ID. The error does not say that `to` takes a launch ID (for audit).
+- **17, pass:** in `jcl`, `jcx` and `jpi`, `/run/postal` holds only `postal.sock`, and `find /` finds no other postal socket. Each inbox held
+  only its own deliveries.
+- **14, pass.** `jcl` sent to `jpi`; the seat quit `jpi` before it read. Journal: `launch-retired … process-ended`, `delivery-stranded`,
+  `notice-sent`; `jcl`'s inbox showed the stranded notice naming the message and the retired launch.
+- `jcx` also warns of 5 settings it ignores in the jail home's `config.toml` (`exec_policy` and others): the user's, not postal's.
