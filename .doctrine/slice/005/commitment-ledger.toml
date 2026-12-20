@@ -986,3 +986,77 @@ proves = ["PHASE-11/EX-3"]
 [[proof]]
 criterion = "PHASE-11/VA-1"
 proves = ["PHASE-11/EX-1", "PHASE-11/EX-4"]
+
+# Variances recorded at reconcile (RV-032 F-12), 2026-12-21. Each cites notes.md.
+
+[[variance]]
+commitment = "C-39"
+class = "realisation"
+change = "The MCP server command: Claude gets `node` with `${HOME}/.local/lib/postal/mcp/postal-mcp.ts` in args; Codex gets `sh -c \"exec node ~/.local/lib/postal/mcp/postal-mcp.ts --harness codex\"`. Neither expands `~` in args (EVD-038). RV-032 F-2; notes.md \"Probes (PHASE-01)\"."
+basis = "EVD-038; RV-032 F-2"
+phase = "PHASE-10"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-39"
+class = "realisation"
+change = "Codex's two hooks are installed in `.codex/hooks.json`, not `config.toml`: hooks in both files make Codex warn at each start (EVD-040). RV-032 F-8; notes.md \"Audit (RV-032)\"."
+basis = "user ruling at RV-032 F-8"
+phase = "PHASE-11"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-30"
+class = "realisation"
+change = "The begin and end lines carry the delivery ID instead of a fixed text, so a sender cannot forge an end line. RV-032 F-3; notes.md \"Workers: PHASE-05, second part, and PHASE-06\"."
+basis = "RV-032 F-3"
+phase = "PHASE-06"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-19"
+class = "realisation"
+change = "One input, `mail-received` (connection, request, read set), replaces one input per request type; the read-set structs belong to `mail`. Same behaviour. RV-032 F-4; notes.md \"Workers: PHASE-04\"."
+basis = "RV-032 F-4"
+phase = "PHASE-04"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-20"
+class = "realisation"
+change = "A launch appears in a read set as a standing (`:live`, `:retired`), not a `stored-launch`, because `mail` may not import `decide`. RV-032 F-4; notes.md \"Workers: PHASE-04\"."
+basis = "RV-032 F-4"
+phase = "PHASE-04"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-03"
+class = "realisation"
+change = "postal's files are installed in the host's home as well as the jail homes, so unjailed Claude and Codex find the same absolute path. RV-032 F-5; DEC-016 amended by the reconcile REV; notes.md \"Install (PHASE-11)\"."
+basis = "RV-032 F-5"
+phase = "PHASE-11"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-14"
+class = "realisation"
+change = "The `self-identify` result carries `applied` and the caller's `list-agents` entry under the key `agent`. RV-032 F-12; notes.md \"Workers: PHASE-02 and PHASE-03\"."
+basis = "RV-032 F-12"
+phase = "PHASE-03"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-38"
+class = "realisation"
+change = "The hook's 1 s limit is counted from the start of the process (`performance.now()`), not from the start of the report. RV-032 F-12; notes.md \"Workers: PHASE-09 and PHASE-10\"."
+basis = "RV-032 F-12"
+phase = "PHASE-09"
+retires = false
+successor = ""

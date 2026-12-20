@@ -78,3 +78,30 @@ Accepted tradeoffs: `name-reused` confirms that a name is live somewhere (F-7, u
 
 ### Fix-now in code (batch before reconcile, not reconcile's surface)
 - F-8, F-9, F-10, F-14 (test), F-15, F-17, F-18, F-19: one sub-orchestrator charter, then reinstall to the homes.
+
+## Reconciliation Outcome
+
+### Direct edits applied
+- F-1: selector registry. The bare-directory design-target selectors were replaced with `<dir>/**`. Added as design-target:
+  client/*.test.ts, client/testing.ts, tests/**, biome.json, tsconfig.json, justfile and spikes/** (the PHASE-01 probes). Conformance:
+  0 undelivered. 26 undeclared, all doctrine records (evidence, backlog, observation) and notes.md, which are not code.
+- F-2, F-8: design.md §4 "Config and install". The real MCP command forms, with the reason (EVD-038), and Codex hooks in `.codex/hooks.json` (EVD-039, EVD-040).
+- F-3: design.md §4. The begin and end lines carry the delivery ID, and the text says why.
+- F-4: design.md §3 "What `decide` gets". One input, `mail-received`, with read sets owned by `mail` and standings instead of `stored-launch`.
+- F-14: slice-005.md non-goals. "cross-project mail" became "cross-project discovery". design.md §3 `send` now takes a launch of any project, and discovery stays per project.
+- F-16: design.md §3 error table. `request-conflict` applies only to recorded request types.
+- F-17: design.md §4 failure table. A socket with no `POSTAL_RUN` gets its own row.
+- Also design.md §3: the `self-identify` result holds the entry under `agent`. design.md §4: the hook's 1 s limit counts from the start of the process.
+- F-12: commitment-ledger.toml has 8 `[[variance]]` rows, all realisation: C-39 ×2, C-30, C-19, C-20, C-03, C-14, C-38.
+- F-13: RV-031 concluded as raiser.
+
+### Governance
+- F-5: DEC-016 was corrected in place by an appended correction (`doctrine knowledge edit --body-mode append`), as DEC-022 and
+  DEC-023 were. REV-002 (`reconcile-sl-005`) was opened, but a revision cannot target a DEC, so it was abandoned with no rows. Its
+  narrative says why. CHR-010 was already resolved.
+
+### Follow-up / tolerated
+- F-6: follow-up, IMP-004. F-7 and F-11: tolerated, with the reasons in their dispositions.
+- The fix-now code items (F-8, F-9, F-10, F-14 test, F-15, F-17, F-18, F-19) landed before reconcile (4415b78, 22ea05e, f4ab451) and are installed at 3d4e8a9.
+
+Reconcile pass complete. Hand off to /close.

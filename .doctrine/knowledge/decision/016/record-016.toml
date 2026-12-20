@@ -7,7 +7,7 @@ title = "MCP server reaches Claude and Codex jails by the CHR-010 home install (
 record_kind = "decision"
 status = "accepted"
 created = "2026-12-19"
-updated = "2026-12-19"
+updated = "2026-12-20"
 tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)

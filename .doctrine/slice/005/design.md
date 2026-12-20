@@ -153,12 +153,15 @@ everything else. A field over its limit is refused whole with `field-too-long` a
 | Type | Fields | Result value |
 |---|---|---|
 | `list-agents` | `all?` | `agents`: for each live launch of the caller's project: `launch`, `name`, `harness`, `worktree`, `confinement`, `connected`, `role`, `refs`, `summary`, `claim_age_s`. Disconnected ones only when `all`. |
-| `self-identify` | `conversation`, `role?` ≤ 64, `summary?` ≤ 200, `refs?` ≤ 16 × 200. `null` clears, omitted is unchanged. | `applied`, and the caller's `list-agents` entry |
-| `send` | `to` (`human` or a launch ID; anything else is `bad-message`), `text` 1 to 64 KiB, `quiet?`, `follows?` | `message`, `delivery` |
+| `self-identify` | `conversation`, `role?` ≤ 64, `summary?` ≤ 200, `refs?` ≤ 16 × 200. `null` clears, omitted is unchanged. | `applied`, and the caller's `list-agents` entry under `agent` |
+| `send` | `to` (`human` or a launch ID of any project; anything else is `bad-message`), `text` 1 to 64 KiB, `quiet?`, `follows?` | `message`, `delivery` |
 | `inbox` | none | `deliveries`: the oldest pending, by `sent_at` then delivery ID, at most 50, and no more than fit in an answer of 960 KiB; `more`: true when pending deliveries were left out (below) |
 | `reply` | `delivery`, `text` | `message`; the original delivery is acknowledged in the same transaction |
 | `ack` | `deliveries`, at most 100 | `acknowledged`: the IDs |
 | `status` | `message` | `deliveries`: `recipient`, `state` |
+
+A `send` may name a live launch of any project: the full launch ID is the address, and the sender must already know it.
+Discovery stays per project: `list-agents` shows only the caller's project (user ruling at RV-032 F-14).
 
 An `inbox` entry is `{delivery, message, kind, from, from_name, from_confinement, sent_at, follows, text}` for a message, and
 `{delivery, message, kind: "stranded-notice", about, recipient, sent_at}` for a notice. `from_confinement` is `jailed` or `unjailed`, so
@@ -178,7 +181,7 @@ in the tool's error text, as `connection.ts` does today; no adapter branches on 
 | `not-yours` | `ack`, `reply` or `status` names a delivery or message that is not the caller's: another launch's, or none at all. The answer does not say which. `ack` then acknowledges nothing, not even the caller's. |
 | `not-replyable` | `reply` to a stranded notice. Use `ack`. |
 | `sender-retired` | `reply` to a message whose sender has retired. Nothing is done, and the message says to use `ack` (brief §5). |
-| `request-conflict` | The same ID with another type or other content |
+| `request-conflict` | The same ID as a recorded request (`send`, `reply`, `ack`, `self-identify`) with another type or other content. The reads (`inbox`, `status`, `list-agents`) are not recorded, so they never conflict. |
 | `old-run` | `self-identify` from a connection of an earlier run (the existing code) |
 | `field-too-long` | Above |
 
@@ -186,18 +189,21 @@ Each request, result and error gets a file in `protocol/examples/`, read by the 
 
 ### What `decide` gets (DEC-021)
 
-`state` stays the launch's own state. What a request needs beyond it comes in the **input**, as plain data read inside the transaction
-by the function that builds the input (the `make-input` that `change-launch` already calls under the lock). No new mechanism:
+`state` stays the launch's own state. What a request needs beyond it comes in one **input**, `mail-received`: the connection, the
+request and its **read set**, plain data read inside the transaction by the function that builds the input (the `make-input` that
+`change-launch` already calls under the lock). The read-set structs belong to `broker/core/mail.lisp`. A launch appears in them as a
+**standing**, `:live` or `:retired` (nil when no such ID is stored), not as a `stored-launch`, because `mail` may not import `decide`.
+No new mechanism:
 
-| Input | Read set, loaded in the transaction |
+| Request | Read set, loaded in the transaction |
 |---|---|
-| `send-received` | the caller's `requests` row for this ID; the recipient's `stored-launch`; the live launch that holds the recipient's name, if any; for `follows`, whether the caller sent or received it; two new IDs |
-| `reply-received` | the request row; the delivery, its message and its sender's `stored-launch`; two new IDs |
-| `ack-received` | the request row; for each ID, its recipient and whether it is acknowledged |
-| `status-received`, `inbox-received` | the rows the answer shows |
-| `list-received` | the live launches of the caller's project with their claims, and for each launch whether it has an attachment. The attachments come from the broker's memory, which `make-input` reads under the lock as `state` does. |
-| `self-identify-received` | the request row; the launch's current conversation; the run that the connection's `hello` named |
-| `check` (retirement) | only when the process is `:gone` and the stored launch is live: the pending deliveries of the launch, each with its message kind and its sender's `stored-launch`. Otherwise nothing is read, so a live launch's backlog costs the routine check nothing. |
+| `send` | the caller's `requests` row for this ID; the recipient's standing; the live launch that holds the recipient's name, if any; for `follows`, whether the caller sent or received it; two new IDs |
+| `reply` | the request row; the delivery, its message and its sender's standing; two new IDs |
+| `ack` | the request row; for each ID, its recipient and whether it is acknowledged |
+| `status`, `inbox` | the rows the answer shows |
+| `list-agents` | the live launches of the caller's project with their claims, and for each launch whether it has an attachment. The attachments come from the broker's memory, which `make-input` reads under the lock as `state` does. |
+| `self-identify` | the request row; the launch's current conversation; the run that the connection's `hello` named |
+| `check` (retirement) | only when the process is `:gone` and the stored launch is live: the pending deliveries of the launch, each with its message kind and its sender's standing. Otherwise nothing is read, so a live launch's backlog costs the routine check nothing. |
 
 `decide` stays a pure function of `(state, input)`. The new IDs are minted where the input is built, so a replayed `decide` call gives
 the same facts. The facts it returns, in the same plist form as today (every new value in the fact, DEC-012). `:launch` is always
@@ -291,8 +297,10 @@ that peer text is untrusted.
 |---|---|
 | `postal_list_agents`, `postal_self_identify`, `postal_send`, `postal_inbox`, `postal_reply`, `postal_ack`, `postal_status` | `list-agents`, `self-identify`, `send`, `inbox`, `reply`, `ack`, `status` |
 
-The inbox text puts each peer message between fixed delimiters, after a header line that names the sender, whether it was jailed, and the
-time, and it escapes nothing in the body: the agent needs the exact text. The delimiter line is never taken from peer text.
+The inbox text puts each peer message between a begin line and an end line, after a header line that names the sender, whether it was
+jailed, and the time, and it escapes nothing in the body: the agent needs the exact text. Both lines carry the delivery ID
+(`--- begin message <delivery> ---`, `--- end message <delivery> ---`). The broker mints that ID after the sender wrote the text, so a
+sender cannot put a matching end line in its own text; a fixed line could be forged (RV-032 F-3).
 
 ### The mailbox client
 
@@ -331,7 +339,7 @@ pi is a probe of `registerTool` against the pinned pi version, before the extens
 
 Claude and Codex run `node ~/.local/lib/postal/hook/postal-hook.ts` on `SessionStart` and `UserPromptSubmit`. It reads the hook
 event on stdin, applies the main-session rule (`client/main-session.ts`) and calls `reportConversation` (`client/report.ts`) with
-`POSTAL_SOCKET` and `POSTAL_RUN`. It always exits 0 within its 1 s limit. pi's extension calls its adapter's `reportConversation`
+`POSTAL_SOCKET` and `POSTAL_RUN`. It always exits 0 within its 1 s limit, counted from the start of the process. pi's extension calls its adapter's `reportConversation`
 (`client/connection.ts`) with `ctx.sessionManager.getSessionId()` when a session starts or switches. No new protocol. The probe
 phase checks that the hook's environment still holds `POSTAL_SOCKET`, because the Claude `SessionStart` hook blanks it only for the
 agent's shell.
@@ -340,9 +348,12 @@ agent's shell.
 
 | Home | Change |
 |---|---|
-| Claude (`harness/claude/settings.json` and the MCP config) | one MCP server, `node ~/.local/lib/postal/mcp/postal-mcp.ts --harness claude`; a `SessionStart` and a `UserPromptSubmit` hook running `postal-hook.ts` (the blanking hook stays) |
-| Codex (`harness/codex/config.toml`) | `[mcp_servers.postal]` with `command = "node"`, the same path and `--harness codex`, `required = true`, `env_vars = ["POSTAL_SOCKET", "POSTAL_RUN"]`; the same two hooks |
+| Claude (`harness/claude/settings.json` and `harness/claude/claude.json`) | one MCP server: `command` `node`, `args` `["${HOME}/.local/lib/postal/mcp/postal-mcp.ts", "--harness", "claude"]`; a `SessionStart` and a `UserPromptSubmit` hook running `postal-hook.ts` (the blanking hook stays) |
+| Codex (`harness/codex/config.toml`, `harness/codex/hooks.json`) | in `config.toml`, `[mcp_servers.postal]` with `command = "sh"`, `args = ["-c", "exec node ~/.local/lib/postal/mcp/postal-mcp.ts --harness codex"]`, `required = true`, `env_vars = ["POSTAL_SOCKET", "POSTAL_RUN"]`; the same two hooks in `.codex/hooks.json`, beside the user's own hooks (EVD-040; user ruling at RV-032 F-8). Hooks in both files make Codex warn at each start, and moved hooks must be trusted again (EVD-039). |
 | pi | none new: the extension reports from the pin |
+
+Neither harness expands `~` in an MCP server's `args` (EVD-038), so Claude gets `${HOME}`, which it expands, and Codex gets a `sh -c`
+that does (RV-032 F-2).
 
 `docs/install.md` gets the entries for the 5 homes, the bump of the CHR-010 install and the pi pins to one commit (IMP-002), and the
 warning that a missing install or a missing node stops Codex from starting (EVD-024). The package has no `dependencies` (X6), so
@@ -355,6 +366,7 @@ the database, or deleting the `0002` row and dropping the mailbox tables. There 
 | Situation | Behaviour |
 |---|---|
 | No socket, or a blank one | The server starts. Every tool call fails at once: "no socket for postal". |
+| A socket, but no `POSTAL_RUN` | The same, with its own text: "POSTAL_RUN is missing; no messaging". |
 | Broker down at start | The server starts and keeps trying. A call waits up to 15 s, then fails `not-sent`. |
 | Broker restarts during a call | The mailbox client reconnects and sends the call again with the same ID. The broker replays or applies it. The agent sees one result. |
 | Answer lost | The same, if the connection returns in time. Otherwise `no-answer`. |

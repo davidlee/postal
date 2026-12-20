@@ -8,6 +8,16 @@ title = "design review of SL-005"
 facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
 raiser    = "raiser"
 responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+SL-005's design was locked through the design run (dr-01a28cc2, revision 42) with informal review passes; no findings were routed to this ledger (notes.md "Review passes (RV-031)"). Concluded at reconcile, RV-032 F-13.
+"""
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-005"

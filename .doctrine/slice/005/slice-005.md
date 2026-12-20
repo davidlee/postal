@@ -56,7 +56,7 @@ From the brief, §3–§7. A section number below refers to it.
 - Group and broadcast addresses, and the footer through zmux labels: step 7.
 - Mitigating RSK-001 (jailed sender wakes an unjailed agent): it needs wakes. The inbox still shows whether a sender was jailed (§3).
 - Changing the registration format or the launchers (DEC-006, DEC-009, DEC-013).
-- Emacs and zp front ends, cross-project mail, history search (§2).
+- Emacs and zp front ends, cross-project discovery, history search (§2). Mail to a launch ID of another project is allowed (RV-032 F-14).
 - Backups of the database: CHR-009, before daily use.
 
 ## Summary
