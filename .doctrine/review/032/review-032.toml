@@ -296,7 +296,7 @@ homes and the user approves them once in each. EX-2's wording is immutable: the 
 
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected the install guide and phase sheet to start every listed harness with a mailbox; observed jailed-pi-research gets none"
 detail = """
@@ -324,9 +324,14 @@ docs/install.md step 4 item 1: start `jailed-pi-research` as `zmx-new jailed-pi-
 session). The phase sheet is disposable runtime state; its finding is harvested into notes.md (done, a8edea3).
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "f4ab451: docs/install.md starts it with zmx-new and says why; gate 22 s."
+
 [[finding]]
 id = "F-10"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected a send to a bare name to say what to use; observed 'bad-message: bad value in field: to'"
 detail = """
@@ -352,6 +357,11 @@ response = """
 Small and recurring: the broker's refusal for a `to` that is not a launch ID names the expected form, e.g. "to must be a launch ID from
 list-agents, like postal.12@2647005-1797801115". Test first in broker/t (the field error for `to`), then the text.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "4415b78: 'bad value in field: to: a launch ID from list-agents, like postal.12@...'; pinned in fields-, protocol- and mail-test. Live after the broker upgrade."
 
 [[finding]]
 id = "F-11"
@@ -497,7 +507,7 @@ note = "brief entry / ruling recorded in review-032.md (1b6499f)"
 
 [[finding]]
 id = "F-15"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected the stranded notice to say the message was not acknowledged; observed 'Nobody read your message'"
 detail = """
@@ -523,6 +533,11 @@ response = """
 Wording and its tests: "Nobody acknowledged your message ... : <recipient> has retired." (client/inbox-text.ts:74 and
 client/inbox-text.test.ts). Test first. Needs a reinstall of the client files to reach the homes (docs/install.md step 6).
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "22ea05e: 'Nobody acknowledged your message'; inbox-text.test.ts. Installed in both homes and pi pins at 3d4e8a9."
 
 [[finding]]
 id = "F-16"
@@ -560,7 +575,7 @@ note = "brief entry / ruling recorded in review-032.md (1b6499f)"
 
 [[finding]]
 id = "F-17"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected 'no socket for postal' only when the socket is missing; observed it also when POSTAL_RUN is missing"
 detail = """
@@ -587,9 +602,14 @@ A distinct text when the socket is set but POSTAL_RUN is not ("postal: POSTAL_RU
 client/connection.test.ts. Design §4's failure table gains the row (per-slice, Reconciliation Brief).
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "22ea05e: 'postal: POSTAL_RUN is missing; no messaging'; blank socket keeps 'no socket for postal'; connection.test.ts, server.test.ts. Installed at 3d4e8a9."
+
 [[finding]]
 id = "F-18"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected protocol examples to show real answers; observed an applied self-identify with claim_age_s 12"
 detail = """
@@ -613,9 +633,14 @@ response = """
 Set claim_age_s to 0 in protocol/examples/valid-answers/result-of-self-identify.json.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "4415b78: claim_age_s 0 in the example."
+
 [[finding]]
 id = "F-19"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected the log to record claim refs as given; observed them lower-cased"
 detail = """
@@ -639,6 +664,11 @@ disposition = "fix-now"
 response = """
 broker/broker.lisp fact-line prints refs as given (`~A` over the strings, or the JSON text), test first in broker/t. One line.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "4415b78: log-value prints list items as given; store-test the-log-line-of-a-claim-keeps-the-case-of-its-refs. Live after the broker upgrade."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

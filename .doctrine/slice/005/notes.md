@@ -277,3 +277,7 @@ User rulings at audit:
 - F-14: mail across projects is allowed by launch ID; discovery stays per project. The non-goal becomes "cross-project discovery".
 - F-8: postal's Codex hooks move into `.codex/hooks.json`, beside the user's zmx-state hooks; the warning then ends.
 - The fix-now findings are fixed now, by one sub-orchestrator charter, before reconcile.
+- Fix-now batch: 4415b78, 22ea05e, f4ab451 (sub-orchestrator; gate 22 s). Pushed at 3d4e8a9 and installed: postal's files in `~` and
+  `agent` (COMMIT 3d4e8a9), Codex hooks merged into both `.codex/hooks.json` and the ten old lines removed from both `config.toml` (a second
+  merge adds nothing; copies end `.pre-postal-3d4e8a9`), pi pins moved in the three homes. The broker still runs 094478f: F-10 and F-19
+  reach it with the next broker upgrade. F-8 waits for the user to approve the moved hooks once per home.
