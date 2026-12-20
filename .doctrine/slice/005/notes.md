@@ -281,3 +281,6 @@ User rulings at audit:
   `agent` (COMMIT 3d4e8a9), Codex hooks merged into both `.codex/hooks.json` and the ten old lines removed from both `config.toml` (a second
   merge adds nothing; copies end `.pre-postal-3d4e8a9`), pi pins moved in the three homes. The broker still runs 094478f: F-10 and F-19
   reach it with the next broker upgrade. F-8 waits for the user to approve the moved hooks once per home.
+- Broker upgraded to 3d4e8a9 (user consent, 2026-12-21): `~/flakes/flake.lock` postal node only (the update also moved another input; put
+  back), Home Manager 940 to 941, `postal-broker` restarted, migrations 1 and 2. Live check: a send to a bare `postal.12` answers
+  "bad value in field: to: a launch ID from list-agents, like postal.12@…" (F-10).
