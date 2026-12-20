@@ -595,6 +595,18 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
             (is (null (inbox-entries worker)) "nothing moved to the launch that holds the name")
             (is (equal '(0 0 0 0 0 0) (mailbox-counts)))))))))
 
+(test a-name-is-reused-also-by-a-live-launch-of-another-project
+  (with-mail (broker directory (alice a "alice"))
+    (with-ending-launches (broker directory end (old-worker "worker"))
+      (retire broker end old-worker)
+      (let ((w (make-live broker directory "worker" :project "other")))
+        (with-greeted (directory (worker w))
+          (is (equal (list (id-text a)) (agent-launches alice "all" t)) "alice cannot find it")
+          (let ((message (check-refusal alice (request-line "send" (send-fields old-worker "hello"))
+                                        "name-reused" *worker-reused*)))
+            (is (not (search (id-text w) message)) "the message has the name and no ID"))
+          (is (null (inbox-entries worker))))))))
+
 ;;; reply
 
 (test a-reply-answers-the-sender-and-acknowledges-in-one-transaction
@@ -669,6 +681,18 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
                               order by text"))
           "only the two accepted ones follow, and what they follow is stored")
       (is (equal '(6 6 0 0 0 6) (mailbox-counts))))))
+
+(test follows-may-name-a-stranded-notice-that-the-caller-received
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (with-ending-launches (broker directory end (c "carol"))
+      (posted alice c "to carol")
+      (retire broker end c)
+      (let ((notice (get-field (first (inbox-entries alice)) "message")))
+        (posted alice b "carol has gone" "follows" notice)
+        (is (equal (list notice)
+                   (mapcar (lambda (entry) (get-field entry "follows")) (inbox-entries bob))))
+        (check-refusal bob (request-line "send" (send-fields a "not mine" "follows" notice))
+                       "follows-unknown")))))
 
 ;;; Claims
 
@@ -945,3 +969,161 @@ check that it called each with the state lock held and inside a transaction."
                    (mapcar (lambda (entry) (get-field entry "about")) (inbox-entries alice)))
             "the sender gets the notice")
         (is (equal '(2 2 0 1 0 1) (mailbox-counts)))))))
+;;; Limits
+
+(defparameter *text-limit* (* 64 1024) "64 KiB, the most bytes that a text may have.")
+(defparameter *inbox-line-limit* (* 960 1024) "The most bytes of an answer line of inbox.")
+
+(defun text-of-bytes (count &key (start "") (fill "x"))
+  "A text of COUNT bytes: START, and then the ASCII characters of FILL again and again."
+  (let ((text (make-string count)))
+    (replace text start)
+    (loop for index from (length start) below count
+          do (setf (char text index) (char fill (mod index (length fill)))))
+    text))
+
+(defparameter *long-escapes*
+  (coerce (loop for code in '(1 2 3 4 5 6 7 11 14 15 16 27 31) collect (code-char code)) 'string)
+  "Control characters that JSON has no short form for, so that each takes six bytes.")
+
+(defun repeated (count item)
+  (make-string count :initial-element item))
+
+(test each-field-passes-at-its-limit-and-is-refused-whole-above-it
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (is (accepted-p bob (report-line "c")))
+    (let ((to-bob (get-field (posted alice b "reply to this") "delivery"))
+          (face (code-char #x1F600))             ; one character, four bytes
+          (e-acute (code-char 233)))             ; one character, two bytes
+      (flet ((check-limit (client type name at-limit above-limit &rest fields)
+               (is (accepted-p client (request-line type (list* name at-limit fields)))
+                   "~A of ~A at its limit" name type)
+               (check-refusal client (request-line type (list* name above-limit fields))
+                              "field-too-long" (format nil "field too long: ~A" name))))
+        ;; Bytes, not characters
+        (loop for (client type . fields) in `((,alice "send" "to" ,(id-text b))
+                                              (,bob "reply" "delivery" ,to-bob))
+              do (apply #'check-limit client type "text"
+                        (repeated (/ *text-limit* 2) e-acute)
+                        (format nil "~Ax" (repeated (/ *text-limit* 2) e-acute))
+                        fields))
+        ;; Characters, not bytes
+        (let ((conversation (object-of "current" t)))
+          (loop for (name at-limit above-limit)
+                  in (list (list "role" (repeated 64 face) (repeated 65 face))
+                           (list "summary" (repeated 200 face) (repeated 201 face))
+                           (list "refs"
+                                 (make-array 16 :initial-element (repeated 200 face))
+                                 (vector "short" (repeated 201 face)))
+                           (list "refs" (vector) (make-array 17 :initial-element "short")))
+                do (check-limit bob "self-identify" name at-limit above-limit
+                                "conversation" conversation)))
+        (let ((ids (loop for number from 1 to 101 collect (test-uuid number))))
+          (dolist (id ids)
+            (insert-letter a b id id "2026-12-20 09:00:00+00" "one of many"))
+          (check-limit bob "ack" "deliveries" (coerce (rest ids) 'vector) (coerce ids 'vector))
+          (is (member (first ids) (pending-delivery-ids) :test #'equal)
+              "the ack above the limit acknowledges none"))))))
+
+(defun read-inbox-line (client)
+  "The value of an inbox request, once its whole answer line has at most 960 KiB."
+  (send-line client (request-line "inbox" '()))
+  (let ((line (receive client)))
+    (is (<= (length (sb-ext:string-to-octets line :external-format :utf-8)) *inbox-line-limit*))
+    (value-of (com.inuoe.jzon:parse line))))
+
+(defun read-whole-inbox (client)
+  "Read the inbox and acknowledge what it shows, until nothing is left out. Return the texts that
+each read showed, in order."
+  (loop for value = (read-inbox-line client)
+        for entries = (items-of (get-field value "deliveries"))
+        collect (mapcar (lambda (entry) (get-field entry "text")) entries)
+        do (is (accepted-p client (request-line "ack" (list "deliveries"
+                                                            (coerce (entry-ids entries) 'vector)))))
+        while (and entries (eq t (get-field value "more")))
+        finally (is (eq nil (get-field value "more")) "the last read leaves nothing out")))
+
+(defun check-whole-inbox (sender recipient to texts counts)
+  "Check that TEXTS, sent in turn to the launch TO, come in reads of COUNTS entries, in order and
+unchanged."
+  (dolist (text texts)
+    (posted sender to text))
+  (let ((reads (read-whole-inbox recipient)))
+    (is (equal counts (mapcar #'length reads)))
+    (is-true (equal texts (apply #'append reads)) "a text is lost, changed or out of order")
+    (is (null (inbox-entries recipient)))))
+
+(test an-inbox-shows-fifty-deliveries-and-tells-that-there-are-more
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (let ((texts (loop for number from 1 to 51 collect (format nil "letter ~D" number))))
+      (check-whole-inbox alice bob b texts '(50 1))
+      (check-whole-inbox alice bob b (rest texts) '(50)))))
+
+(test an-inbox-answer-has-at-most-960-kib
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    ;; Twenty messages of 64 KiB: fourteen fit.
+    (check-whole-inbox alice bob b
+                       (loop for number from 1 to 20
+                             collect (text-of-bytes *text-limit* :start (format nil "~D " number)))
+                       '(14 6))
+    ;; Three of 64 KiB of control characters, each six times as long in JSON: two fit.
+    (check-whole-inbox alice bob b
+                       (loop for number from 1 to 3
+                             collect (text-of-bytes *text-limit* :start (format nil "~D" number)
+                                                                 :fill *long-escapes*))
+                       '(2 1))))
+
+(test a-message-of-control-characters-is-read-whole
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (check-whole-inbox alice bob b (list (text-of-bytes *text-limit* :fill *long-escapes*)) '(1))))
+
+;;; The log
+
+(test the-log-keeps-the-size-of-mail-and-none-of-its-text
+  (with-broker (broker directory log)
+    (let ((a (make-live broker directory "alice"))
+          (b (make-live broker directory "bob"))
+          (question "zebra né quagga")          ; 16 bytes
+          (answer "walrus"))
+      (with-greeted (directory (alice a) (bob b))
+        (setf (car log) '())
+        (let ((delivery (get-field (posted alice b question) "delivery")))
+          (is (accepted-p bob (request-line "reply" (list "delivery" delivery "text" answer)))))
+        (let ((lines (reverse (car log))))
+          (flet ((check-line (fact launch &rest texts)
+                   (is (find-if (lambda (line)
+                                  (apply #'logged-p line fact (id-text launch) texts))
+                                lines)
+                       "no line of ~A: ~S" fact lines)))
+            (check-line "message-sent" a "text=<16 bytes>")
+            (check-line "message-sent" b "text=<6 bytes>")
+            (check-line "request-recorded" a "type=\"send\"" "content=<" "result=<" "bytes>")
+            (check-line "request-recorded" b "type=\"reply\"" "content=<" "result=<" "bytes>"))
+          (dolist (word '("zebra" "quagga" "walrus"))
+            (is (notany (lambda (line) (search word line)) lines) "the log holds ~A" word)))))))
+
+;;; Failures inside a transaction
+
+(test a-send-that-fails-after-its-first-write-leaves-nothing
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (let ((line (request-line "send" (send-fields b "hello"))))
+      (call-with-failure 'store-fact
+                         (lambda ()
+                           (is (refusal-p (exchange alice line) "internal" (line-id line)))))
+      (is (equal '(0 0 0 0 0 0) (mailbox-counts)) "no message, delivery or request")
+      (is (value-of (exchange alice line)) "the same request then succeeds")
+      (is (equal '(1 1 0 0 0 1) (mailbox-counts))))))
+
+(test a-retirement-that-fails-after-its-first-write-strands-nothing
+  (with-mail (broker directory (alice a "alice"))
+    (with-ending-launches (broker directory end (b "bob"))
+      (let ((delivery (get-field (posted alice b "hello") "delivery"))
+            (before (mailbox-content)))
+        (funcall end b)
+        (call-with-failure 'store-fact (lambda () (check-launches broker)))
+        (is (live-p b) "the launch did not retire")
+        (is (equal (list delivery) (pending-delivery-ids)))
+        (is (equal before (mailbox-content)))
+        (is (accepted-p alice (request-line "send" (send-fields a "to myself"))))
+        (retire broker end b)
+        (is (equal '(3 3 0 1 0 2) (mailbox-counts)) "the next check strands the delivery")))))
