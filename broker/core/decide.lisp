@@ -15,15 +15,17 @@
                 #:request #:request-id #:hello
                 #:report-conversation #:report-conversation-conversation
                 #:make-protocol-error #:closes-connection-p
-                #:hello-result #:report-result)
+                #:hello-result #:report-result #:make-result)
   (:import-from #:postal-broker/core/attachments #:attach #:detach)
+  (:import-from #:postal-broker/core/mail
+                #:make-caller #:answer-mail #:strand #:*old-run-message*)
   (:export #:stored-launch #:make-stored-launch
            #:stored-launch-boot #:stored-launch-pid-namespace
            #:stored-launch-start-ticks #:stored-launch-run
            #:stored-launch-conversation #:stored-launch-retired-p
            #:state #:make-state
            #:make-check #:make-hello-received #:make-report-received
-           #:make-connection-closed
+           #:make-mail-received #:make-connection-closed
            #:process-to-check #:names-another-process-p
            #:decide))
 
@@ -51,19 +53,22 @@ no pid: that is always the launch ID's."
 ;;; Inputs. A REGISTRATION is NIL when the launch's file is bad or absent.
 
 (defstruct (check
-            (:constructor %make-check (registration conclusion evidence))
+            (:constructor %make-check (registration conclusion evidence undelivered))
             (:predicate nil)
             (:copier nil))
-  "The launch's file, and what CONCLUDE says about the process of PROCESS-TO-CHECK."
+  "The launch's file, and what CONCLUDE says about the process of PROCESS-TO-CHECK.
+UNDELIVERED is the mail that is pending when the launch is about to retire, for STRAND."
   (registration nil :type (or null registration) :read-only t)
   (conclusion nil :type (member :present :gone :unknown) :read-only t)
-  (evidence nil :type (member :rebooted :process-ended nil) :read-only t))
+  (evidence nil :type (member :rebooted :process-ended nil) :read-only t)
+  (undelivered nil :type list :read-only t))
 
-(defun make-check (registration conclusion &optional evidence)
-  "CONCLUSION and EVIDENCE are the values of CONCLUDE."
+(defun make-check (registration conclusion &optional evidence undelivered)
+  "CONCLUSION and EVIDENCE are the values of CONCLUDE. UNDELIVERED only
+matters with :GONE."
   (unless (eq (eq conclusion :gone) (and evidence t))
     (error "Evidence ~S does not belong to ~S." evidence conclusion))
-  (%make-check registration conclusion evidence))
+  (%make-check registration conclusion evidence undelivered))
 
 (defstruct (request-received (:constructor nil) (:predicate nil) (:copier nil))
   (connection nil :read-only t)
@@ -83,6 +88,14 @@ no pid: that is always the launch ID's."
             (:copier nil))
   "RUN is the one that this connection's hello named."
   (run nil :type uuid :read-only t))
+
+(defstruct (mail-received
+            (:include request-received)
+            (:constructor make-mail-received (connection request reads))
+            (:predicate nil)
+            (:copier nil))
+  "READS is the read set for REQUEST, chosen by its type."
+  (reads nil :type t :read-only t))
 
 (defstruct (connection-closed
             (:constructor make-connection-closed (connection))
@@ -131,6 +144,11 @@ launch share its process, so this makes the file a bad one."
 (defun fact (name state &rest values)
   (list* name :launch (launch-id-text (state-launch-id state)) values))
 
+(defun stamped (state bodies)
+  "BODIES, which come from the mail rules, as facts of the launch of STATE."
+  (loop for (name . values) in bodies
+        collect (apply #'fact name state values)))
+
 (defun run-values (registration)
   (list :run (registration-run registration)
         :project (registration-project registration)
@@ -162,7 +180,9 @@ launch share its process, so this makes the file a bad one."
     (cond ((and stored (stored-launch-retired-p stored))
            (values '() '((:delete-files))))
           ((and stored (eq conclusion :gone))
-           (values (list (fact :launch-retired state :evidence (check-evidence check)))
+           (values (cons (fact :launch-retired state :evidence (check-evidence check))
+                         (stamped state (strand (launch-id-text (state-launch-id state))
+                                                (check-undelivered check))))
                    '((:close-socket) (:delete-files))))
           ((and stored (new-run-p state registration))
            (values (list (run-started state registration)) open-if-closed))
@@ -195,6 +215,23 @@ launch share its process, so this makes the file a bad one."
                             (hello-result (request-id hello)
                                           (launch-id-text (state-launch-id state)))))))
 
+(defun decide-mail (state input)
+  "The facts and the effects."
+  (let* ((stored (state-stored state))
+         (request (request-received-request input))
+         (caller (make-caller (launch-id-text (state-launch-id state))
+                              (stored-launch-run stored)
+                              (stored-launch-conversation stored)))
+         (outcome (answer-mail caller request (mail-received-reads input))))
+    (ecase (first outcome)
+      (:refused
+       (destructuring-bind (code message) (rest outcome)
+         (values '() (refusal-effects input code message))))
+      (:accepted
+       (destructuring-bind (bodies value) (rest outcome)
+         (values (stamped state bodies)
+                 (answer-effects input (make-result (request-id request) value))))))))
+
 (defun decide-report (state input)
   "The facts and the effects."
   (let* ((stored (state-stored state))
@@ -202,8 +239,7 @@ launch share its process, so this makes the file a bad one."
          (conversation (report-conversation-conversation report))
          (accepted (answer-effects input (report-result (request-id report)))))
     (cond ((string/= (report-received-run input) (stored-launch-run stored))
-           (values '() (refusal-effects input :old-run
-                                        "a later run has started in this launch")))
+           (values '() (refusal-effects input :old-run *old-run-message*)))
           ((not (equal conversation (stored-launch-conversation stored)))
            (values (list (fact :conversation-changed state :conversation conversation))
                    accepted))
@@ -218,7 +254,14 @@ effects to carry out in order once the facts are stored. The facts, as lists:
   (:run-started :launch :run :project :worktree :harness :confinement :conversation)
   (:conversation-changed :launch :conversation)
   (:launch-retired :launch :evidence)
-with a value after each key. The effects:
+  (:message-sent :launch :message :kind :text :quiet :follows :delivery :recipient)
+  (:delivery-acknowledged :launch :delivery)
+  (:claim-set :launch :role :refs :summary :conversation)
+  (:delivery-stranded :launch :delivery)
+  (:notice-sent :launch :message :notice-of :delivery :recipient)
+  (:request-recorded :launch :request :type :content :result)
+with a value after each key, except that :CLAIM-SET leaves out what the claim does not change.
+:CONTENT and :RESULT are JSON text, and :REFS is a list. The effects:
   (:open-socket)                   of this launch
   (:close-socket)                  of this launch, with all its connections
   (:delete-files)                  of this launch
@@ -241,6 +284,8 @@ with a value after each key. The effects:
                                                        "this launch has retired")))
                ((typep input 'hello-received)
                 (decide-hello state input))
+               ((typep input 'mail-received)
+                (multiple-value-call #'with-same-memory (decide-mail state input)))
                (t
                 (multiple-value-call #'with-same-memory
                   (decide-report state input)))))))))

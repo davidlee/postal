@@ -1,0 +1,768 @@
+;;;; The mailbox rules of broker/core/mail.lisp. A case is a request, the reads that the broker made
+;;;; for it, and the whole outcome: (:refused CODE MESSAGE), or (:accepted BODIES VALUE).
+
+(in-package #:postal-broker/core/tests)
+(in-suite :core)
+
+(defparameter *caller-launch* "postal.2@1707857-1797296380"
+  "The launch whose input is decided. It is the launch of the decide tests, too.")
+(defparameter *other-launch* "scout@1707950-1797296450")
+(defparameter *ghost-launch* "ghost@1-2" "A launch that was never registered.")
+(defparameter *name-holder* "worker@1707999-1797299999"
+  "A live launch that holds the name of *PEER-LAUNCH* now.")
+(defparameter *new-message* "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1")
+(defparameter *new-delivery* "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2")
+(defparameter *followed-message* "5a1c7e93-d0b4-4e28-a7f1-3c6b9d2e8f40")
+(defparameter *stored-result-text* "{\"message\":\"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1\"}"
+  "A result that a record holds, which no read would give now.")
+
+(defparameter *conflict-message* "this ID was used for another request")
+(defparameter *human-message* "the human mailbox arrives with the CLI")
+(defparameter *follows-message* "follows is not a message that this launch sent or received")
+(defparameter *not-yours-message*
+  "a delivery or message that this request names is not of this launch")
+(defparameter *not-replyable-message* "a stranded notice cannot be replied to; use ack")
+(defparameter *sender-retired-message*
+  "the sender of this message has retired, so there is no one to reply to; use ack")
+(defparameter *old-run-message* "a later run has started in this launch")
+
+(defun name-reused-message (name)
+  (format nil "a live launch now holds the name ~A, and the message is not sent to it" name))
+
+(defun no-such-launch-message (launch)
+  (format nil "no launch was ever registered with the ID ~A" launch))
+
+(defun recipient-retired-message (launch)
+  (format nil "the launch ~A has retired" launch))
+
+;;; Requests, reads and records
+
+(defun numbered-uuid (number)
+  (car (last (distinct-uuids number))))
+
+(defun json-copy (object)
+  "A JSON object equal to OBJECT, and not the same one."
+  (read-object (utf8-octets (com.inuoe.jzon:stringify object))))
+
+(defun mail-caller (&key (conversation *conversation*) (run *run-uuid*))
+  (make-caller *caller-launch* run conversation))
+
+(defun mail-request (kind &rest names-and-raws)
+  "The request that READ-MESSAGE makes of KIND, with fields set to JSON texts."
+  (read-message kind :set (apply #'raw-fields names-and-raws)))
+
+(defun request-type-name (request)
+  (string-downcase (symbol-name (type-of request))))
+
+(defun send-reads (&key record (recipient :live) name-holder follows-known-p
+                     (message *new-message*) (delivery *new-delivery*))
+  (make-send-reads :record record :recipient recipient :name-holder name-holder
+                   :follows-known-p follows-known-p :message message :delivery delivery))
+
+(defun mail-original (&key (id *delivery-uuid*) (recipient *caller-launch*) (state :pending)
+                        (message *message-uuid*) (kind "message") (sender *peer-launch*)
+                        (sender-standing :live))
+  (make-original :id id :recipient recipient :state state :message message :kind kind
+                 :sender sender :sender-standing sender-standing))
+
+(defun reply-reads (&key record original (message *new-message*) (delivery *new-delivery*))
+  (make-reply-reads :record record :original original :message message :delivery delivery))
+
+(defun mail-agent (&rest changes)
+  "The agent that a claim finds, with CHANGES to what it says."
+  (apply #'make-agent
+         (append changes
+                 (list :launch *caller-launch* :harness "claude"
+                       :worktree "/home/user/work/postal" :confinement "jailed"
+                       :connected-p t :role "old role" :refs '("old-ref")
+                       :summary "old summary" :claim-age 7))))
+
+(defun agent-text (&key (role "\"old role\"") (refs "[\"old-ref\"]")
+                     (summary "\"old summary\"") (claim-age "7"))
+  "The JSON of the agent of MAIL-AGENT, with the JSON texts given in place of its claims."
+  (format nil "{\"launch\":\"postal.2@1707857-1797296380\",\"name\":\"postal.2\",
+  \"harness\":\"claude\",\"worktree\":\"/home/user/work/postal\",\"confinement\":\"jailed\",
+  \"connected\":true,\"role\":~A,\"refs\":~A,\"summary\":~A,\"claim_age_s\":~A}"
+          role refs summary claim-age))
+
+(defun self-reads (&key record (run *run-uuid*) (agent (mail-agent)))
+  (make-self-identify-reads :record record :run run :agent agent))
+
+(defun mail-reads (kind &rest plist)
+  "The reads of a request of KIND, from the keywords of its constructor."
+  (ecase kind
+    (:send (apply #'send-reads plist))
+    (:reply (apply #'reply-reads plist))
+    (:ack (destructuring-bind (&key record deliveries) plist
+            (make-ack-reads :record record :deliveries deliveries)))
+    (:status (destructuring-bind (&key sender deliveries) plist
+               (make-status-reads :sender sender :deliveries deliveries)))
+    (:self-identify (apply #'self-reads plist))))
+
+(defun mail-record (type content)
+  (make-request-record type content (json-value *stored-result-text*)))
+
+;;; Comparing the whole outcome. A JSON object that a body is expected to hold is JSON text in it.
+
+(defun body-matches-p (expected actual)
+  "True when the fact body ACTUAL is EXPECTED, key by key and in order. Where EXPECTED holds a
+JSON object, ACTUAL holds the object as JSON text."
+  (and (listp actual)
+       (= (length expected) (length actual))
+       (every (lambda (want got)
+                (if (hash-table-p want)
+                    (and (stringp got) (json-equal want (read-object (utf8-octets got))))
+                    (equal want got)))
+              expected actual)))
+
+(defun bodies-match-p (expected actual)
+  (and (listp actual)
+       (= (length expected) (length actual))
+       (every #'body-matches-p expected actual)))
+
+(defun recorded-body (request value)
+  "The last body of a request of a recorded type that was answered with VALUE."
+  (list :request-recorded :request (request-id request) :type (request-type-name request)
+        :content (recorded-request-content request) :result value))
+
+(defun expect-refused (caller request reads code message label)
+  (is (equal (list :refused code message) (answer-mail caller request reads))
+      "~A" label))
+
+(defun expect-accepted (caller request reads bodies value-text label)
+  "The answer is :accepted, with BODIES, then the record of REQUEST if its type has one,
+and the value that the JSON text VALUE-TEXT says."
+  (let* ((value (json-value value-text))
+         (expected (append bodies
+                           (and (typep request 'recorded-request)
+                                (list (recorded-body request value)))))
+         (outcome (answer-mail caller request reads)))
+    (is (and (listp outcome) (= 3 (length outcome)) (eq :accepted (first outcome)))
+        "~A gave ~S" label outcome)
+    (when (and (listp outcome) (= 3 (length outcome)) (eq :accepted (first outcome)))
+      (destructuring-bind (actual-bodies actual-value) (rest outcome)
+        (is (bodies-match-p expected actual-bodies) "~A: bodies ~S" label actual-bodies)
+        (is (and (hash-table-p actual-value)
+                 (eq 'equal (hash-table-test actual-value))
+                 (json-equal value actual-value))
+            "~A: the value is not ~A" label (subseq value-text 0 (min 200 (length value-text))))))))
+
+(defun expect-accepted-rows (rows)
+  "ROWS are (label kind request reads-plist bodies value-text &optional caller)."
+  (loop for (label kind request plist bodies value-text caller) in rows
+        do (expect-accepted (or caller (mail-caller)) request (apply #'mail-reads kind plist)
+                            bodies value-text label)))
+
+(defun expect-refusal-rows (rows)
+  "ROWS are (label kind request reads-plist code message). Each is refused with its code and
+message and no body. A record of the request's type and other content then gives
+request-conflict, and one of its content gives its result with no body: the record beats every rule
+after it."
+  (dolist (row rows)
+    (destructuring-bind (label kind request plist code message) row
+      (flet ((answer-with (record)
+               (answer-mail (mail-caller) request
+                            (apply #'mail-reads kind
+                                   (if record (list* :record record plist) plist)))))
+        (is (equal (list :refused code message) (answer-with nil)) "~A" label)
+        (when (typep request 'recorded-request)
+          (let ((type (request-type-name request)))
+            (is (equal (list :refused :request-conflict *conflict-message*)
+                       (answer-with (mail-record type (json-value "{\"other\":1}"))))
+                "~A, with a record of other content" label)
+            (let ((outcome (answer-with
+                            (mail-record type (json-copy (recorded-request-content request))))))
+              (is (and (listp outcome) (= 3 (length outcome)) (eq :accepted (first outcome))
+                       (null (second outcome))
+                       (json-equal (json-value *stored-result-text*) (third outcome)))
+                  "~A, with a record of its content: ~S" label outcome))))))))
+
+;;; send
+
+(defun sent-body (&key (recipient *peer-launch*) (text "Please review.") quiet follows)
+  `(:message-sent :message ,*new-message* :kind "message" :text ,text :quiet ,quiet
+                  :follows ,follows :delivery ,*new-delivery* :recipient ,recipient))
+
+(defun sent-value ()
+  (format nil "{\"message\":\"~A\",\"delivery\":\"~A\"}" *new-message* *new-delivery*))
+
+(test a-send-is-accepted-with-its-facts
+  (let ((texts (format nil "a~Cb~%c~Cd ~A~A" #\Tab (code-char 1) (chars #xE9) (chars #x1F600))))
+    (expect-accepted-rows
+     `(("a live recipient" :send ,(mail-request :send) (:recipient :live)
+        (,(sent-body)) ,(sent-value))
+       ("quiet, and following a message that the caller knows"
+        :send ,(mail-request :send "quiet" "true" "follows" (json-string *followed-message*))
+        (:recipient :live :follows-known-p t)
+        (,(sent-body :quiet t :follows *followed-message*)) ,(sent-value))
+       ("a name that another live launch holds means nothing to a live recipient"
+        :send ,(mail-request :send) (:recipient :live :name-holder ,*name-holder*)
+        (,(sent-body)) ,(sent-value))
+       ("a launch writes to itself"
+        :send ,(mail-request :send "to" (json-string *caller-launch*)) (:recipient :live)
+        (,(sent-body :recipient *caller-launch*)) ,(sent-value))
+       ("the text is kept exactly"
+        :send ,(mail-request :send "text" (json-string texts)) (:recipient :live)
+        (,(sent-body :text texts)) ,(sent-value))))))
+
+(defun send-refusal-rows ()
+  "Each rule of send fails alone, and then together with each rule after it."
+  (let ((to-human (mail-request :send "to" "\"human\""))
+        (human-follows (mail-request :send "to" "\"human\"" "follows"
+                                     (json-string *followed-message*)))
+        (to-peer (mail-request :send))
+        (peer-follows (mail-request :send "follows" (json-string *followed-message*)))
+        (to-ghost (mail-request :send "to" (json-string *ghost-launch*)))
+        (ghost-follows (mail-request :send "to" (json-string *ghost-launch*)
+                                     "follows" (json-string *followed-message*)))
+        (reused (name-reused-message "worker"))
+        (retired (recipient-retired-message *peer-launch*)))
+    `(("human" :send ,to-human (:recipient nil) :human-unavailable ,*human-message*)
+      ("human, though a name is held"
+       :send ,to-human (:recipient nil :name-holder ,*name-holder*)
+       :human-unavailable ,*human-message*)
+      ("human, though the recipient is retired and follows is unknown"
+       :send ,human-follows (:recipient :retired :name-holder ,*name-holder*)
+       :human-unavailable ,*human-message*)
+      ("human, though follows is unknown"
+       :send ,human-follows (:recipient :live) :human-unavailable ,*human-message*)
+      ("not stored" :send ,to-ghost (:recipient nil)
+       :no-such-launch ,(no-such-launch-message *ghost-launch*))
+      ("not stored, and a live launch holds the name"
+       :send ,to-peer (:recipient nil :name-holder ,*name-holder*) :name-reused ,reused)
+      ("not stored, though follows is unknown"
+       :send ,ghost-follows (:recipient nil)
+       :no-such-launch ,(no-such-launch-message *ghost-launch*))
+      ("not stored with a name held, though follows is unknown"
+       :send ,peer-follows (:recipient nil :name-holder ,*name-holder*) :name-reused ,reused)
+      ("retired" :send ,to-peer (:recipient :retired) :recipient-retired ,retired)
+      ("retired, and a live launch holds the name"
+       :send ,to-peer (:recipient :retired :name-holder ,*name-holder*) :name-reused ,reused)
+      ("retired, though follows is unknown"
+       :send ,peer-follows (:recipient :retired) :recipient-retired ,retired)
+      ("retired with a name held, though follows is unknown"
+       :send ,peer-follows (:recipient :retired :name-holder ,*name-holder*)
+       :name-reused ,reused)
+      ("follows is unknown" :send ,peer-follows (:recipient :live)
+       :follows-unknown ,*follows-message*)
+      ("follows is unknown, and a name is held"
+       :send ,peer-follows (:recipient :live :name-holder ,*name-holder*)
+       :follows-unknown ,*follows-message*))))
+
+;; Where several rules fail, the first in order answers.
+(test each-send-rule-refuses-and-the-first-in-order-answers
+  (expect-refusal-rows (send-refusal-rows)))
+
+;;; reply
+
+(defun reply-value ()
+  (format nil "{\"message\":\"~A\"}" *new-message*))
+
+(defun replied-body ()
+  "The message to the peer that sent *MESSAGE-UUID*."
+  `(:message-sent :message ,*new-message* :kind "message" :text "Thanks." :quiet nil
+                  :follows ,*message-uuid* :delivery ,*new-delivery* :recipient ,*peer-launch*))
+
+(test a-reply-is-a-message-to-the-sender-and-acknowledges-a-pending-delivery
+  (let ((reply (mail-request :reply)))
+    (expect-accepted-rows
+     `(("pending" :reply ,reply (:original ,(mail-original))
+        (,(replied-body) (:delivery-acknowledged :delivery ,*delivery-uuid*))
+        ,(reply-value))
+       ("acknowledged" :reply ,reply (:original ,(mail-original :state :acknowledged))
+        (,(replied-body)) ,(reply-value))
+       ("stranded" :reply ,reply (:original ,(mail-original :state :stranded))
+        (,(replied-body)) ,(reply-value))))))
+
+(defun reply-refusal-rows ()
+  "Each rule of reply fails alone, and then together with each rule after it."
+  (let ((reply (mail-request :reply)))
+    `(("no such delivery" :reply ,reply (:original nil) :not-yours ,*not-yours-message*)
+      ("a delivery of another launch"
+       :reply ,reply (:original ,(mail-original :recipient *other-launch*))
+       :not-yours ,*not-yours-message*)
+      ("a notice" :reply ,reply
+       (:original ,(mail-original :kind "stranded-notice" :sender nil :sender-standing nil))
+       :not-replyable ,*not-replyable-message*)
+      ("a retired sender" :reply ,reply
+       (:original ,(mail-original :sender-standing :retired))
+       :sender-retired ,*sender-retired-message*)
+      ("a notice of another launch"
+       :reply ,reply
+       (:original ,(mail-original :recipient *other-launch* :kind "stranded-notice"
+                                  :sender nil :sender-standing nil))
+       :not-yours ,*not-yours-message*)
+      ("a delivery of another launch, whose sender retired"
+       :reply ,reply
+       (:original ,(mail-original :recipient *other-launch* :sender-standing :retired))
+       :not-yours ,*not-yours-message*)
+      ("a notice that names a retired sender"
+       :reply ,reply
+       (:original ,(mail-original :kind "stranded-notice" :sender-standing :retired))
+       :not-replyable ,*not-replyable-message*)
+      ("a notice of another launch that names a retired sender"
+       :reply ,reply
+       (:original ,(mail-original :recipient *other-launch* :kind "stranded-notice"
+                                  :sender-standing :retired))
+       :not-yours ,*not-yours-message*))))
+
+(test each-reply-rule-refuses-and-the-first-in-order-answers
+  (expect-refusal-rows (reply-refusal-rows)))
+
+;;; ack
+
+(defun owned (number &optional (state :pending))
+  "A delivery to the caller. Its ID is NUMBER's."
+  (make-stored-delivery (numbered-uuid number) *caller-launch* state))
+
+(defun foreign (number)
+  (make-stored-delivery (numbered-uuid number) *other-launch* :pending))
+
+(defun ack-request (&rest numbers)
+  (mail-request :ack "deliveries" (json-strings (mapcar #'numbered-uuid numbers))))
+
+(defun acknowledged-body (number)
+  `(:delivery-acknowledged :delivery ,(numbered-uuid number)))
+
+(defun acknowledged-value (&rest numbers)
+  (format nil "{\"acknowledged\":~A}" (json-strings (mapcar #'numbered-uuid numbers))))
+
+(test an-ack-acknowledges-each-pending-delivery-once-in-the-order-asked
+  (expect-accepted-rows
+   `(("none" :ack ,(ack-request) (:deliveries ()) () ,(acknowledged-value))
+     ("two, which the reads give in another order"
+      :ack ,(ack-request 1 2) (:deliveries (,(owned 2) ,(owned 1)))
+      (,(acknowledged-body 1) ,(acknowledged-body 2)) ,(acknowledged-value 1 2))
+     ("in an order that is not sorted"
+      :ack ,(ack-request 3 1) (:deliveries (,(owned 1) ,(owned 3)))
+      (,(acknowledged-body 3) ,(acknowledged-body 1)) ,(acknowledged-value 3 1))
+     ("an ID twice"
+      :ack ,(ack-request 1 1 2) (:deliveries (,(owned 1) ,(owned 2)))
+      (,(acknowledged-body 1) ,(acknowledged-body 2)) ,(acknowledged-value 1 2))
+     ("an ID again after another, which keeps its first place"
+      :ack ,(ack-request 1 2 1) (:deliveries (,(owned 1) ,(owned 2)))
+      (,(acknowledged-body 1) ,(acknowledged-body 2)) ,(acknowledged-value 1 2))
+     ("one that was acknowledged before is in the value and has no body"
+      :ack ,(ack-request 1 2 3) (:deliveries (,(owned 1) ,(owned 2 :acknowledged) ,(owned 3)))
+      (,(acknowledged-body 1) ,(acknowledged-body 3)) ,(acknowledged-value 1 2 3))
+     ("only one that was acknowledged before"
+      :ack ,(ack-request 1) (:deliveries (,(owned 1 :acknowledged)))
+      () ,(acknowledged-value 1)))))
+
+(test an-ack-with-a-delivery-that-is-not-the-callers-acknowledges-nothing
+  (expect-refusal-rows
+   (loop for (label ids deliveries)
+           in `(("one that is not stored" (1 2) (,(owned 1)))
+                ("only one that is not stored" (1) ())
+                ("one of another launch first" (4 1 2) (,(foreign 4) ,(owned 1) ,(owned 2)))
+                ("one of another launch in the middle"
+                 (1 4 2) (,(owned 1) ,(foreign 4) ,(owned 2)))
+                ("one of another launch last" (1 2 4) (,(owned 1) ,(owned 2) ,(foreign 4)))
+                ("only one of another launch" (4) (,(foreign 4))))
+         collect `(,label :ack ,(apply #'ack-request ids) (:deliveries ,deliveries)
+                          :not-yours ,*not-yours-message*))))
+
+;;; status
+
+(test a-status-gives-the-deliveries-in-the-order-read
+  (let ((request (mail-request :status)))
+    (expect-accepted-rows
+     `(("three states"
+        :status ,request
+        (:sender ,*caller-launch*
+         :deliveries (,(make-stored-delivery (numbered-uuid 3) *peer-launch* :pending)
+                      ,(make-stored-delivery (numbered-uuid 1) *other-launch* :acknowledged)
+                      ,(make-stored-delivery (numbered-uuid 2) *ghost-launch* :stranded)))
+        () "{\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",\"state\":\"pending\"},
+  {\"recipient\":\"scout@1707950-1797296450\",\"state\":\"acknowledged\"},
+  {\"recipient\":\"ghost@1-2\",\"state\":\"stranded\"}]}")
+       ("none" :status ,request (:sender ,*caller-launch* :deliveries ()) ()
+        "{\"deliveries\":[]}")))))
+
+(test a-status-of-a-message-that-the-caller-did-not-send-is-not-yours
+  (expect-refusal-rows
+   (loop for (label sender) in `(("received, not sent" ,*peer-launch*)
+                                 ("a notice or a message that is not stored" nil))
+         collect `(,label :status ,(mail-request :status)
+                          (:sender ,sender
+                           :deliveries (,(make-stored-delivery (numbered-uuid 1) *caller-launch*
+                                                               :pending)))
+                          :not-yours ,*not-yours-message*))))
+
+;;; self-identify
+
+(defun conversation-claim (id)
+  (format nil "{\"id\":~A}" (json-string id)))
+
+(defun claim-body (&rest claims)
+  `(:claim-set ,@claims :conversation ,*conversation*))
+
+(defun claimed-value-text (&rest agent-changes)
+  "The value of a claim that applied, with the JSON texts of the claims that it changed."
+  (format nil "{\"applied\":true,\"agent\":~A}"
+          (apply #'agent-text :claim-age "0" agent-changes)))
+
+(defun unclaimed-value-text ()
+  (format nil "{\"applied\":false,\"agent\":~A}" (agent-text)))
+
+(defun claim-cases ()
+  "Rows of the fields of a claim, as JSON texts after the conversation, then the claim-set that it
+makes and the changes to the JSON of the agent."
+  `(("nothing but the conversation" () () ())
+    ("a role" ("role" "\"reviewer\"") (:role "reviewer") (:role "\"reviewer\""))
+    ("a null role" ("role" "null") (:role nil) (:role "null"))
+    ("a summary" ("summary" "\"Reviewing SL-005\"") (:summary "Reviewing SL-005")
+     (:summary "\"Reviewing SL-005\""))
+    ("a null summary" ("summary" "null") (:summary nil) (:summary "null"))
+    ("refs" ("refs" "[\"SL-005\",\"DEC-025\"]") (:refs ("SL-005" "DEC-025"))
+     (:refs "[\"SL-005\",\"DEC-025\"]"))
+    ("null refs" ("refs" "null") (:refs nil) (:refs "[]"))
+    ("no refs" ("refs" "[]") (:refs nil) (:refs "[]"))
+    ("every field"
+     ("role" "\"reviewer\"" "summary" "\"Reviewing SL-005\"" "refs" "[\"SL-005\"]")
+     (:role "reviewer" :refs ("SL-005") :summary "Reviewing SL-005")
+     (:role "\"reviewer\"" :refs "[\"SL-005\"]" :summary "\"Reviewing SL-005\""))
+    ("every field null"
+     ("role" "null" "summary" "null" "refs" "null")
+     (:role nil :refs nil :summary nil)
+     (:role "null" :refs "[]" :summary "null"))))
+
+(test a-claim-in-the-current-conversation-sets-what-it-says
+  (loop for (label fields claim changes) in (claim-cases)
+        do (expect-accepted
+            (mail-caller) (apply #'mail-request :self-identify fields)
+            (self-reads) (list (apply #'claim-body claim)) (apply #'claimed-value-text changes)
+            label))
+  (expect-accepted (mail-caller) (mail-request :self-identify
+                                               "conversation" "{\"current\":true}"
+                                               "role" "\"reviewer\"")
+                   (self-reads) (list (claim-body :role "reviewer"))
+                   (claimed-value-text :role "\"reviewer\"")
+                   "the current conversation, which the claim names with its ID"))
+
+(test a-claim-for-another-conversation-is-recorded-and-applies-nothing
+  (loop for (label conversation caller-conversation)
+          in `(("another conversation" ,(conversation-claim "another") ,*conversation*)
+               ("a conversation that differs in case"
+                ,(conversation-claim (string-upcase *conversation*)) ,*conversation*)
+               ("an ID, and the caller has none" ,(conversation-claim *conversation*) nil)
+               ("current, and the caller has none" "{\"current\":true}" nil))
+        do (expect-accepted (mail-caller :conversation caller-conversation)
+                            (mail-request :self-identify "conversation" conversation
+                                          "role" "\"reviewer\"" "refs" "[\"SL-005\"]")
+                            (self-reads) () (unclaimed-value-text) label)))
+
+(test a-claim-from-an-earlier-run-is-old-run
+  (expect-refusal-rows
+   (let ((request (mail-request :self-identify "role" "\"reviewer\"")))
+     `(("an earlier run" :self-identify ,request (:run ,*earlier-run-uuid*)
+        :old-run ,*old-run-message*)
+       ("an earlier run, and another conversation"
+        :self-identify ,(mail-request :self-identify "conversation" (conversation-claim "x"))
+        (:run ,*earlier-run-uuid*) :old-run ,*old-run-message*)
+       ("an earlier run, and current"
+        :self-identify ,(mail-request :self-identify "conversation" "{\"current\":true}")
+        (:run ,*earlier-run-uuid*) :old-run ,*old-run-message*)))))
+
+;;; Replay
+
+(defun replay-cases ()
+  "For each recorded type: its request, the content of the request in another key order, content
+that differs, content that differs only in case, another type of record, and reads that would
+refuse the request if it had no record."
+  (let ((followed (json-string *followed-message*))
+        (peer (json-string *peer-launch*))
+        (delivery (json-string *delivery-uuid*))
+        (ids (list *delivery-uuid* "0e5f3a9c-41d2-4c7b-b8a6-92d1e4f70c35")))
+    `((:send ,(mail-request :send "quiet" "true" "follows" followed)
+       ,(format nil "{\"follows\":~A,\"quiet\":true,\"text\":\"Please review.\",\"to\":~A}"
+                followed peer)
+       ,(format nil "{\"follows\":~A,\"quiet\":true,\"text\":\"Please review it.\",\"to\":~A}"
+                followed peer)
+       ,(format nil "{\"follows\":~A,\"quiet\":true,\"text\":\"please review.\",\"to\":~A}"
+                followed peer)
+       "reply" (:recipient :retired))
+      (:reply ,(mail-request :reply)
+       ,(format nil "{\"text\":\"Thanks.\",\"delivery\":~A}" delivery)
+       ,(format nil "{\"delivery\":~A,\"text\":\"Thanks again.\"}" delivery)
+       ,(format nil "{\"delivery\":~A,\"text\":\"thanks.\"}" delivery)
+       "send" (:original nil))
+      (:ack ,(mail-request :ack "deliveries" (json-strings ids))
+       ,(format nil "{\"deliveries\":~A}" (json-strings ids))
+       ,(format nil "{\"deliveries\":~A}" (json-strings (reverse ids)))
+       ,(format nil "{\"deliveries\":~A}" (json-strings (mapcar #'string-upcase ids)))
+       "reply" (:deliveries ()))
+      (:self-identify ,(mail-request :self-identify "role" "\"reviewer\"" "summary" "\"S\"")
+       ,(format nil "{\"summary\":\"S\",\"role\":\"reviewer\",\"conversation\":{\"id\":~A}}"
+                (json-string *conversation*))
+       ,(format nil "{\"conversation\":{\"id\":~A},\"role\":\"auditor\",\"summary\":\"S\"}"
+                (json-string *conversation*))
+       ,(format nil "{\"conversation\":{\"id\":~A},\"role\":\"REVIEWER\",\"summary\":\"S\"}"
+                (json-string *conversation*))
+       "send" (:run ,*earlier-run-uuid*)))))
+
+(test a-record-of-the-same-type-and-content-replays-its-stored-result
+  (loop for (kind request reordered different other-case other-type stale) in (replay-cases)
+        for type = (request-type-name request)
+        do (flet ((answer-with (record-type content-text)
+                    (answer-mail (mail-caller) request
+                                 (apply #'mail-reads kind
+                                        :record (mail-record record-type
+                                                             (json-value content-text))
+                                        stale))))
+             (let ((outcome (answer-with type reordered)))
+               (is (and (listp outcome) (= 3 (length outcome)) (eq :accepted (first outcome))
+                        (null (second outcome))
+                        (json-equal (json-value *stored-result-text*) (third outcome)))
+                   "~A, the keys in another order: ~S" type outcome))
+             (is (equal (list :refused :request-conflict *conflict-message*)
+                        (answer-with type different))
+                 "~A, other content" type)
+             (is (equal (list :refused :request-conflict *conflict-message*)
+                        (answer-with type other-case))
+                 "~A, content that differs in case" type)
+             (is (equal (list :refused :request-conflict *conflict-message*)
+                        (answer-with other-type reordered))
+                 "~A, the same content of a ~A" type other-type))))
+
+(test a-record-answers-before-reads-that-would-give-another-answer
+  ;; The stale reads of each case would refuse the request without a record.
+  (loop for (kind request nil nil nil nil stale) in (replay-cases)
+        for outcome = (answer-mail (mail-caller) request (apply #'mail-reads kind stale))
+        do (is (eq :refused (first outcome)) "~A without a record: ~S" kind outcome)))
+
+;;; inbox
+
+(defun letter-plist (number &key (text "Please review.") follows (sender *peer-launch*)
+                              (confinement "jailed")
+                              (sent-at (format nil "2026-12-20T09:~2,'0D:00.000Z"
+                                               (mod number 60))))
+  "The keywords of a letter that has the NUMBERth delivery."
+  (list :delivery (numbered-uuid number) :message (numbered-uuid (+ 100 number))
+        :sent-at sent-at :sender sender :sender-confinement confinement
+        :follows follows :text text))
+
+(defun notice-plist (number &key (about (numbered-uuid (+ 200 number)))
+                              (recipient *other-launch*)
+                              (sent-at (format nil "2026-12-20T09:~2,'0D:30.000Z"
+                                               (mod number 60))))
+  (list :delivery (numbered-uuid number) :message (numbered-uuid (+ 100 number))
+        :sent-at sent-at :about about :recipient recipient))
+
+(defun entry-json (entry)
+  "The JSON text of the inbox entry that the pending ENTRY, (:letter . PLIST) or
+ (:notice . PLIST), stands for."
+  (destructuring-bind (kind . plist) entry
+    (flet ((field (key) (json-string (getf plist key))))
+      (ecase kind
+        (:letter
+         (format nil "{\"delivery\":~A,\"message\":~A,\"kind\":\"message\",\"from\":~A,
+  \"from_name\":~A,\"from_confinement\":~A,\"sent_at\":~A,\"follows\":~A,\"text\":~A}"
+                 (field :delivery) (field :message) (field :sender)
+                 (json-string (subseq (getf plist :sender) 0 (position #\@ (getf plist :sender))))
+                 (field :sender-confinement) (field :sent-at)
+                 (if (getf plist :follows) (field :follows) "null") (field :text)))
+        (:notice
+         (format nil "{\"delivery\":~A,\"message\":~A,\"kind\":\"stranded-notice\",
+  \"about\":~A,\"recipient\":~A,\"sent_at\":~A}"
+                 (field :delivery) (field :message) (field :about) (field :recipient)
+                 (field :sent-at)))))))
+
+(defun inbox-value-text (entries more)
+  (format nil "{\"deliveries\":[~{~A~^,~}],\"more\":~A}"
+          (mapcar #'entry-json entries) (if more "true" "false")))
+
+(defun inbox-reads-of (entries)
+  (make-inbox-reads (loop for (kind . plist) in entries
+                          collect (ecase kind
+                                    (:letter (apply #'make-letter plist))
+                                    (:notice (apply #'make-notice plist))))))
+
+(defun letter (number &rest options)
+  (cons :letter (apply #'letter-plist number options)))
+
+(defun notice (number &rest options)
+  (cons :notice (apply #'notice-plist number options)))
+
+(defun expect-inbox (entries kept more label)
+  "The inbox of the pending ENTRIES shows the first KEPT, and MORE says whether it left any out."
+  (expect-accepted (mail-caller) (mail-request :inbox) (inbox-reads-of entries) ()
+                   (inbox-value-text (subseq entries 0 kept) more) label))
+
+(test an-inbox-shows-letters-and-notices-in-the-order-given
+  (expect-inbox () 0 nil "none")
+  (let ((entries (list (letter 3 :sent-at "2026-12-20T09:30:00.000Z")
+                       (notice 1 :sent-at "2026-12-20T09:20:00.000Z")
+                       (letter 2 :follows *followed-message* :confinement "unjailed"
+                                 :sender *other-launch* :text (format nil "a~%b~Cc" #\Tab))
+                       (letter 4 :sent-at "2026-12-20T08:00:00.000Z"))))
+    (expect-inbox entries 4 nil "letters and notices, with sent_at not sorted")))
+
+(defun inbox-entries (count)
+  (loop for number from 1 to count
+        collect (if (zerop (mod number 7)) (notice number) (letter number))))
+
+(test an-inbox-shows-at-most-50-and-says-when-there-is-more
+  (expect-inbox (inbox-entries 50) 50 nil "fifty")
+  (expect-inbox (inbox-entries 51) 50 t "fifty-one"))
+
+(defparameter *inbox-limit* 983040 "960 KiB, the longest answer line that an inbox may make.")
+
+(defparameter *text-units*
+  `((:ascii "x" 1) (:two-byte-characters ,(chars #xE9) 2) (:control-characters ,(chars 1) 6))
+  "Kinds of text, each with one character of it and the bytes that it takes in an answer line.")
+
+(defun inbox-line-bytes (entries)
+  "The bytes of the line that answers an inbox of ENTRIES, none left out."
+  (length (answer-line (make-result *mail-id* (json-value (inbox-value-text entries nil))))))
+
+(defun entries-of-size (entries number kind size)
+  "ENTRIES and one more letter, whose text is of KIND, so that the whole answer line is SIZE bytes."
+  (destructuring-bind (unit bytes) (rest (assoc kind *text-units*))
+    (let ((extra (- size (inbox-line-bytes (append entries (list (letter number :text "")))))))
+      (multiple-value-bind (units remainder) (floor extra bytes)
+        (append entries
+                (list (letter number
+                              :text (concatenate 'string
+                                                 (make-string units :initial-element
+                                                                    (char unit 0))
+                                                 (make-string remainder
+                                                              :initial-element #\x)))))))))
+
+(test an-inbox-keeps-the-whole-answer-line-within-960-KiB
+  ;; Text of every kind has the same bytes in the line only if each byte is counted as the line
+  ;; has it, so a count of characters or of raw bytes fails for the last two kinds.
+  (let ((small (letter 1 :text "hi"))
+        (tail (letter 3 :text "tail"))
+        (limit *inbox-limit*))
+    (is (= limit (inbox-line-bytes (entries-of-size () 1 :ascii limit))) "the helper fits")
+    (dolist (kind (mapcar #'first *text-units*))
+      (expect-inbox (entries-of-size () 1 kind limit) 1 nil
+                    (format nil "~A: one at the limit" kind))
+      (expect-inbox (entries-of-size () 1 kind (1+ limit)) 0 t
+                    (format nil "~A: one a byte over" kind))
+      (expect-inbox (append (entries-of-size () 2 kind (1+ limit)) (list tail)) 0 t
+                    (format nil "~A: a small one after a big one that does not fit" kind))
+      (expect-inbox (entries-of-size (list small) 2 kind (1+ limit)) 1 t
+                    (format nil "~A: the second a byte over" kind)))
+    ;; The line is counted as if nothing were left out: `more` is false.
+    (expect-inbox (entries-of-size (list small) 2 :ascii limit) 2 nil "two at the limit")
+    (expect-inbox (append (entries-of-size (list small) 2 :ascii (1+ limit)) (list tail)) 1 t
+                  "three, of which the second is a byte over")
+    (expect-inbox (append (entries-of-size (list small) 2 :ascii limit) (list tail)) 2 t
+                  "three, of which the second is at the limit")))
+
+;;; list-agents
+
+(defun agent-examples ()
+  "A connected agent, one that is not and has no claims, and another connected one."
+  (list (mail-agent)
+        (make-agent :launch *peer-launch* :harness "codex" :worktree "/home/user/work/worker"
+                    :confinement "unjailed" :connected-p nil :role nil :refs '()
+                    :summary nil :claim-age nil)
+        (make-agent :launch *other-launch* :harness "pi" :worktree "/tmp/scout"
+                    :confinement "jailed" :connected-p t :role "scout" :refs '("a" "b c")
+                    :summary "looks around" :claim-age 90)))
+
+(defun agent-texts ()
+  "The JSON of the agents of AGENT-EXAMPLES."
+  (list (agent-text)
+        "{\"launch\":\"worker@1707900-1797296400\",\"name\":\"worker\",\"harness\":\"codex\",
+  \"worktree\":\"/home/user/work/worker\",\"confinement\":\"unjailed\",\"connected\":false,
+  \"role\":null,\"refs\":[],\"summary\":null,\"claim_age_s\":null}"
+        "{\"launch\":\"scout@1707950-1797296450\",\"name\":\"scout\",\"harness\":\"pi\",
+  \"worktree\":\"/tmp/scout\",\"confinement\":\"jailed\",\"connected\":true,\"role\":\"scout\",
+  \"refs\":[\"a\",\"b c\"],\"summary\":\"looks around\",\"claim_age_s\":90}"))
+
+(defun agents-value-text (&rest indexes)
+  (format nil "{\"agents\":[~{~A~^,~}]}"
+          (mapcar (lambda (index) (nth index (agent-texts))) indexes)))
+
+(test list-agents-shows-the-connected-ones-and-with-all-every-one
+  (let ((reads (make-list-agents-reads (agent-examples))))
+    (dolist (row `(("without all" () (0 2))
+                   ("all false" ("all" "false") (0 2))
+                   ("all" ("all" "true") (0 1 2))))
+      (destructuring-bind (label fields indexes) row
+        (expect-accepted (mail-caller) (apply #'mail-request :list-agents fields) reads ()
+                         (apply #'agents-value-text indexes) label)))
+    (expect-accepted (mail-caller) (mail-request :list-agents "all" "true")
+                     (make-list-agents-reads ()) () "{\"agents\":[]}" "none")))
+
+;;; strand
+
+(defun undelivered-example (number &key (kind "message") (sender *peer-launch*)
+                                     (standing :live))
+  "A pending delivery of the launch that retires, with the IDs of its notice."
+  (make-undelivered :delivery (numbered-uuid number) :message (numbered-uuid (+ 100 number))
+                    :kind kind :sender sender :sender-standing standing
+                    :notice (numbered-uuid (+ 200 number))
+                    :notice-delivery (numbered-uuid (+ 300 number))))
+
+(defun stranded-body (number)
+  `(:delivery-stranded :delivery ,(numbered-uuid number)))
+
+(defun noticed-body (number recipient)
+  `(:notice-sent :message ,(numbered-uuid (+ 200 number)) :notice-of ,(numbered-uuid (+ 100 number))
+                 :delivery ,(numbered-uuid (+ 300 number)) :recipient ,recipient))
+
+(test strand-strands-every-delivery-and-notifies-live-senders-of-messages
+  (loop for (label launch undelivered bodies)
+          in `(("none" ,*caller-launch* () ())
+               ("a message of a live sender" ,*caller-launch* (,(undelivered-example 1))
+                (,(stranded-body 1) ,(noticed-body 1 *peer-launch*)))
+               ("a notice" ,*caller-launch*
+                (,(undelivered-example 2 :kind "stranded-notice" :sender nil :standing nil))
+                (,(stranded-body 2)))
+               ("a notice, whatever its sender" ,*caller-launch*
+                (,(undelivered-example 2 :kind "stranded-notice")) (,(stranded-body 2)))
+               ("a message of a retired sender" ,*caller-launch*
+                (,(undelivered-example 3 :sender *other-launch* :standing :retired))
+                (,(stranded-body 3)))
+               ("a message of the launch itself" ,*caller-launch*
+                (,(undelivered-example 4 :sender *caller-launch*))
+                (,(stranded-body 4)))
+               ("the launch is the one that is given" ,*peer-launch*
+                (,(undelivered-example 4 :sender *caller-launch*))
+                (,(stranded-body 4) ,(noticed-body 4 *caller-launch*)))
+               ("several, each with its own new IDs" ,*caller-launch*
+                (,(undelivered-example 1)
+                 ,(undelivered-example 2 :kind "stranded-notice" :sender nil :standing nil)
+                 ,(undelivered-example 3 :sender *other-launch* :standing :retired)
+                 ,(undelivered-example 4 :sender *caller-launch*)
+                 ,(undelivered-example 5 :sender *other-launch*))
+                (,(stranded-body 1) ,(noticed-body 1 *peer-launch*)
+                 ,(stranded-body 2)
+                 ,(stranded-body 3)
+                 ,(stranded-body 4)
+                 ,(stranded-body 5) ,(noticed-body 5 *other-launch*))))
+        do (is (equal bodies (strand launch undelivered)) "~A" label)))
+
+;;; Constructors
+
+(test every-mail-keyword-constructor-needs-every-argument
+  (let ((agent (mail-agent)))
+    (dolist (row
+             `((make-send-reads :record nil :recipient :live :name-holder nil
+                                :follows-known-p nil :message ,*new-message*
+                                :delivery ,*new-delivery*)
+               (make-reply-reads :record nil :original nil :message ,*new-message*
+                                 :delivery ,*new-delivery*)
+               (make-original :id ,*delivery-uuid* :recipient ,*caller-launch* :state :pending
+                              :message ,*message-uuid* :kind "message" :sender ,*peer-launch*
+                              :sender-standing :live)
+               (make-ack-reads :record nil :deliveries ())
+               (make-status-reads :sender nil :deliveries ())
+               (make-letter ,@(letter-plist 1))
+               (make-notice ,@(notice-plist 1))
+               (make-agent :launch ,*caller-launch* :harness "claude" :worktree "/tmp"
+                           :confinement "jailed" :connected-p t :role nil :refs ()
+                           :summary nil :claim-age nil)
+               (make-self-identify-reads :record nil :run ,*run-uuid* :agent ,agent)
+               (make-undelivered :delivery ,(numbered-uuid 1) :message ,(numbered-uuid 2)
+                                 :kind "message" :sender ,*peer-launch* :sender-standing :live
+                                 :notice ,(numbered-uuid 3) :notice-delivery ,(numbered-uuid 4))))
+      (destructuring-bind (constructor &rest arguments) row
+        (is (not (refuses-p (symbol-function constructor) arguments)) "~A as given" constructor)
+        (is (needs-every-argument-p (symbol-function constructor) arguments)
+            "~A leaves out no argument" constructor)))))

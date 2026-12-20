@@ -83,3 +83,17 @@
   (dolist (text '("{\"a\":\"1e999999999\"}" "{\"a\\\"1e999999999\":1}"
                   "{\"a\":1e3}" "{\"a\":1e-0003}" "{\"a\":[true,false,12345,\"b\"]}"))
     (is (hash-table-p (read-object (utf8-octets text))))))
+
+(defun json-value (raw)
+  "The JSON value of raw JSON text, for comparing values."
+  (gethash "v" (read-object (utf8-octets (format nil "{\"v\":~A}" raw)))))
+
+(test json-equal-compares-json-values
+  (is (json-equal (read-object (utf8-octets "{\"a\":1,\"b\":[true,null,\"x\"]}"))
+                  (read-object (utf8-octets "{\"b\":[true,null,\"x\"],\"a\":1}"))))
+  (is (not (json-equal (json-value "\"x\"") (json-value "\"X\""))))
+  (dolist (pair '(("null" "false") ("null" "[]") ("null" "0")
+                  ("false" "[]") ("false" "0") ("[]" "0")
+                  ("false" "\"\"") ("0" "\"\"")))
+    (is (not (json-equal (json-value (first pair)) (json-value (second pair))))
+        "~A and ~A" (first pair) (second pair))))

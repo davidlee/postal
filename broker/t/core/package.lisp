@@ -1,7 +1,7 @@
 (defpackage #:postal-broker/core/tests
   (:use #:cl #:fiveam)
   (:import-from #:postal-broker/core/json
-                #:read-object)
+                #:read-object #:json-equal)
   (:import-from #:postal-broker/core/fields
                 #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p)
   (:import-from #:postal-broker/core/launch-id
@@ -36,10 +36,17 @@
   (:import-from #:postal-broker/core/attachments
                 #:attachment-connection #:attachment-hello
                 #:attach #:detach #:connected-p #:preferred-adapter)
+  (:import-from #:postal-broker/core/mail
+                #:make-caller #:make-request-record #:make-send-reads
+                #:make-stored-delivery #:make-reply-reads #:make-original
+                #:make-ack-reads #:make-status-reads #:make-inbox-reads
+                #:make-letter #:make-notice #:make-list-agents-reads #:make-agent
+                #:make-self-identify-reads #:make-undelivered
+                #:answer-mail #:strand)
   (:import-from #:postal-broker/core/decide
                 #:make-stored-launch #:make-state
                 #:make-check #:make-hello-received #:make-report-received
-                #:make-connection-closed
+                #:make-mail-received #:make-connection-closed
                 #:process-to-check #:names-another-process-p #:decide)
   (:export #:run-suite-or-fail))
 

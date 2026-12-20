@@ -65,34 +65,6 @@ invalid request, its code. Signals an error for a kind without any."
     (read-request octets
                   (not (and object (equal "hello" (gethash "type" object)))))))
 
-(defun json-equal (a b)
-  "True when A and B are the same JSON value. EQUALP would ignore the case of strings."
-  (cond ((and (hash-table-p a) (hash-table-p b))
-         (and (= (hash-table-count a) (hash-table-count b))
-              (loop for key being the hash-keys of a using (hash-value value)
-                    always (multiple-value-bind (other present-p) (gethash key b)
-                             (and present-p (json-equal value other))))))
-        ((and (simple-vector-p a) (simple-vector-p b))
-         (and (= (length a) (length b))
-              (every #'json-equal a b)))
-        ((and (realp a) (realp b))
-         (= a b))
-        (t (equal a b))))
-
-(defun json-value (raw)
-  "The JSON value of raw JSON text, for comparing values."
-  (gethash "v" (read-object (utf8-octets (format nil "{\"v\":~A}" raw)))))
-
-(test json-equal-compares-json-values
-  (is (json-equal (read-object (utf8-octets "{\"a\":1,\"b\":[true,null,\"x\"]}"))
-                  (read-object (utf8-octets "{\"b\":[true,null,\"x\"],\"a\":1}"))))
-  (is (not (json-equal (json-value "\"x\"") (json-value "\"X\""))))
-  (dolist (pair '(("null" "false") ("null" "[]") ("null" "0")
-                  ("false" "[]") ("false" "0") ("[]" "0")
-                  ("false" "\"\"") ("0" "\"\"")))
-    (is (not (json-equal (json-value (first pair)) (json-value (second pair))))
-        "~A and ~A" (first pair) (second pair))))
-
 (defparameter *one-of-each-kind*
   '("valid-requests/a.json" "invalid-requests/bad-message/b.json"
     "valid-answers/c.json" "invalid-answers/d.json"))

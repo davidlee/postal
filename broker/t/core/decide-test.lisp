@@ -290,6 +290,224 @@ expected, newest first, and EFFECTS are as READABLE-EFFECT gives them."
                    (list state (make-report-received :b *run-uuid*
                                                      (read-message :report)))))))
 
+;;; Mail requests. The rules themselves are in mail-test: here the facts are stamped with the
+;;; launch of the state, the memory stays, and the answer is the effect.
+
+(defun recorded-fact (request value-text)
+  "The :request-recorded fact for REQUEST answered with the JSON text VALUE-TEXT, as a launch
+of *LAUNCH-ID* stamps it."
+  (list* :request-recorded :launch *caller-launch*
+         (rest (recorded-body request (json-value value-text)))))
+
+(defun decision-reads (kind plist)
+  "The reads of a request of KIND. For list-agents and inbox, PLIST holds the one list that
+they read."
+  (ecase kind
+    (:list-agents (make-list-agents-reads (first plist)))
+    (:inbox (inbox-reads-of (first plist)))
+    ((:send :reply :ack :status :self-identify) (apply #'mail-reads kind plist))))
+
+(defun expect-mail-answer (answer request outcome label)
+  "ANSWER is the result or error that OUTCOME, (:accepted VALUE-TEXT) or (:refused CODE MESSAGE),
+says for REQUEST."
+  (is (json-equal
+       (json-value
+        (ecase (first outcome)
+          (:accepted (format nil "{\"type\":\"result\",\"id\":~A,\"value\":~A}"
+                             (json-string (request-id request)) (second outcome)))
+          (:refused (format nil "{\"type\":\"error\",\"id\":~A,\"code\":~A,\"message\":~A}"
+                            (json-string (request-id request))
+                            (json-string (string-downcase (second outcome)))
+                            (json-string (third outcome))))))
+       (read-object (answer-line answer)))
+      "~A: ~A" label (sb-ext:octets-to-string (answer-line answer))))
+
+(defun expect-mail-decision (stored request reads facts outcome label
+                             &key (launch-id *launch-id*))
+  "Check the decision with the socket closed and open: the FACTS, the memory kept, and the
+one effect, which answers connection :b."
+  (dolist (socket-open-p '(nil t))
+    (let ((attachments (attached '(:a))))
+      (destructuring-bind (actual-facts memory effects)
+          (multiple-value-list
+           (decide (state-of stored :attachments attachments :socket-open-p socket-open-p
+                                    :launch-id launch-id)
+                   (make-mail-received :b request reads)))
+        (is (bodies-match-p facts actual-facts) "~A: facts ~S" label actual-facts)
+        (is (equal '(:a) (mapcar #'attachment-connection memory)) "~A: memory" label)
+        (is (and (= 1 (length effects)) (eq :answer (first (first effects)))
+                 (eq :b (second (first effects))))
+            "~A: effects ~S" label effects)
+        (when (= 1 (length effects))
+          (expect-mail-answer (third (first effects)) request outcome label))))))
+
+(defun mail-decisions ()
+  "Rows (label kind request reads facts outcome) for a live launch of *LAUNCH-ID* whose
+conversation is *CONVERSATION*: each type accepted, five refused, and four replayed or in conflict."
+  (let ((human (mail-request :send "to" "\"human\""))
+        (send (mail-request :send))
+        (reply (mail-request :reply))
+        (ack (ack-request 1))
+        (self (mail-request :self-identify "conversation" "{\"current\":true}"
+                            "role" "\"reviewer\""))
+        (replays (loop for (kind request reordered different nil nil stale) in (replay-cases)
+                       for type = (request-type-name request)
+                       collect `(,(format nil "a ~A that a record has" type) ,kind ,request
+                                 (:record ,(mail-record type (json-value reordered)) ,@stale)
+                                 () (:accepted ,*stored-result-text*))
+                       collect `(,(format nil "a ~A in conflict" type) ,kind ,request
+                                 (:record ,(mail-record type (json-value different)) ,@stale)
+                                 () (:refused :request-conflict ,*conflict-message*)))))
+    (append
+     `(("agents" :list-agents ,(mail-request :list-agents) (,(list (mail-agent))) ()
+        (:accepted ,(agents-value-text 0)))
+       ("inbox" :inbox ,(mail-request :inbox) (,(list (letter 1))) ()
+        (:accepted ,(inbox-value-text (list (letter 1)) nil)))
+       ("status" :status ,(mail-request :status)
+        (:sender ,*caller-launch*
+         :deliveries (,(make-stored-delivery (numbered-uuid 1) *peer-launch* :pending)))
+        () (:accepted "{\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
+  \"state\":\"pending\"}]}"))
+       ("send" :send ,send (:recipient :live)
+        ((:message-sent :launch "postal.2@1707857-1797296380" :message ,*new-message*
+                        :kind "message" :text "Please review." :quiet nil :follows nil
+                        :delivery ,*new-delivery* :recipient ,*peer-launch*)
+         ,(recorded-fact send (sent-value)))
+        (:accepted ,(sent-value)))
+       ("reply" :reply ,reply (:original ,(mail-original))
+        ((:message-sent :launch "postal.2@1707857-1797296380" :message ,*new-message*
+                        :kind "message" :text "Thanks." :quiet nil :follows ,*message-uuid*
+                        :delivery ,*new-delivery* :recipient ,*peer-launch*)
+         (:delivery-acknowledged :launch "postal.2@1707857-1797296380"
+                                 :delivery ,*delivery-uuid*)
+         ,(recorded-fact reply (reply-value)))
+        (:accepted ,(reply-value)))
+       ("ack" :ack ,ack (:deliveries (,(owned 1)))
+        ((:delivery-acknowledged :launch "postal.2@1707857-1797296380"
+                                 :delivery ,(numbered-uuid 1))
+         ,(recorded-fact ack (acknowledged-value 1)))
+        (:accepted ,(acknowledged-value 1)))
+       ("a claim for the current conversation, which is the stored one" :self-identify ,self ()
+        ((:claim-set :launch "postal.2@1707857-1797296380" :role "reviewer"
+                     :conversation ,*conversation*)
+         ,(recorded-fact self (claimed-value-text :role "\"reviewer\"")))
+        (:accepted ,(claimed-value-text :role "\"reviewer\"")))
+       ("a send to the human" :send ,human (:recipient nil) ()
+        (:refused :human-unavailable ,*human-message*))
+       ("a reply to nothing" :reply ,reply (:original nil) ()
+        (:refused :not-yours ,*not-yours-message*))
+       ("an ack of nothing" :ack ,ack (:deliveries ()) ()
+        (:refused :not-yours ,*not-yours-message*))
+       ("a status of a message that is not the caller's"
+        :status ,(mail-request :status) (:sender ,*peer-launch* :deliveries ()) ()
+        (:refused :not-yours ,*not-yours-message*))
+       ("a claim of the run before the stored one" :self-identify ,self
+        (:run ,*earlier-run-uuid*) () (:refused :old-run ,*old-run-message*)))
+     replays)))
+
+(test a-live-launch-decides-a-mail-request-with-the-mail-rules
+  (loop for (label kind request plist facts outcome) in (mail-decisions)
+        do (expect-mail-decision (stored :conversation *conversation*) request
+                                 (decision-reads kind plist) facts outcome label)))
+
+(test a-mail-request-is-decided-for-the-launch-of-the-state
+  (let ((launch-id (parse-launch-id "postal.3@4242-1797296380" "/tmp/x"))
+        (request (ack-request 1)))
+    (expect-mail-decision
+     (stored) request (make-ack-reads :record nil
+                                      :deliveries (list (make-stored-delivery
+                                                         (numbered-uuid 1)
+                                                         "postal.3@4242-1797296380" :pending)))
+     `((:delivery-acknowledged :launch "postal.3@4242-1797296380" :delivery ,(numbered-uuid 1))
+       (:request-recorded :launch "postal.3@4242-1797296380" :request ,*mail-id* :type "ack"
+                          :content ,(recorded-request-content request)
+                          :result ,(json-value (acknowledged-value 1))))
+     `(:accepted ,(acknowledged-value 1)) "the caller is the launch of the state"
+     :launch-id launch-id)
+    (expect-mail-decision
+     (stored) request (make-ack-reads :record nil :deliveries (list (owned 1))) ()
+     `(:refused :not-yours ,*not-yours-message*) "a delivery of another launch"
+     :launch-id launch-id)))
+
+(test a-retired-launch-refuses-every-mail-request-with-retired
+  (loop for (nil kind request plist) in (mail-decisions)
+        do (expect-request (stored :retired-p t :conversation "another")
+                           (make-mail-received :b request (decision-reads kind plist))
+                           '() '(:a) `((:answer :b (:retired ,*mail-id*))
+                                       (:close-connection :b)))))
+
+(test a-mail-request-needs-a-stored-launch
+  (loop for (nil kind request plist) in (mail-decisions)
+        do (is (refuses-p #'decide
+                          (list (state-of nil)
+                                (make-mail-received :b request (decision-reads kind plist))))
+               "~A" (type-of request))))
+
+;;; Retirement strands the mail that was not delivered.
+
+(defun stranding-undelivered ()
+  "The undelivered mail of a launch that retires: a message of a live sender, a notice, a message
+of a retired sender, one of the launch itself, and a message of another live sender."
+  (list (undelivered-example 1)
+        (undelivered-example 2 :kind "stranded-notice" :sender nil :standing nil)
+        (undelivered-example 3 :sender *other-launch* :standing :retired)
+        (undelivered-example 4 :sender *caller-launch*)
+        (undelivered-example 5 :sender *other-launch*)))
+
+(defparameter *stranding-facts*
+  `((:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 1))
+    (:notice-sent :launch "postal.2@1707857-1797296380" :message ,(numbered-uuid 201)
+                  :notice-of ,(numbered-uuid 101) :delivery ,(numbered-uuid 301)
+                  :recipient "worker@1707900-1797296400")
+    (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 2))
+    (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 3))
+    (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 4))
+    (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 5))
+    (:notice-sent :launch "postal.2@1707857-1797296380" :message ,(numbered-uuid 205)
+                  :notice-of ,(numbered-uuid 105) :delivery ,(numbered-uuid 305)
+                  :recipient "scout@1707950-1797296450"))
+  "The :delivery-stranded and :notice-sent facts for STRANDING-UNDELIVERED.")
+
+(defun checked-with-mail (file conclusion undelivered)
+  "The check of FILE and CONCLUSION, which is a list as in *EVERY-CONCLUSION*, that also read
+UNDELIVERED."
+  (make-check file (first conclusion) (second conclusion) undelivered))
+
+(test a-gone-launch-strands-its-undelivered-mail-as-it-retires
+  (loop for evidence in '(:process-ended :rebooted)
+        do (dolist (file (every-file))
+             (dolist (socket-open-p '(nil t))
+               (let ((attachments (attached '(:a))))
+                 (is (equal `((,(list :launch-retired :launch "postal.2@1707857-1797296380"
+                                      :evidence evidence)
+                               ,@*stranding-facts*)
+                              ,attachments ((:close-socket) (:delete-files)))
+                            (multiple-value-list
+                             (decide (state-of (stored) :attachments attachments
+                                                        :socket-open-p socket-open-p)
+                                     (checked-with-mail file (list :gone evidence)
+                                                        (stranding-undelivered)))))
+                     "~S, ~S" evidence file))))))
+
+(test a-launch-that-retires-with-nothing-undelivered-strands-nothing
+  (is (equal '((:launch-retired :launch "postal.2@1707857-1797296380" :evidence :rebooted))
+             (decide (state-of (stored))
+                     (checked-with-mail nil '(:gone :rebooted) '())))))
+
+(test only-the-retirement-of-a-live-launch-strands-mail
+  (loop for (label stored) in `(("live" ,(stored)) ("retired" ,(stored :retired-p t))
+                                ("not stored" nil))
+        do (dolist (file (every-file))
+             (dolist (conclusion *every-conclusion*)
+               (unless (and (string= label "live") (eq :gone (first conclusion)))
+                 (let ((state (state-of stored :attachments (attached '(:a)))))
+                   (is (equal (multiple-value-list
+                               (decide state (apply #'make-check file conclusion)))
+                              (multiple-value-list
+                               (decide state (checked-with-mail file conclusion
+                                                                (stranding-undelivered)))))
+                       "~A, ~S, ~S" label file conclusion)))))))
+
 ;;; A caller's mistake signals an error, and never looks like a process that has gone.
 
 (test evidence-belongs-to-gone

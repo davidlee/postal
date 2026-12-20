@@ -3,9 +3,23 @@
 (defpackage #:postal-broker/core/json
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
-  (:export #:read-object))
+  (:export #:read-object #:json-equal))
 
 (in-package #:postal-broker/core/json)
+
+(defun json-equal (a b)
+  "True when A and B are the same JSON value. EQUALP would ignore the case of strings."
+  (cond ((and (hash-table-p a) (hash-table-p b))
+         (and (= (hash-table-count a) (hash-table-count b))
+              (loop for key being the hash-keys of a using (hash-value value)
+                    always (multiple-value-bind (other present-p) (gethash key b)
+                             (and present-p (json-equal value other))))))
+        ((and (simple-vector-p a) (simple-vector-p b))
+         (and (= (length a) (length b))
+              (every #'json-equal a b)))
+        ((and (realp a) (realp b))
+         (= a b))
+        (t (equal a b))))
 
 (defun surrogate-p (character)
   (<= #xD800 (char-code character) #xDFFF))

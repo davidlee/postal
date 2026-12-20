@@ -12,6 +12,7 @@
                (:file "registration")
                (:file "protocol")
                (:file "attachments")
+               (:file "mail")
                (:file "decide"))
   :in-order-to ((test-op (test-op "postal-broker/core/tests"))))
 
@@ -28,6 +29,7 @@
                (:file "registration-test")
                (:file "protocol-test")
                (:file "attachments-test")
+               (:file "mail-test")
                (:file "decide-test")
                (:file "examples-test"))
   :perform (test-op (o c)
