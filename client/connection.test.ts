@@ -112,15 +112,21 @@ async function expectUnavailable(answered: Promise<unknown>, reason: Unavailable
   });
 }
 
-void test("a blank socket path means no connection", async (t) => {
+void test("a blank socket path, or a blank run, means no connection", async (t) => {
   const broker = await startBroker(t);
   const { socketPath } = broker;
+  const noSocket = /^Error: no socket for postal$/;
+  const noRun = /^Error: postal: POSTAL_RUN is missing; no messaging$/;
   for (const blank of [undefined, "", "  ", "\t\n"]) {
-    for (const options of [{ socketPath: blank }, { socketPath, run: blank }]) {
+    for (const [options, reason] of [
+      [{ socketPath: blank }, noSocket],
+      [{ socketPath: blank, run: blank }, noSocket], // A nested start (DEC-003) keeps its text.
+      [{ socketPath, run: blank }, noRun],
+    ] as const) {
       const client = startAdapter(t, options);
       await expectStates(client, "no-socket");
-      await expectFailure(client.adapter.reportConversation("x"), /no socket/);
-      await expectFailure(client.adapter.request("inbox", {}), /^Error: no socket for postal$/);
+      await expectFailure(client.adapter.reportConversation("x"), reason);
+      await expectFailure(client.adapter.request("inbox", {}), reason);
       await client.adapter.close();
       assert.equal(client.states.count, 1);
     }

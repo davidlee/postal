@@ -66,7 +66,7 @@ function messageBlock(entry: Entry): string {
 
 function noticeLine(entry: Entry): string {
   return (
-    `Stranded notice from postal at ${str(entry["sent_at"])}. Nobody read your message ${str(entry["about"])}: ` +
+    `Stranded notice from postal at ${str(entry["sent_at"])}. Nobody acknowledged your message ${str(entry["about"])}: ` +
     `${str(entry["recipient"])} has retired. Delivery ${str(entry["delivery"])}.`
   );
 }
@@ -140,7 +140,7 @@ void test("one stranded-notice is one line that names the message, the recipient
   const { middle } = parts(text);
   assert.equal(
     middle,
-    `Stranded notice from postal at 2026-12-20T09:16:30.456Z. Nobody read your message ${FOLLOWS}: ` +
+    `Stranded notice from postal at 2026-12-20T09:16:30.456Z. Nobody acknowledged your message ${FOLLOWS}: ` +
       `gone@1707000-1797000000 has retired. Delivery ${D2}.`,
   );
   assert.equal(middle, noticeLine(entry));
@@ -211,7 +211,7 @@ void test("the answer of the example is shown in full", () => {
       "Please review SL-005.\nThanks.",
       `--- end message ${D1} ---`,
       "",
-      `Stranded notice from postal at 2026-12-20T09:16:30.456Z. Nobody read your message ${FOLLOWS}: ` +
+      `Stranded notice from postal at 2026-12-20T09:16:30.456Z. Nobody acknowledged your message ${FOLLOWS}: ` +
         `gone@1707000-1797000000 has retired. Delivery ${D2}.`,
     ].join("\n"),
   );

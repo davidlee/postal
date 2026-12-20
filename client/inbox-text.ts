@@ -71,7 +71,7 @@ function messageBlock(entry: MessageEntry): string {
 
 function noticeLine(entry: NoticeEntry): string {
   return (
-    `Stranded notice from postal at ${entry.sent_at}. Nobody read your message ${entry.about}: ` +
+    `Stranded notice from postal at ${entry.sent_at}. Nobody acknowledged your message ${entry.about}: ` +
     `${entry.recipient} has retired. Delivery ${entry.delivery}.`
   );
 }

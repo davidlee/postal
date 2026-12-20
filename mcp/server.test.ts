@@ -574,7 +574,7 @@ void test("without a socket, or a blank one, every tool fails at once", async (t
     }
   }
   const noRun = startSession(t, { socketPath: await freeSocketPath(t) }, "");
-  assert.equal(await noRun.fails("postal_inbox"), "no socket for postal");
+  assert.equal(await noRun.fails("postal_inbox"), "postal: POSTAL_RUN is missing; no messaging");
 });
 
 void test("a broker that is down gives not-sent after the wait", async (t) => {

@@ -278,17 +278,18 @@ function tooLong(request: Request): boolean {
   return Buffer.byteLength(messageLine(request)) - 1 > LINE_LIMIT;
 }
 
-function withoutSocket(onState?: (state: State) => void): Adapter {
+/** An adapter whose every call fails with REASON. */
+function withoutSocket(reason: string, onState?: (state: State) => void): Adapter {
   let closed = false;
   queueMicrotask(() => {
     if (!closed) {
       onState?.("no-socket");
     }
   });
-  const noSocket = (): Promise<never> => rejected("no socket for postal");
+  const fail = (): Promise<never> => rejected(reason);
   return {
-    request: noSocket,
-    reportConversation: noSocket,
+    request: fail,
+    reportConversation: fail,
     close: (): Promise<void> => {
       closed = true;
       return Promise.resolve();
@@ -307,8 +308,11 @@ export function connectAdapter(
   times: Times = DEFAULT_TIMES,
 ): Adapter {
   const { socketPath, run, wake, onState } = options;
-  if (!isSet(socketPath) || !isSet(run)) {
-    return withoutSocket(onState);
+  if (!isSet(socketPath)) {
+    return withoutSocket("no socket for postal", onState);
+  }
+  if (!isSet(run)) {
+    return withoutSocket("postal: POSTAL_RUN is missing; no messaging", onState);
   }
 
   const started = Math.round(performance.timeOrigin);
