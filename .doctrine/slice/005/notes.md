@@ -230,3 +230,22 @@ Installed at 094478f. The user was away and asked the seat to run the switch too
 - **Not run:** Claude jailed and pi on the host, because their logins have expired.
 
 Left, with the user: logins, approval of the Codex hooks, and checks 10 to 17 of the phase sheet, from fresh terminals.
+
+### Checks by hand, 2026-12-21
+
+The user prompted the agents for checks 10 to 12 and the first pair of 13. The seat then drove the open sessions with `zmx send` and read them with
+`zmx history --screen`. Evidence: the broker's journal and the `postal` database.
+
+- **10, pass, all seven starts.** Each shell has a blank `POSTAL_SOCKET`; each claim answered `"applied":true` and showed in the list. Names
+  were reused once a launch retired (`evidence=process-ended`), as designed. Two starts that are not postal's gave no mailbox, as designed:
+  `pox` (the user's nushell jail, no postal launch), and `jailed-pi-research` started bare. It has no shorthand that wraps it in `zmx-new`, and
+  postal registers only inside a zmx session (`launcher/postal-launch.ts`, `ZMX_SESSION`). `zmx-new jailed-pi-research` registered. The phase sheet
+  and the install guide list it as a plain start: fix for audit.
+- **11, pass: Claude, Codex (through the hooks), pi.** After `/clear` or `/new` the broker logged `conversation-changed`, the old claim was
+  gone and the new one applied to the new conversation.
+- **12, pass.** Broker stopped 08:05:17, started 08:05:25. The agent sent while it was down; one `send` request, one result; `messages` and
+  `deliveries` 1 to 2, the pending message kept.
+- **13, unjailed, pass:** Claude to Codex, pi to Claude, pi to Codex. Each reply arrived and `follows` the message it answers. Claude (Haiku)
+  first gave `postal_reply` a message ID, then the delivery ID: the two IDs are easy to confuse (for audit).
+- **15, pass.** `postal_send` to `human`: `human-unavailable: the human mailbox arrives with the CLI`; no message stored.
+- Codex shows its startup warning about hooks in both `hooks.json` and `config.toml` (open with the user since PHASE-10); both run.
