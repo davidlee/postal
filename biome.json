@@ -6,6 +6,7 @@
       "client/**",
       "harness/**/*.ts",
       "harness/**/*.json",
+      "hook/**/*.ts",
       "launcher/**/*.ts",
       "mcp/**/*.ts",
       "tests/**",

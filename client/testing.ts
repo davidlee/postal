@@ -212,20 +212,27 @@ export interface Ended {
   output: string;
 }
 
-/** Runs TypeScript in a process of its own, which is killed if it does not end by itself. */
-export function runScript(
+interface Start {
+  environment?: Record<string, string>;
+  /** Written to standard input, which then closes. Until a promise gives it, the input stays open. */
+  input?: string | Promise<string>;
+}
+
+/** Runs Node in a process of its own, which is killed if it does not end by itself. */
+export function runNode(
   t: TestContext,
-  source: string,
-  environment: Record<string, string> = {},
+  args: readonly string[],
+  { environment = {}, input = "" }: Start = {},
 ): Promise<Ended> {
-  const child = spawn(process.execPath, ["--input-type=module-typescript", "--eval", source], {
+  const child = spawn(process.execPath, args, {
     cwd: import.meta.dirname, // For imports such as "./report.ts".
     env: environment,
-    stdio: ["ignore", "pipe", "pipe"],
     timeout: LIMIT,
     killSignal: "SIGKILL",
   });
   t.after(() => child.kill("SIGKILL"));
+  child.stdin.on("error", () => undefined); // It may end without reading.
+  void Promise.resolve(input).then((text) => child.stdin.end(text));
   let output = "";
   for (const stream of [child.stdout, child.stderr]) {
     stream.setEncoding("utf8").on("data", (part: string) => {
@@ -238,4 +245,13 @@ export function runScript(
       resolve({ code, output });
     });
   });
+}
+
+/** Runs TypeScript with `runNode`. */
+export function runScript(
+  t: TestContext,
+  source: string,
+  environment: Record<string, string> = {},
+): Promise<Ended> {
+  return runNode(t, ["--input-type=module-typescript", "--eval", source], { environment });
 }
