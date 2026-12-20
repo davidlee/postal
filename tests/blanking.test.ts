@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { isJsonObject } from "../client/protocol.ts";
+import { runScript, startBroker } from "../client/testing.ts";
+import { TOOLS } from "../client/tools.ts";
 import type { Environment } from "./testing.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -56,38 +58,52 @@ function runHook(directory: string, environment: Environment): void {
   assert.equal(child.stderr.toString(), "");
 }
 
-/** What the extension left after a load: the kept value and the process's own. */
+/** What the extension left after a load: the kept value, the process's own, the tools, and what one of them gives. */
 interface Load {
   kept: unknown;
   environment: unknown;
-  postal: unknown;
+  tools: unknown;
+  inbox: unknown;
 }
 
 /**
- * Loads the pi extension twice in one fresh `node`, as pi does on `/new`, `/resume` and `/fork`: a distinct query string makes
- * the module run again. Between the loads, POSTAL_SOCKET is set to `/other`.
+ * Loads the pi extension twice in one fresh `node`, with a session each time, as pi does on `/new`, `/resume` and `/fork`:
+ * a distinct query string makes the module run again. Between the loads, POSTAL_SOCKET is set to `/other`.
  */
-function loadPiTwice(environment: Environment): Load[] {
-  const url = pathToFileURL(PI).href;
+async function loadPiTwice(t: TestContext, environment: Environment): Promise<Load[]> {
   const script = `
     const loads = [];
+    const alive = setInterval(() => undefined, 1000); // The client lets the process end.
     for (const query of ["?1", "?2"]) {
-      const module = await import(${JSON.stringify(url)} + query);
-      loads.push({ kept: globalThis.postalSocket, environment: process.env.POSTAL_SOCKET, postal: typeof module.default === "function" ? module.default() ?? "returns nothing" : "no function" });
+      const { default: postal } = await import(${JSON.stringify(pathToFileURL(PI).href)} + query);
+      const tools = new Map();
+      const handlers = new Map();
+      postal({
+        registerTool: (tool) => tools.set(tool.name, tool),
+        on: (event, handler) => handlers.set(event, handler),
+      });
+      const ctx = { sessionManager: { getSessionId: () => "session" + query } };
+      handlers.get("session_start")({}, ctx);
+      const inbox = await tools.get("postal_inbox").execute("1", {}, undefined, undefined, ctx).then(
+        (result) => result.content[0].text,
+        (error) => error.message,
+      );
+      const environment = process.env.POSTAL_SOCKET;
+      loads.push({ kept: globalThis.postalSocket, environment, tools: [...tools.keys()], inbox });
+      handlers.get("session_shutdown")({}, ctx);
       process.env.POSTAL_SOCKET = "/other";
     }
+    clearInterval(alive);
     console.log(JSON.stringify(loads));`;
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
-    env: { PATH: process.env["PATH"], ...environment },
-  });
-  assert.ifError(child.error);
-  assert.equal(child.status, 0, child.stderr.toString());
-  const loads: unknown = JSON.parse(child.stdout.toString());
+  const { code, output } = await runScript(t, script, environment);
+  assert.equal(code, 0, output);
+  const loads: unknown = JSON.parse(output);
   assert.ok(Array.isArray(loads) && loads.every((load) => isJsonObject(load)));
   return loads.map((load) => ({
     kept: load["kept"],
     environment: load["environment"],
-    postal: load["postal"],
+    tools: load["tools"],
+    inbox: load["inbox"],
   }));
 }
 
@@ -113,15 +129,27 @@ void describe("harness/claude/settings.json", () => {
 });
 
 void describe("harness/pi/postal.ts", () => {
-  void test("blanks POSTAL_SOCKET and keeps its first value in postalSocket, over a second load", () => {
-    const loads = loadPiTwice({ POSTAL_SOCKET: "/run/x.sock" });
-    const after = { kept: "/run/x.sock", environment: "", postal: "returns nothing" };
-    assert.deepEqual(loads, [after, after]);
+  const tools = TOOLS.map(({ name }) => name);
+
+  void test("each load blanks POSTAL_SOCKET, gives registerTool the tools, and connects with the first value", async (t) => {
+    const broker = await startBroker(t);
+    const loads = loadPiTwice(t, { POSTAL_SOCKET: broker.socketPath, POSTAL_RUN: "run" });
+    for (const conversation of ["session?1", "session?2"]) {
+      const connection = await broker.connection();
+      assert.equal((await connection.accept())["run"], "run");
+      const report = await connection.message();
+      assert.equal(report["conversation"], conversation);
+      connection.answer(report);
+      connection.answer(await connection.message(), { deliveries: [], more: false });
+      await connection.ended;
+    }
+    const after = { kept: broker.socketPath, environment: "", tools, inbox: "No mail is waiting." };
+    assert.deepEqual(await loads, [after, after]);
   });
 
-  void test("keeps an empty value when POSTAL_SOCKET is unset", () => {
-    const after = { kept: "", environment: "", postal: "returns nothing" };
-    assert.deepEqual(loadPiTwice({}), [after, after]);
+  void test("without POSTAL_SOCKET, it keeps an empty value and its tools fail", async (t) => {
+    const after = { kept: "", environment: "", tools, inbox: "no socket for postal" };
+    assert.deepEqual(await loadPiTwice(t, { POSTAL_RUN: "run" }), [after, after]);
   });
 
   void test("package.json names it as a pi package, with no dependencies", () => {

@@ -15,6 +15,7 @@ To run both halves of the broker's tests, use `just test`: it compiles first. Tw
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
 mcp/       TypeScript: the MCP server of Claude and Codex
+harness/   what each harness is given: pi's extension (TypeScript), and fragments of Claude's and Codex's settings
 launcher/  the launch: postal-launch (TypeScript, with an sh shim) and postal-run (sh)
 protocol/  examples of every message, read by the tests of both languages
 tests/     TypeScript: the stub harness, the launcher's and runner's tests, and the end-to-end tests
@@ -85,7 +86,7 @@ spikes/    throwaway probes from SL-001; not linted
 - **Lint** (`just lint-ts`) is typescript-eslint's strict rules with zero warnings, copied from malebolge. `just typecheck`
   runs `tsc --noEmit`.
 - **Formatter:** Biome (`just fmt`), from the flake. npm's Biome binary does not start on NixOS.
-- **Test runner:** `node --test`. `just test-client` runs `client/*.test.ts` and `mcp/*.test.ts` and needs no broker and no database. `just test-e2e` runs
+- **Test runner:** `node --test`. `just test-client` runs the tests in `client/`, `mcp/` and `harness/pi/`, and needs no broker and no database. `just test-e2e` runs
   `tests/*.test.ts` and needs both.
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
@@ -96,6 +97,8 @@ spikes/    throwaway probes from SL-001; not linted
 - **The MCP server** is `mcp/postal-mcp.ts --harness claude|codex`, a process on standard input and output. `mcp/server.ts` serves any two streams, so its
   tests need no process. Standard output is for the protocol alone. A failed call is a result with `isError`, which the agent reads; only a message that is
   no request, or an unknown method, gets a JSON-RPC error. It ends when its input closes.
+- **The pi extension** is `harness/pi/postal.ts`. pi runs it again for each session, in the same process, so it connects at `session_start` and closes the
+  connection at `session_shutdown`. It repeats the conversation report until the broker has it.
 
 `just lint` covers every language: Lisp, TypeScript and sh.
 
