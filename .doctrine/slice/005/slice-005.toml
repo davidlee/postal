@@ -1,7 +1,7 @@
 id = 5
 slug = "mailbox"
 title = "Mailbox and agent tools"
-status = "reconcile"
+status = "done"
 created = "2026-12-18"
 updated = "2026-12-20"
 tags = []
