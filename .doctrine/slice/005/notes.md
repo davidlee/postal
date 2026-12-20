@@ -64,6 +64,10 @@ Started 2026-12-20 with `/super-orchestrator`, in the main worktree, on `main`. 
 - **PHASE-01 and PHASE-02/03 run side by side.** The plan says the broker phases do not wait for the probes. PHASE-01 edits no source.
 - **PHASE-11 needs the user** (its EN-2: the push, the broker upgrade, the edits of the harness homes). The run stops before it.
 
+- **`name-reused` across projects (user, 2026-12-20):** accepted as designed. A sender may learn that a live launch somewhere on the host
+  holds the name it gave. The answer names no project and no launch.
+- **A send whose answer was lost (user, 2026-12-20):** SL-005 stays as designed; IMP-004 has the problem.
+
 ## Autonomy log
 
 One line per decision: phase, what, why, tier (decided / deferred / escalated).
