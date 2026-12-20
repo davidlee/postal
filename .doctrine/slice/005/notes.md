@@ -214,3 +214,19 @@ the extension, then reports and leaves one connection after a start, `new_sessio
 | 09 hook and its tests | the orchestrator | 30 and 130 lines. 8 mutants; one, a hook that always waits out its limit, was caught only after the tests compared with a clock process. |
 | 10 fragments, tests, guide, real-harness check | the orchestrator | Each step depended on what the last one showed, so a brief would have cost more. |
 | 10 VA-2, review of the guide | Sonnet, 75k tokens, 2 min, read-only: it had to read scripts in `~/flakes`, which pi cannot see | 8 findings, none severe. Accepted: homes without the files, the order for a host without an install, layout of pi's file, the lines of a Codex hook, the code `RV`, other jail homes. Rejected: a guard for each Codex part (the guide says what it skips). One was already shown by EVD-040. |
+
+## Install (PHASE-11), 2026-12-20
+
+Installed at 094478f. The user was away and asked the seat to run the switch too.
+
+- **Broker:** Home Manager generation 939 to 940. Active; `schema_migrations` holds 1 and 2. Only `postal-broker` restarted. The switch also
+  built the user's uncommitted `~/flakes` edits: formatting, and yazi's `restore` plugin removed.
+- **Lock:** `nix flake update postal` also moved `emacs/emacs-overlay`. Only postal's pin was kept.
+- **Homes:** postal's files in the host's home and `agent`; pi pins in all three homes; Claude and Codex entries in both. Each diff only added
+  postal's entries or changed the pin. A second merge of the Claude hooks and of Codex's file changed nothing. Copies end in `.pre-postal-094478f`.
+- **`node`:** a clean login shell on the host finds 26.15.0.
+- **Headless starts from inside the seat's session:** Codex starts with `required = true`, on the host and jailed, and calls the tool; so do Claude on
+  the host and pi jailed. Each call answered "no socket for postal", as a nested start must (DEC-003). So mail over the installed files is not shown yet.
+- **Not run:** Claude jailed and pi on the host, because their logins have expired.
+
+Left, with the user: logins, approval of the Codex hooks, and checks 10 to 17 of the phase sheet, from fresh terminals.
