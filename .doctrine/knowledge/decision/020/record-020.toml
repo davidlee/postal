@@ -7,7 +7,7 @@ title = "No wake field in SL-005; step 5 adds wake state with wake storage"
 record_kind = "decision"
 status = "accepted"
 created = "2026-12-19"
-updated = "2026-12-19"
+updated = "2026-12-20"
 tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
