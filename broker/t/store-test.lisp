@@ -728,6 +728,12 @@ database, not by the broker."
     (is (equal (format nil "message-sent ~A text=null" *launch-text*)
                (fact-line (list :message-sent :launch *launch-text* :text nil))))))
 
+(test the-log-line-of-a-claim-keeps-the-case-of-its-refs
+  (is (equal (format nil "claim-set ~A role=\"Scout\" refs=(\"SL-005\" \"phase-05\")"
+                     *launch-text*)
+             (fact-line (list :claim-set :launch *launch-text* :role "Scout"
+                                         :refs '("SL-005" "phase-05"))))))
+
 (test the-log-line-of-a-request-shows-the-size-of-its-content-and-result-and-none-of-them
   (let* (;; 50 characters, 53 bytes
          (content "{\"to\":\"postal.3@4242-1797296380\",\"text\":\"héllo ✓\"}")

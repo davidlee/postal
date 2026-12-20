@@ -707,10 +707,16 @@ is a launch ID is its text."
       (:status "message" ,*bad-uuid-raws*)))
   "Each field's JSON values that are of the wrong type or form, as (kind field raws).")
 
+(defun bad-value-text (field)
+  "The message of a bad value in FIELD. That of `to` names what it must be (RV-032 F-10)."
+  (if (string= field "to")
+      "bad value in field: to: a launch ID from list-agents, like postal.12@2647005-1797801115"
+      (format nil "bad value in field: ~A" field)))
+
 (test a-value-of-the-wrong-type-or-form-is-a-bad-message-naming-the-field
   (loop for (kind field raws) in *wrong-values*
         do (dolist (raw raws)
-             (is (equal (list :bad-message (format nil "bad value in field: ~A" field)
+             (is (equal (list :bad-message (bad-value-text field)
                               (base-id kind))
                         (refusal (read-message kind :set (raw-fields field raw))))
                  "~A ~A = ~A" kind field raw))))
@@ -831,7 +837,7 @@ is a launch ID is its text."
         (control (json-string (chars 1))))
     (dolist (case
              `((:send ,(raw-fields "to" "7" "text" too-long) ()
-                :bad-message "bad value in field: to")
+                :bad-message ,(bad-value-text "to"))
                (:send ,(raw-fields "text" too-long "quiet" "\"yes\"") ()
                 :field-too-long "field too long: text")
                (:send ,(raw-fields "text" "7" "quiet" "\"yes\"") ()

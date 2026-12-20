@@ -317,7 +317,8 @@ may hold it. The rules of the other strings already refuse it."
 
 (defparameter *send-rules*
   (append *common-rules*
-          '(("to" recipient-p)
+          '(("to" recipient-p nil nil
+             "a launch ID from list-agents, like postal.12@2647005-1797801115")
             ("text" message-text-p nil text-fits-p)
             ("quiet" boolean-p :optional)
             ("follows" uuid-p :optional))))

@@ -38,6 +38,14 @@
     (remhash "run" object)
     (is (equal "missing field: run" (field-problem object rules)))))
 
+(test a-rule-may-say-what-a-bad-value-must-be
+  (let ((object (make-hash-table :test #'equal))
+        (rules (list (list "to" #'stringp nil nil "a launch ID"))))
+    (setf (gethash "to" object) 1)
+    (is (equal "bad value in field: to: a launch ID" (field-problem object rules)))
+    (remhash "to" object)
+    (is (equal "missing field: to" (field-problem object rules)))))
+
 (test the-optional-rule-allows-missing-but-checks-present
   (let* ((object (make-hash-table :test #'equal))
          (rules (list (list "run" (lambda (value) (stringp value)))

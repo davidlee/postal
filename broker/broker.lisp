@@ -84,6 +84,7 @@ and still have effects to carry out."
   (typecase value
     (null "null")
     (string (format nil "~S" value))
+    (cons (format nil "(~{~A~^ ~})" (mapcar #'log-value value)))
     (t (format nil "~(~A~)" value))))
 
 (defun fact-value (key value)

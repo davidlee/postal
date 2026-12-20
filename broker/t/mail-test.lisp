@@ -591,7 +591,8 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
               (refused workers "recipient-retired")
               (refused "work@999991-1" "no-such-launch")
               (refused "ghost@999991-1" "no-such-launch")
-              (refused "nobody" "bad-message"))
+              (refused "nobody" "bad-message"
+                       "bad value in field: to: a launch ID from list-agents, like postal.12@2647005-1797801115"))
             (is (null (inbox-entries worker)) "nothing moved to the launch that holds the name")
             (is (equal '(0 0 0 0 0 0) (mailbox-counts)))))))))
 
@@ -606,6 +607,18 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
                                         "name-reused" *worker-reused*)))
             (is (not (search (id-text w) message)) "the message has the name and no ID"))
           (is (null (inbox-entries worker))))))))
+
+(test a-send-and-a-reply-reach-a-live-launch-of-another-project
+  ;; Addressing is per launch, discovery per project (RV-032 F-14).
+  (with-mail (broker directory (alice a "alice") (bob b "bob" :project "other"))
+    (is (equal (list (id-text a)) (agent-launches alice "all" t)) "alice cannot find bob")
+    (let* ((sent (posted alice b "across"))
+           (entries (inbox-entries bob)))
+      (is (equal (list (get-field sent "delivery")) (entry-ids entries)))
+      (is (equal "across" (get-field (first entries) "text")))
+      (is (value-of (ask bob "reply" "delivery" (get-field sent "delivery") "text" "back")))
+      (is (equal '("back") (mapcar (lambda (entry) (get-field entry "text"))
+                                   (inbox-entries alice)))))))
 
 ;;; reply
 

@@ -56,16 +56,18 @@ like two."
 (defun field-problem (object rules)
   "The first problem with the JSON object OBJECT, as a message and the code
 :BAD-MESSAGE or :FIELD-TOO-LONG, or NIL and NIL. Each rule is a list of a
-field's name, the predicate that its value must satisfy, NIL or :OPTIONAL, and
-an optional limit function on its value, called after the predicate holds."
-  (loop for (name predicate optional limit) in rules
+field's name, the predicate that its value must satisfy, NIL or :OPTIONAL, an
+optional limit function on its value, called after the predicate holds, and an
+optional text that says what a bad value should have been."
+  (loop for (name predicate optional limit expected) in rules
         do (multiple-value-bind (value present-p) (gethash name object)
              (cond ((not present-p)
                     (unless optional
                       (return (values (format nil "missing field: ~A" name)
                                       :bad-message))))
                    ((not (funcall predicate value))
-                    (return (values (format nil "bad value in field: ~A" name)
+                    (return (values (format nil "bad value in field: ~A~@[: ~A~]"
+                                            name expected)
                                     :bad-message)))
                    ((and limit (not (funcall limit value)))
                     (return (values (format nil "field too long: ~A" name)
