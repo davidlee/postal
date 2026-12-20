@@ -1,9 +1,9 @@
 id = 5
 slug = "mailbox"
 title = "Mailbox and agent tools"
-status = "design"
+status = "ready"
 created = "2026-12-18"
-updated = "2026-12-18"
+updated = "2026-12-20"
 tags = []
 
 [relationships]
@@ -100,6 +100,18 @@ intent = "design-target"
 
 [[selector]]
 selector = "docs/install.md"
+intent = "design-target"
+
+[[selector]]
+selector = "hook/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "hook"
+intent = "design-target"
+
+[[selector]]
+selector = "docs/development.md"
 intent = "design-target"
 
 [[relation]]

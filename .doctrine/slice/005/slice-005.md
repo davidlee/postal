@@ -43,6 +43,8 @@ From the brief, §3–§7. A section number below refers to it.
   (DEC-024). Each starts when the broker is down or no socket exists, and keeps trying (§4). Its config goes in `harness/`, and
   `docs/install.md` installs it in the 5 homes (DEC-015). Claude and Codex run it from the CHR-010 home install (DEC-016). For Codex that
   includes `required = true` and `env_vars` naming `POSTAL_SOCKET` and `POSTAL_RUN` (SL-004 follow-up).
+- **Conversation reports in the real harnesses (DEC-025):** a hook entry point for Claude and Codex and a report from pi's extension,
+  so claims (role, refs, summary) apply.
 - **Packaging:** none beyond the harness config and the CHR-010 install. The CLI is not in this slice.
 
 ## Non-Goals
@@ -65,6 +67,7 @@ From the brief, §3–§7. A section number below refers to it.
   works between every pair of the three harnesses, jailed and unjailed.
 - A tool call retried after a broker restart, with the same request ID, sends nothing new. Pending mail survives the restart. This closes
   CHR-007's last check: agents have messaging after a restart of the service, without a restart of their own.
+- In each harness, a `self-identify` shows in `list-agents`, and a conversation switch clears it.
 - Mail to a launch that retires becomes stranded, and its sender finds the notice in its inbox.
 - A jailed agent reaches only its own launch's socket.
 - A send to `human` is refused with a visible error.
@@ -80,7 +83,7 @@ From the brief, §3–§7. A section number below refers to it.
 - **Project identity** is a directory basename (RSK-002), so `list-agents` can show agents of a same-named repository. Accepted.
 
 **Settled by the design run:** the split (DEC-017), the install (DEC-016), the build order (DEC-019), `human` (DEC-018), wake status
-(DEC-020), `decide` state (DEC-021), the protocol (DEC-022), limits (DEC-023) and the MCP server (DEC-024).
+(DEC-020), `decide` state (DEC-021), the protocol (DEC-022), limits (DEC-023), the MCP server (DEC-024) and conversation reports (DEC-025).
 
 ## Follow-Ups
 

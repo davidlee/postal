@@ -7,7 +7,7 @@ title = "Mailbox limits: 64 KiB body, short directory fields, bounded answers"
 record_kind = "decision"
 status = "accepted"
 created = "2026-12-19"
-updated = "2026-12-19"
+updated = "2026-12-20"
 tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)

@@ -1,0 +1,266 @@
+# Implementation plan for SL-005: the phases, their criteria and their links.
+# Runtime status lives under .doctrine/state/, never here.
+# `commitment-ledger.toml` links each criterion to the design text behind it.
+# Phase ids and criterion ids are immutable and never reused.
+# Paths without a prefix are in postal. Harness homes and `~/flakes` are the user's: edit them only with consent.
+schema  = "doctrine.plan.overview"
+version = 1
+slice   = "SL-005"
+
+[specs]
+primary       = []
+collaborators = []
+
+[requirements]
+targets      = []
+dependencies = []
+
+[[phase]]
+id        = "PHASE-01"
+name      = "Probes: pi tools, Codex hooks, hook environment, Codex thread ID"
+objective = "Observe, before any adapter is written, the four harness behaviours the design assumes but nothing in this repository exercises, and record each as evidence."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked (run revision 42) and `just gate` is green." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "pi, at the pinned version: an extension registers a tool with `registerTool`; the agent calls it; the call reads `ctx.sessionManager.getSessionId()` from its own `ctx`. The probe also names the extension event (or events) that fires when a session starts or switches, which PHASE-08 uses for conversation reports. The tool's parameter schema form and its result and error shape are written down." },
+  { id = "EX-2", text = "Codex runs `SessionStart` and `UserPromptSubmit` command hooks from `config.toml`, jailed and unjailed, and gives each the hook event on stdin in the form `client/main-session.ts` reads. In Claude and in Codex the hook's environment holds a non-blank `POSTAL_SOCKET` and `POSTAL_RUN`, also after Claude's blanking `SessionStart` hook has run (design §4 \"Conversation reports\")." },
+  { id = "EX-3", text = "A Codex `tools/call` to a stub MCP server (from `spikes/mcp.ts`) carries the thread ID in `_meta`, and it equals the `session_id` of the main conversation's hook event (EVD-027)." },
+  { id = "EX-4", text = "Each result is an evidence record (`doctrine knowledge`) cited from `notes.md`. A negative result is taken to `/consult` before the phase that needs it starts (PHASE-07/EN-2, PHASE-08/EN-2, PHASE-09/EN-2); no adapter code is written in this phase." },
+  { id = "EX-5", text = "Where Claude reads a user-scope MCP server in a home: the file and its key, observed in a real Claude start that lists the server. PHASE-10/EX-1 names that file." },
+]
+verification = [
+  { id = "VA-1", expects = "EX-1: the pi probe run, its transcript and the pi version, recorded in an evidence record." },
+  { id = "VA-2", expects = "EX-2: hook events and the hook environment captured from a real Claude and a real Codex start, jailed and unjailed (the user starts a harness where a terminal is needed)." },
+  { id = "VA-3", expects = "EX-3: the captured `_meta` of a Codex tool call beside the same conversation's hook `session_id`." },
+  { id = "VA-4", expects = "EX-5: the file and key, and the Claude start that listed a stub server from it, in an evidence record." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-02"
+name      = "Storage: migration 0002 and the fact writers"
+objective = "Add the mailbox tables and teach the store to write every new fact, and the log to show their sizes, not their text."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked and `just gate` is green. This phase does not wait for PHASE-01's results." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/migrations/0002-mailbox.sql` is design §2's SQL: `messages` (with its kind check), `deliveries` and its recipient index, `acknowledgements`, `strandings`, the `pending_deliveries` view, `claims` and `requests` (primary key `(launch, id)`). It applies at start-up as `0001` does; a database at `0001` migrates, and a broker that knows only `0001` refuses a database at `0002` (`newer-database`)." },
+  { id = "EX-2", text = "`store-fact` writes the six new facts of design §3 (`:message-sent` as one message row and one delivery row, `:delivery-acknowledged`, `:claim-set`, `:delivery-stranded`, `:notice-sent`, `:request-recorded`) by inserting rows; none goes through `update-launch`. `:claim-set` keeps the old value of each absent field. `:run-started` and `:conversation-changed` also delete the launch's `claims` row, each still one fact." },
+  { id = "EX-3", text = "`fact-line` writes only the size of `:text`, `:content` and `:result`, in the form `text=<5120 bytes>`. This holds for `:message-sent` and `:request-recorded` alike." },
+  { id = "EX-4", text = "`just gate` is green within its 30 s budget (POL-001)." },
+]
+verification = [
+  { id = "VT-1", expects = "The migration's tables, view and constraints, and the refusal by an older broker", test_file = "broker/t/store-test.lisp", keywords = ["pending_deliveries", "claims", "requests", "newer-database", "stranded-notice"], waived = false },
+  { id = "VT-2", expects = "Each new fact is written and read back; claims survive absent fields and are deleted by a new run or conversation", test_file = "broker/t/store-test.lisp", keywords = [":message-sent", ":delivery-acknowledged", ":claim-set", ":delivery-stranded", ":notice-sent", ":request-recorded", ":conversation-changed"], waived = false },
+  { id = "VT-3", expects = "The log lines of a `:message-sent` and a `:request-recorded` with multibyte values show the byte sizes of `:text`, `:content` and `:result`, and none of their values", test_file = "broker/t/store-test.lisp", keywords = ["fact-line", "bytes>", ":content", ":result"], waived = false },
+  { id = "VA-1", expects = "EX-4: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-03"
+name      = "Protocol: seven requests, limits, codes and examples"
+objective = "Read and answer the seven requests' wire forms in both languages, with field limits and the new error codes, proved by shared examples."
+entrance_criteria = [
+  { id = "EN-1", text = "`just gate` is green." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/core/fields.lisp`: a field rule can carry a limit, and `field-problem` returns the code with the message, so `read-fields` answers `field-too-long` with the field's name for a limit and `bad-message` for everything else. Limits count characters (an astral one counts as one), except `text`, which counts UTF-8 bytes." },
+  { id = "EX-2", text = "`broker/core/protocol.lisp` reads the seven requests of design §3 with the fields and limits of its table: `list-agents` (`all?`); `self-identify` (`conversation` as DEC-008, `role?` <= 64, `summary?` <= 200, `refs?` <= 16 x 200, `null` clears and omitted is unchanged, kept apart); `send` (`to` is `human` or a launch ID, anything else `bad-message`; `text` 1 to 64 KiB, no U+0000; `quiet?`; `follows?`); `inbox`; `reply` (`delivery`, `text`); `ack` (`deliveries`, at most 100); `status` (`message`). `role`, `summary` and each `refs` item must be clean strings (`clean-string-p`). It knows the error codes of design §3's table, and each keeps the connection open. `each-error-code-closes-or-not` lists every new code as keeping the connection open, and its length equals that of `*error-codes*`." },
+  { id = "EX-3", text = "`protocol/examples/` has a valid request of each type (limit edges included), a result of each, an error of each new code, and `invalid-requests/field-too-long/`. The Lisp suite and `client/protocol.test.ts` both read them. `broker/t/core/examples-test.lisp` reads them: `same-values-p` covers each new request struct, and `answer-with-values-of` builds each new result with the generic `make-result`." },
+  { id = "EX-4", text = "`client/protocol.ts` has a builder for each new request and reads each new answer; the builders stay the one place that names fields." },
+  { id = "EX-5", text = "The broker's handling of the new types lands in PHASE-05. The existing tests that use `send` as an unknown type switch to a type that stays unknown: `type-is-a-known-clean-string` (`broker/t/core/protocol-test.lisp`), `only-some-errors-close-the-connection` (`broker/t/requests-test.lisp`), and the unknown-request example in `client/protocol.test.ts`. No other test sends a new type over a socket before PHASE-05. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "Limits on rules, the code in the problem, astral characters and UTF-8 bytes", test_file = "broker/t/core/fields-test.lisp", keywords = ["field-too-long", "bad-message", "astral"], waived = false },
+  { id = "VT-2", expects = "Each request's fields: at and over each limit, clean strings, U+0000, `to`, null versus omitted", test_file = "broker/t/core/protocol-test.lisp", keywords = ["self-identify", "send", "ack", "field-too-long", "human", "null", "each-error-code-closes-or-not"], waived = false },
+  { id = "VT-3", expects = "The TypeScript side builds every valid request and reads every answer example", test_file = "client/protocol.test.ts", keywords = ["valid-requests", "valid-answers", "invalid-requests"], waived = false },
+  { id = "VA-1", expects = "EX-3: `protocol/examples/` lists a request and a result per type and an error per new code; `invalid-requests/field-too-long/` exists." },
+  { id = "VA-2", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+  { id = "VT-4", expects = "Every new request and result example passes the shared example tests", test_file = "broker/t/core/examples-test.lisp", keywords = ["same-values-p", "answer-with-values-of", "make-result"], waived = false },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-04"
+name      = "Pure core: mail.lisp and decide"
+objective = "Decide every mailbox request and the stranding at retirement as pure functions of state and input, in a new leaf that decide calls."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-02 and PHASE-03 are complete: the fact shapes have writers, and the request structs exist." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/core/mail.lisp` is a leaf, as `attachments.lisp` is: it imports nothing from `decide`. It takes a request and its read set as plain data and returns a refusal, as a code and a message, or the fact bodies and the result value. `decide` stamps the facts with `fact` (`:launch` is the launch whose input is decided; any other launch is `:recipient`) and makes the effects." },
+  { id = "EX-2", text = "Replay: for `send`, `reply`, `ack` and `self-identify`, a request row with the same type and content answers the stored result with no facts; another type or other content is `request-conflict`; a refusal records nothing. Every accepted one of those four adds `:request-recorded`, `self-identify` whether `applied` is true or false." },
+  { id = "EX-3", text = "`send`'s rules in design §3's order and codes: `human-unavailable`; an ID not stored gives `name-reused` if a live launch holds its name, else `no-such-launch`; a retired launch gives `name-reused` if another live launch holds its name now, else `recipient-retired`; `follows-unknown`. `reply`: `not-yours`, `not-replyable` for a notice, `sender-retired`; otherwise a message to the original sender with `follows` set, and the delivery acknowledged if still pending. `ack`: any ID not the caller's (another launch's or none) gives `not-yours` and acknowledges nothing; otherwise each pending ID is acknowledged, and a repeat is harmless. `status`: `not-yours` likewise. When several rules fail, the first in order answers: `to: human` with an unknown `follows` gives `human-unavailable`; a retired recipient with an unknown `follows` gives `recipient-retired`." },
+  { id = "EX-4", text = "`self-identify`: a connection whose run is not the launch's latest gets `old-run`; a conversation other than the current one, or `{\"current\": true}` with no current conversation, answers `applied: false` with no `:claim-set`; otherwise `:claim-set` with the caller's `list-agents` entry. `inbox` picks the oldest pending by `sent_at` then delivery ID, at most 50 and no more than fit in 960 KiB, and sets `more` when it left any out. `list-agents` shows disconnected launches only with `all`." },
+  { id = "EX-5", text = "Retirement (`decide-check`, `:launch-retired`) adds, for each pending delivery to the launch, `:delivery-stranded`, and `:notice-sent` only when the message is a `message` whose sender is live and is not the launch retiring. A retired launch's mail requests are refused, as its requests are today, so it cannot acknowledge a stranded delivery." },
+  { id = "EX-6", text = "Lisp unit tests cover each request and each refusal as tables of state, input and facts, with no database. `broker/postal-broker.asd` lists the new files. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "Each mailbox rule and refusal, the replay rules and the inbox budget, as pure tables", test_file = "broker/t/core/mail-test.lisp", keywords = ["request-conflict", "human-unavailable", "name-reused", "no-such-launch", "recipient-retired", "follows-unknown", "not-yours", "not-replyable", "sender-retired", "old-run", "applied", "more", "first in order"], waived = false },
+  { id = "VT-2", expects = "decide stamps mail facts and strands at retirement, with no notice for a notice, a retired sender, or mail to oneself", test_file = "broker/t/core/decide-test.lisp", keywords = [":delivery-stranded", ":notice-sent", ":launch-retired"], waived = false },
+  { id = "VA-1", expects = "EX-1: `broker/core/mail.lisp` imports nothing from the decide package (read its `defpackage`)." },
+  { id = "VA-2", expects = "EX-6: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-05"
+name      = "Broker: read sets, requests over the socket"
+objective = "Build each input's read set in the transaction and prove the mailbox end to end over a real launch socket on a scratch database."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-04 is complete." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`request-input` builds each request's input, and `read-check` builds the check's, in `broker/broker.lisp`, of design §3's read-set table inside the transaction, under the lock, with the new IDs minted there; `list-received` reads attachments from the broker's memory as `state` does. The `check` input reads pending deliveries only when the process is `:gone` and the stored launch is live. `broker/store.lisp` holds the reads." },
+  { id = "EX-2", text = "Process tests on a real broker cover the key tests of design §5 that the broker owns: a retry sends nothing new (twice, and after the answer to its commit is lost, through `call-losing-the-reply-to-commit`), also for `reply`, `ack` and `self-identify` (after a conversation switch), each giving `request-conflict` for other content; a retry after the recipient retired; retirement strands (one notice per message, none for a notice, a retired sender or mail to oneself); no row in `pending_deliveries` for a retired launch; the sender is the socket (`not-yours` for another launch's IDs and for IDs that do not exist, and `ack` changes nothing); `list-agents` with and without `all`; `human`, an unknown ID, a retired launch and a reused name each with its own code and nothing stored; `reply` in one transaction; `follows`; claims from another conversation and `current` before any report; `list-agents` never lists a launch of another project; each result has exactly the keys of design §3's table, and an `inbox` entry has exactly the keys of a message entry or of a notice entry; `status` answers exactly `deliveries` of `{recipient, state}`, with no wake field (DEC-020); a `send` retried after a new run of the same launch returns the first result (replay is by launch, not run), and a `self-identify` on the old run's connection gets `old-run`; after each refusal, a valid request on the same connection succeeds; the `human` refusal says \"the human mailbox arrives with the CLI\", and `sender-retired` says to use `ack`." },
+  { id = "EX-3", text = "Limits over the socket: each field at its limit passes and one over gives `field-too-long` with its name; an `inbox` with 51 pending shows 50 and `more: true`; twenty pending messages of 64 KiB come in more than one read, each whole answer line at most 960 KiB, `more: true` on every read but the last, oldest first, none lost; three 64 KiB messages of control characters also come in more than one read, each line at most 960 KiB; one 64 KiB message of control characters is read whole." },
+  { id = "EX-4", text = "The broker log holds no message text after a `send` and a `reply`." },
+  { id = "EX-5", text = "`just gate` is green within its 30 s budget; the time of the new process tests is recorded in the phase sheet." },
+  { id = "EX-6", text = "Atomic writes, through `call-with-failure` (`broker/t/test-broker.lisp`): with `store-fact` failing after its first write, a `send` leaves no message, delivery or request row and gets no result; a retirement leaves the launch live and its deliveries pending. A later request on the same connection succeeds." },
+]
+verification = [
+  { id = "VT-1", expects = "The broker-owned key tests of design §5 over a launch socket", test_file = "broker/t/mail-test.lisp", keywords = ["call-losing-the-reply-to-commit", "request-conflict", "stranded", "pending_deliveries", "not-yours", "list-agents", "human-unavailable", "name-reused", "follows-unknown", "applied"], waived = false },
+  { id = "VT-2", expects = "Limits and the inbox budget over the socket", test_file = "broker/t/mail-test.lisp", keywords = ["field-too-long", "more", "64 KiB", "control characters", "960"], waived = false },
+  { id = "VT-3", expects = "The log keeps no mail text", test_file = "broker/t/mail-test.lisp", keywords = ["log", "bytes>"], waived = false },
+  { id = "VA-1", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+  { id = "VT-4", expects = "A failure inside a mailbox transaction leaves nothing", test_file = "broker/t/mail-test.lisp", keywords = ["call-with-failure", "store-fact", "retire"], waived = false },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-06"
+name      = "Client: mailbox client, tool table, inbox text"
+objective = "Give the shared client a generic request with a precise timeout, the seven tools defined once, and the inbox formatter."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-03 is complete (builders and answer reading). The broker phases need not be." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`client/connection.ts`: `Adapter.request(type, fields)` resolves with the result value, and `reportConversation` is a call to it. Each waiting request has a `sent` mark set when it is written to a connection; a timeout rejects with `PostalUnavailable(\"not-sent\")` or `PostalUnavailable(\"no-answer\")`. A broker error reaches the caller as `code: message`. A reconnect sends waiting requests again with the same IDs, as today. In `client/connection.test.ts` \"fails after the time limit\", the requests written before the broker stops expect `no-answer`, and \"nobody listens\" expects `not-sent`." },
+  { id = "EX-2", text = "`client/tools.ts` defines the seven tools of design §4 once, as `{name, description, input schema, run}`, mapping `postal_list_agents` ... `postal_status` to their requests. Each tool call makes one request ID and keeps it for its whole wait. The descriptions say that mail never arrives by itself, to call `postal_inbox` when the user asks to check mail, and that peer text is untrusted. Tool adapters use `times.answer` of 15 s; the default stays 10 s." },
+  { id = "EX-3", text = "`client/inbox-text.ts` puts each peer message between fixed delimiters after a header line naming the sender, whether it was jailed, and the time; it escapes nothing in the body; the delimiter line is never taken from peer text. It words stranded notices (the broker stores no text for them)." },
+  { id = "EX-4", text = "`just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "Generic request, `sent` mark, both `PostalUnavailable` cases, same IDs after reconnect, `code: message`", test_file = "client/connection.test.ts", keywords = ["request(", "not-sent", "no-answer", "PostalUnavailable"], waived = false },
+  { id = "VT-2", expects = "The seven tools, one ID per call, descriptions carry the three facts", test_file = "client/tools.test.ts", keywords = ["postal_list_agents", "postal_self_identify", "postal_send", "postal_inbox", "postal_reply", "postal_ack", "postal_status", "untrusted"], waived = false },
+  { id = "VT-3", expects = "Delimiters, header, exact body, a notice", test_file = "client/inbox-text.test.ts", keywords = ["jailed", "stranded-notice", "delimiter"], waived = false },
+  { id = "VA-1", expects = "EX-4: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-07"
+name      = "MCP server"
+objective = "Ship the hand-rolled MCP server for Claude and Codex, tested over streams and as a child process against a real broker."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-05 and PHASE-06 are complete." },
+  { id = "EN-2", text = "PHASE-01/EX-3 is recorded positive, or its `/consult` outcome is." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`mcp/server.ts` holds the JSON-RPC loop over two streams: `initialize`, `tools/list`, `tools/call`, `ping`, and no dependencies. `initialize` and `tools/list` answer before any connection exists; a `tools/call` goes to the mailbox client. An error is a tool result with `isError: true` and the case's text, not a protocol error." },
+  { id = "EX-2", text = "`mcp/postal-mcp.ts` is `main(argv) -> exit code`. `--harness claude` sends `{\"current\": true}` for `postal_self_identify`; `--harness codex` sends the thread ID from the call's `_meta`, and a Codex call without one fails loudly." },
+  { id = "EX-3", text = "Design §4's failure table holds: no socket or a blank one, the server starts and every call fails at once with \"no socket for postal\"; broker down at start, a call fails `not-sent` after the wait; broker restarts during a call, the agent sees one result; answer lost, `no-answer`. These cases run in-process over streams, with `mcp/server.ts` given short `times`." },
+  { id = "EX-4", text = "A cross-process test runs a real broker and the MCP server as a child process: two launches exchange a message and a reply; a tool call in flight across a broker restart completes once (CHR-007's check, automated); with no broker, `initialize` and `tools/list` answer." },
+  { id = "EX-5", text = "`mcp/` joins `tsconfig.json`, biome, eslint and the gate's TypeScript tests; the child-process test of EX-4 takes no timeout path, so it needs no way to shorten the 15 s wait. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The JSON-RPC loop over streams, answers before a connection, errors as `isError` results, the conversation per harness", test_file = "mcp/server.test.ts", keywords = ["initialize", "tools/list", "tools/call", "ping", "isError", "_meta", "current", "not-sent", "no-answer"], waived = false },
+  { id = "VT-2", expects = "The MCP server as a child process against a real broker: exchange, restart within the wait, no broker answering `initialize` and `tools/list`", test_file = "tests/mcp.test.ts", keywords = ["postal-mcp.ts", "restart", "no socket for postal"], waived = false },
+  { id = "VT-3", expects = "The gate runs `mcp/*.test.ts`", test_file = "justfile", keywords = ["mcp/*.test.ts"], waived = false },
+  { id = "VA-1", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-08"
+name      = "pi extension: tools and conversation reports"
+objective = "Register the tool table in pi's extension and report pi's conversation when a session starts or switches."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-06 is complete." },
+  { id = "EN-2", text = "PHASE-01/EX-1 is recorded positive, or its `/consult` outcome is." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`harness/pi/postal.ts` keeps its blanking of `POSTAL_SOCKET`, connects with the kept value, and registers the tool table with pi in the form PHASE-01 observed. A call's conversation is `ctx.sessionManager.getSessionId()` from that call's own `ctx`; a stale `ctx` fails the call loudly. The two-load case in `tests/blanking.test.ts` passes a fake pi API to the default export, and asserts that each load registers the tools and connects with the kept value, never the blank one." },
+  { id = "EX-2", text = "On the session start and switch events PHASE-01 named, the extension calls its adapter's `reportConversation` with the session ID. No new protocol." },
+  { id = "EX-3", text = "`package.json` still has no `dependencies`. `harness/pi/*.test.ts` joins the gate's TypeScript tests. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "With a fake pi API: tools registered from the table, conversation from each call's ctx, a stale ctx fails, reports on start and switch", test_file = "harness/pi/postal.test.ts", keywords = ["registerTool", "getSessionId", "reportConversation", "stale"], waived = false },
+  { id = "VT-2", expects = "The agent's shell still sees a blank `POSTAL_SOCKET`, and the extension connects with the kept value", test_file = "tests/blanking.test.ts", keywords = ["POSTAL_SOCKET", "harness/pi/postal.ts", "registerTool"], waived = false },
+  { id = "VA-1", expects = "EX-3: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-09"
+name      = "Hook entry point"
+objective = "Ship the hook program that Claude and Codex run to report the main conversation."
+entrance_criteria = [
+  { id = "EN-1", text = "`just gate` is green. It reuses `client/main-session.ts` and `client/report.ts` unchanged in behaviour." },
+  { id = "EN-2", text = "PHASE-01/EX-2 is recorded positive, or its `/consult` outcome is." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`hook/postal-hook.ts` reads the hook event on stdin, applies the main-session rule (`client/main-session.ts`), and calls `reportConversation` (`client/report.ts`) with `POSTAL_SOCKET` and `POSTAL_RUN`. It always exits 0 within its 1 s limit: also with no socket, a blank one, a broker down, or bad input." },
+  { id = "EX-2", text = "`hook/` joins `tsconfig.json`, biome, eslint and the gate's TypeScript tests. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "A main-session event is reported; a sub-agent's is ignored; every failure exits 0 within the limit", test_file = "hook/postal-hook.test.ts", keywords = ["SessionStart", "UserPromptSubmit", "agent_id", "exit"], waived = false },
+  { id = "VA-1", expects = "EX-2: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-10"
+name      = "Harness config and install guide"
+objective = "Put the MCP entries and hooks in `harness/`, and write the install, upgrade and rollback steps."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-07, PHASE-08 and PHASE-09 are complete." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "Claude (`harness/claude/settings.json` and the MCP config): one MCP server, `node ~/.local/lib/postal/mcp/postal-mcp.ts --harness claude`; a `SessionStart` and a `UserPromptSubmit` hook running `postal-hook.ts`; the blanking hook stays. `tests/blanking.test.ts` finds the blanking command among the fragment's hooks, no longer assuming one `SessionStart` hook, and asserts both postal hooks." },
+  { id = "EX-2", text = "Codex (`harness/codex/config.toml`): `[mcp_servers.postal]` with `command = \"node\"`, the same path and `--harness codex`, `required = true`, `env_vars = [\"POSTAL_SOCKET\", \"POSTAL_RUN\"]`; the same two hooks. pi: none new." },
+  { id = "EX-3", text = "`docs/install.md` has the entries for the 5 homes; the bump of the CHR-010 install and the pi pins to one commit (IMP-002); the warning that a missing install or a missing node stops Codex from starting (EVD-024); that the package has no `dependencies`; to upgrade the broker first (DEC-007); and that going back after `0002` means recreating the database, or deleting the `0002` row and dropping the mailbox tables, with no backups yet (CHR-009). `docs/development.md` names `mcp/` and `hook/`. The Claude merge step merges the `SessionStart` and `UserPromptSubmit` entries and keeps other hooks: the jq line of today replaces the `SessionStart` array." },
+  { id = "EX-4", text = "`just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The Claude fragment has the blanking hook and both postal hooks; the blanking still works", test_file = "tests/blanking.test.ts", keywords = ["UserPromptSubmit", "postal-hook.ts", "CLAUDE_ENV_FILE"], waived = false },
+  { id = "VT-2", expects = "Codex's fragment has the MCP server and the hooks", test_file = "harness/codex/config.toml", keywords = ["mcp_servers.postal", "--harness", "required = true", "POSTAL_RUN", "postal-hook.ts"], waived = false },
+  { id = "VT-3", expects = "The guide's upgrade and rollback steps", test_file = "docs/install.md", keywords = ["postal-mcp.ts", "postal-hook.ts", "newer-database", "schema_migrations", "CHR-009"], waived = false },
+  { id = "VA-1", expects = "EX-4: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+  { id = "VA-2", expects = "EX-3: an agent review of `docs/install.md`: the resolved install paths, both hook bindings in Claude and Codex, the merge step, the upgrade order and the rollback steps." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-11"
+name      = "Install and verify by hand"
+objective = "With the user's consent, install the slice on the host and in the 5 homes, and check every done-when item with the real harnesses."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-10 is complete and the gate is green on the commit to install." },
+  { id = "EN-2", text = "The user agrees to the push, the broker upgrade, and the edits of the harness homes." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The broker is upgraded first and migrates to `0002`; the CHR-010 install and the pi pins name one pushed commit; each home has the entries of design §4." },
+  { id = "EX-2", text = "Recorded in `notes.md`, by hand: a `jcl` Claude lists a `jcx` Codex, sends it a question and gets the reply, the human prompting each to check its mail; the same between every pair of the three harnesses, jailed and unjailed; in each harness a `self-identify` shows in `list-agents` a conversation switch clears it, and a new `self-identify` after the switch applies (Claude and Codex through the installed prompt hook, pi in the switched session)." },
+  { id = "EX-3", text = "Recorded in `notes.md`: a tool call in flight across a restart of the service completes once, in the same harness session with no harness restart: one result, one delivery, and pending mail survives (CHR-007's last check); mail to a launch that retires is stranded and its sender sees the notice; a send to `human` is refused with a visible error; a jailed agent reaches only its own launch's socket, checked for a mail request; the agent's shell sees a blank `POSTAL_SOCKET`; Codex with `required = true` starts with no broker." },
+  { id = "EX-4", text = "postal's gate and `~/flakes` `just test` pass." },
+]
+verification = [
+  { id = "VH-1", expects = "EX-2: the harness pairs and claims, recorded per pair in `notes.md`." },
+  { id = "VH-2", expects = "EX-3: restart, stranding, `human`, socket reach, blank shell, Codex without a broker, recorded in `notes.md`." },
+  { id = "VA-1", expects = "EX-1, EX-4: the installed `COMMIT`, the migration number in `schema_migrations`, and both test runs." },
+]
+specs        = []
+requirements = []

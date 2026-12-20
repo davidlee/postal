@@ -1,0 +1,988 @@
+# Every commitment of the locked design (run revision 42), quoted, beside the plan criteria that meet it.
+# Quotes are verbatim and are never edited; a later change is a [[variance]].
+# RV-031 has no routed findings (its passes were informal), so there are no review rows.
+schema = "commitment-ledger/1"
+
+[[extracted]]
+section = "sec-1"
+fingerprint = "390874047475"
+
+[[extracted]]
+section = "sec-2"
+fingerprint = "0effa9e0f0e0"
+
+[[extracted]]
+section = "sec-3"
+fingerprint = "673e11d70c38"
+
+[[extracted]]
+section = "sec-4"
+fingerprint = "75cd26beb849"
+
+[[extracted]]
+section = "sec-5"
+fingerprint = "095daf1350a1"
+
+[[commitment]]
+id = "C-01"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+After this slice, agents in Claude Code, Codex and pi, jailed or not, can find each other, exchange messages and
+acknowledge them. Each harness reports its conversation, so claims apply. Nothing wakes an agent: the human tells it to check its mail.'''
+satisfied_by = ["PHASE-11/EX-2"]
+how = "the harness pairs, jailed and unjailed, with the human prompting"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-02"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+The adapters are thin: the tool table and the mailbox client are written once and used by both.'''
+satisfied_by = ["PHASE-06/EX-2", "PHASE-07/EX-1", "PHASE-08/EX-1"]
+how = "one tool table in client/; the MCP server and the pi extension both read it"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-03"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+| DEC-016 | Claude and Codex run the MCP server by absolute path from the CHR-010 install in the jail home. |'''
+satisfied_by = ["PHASE-10/EX-1", "PHASE-10/EX-2", "PHASE-11/EX-1"]
+how = "the config names ~/.local/lib/postal/mcp/postal-mcp.ts; the install puts it there"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-04"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+| DEC-018 | A send to `human` is refused with a visible error. |'''
+satisfied_by = ["PHASE-04/EX-3", "PHASE-05/EX-2", "PHASE-11/EX-3"]
+how = "human-unavailable in the rules, over the socket, and seen by hand"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-05"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+| DEC-020 | `status` carries no wake field. |'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-05/EX-2"]
+how = "the live status result has exactly recipient and state"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-06"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+1. **Mail requests are launch-scoped.** DEC-005 makes the mailbox belong to the launch across runs and conversations. So `send`,
+   `inbox`, `reply`, `ack`, `status` and `list-agents` carry no conversation and ignore the run. Only `self-identify` makes a claim, so
+   only it carries a conversation (DEC-008's `{"id": …}` or `{"current": true}`) and is judged by it (brief §4).'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-04/EX-4", "PHASE-05/EX-2"]
+how = "only self-identify has a conversation field; only it is judged by it"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-07"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+2. **A claim from another conversation is ignored, and the answer says so** (`applied: false`), because the brief says "ignored" and
+   the agent should not believe it took effect. `{"current": true}` when the launch has no current conversation, for example
+   before a new run's first report, counts as another conversation: `applied: false`, and no claim is stored.'''
+satisfied_by = ["PHASE-04/EX-4", "PHASE-05/EX-2"]
+how = "applied false with no :claim-set, in the core and over the socket"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-08"
+kind = "explicit"
+source = { section = "sec-2", heading = "2. Storage" }
+quote = '''
+One migration, `broker/migrations/0002-mailbox.sql`. It applies at start-up, as `0001` does (DEC-011). Rows of messages, deliveries,
+acknowledgements and strandings are only ever inserted. What can change is on `claims`, which an agent edits, and `requests`, which is
+written once.'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-02/EX-2"]
+how = "the migration applies at start-up; mail facts only insert"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-09"
+kind = "explicit"
+source = { section = "sec-2", heading = "2. Storage" }
+quote = '''
+create table messages (
+  id        uuid primary key,                     -- minted by the broker before decide, so decide stays pure
+  kind      text not null check (kind in ('message', 'stranded-notice')),
+  sender    text references launches (id),       -- null for a notice: it is from postal
+  text      text,                                 -- null for a notice; the inbox words it
+  quiet     boolean not null default false,       -- the sender's intent; nothing reads it before step 5
+  follows   uuid references messages (id),
+  notice_of uuid references messages (id),        -- the message that was stranded
+  sent_at   timestamptz not null default now(),
+  check ((kind = 'message' and sender is not null and text is not null and notice_of is null)
+      or (kind = 'stranded-notice' and sender is null and text is null and notice_of is not null))
+);
+create table deliveries (
+  id        uuid primary key,
+  message   uuid not null references messages (id),
+  recipient text not null references launches (id)
+);
+create index deliveries_by_recipient on deliveries (recipient);
+create table acknowledgements (delivery uuid primary key references deliveries (id), at timestamptz not null default now());
+create table strandings       (delivery uuid primary key references deliveries (id), at timestamptz not null default now());
+
+create view pending_deliveries as
+  select d.* from deliveries d
+  where not exists (select 1 from acknowledgements a where a.delivery = d.id)
+    and not exists (select 1 from strandings s where s.delivery = d.id);
+
+create table claims (                              -- one row per launch; cleared by a new run or conversation
+  launch text primary key references launches (id),
+  role text, refs text[] not null default '{}', summary text,
+  conversation text not null, claimed_at timestamptz not null default now());
+
+create table requests (                            -- retries replay the first result (DEC-021)
+  launch text not null references launches (id),
+  id uuid not null,
+  type text not null,
+  content jsonb not null,                          -- the request without its id and type, as received
+  result jsonb not null,
+  primary key (launch, id));'''
+satisfied_by = ["PHASE-02/EX-1"]
+how = "the migration is the design's SQL"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-10"
+kind = "explicit"
+source = { section = "sec-2", heading = "2. Storage" }
+quote = '''
+**State of a delivery** is derived, never stored: `acknowledged` if a row is in `acknowledgements`, `stranded` if in `strandings`,
+else `pending`. The two tables cannot both hold a delivery: a stranding is written only for a pending delivery in the retirement
+transaction, and a retired launch can no longer acknowledge (`decide` refuses its requests, as it does today).'''
+satisfied_by = ["PHASE-04/EX-5", "PHASE-05/EX-2"]
+how = "stranding only for pending deliveries in the retirement transaction; a retired launch's requests are refused"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-11"
+kind = "explicit"
+source = { section = "sec-2", heading = "2. Storage" }
+quote = '''
+**Existing facts change.** `:run-started` and `:conversation-changed` also delete the launch's `claims` row, because claims end with
+the conversation and with the run (brief §4). Both stay one fact each; `store-fact` does the extra delete.'''
+satisfied_by = ["PHASE-02/EX-2"]
+how = "store-fact deletes the claims row for both facts"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-12"
+kind = "explicit"
+source = { section = "sec-2", heading = "2. Storage" }
+quote = '''
+**Why a notice has no text.** The wording lives in one place, the inbox formatter in `client/`, and a change to it needs no migration.'''
+satisfied_by = ["PHASE-06/EX-3"]
+how = "the inbox formatter words notices"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-13"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+Every request has `type` and `id` (a UUID, DEC-007). The broker takes the sender from the socket, so no request names one (ADR-001).
+Limits count characters (an astral one counts as one), except `text`, which counts UTF-8 bytes. `text` may hold any character except
+U+0000, which PostgreSQL cannot store. Newlines and control characters are kept exactly. The CLI escapes control characters when it shows text (brief §5); the inbox tool text does not. `role`,
+`summary` and each `refs` item must be clean strings, as a conversation is (`clean-string-p`). A field rule can carry a limit.
+`field-problem` returns the code with the message, so `read-fields` answers `field-too-long` for a limit and `bad-message` for
+everything else. A field over its limit is refused whole with `field-too-long` and the field's name, and the connection stays open.'''
+satisfied_by = ["PHASE-03/EX-1", "PHASE-03/EX-2"]
+how = "fields.lisp limits and codes; protocol.lisp field rules"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-14"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+| `list-agents` | `all?` | `agents`: for each live launch of the caller's project: `launch`, `name`, `harness`, `worktree`, `confinement`, `connected`, `role`, `refs`, `summary`, `claim_age_s`. Disconnected ones only when `all`. |
+| `self-identify` | `conversation`, `role?` ≤ 64, `summary?` ≤ 200, `refs?` ≤ 16 × 200. `null` clears, omitted is unchanged. | `applied`, and the caller's `list-agents` entry |
+| `send` | `to` (`human` or a launch ID; anything else is `bad-message`), `text` 1 to 64 KiB, `quiet?`, `follows?` | `message`, `delivery` |
+| `inbox` | none | `deliveries`: the oldest pending, by `sent_at` then delivery ID, at most 50, and no more than fit in an answer of 960 KiB; `more`: true when pending deliveries were left out (below) |
+| `reply` | `delivery`, `text` | `message`; the original delivery is acknowledged in the same transaction |
+| `ack` | `deliveries`, at most 100 | `acknowledged`: the IDs |
+| `status` | `message` | `deliveries`: `recipient`, `state` |'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-04/EX-3", "PHASE-04/EX-4"]
+how = "the seven requests' fields in the protocol; their results in the core"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-15"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+An `inbox` entry is `{delivery, message, kind, from, from_name, from_confinement, sent_at, follows, text}` for a message, and
+`{delivery, message, kind: "stranded-notice", about, recipient, sent_at}` for a notice. `from_confinement` is `jailed` or `unjailed`, so
+a reader can weigh the sender (brief §3). One entry always fits: 64 KiB of text in which every byte is escaped is at most
+384 KiB. The budget keeps the answer under the 1 MiB line limit (DEC-007), which both sides enforce.'''
+satisfied_by = ["PHASE-04/EX-4", "PHASE-05/EX-3"]
+how = "the 960 KiB budget in the core; twenty 64 KiB messages and a control-character message over the socket"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-16"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+**Errors.** All keep the connection open, and carry a stable `code`. The mailbox client passes it to the agent as `code: message`
+in the tool's error text, as `connection.ts` does today; no adapter branches on it in this slice.'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-06/EX-1"]
+how = "codes keep the connection open; the client passes code: message"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-17"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+| `no-such-launch` | `send` names an ID that was never registered, and no live launch holds that name |
+| `name-reused` | The ID is unknown or retired, and a live launch holds the same name now. The message says so. Nothing moves to it. |
+| `recipient-retired` | The launch exists and has retired, and no live launch holds its name |
+| `human-unavailable` | `to` is `human` (DEC-018): "the human mailbox arrives with the CLI" |
+| `follows-unknown` | `follows` is not a message the caller sent or received |
+| `not-yours` | `ack`, `reply` or `status` names a delivery or message that is not the caller's: another launch's, or none at all. The answer does not say which. `ack` then acknowledges nothing, not even the caller's. |
+| `not-replyable` | `reply` to a stranded notice. Use `ack`. |
+| `sender-retired` | `reply` to a message whose sender has retired. Nothing is done, and the message says to use `ack` (brief §5). |
+| `request-conflict` | The same ID with another type or other content |
+| `old-run` | `self-identify` from a connection of an earlier run (the existing code) |
+| `field-too-long` | Above |'''
+satisfied_by = ["PHASE-03/EX-2", "PHASE-04/EX-2", "PHASE-04/EX-3", "PHASE-04/EX-4"]
+how = "each code in the protocol and at its rule in the core"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-18"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+Each request, result and error gets a file in `protocol/examples/`, read by the Lisp and the TypeScript tests (§5).'''
+satisfied_by = ["PHASE-03/EX-3"]
+how = "examples read by both suites"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-19"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+`state` stays the launch's own state. What a request needs beyond it comes in the **input**, as plain data read inside the transaction
+by the function that builds the input (the `make-input` that `change-launch` already calls under the lock). No new mechanism:'''
+satisfied_by = ["PHASE-05/EX-1"]
+how = "request-input builds each input inside the transaction under the lock"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-20"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+| `send-received` | the caller's `requests` row for this ID; the recipient's `stored-launch`; the live launch that holds the recipient's name, if any; for `follows`, whether the caller sent or received it; two new IDs |
+| `reply-received` | the request row; the delivery, its message and its sender's `stored-launch`; two new IDs |
+| `ack-received` | the request row; for each ID, its recipient and whether it is acknowledged |
+| `status-received`, `inbox-received` | the rows the answer shows |
+| `list-received` | the live launches of the caller's project with their claims, and for each launch whether it has an attachment. The attachments come from the broker's memory, which `make-input` reads under the lock as `state` does. |
+| `self-identify-received` | the request row; the launch's current conversation; the run that the connection's `hello` named |
+| `check` (retirement) | only when the process is `:gone` and the stored launch is live: the pending deliveries of the launch, each with its message kind and its sender's `stored-launch`. Otherwise nothing is read, so a live launch's backlog costs the routine check nothing. |'''
+satisfied_by = ["PHASE-05/EX-1"]
+how = "each read set; the check reads pending only when gone and live"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-21"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+`decide` stays a pure function of `(state, input)`. The new IDs are minted where the input is built, so a replayed `decide` call gives
+the same facts. The facts it returns, in the same plist form as today (every new value in the fact, DEC-012). `:launch` is always
+the launch whose input is decided (the retiring one for `:delivery-stranded` and `:notice-sent`); any other launch is named by
+`:recipient`. Mail facts insert rows; none goes through `update-launch`.'''
+satisfied_by = ["PHASE-04/EX-1", "PHASE-05/EX-1", "PHASE-02/EX-2"]
+how = "IDs minted where the input is built; facts stamped by decide; mail facts insert"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-22"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+(:message-sent        :launch :message :kind :text :quiet :follows :delivery :recipient)
+(:delivery-acknowledged :launch :delivery)
+(:claim-set           :launch :role :refs :summary :conversation)     ; absent fields keep the old value
+(:delivery-stranded   :launch :delivery)
+(:notice-sent         :launch :message :notice-of :delivery :recipient)
+(:request-recorded    :launch :request :type :content :result)'''
+satisfied_by = ["PHASE-02/EX-2", "PHASE-04/EX-1"]
+how = "the six fact shapes have writers and are produced by the core"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-23"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+The broker log keeps no mail text. `fact-line` writes only the size of `:text`, `:content` and `:result`, for example
+`text=<5120 bytes>`.'''
+satisfied_by = ["PHASE-02/EX-3", "PHASE-05/EX-4"]
+how = "fact-line writes sizes; the process test reads the log"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-24"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+`:message-sent` stands for one message row and one delivery row. `:request-recorded` goes with every `send`, `reply`, `ack` and
+`self-identify` (the reads need none), in the same transaction, so a fact and its recorded result cannot part. A `self-identify`
+result is recorded whether `applied` is true or false. A claim from a connection whose run is not the launch's latest is refused
+with `old-run`, as a report is.'''
+satisfied_by = ["PHASE-02/EX-2", "PHASE-04/EX-2", "PHASE-04/EX-4", "PHASE-05/EX-6"]
+how = "one fact, two rows; :request-recorded with the four; old-run for a stale connection"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-25"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+A refusal records nothing, so a retry of a refused request is decided again. The same ID with another type or other content is
+`request-conflict`. A replay comes first, so a retry still returns the first result when the recipient has retired since (brief §5). The rules, in order,
+for `send`: `to` is not `human` (`human-unavailable`); the ID is stored (else `name-reused` if a live launch holds its name,
+otherwise `no-such-launch`); the launch is live (else `name-reused` if another live launch holds its name now, otherwise
+`recipient-retired`); `follows` is the caller's to name (`follows-unknown`). Limits are checked when the
+request is read, before the lock (DEC-011).'''
+satisfied_by = ["PHASE-04/EX-2", "PHASE-04/EX-3", "PHASE-03/EX-1", "PHASE-05/EX-2"]
+how = "replay first; send's rules in order with their codes; limits at read"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-26"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+**`reply`** needs the delivery to be the caller's and not a notice, and the original sender live; then it makes a message to that
+sender, with `follows` set to the original message, and acknowledges the delivery if it is still pending. **`ack`** acknowledges each
+ID that is not yet; repeating it is harmless.'''
+satisfied_by = ["PHASE-04/EX-3", "PHASE-05/EX-2"]
+how = "reply and ack rules in the core and over the socket"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-27"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+When the check concludes a launch is gone (`decide-check`, `:launch-retired`), the same transaction also writes, for each pending
+delivery to it, `:delivery-stranded`, and, when the message is a `message` whose sender is live and is not the launch retiring (a launch can send to itself), a
+`:notice-sent`. A notice that
+strands makes no notice (brief §6). The sender finds each notice in its `inbox`. Retiring and stranding are atomic, so no reader sees
+a retired launch with pending mail.'''
+satisfied_by = ["PHASE-04/EX-5", "PHASE-05/EX-2", "PHASE-05/EX-6"]
+how = "stranding and notices in decide-check, atomic in one transaction"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-28"
+kind = "explicit"
+source = { section = "sec-3", heading = "3. The broker: requests, decisions and transactions" }
+quote = '''
+`broker/core/protocol.lisp` (request structs, rules, results, error codes), `broker/core/decide.lisp` (it is at
+246 lines, so the mailbox rules go in a new leaf, `broker/core/mail.lisp`, as `attachments.lisp` is one. `mail` takes a request and its
+read set as plain data and returns a refusal, as a code and a message, or the fact bodies and the result value. `decide` stamps the
+facts with `fact` and makes the effects. `mail` imports nothing from `decide`.),'''
+satisfied_by = ["PHASE-04/EX-1"]
+how = "mail.lisp is a leaf returning refusal or fact bodies and result"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-29"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+The seven requests become seven tools, defined once in `client/tools.ts` as a table of `{name, description, input schema, run}`.
+The MCP server (Claude, Codex) and the pi extension both read it, so the two cannot drift. The tool descriptions carry what an agent
+must know without wakes: that mail never arrives by itself, that it should call `postal_inbox` when its user asks it to check mail, and
+that peer text is untrusted.'''
+satisfied_by = ["PHASE-06/EX-2"]
+how = "the tool table and its descriptions"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-30"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+The inbox text puts each peer message between fixed delimiters, after a header line that names the sender, whether it was jailed, and the
+time, and it escapes nothing in the body: the agent needs the exact text. The delimiter line is never taken from peer text.'''
+satisfied_by = ["PHASE-06/EX-3"]
+how = "the inbox formatter"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-31"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+1. **A generic request.** `Adapter.request(type, fields) → Promise<object>` resolves with the result value, and `reportConversation`
+   becomes a call to it. The builders in `client/protocol.ts` stay the one place that names fields.'''
+satisfied_by = ["PHASE-06/EX-1", "PHASE-03/EX-4"]
+how = "Adapter.request; builders in client/protocol.ts"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-32"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+2. **A `sent` mark on each waiting request**, set when the request is written to a connection. On timeout the rejection carries it:
+   `PostalUnavailable("not-sent")`, the broker was never reached and a retry is safe, or `PostalUnavailable("no-answer")`, the outcome
+   is unknown, so check `postal_status` or `postal_inbox` before sending again.'''
+satisfied_by = ["PHASE-06/EX-1"]
+how = "sent mark and both PostalUnavailable cases"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-33"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+3. **The tool adapters set `times.answer` to 15 s** (DEC-024). The default of 10 s stays for other adapter requests. The hook and the report keep `report.ts`'s own 1 s limit.'''
+satisfied_by = ["PHASE-06/EX-2", "PHASE-09/EX-1"]
+how = "tool adapters 15 s, default 10 s; the hook keeps report.ts's limit"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-34"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+Each tool call makes one request ID and keeps it for the whole wait. A second call by the agent is a new request (brief §5).'''
+satisfied_by = ["PHASE-06/EX-2"]
+how = "one ID per tool call for its whole wait"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-35"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+`mcp/postal-mcp.ts` is `main(argv) → exit code`, as `launcher/postal-launch.ts` is. `mcp/server.ts` holds the JSON-RPC loop over two streams,
+so tests drive it without a process. Hand-rolled, from `spikes/mcp.ts`: `initialize`, `tools/list`, `tools/call`, `ping`, and no
+dependencies. `initialize` and `tools/list` answer before any connection exists (EVD-024); a `tools/call` goes to the mailbox client.
+An error is an MCP tool result with `isError: true` and the text of the case, not a protocol error, so the agent reads it.'''
+satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-2", "PHASE-07/EX-5"]
+how = "the loop over streams, main, no dependencies, isError results"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-36"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+`--harness claude|codex` says where the conversation comes from for `postal_self_identify`: Claude sends `{"current": true}`; Codex
+sends the thread ID that it puts in the call's `_meta` (EVD-027, `.doctrine/knowledge/evidence/027`). A Codex call without one fails
+loudly (DEC-008).'''
+satisfied_by = ["PHASE-07/EX-2", "PHASE-01/EX-3", "PHASE-01/EX-4"]
+how = "conversation per harness; the probe first confirms Codex's _meta"
+gated_by = ["PHASE-07/EN-2"]
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-37"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+`harness/pi/postal.ts` keeps its blanking of `POSTAL_SOCKET` and now also connects, with the kept value, and registers the tool table with
+pi. A call's conversation is `ctx.sessionManager.getSessionId()` from that call's own `ctx`; a stale `ctx` throws, which is the loud failure
+DEC-008 asks for (EVD-031). The pi extension API for tools is not exercised anywhere in this repository yet: the plan's first phase for
+pi is a probe of `registerTool` against the pinned pi version, before the extension is written.'''
+satisfied_by = ["PHASE-01/EX-1", "PHASE-01/EX-4", "PHASE-08/EX-1"]
+how = "probe registerTool first; then the extension"
+gated_by = ["PHASE-08/EN-2"]
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-38"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+Claude and Codex run `node ~/.local/lib/postal/hook/postal-hook.ts` on `SessionStart` and `UserPromptSubmit`. It reads the hook
+event on stdin, applies the main-session rule (`client/main-session.ts`) and calls `reportConversation` (`client/report.ts`) with
+`POSTAL_SOCKET` and `POSTAL_RUN`. It always exits 0 within its 1 s limit. pi's extension calls its adapter's `reportConversation`
+(`client/connection.ts`) with `ctx.sessionManager.getSessionId()` when a session starts or switches. No new protocol. The probe
+phase checks that the hook's environment still holds `POSTAL_SOCKET`, because the Claude `SessionStart` hook blanks it only for the
+agent's shell.'''
+satisfied_by = ["PHASE-01/EX-2", "PHASE-01/EX-4", "PHASE-09/EX-1", "PHASE-08/EX-2", "PHASE-10/EX-1", "PHASE-10/EX-2"]
+how = "probe hooks and env; the hook program; pi reports; the hook config"
+gated_by = ["PHASE-09/EN-2", "PHASE-08/EN-2"]
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-39"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+| Claude (`harness/claude/settings.json` and the MCP config) | one MCP server, `node ~/.local/lib/postal/mcp/postal-mcp.ts --harness claude`; a `SessionStart` and a `UserPromptSubmit` hook running `postal-hook.ts` (the blanking hook stays) |
+| Codex (`harness/codex/config.toml`) | `[mcp_servers.postal]` with `command = "node"`, the same path and `--harness codex`, `required = true`, `env_vars = ["POSTAL_SOCKET", "POSTAL_RUN"]`; the same two hooks |
+| pi | none new: the extension reports from the pin |'''
+satisfied_by = ["PHASE-01/EX-5", "PHASE-10/EX-1", "PHASE-10/EX-2"]
+how = "the probe finds Claude's MCP config file; the harness fragments"
+verdict = "weak"
+note = "keyword floor on config files; the real check is PHASE-11 by hand"
+
+[[commitment]]
+id = "C-40"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+`docs/install.md` gets the entries for the 5 homes, the bump of the CHR-010 install and the pi pins to one commit (IMP-002), and the
+warning that a missing install or a missing node stops Codex from starting (EVD-024). The package has no `dependencies` (X6), so
+`npm install --omit=dev` into a pi home adds nothing. It also says to upgrade the broker first (DEC-007). Once `0002` is applied, an
+older broker refuses the database (`newer-database`), because `schema_migrations` keeps the number. Going back means recreating
+the database, or deleting the `0002` row and dropping the mailbox tables. There are no backups yet (CHR-009).'''
+satisfied_by = ["PHASE-10/EX-3", "PHASE-08/EX-3"]
+how = "the guide's steps; no dependencies kept"
+verdict = "weak"
+note = "prose in a guide; followed for real in PHASE-11"
+
+[[commitment]]
+id = "C-41"
+kind = "explicit"
+source = { section = "sec-4", heading = "4. The agent tools" }
+quote = '''
+| No socket, or a blank one | The server starts. Every tool call fails at once: "no socket for postal". |
+| Broker down at start | The server starts and keeps trying. A call waits up to 15 s, then fails `not-sent`. |
+| Broker restarts during a call | The mailbox client reconnects and sends the call again with the same ID. The broker replays or applies it. The agent sees one result. |
+| Answer lost | The same, if the connection returns in time. Otherwise `no-answer`. |'''
+satisfied_by = ["PHASE-07/EX-3", "PHASE-07/EX-4"]
+how = "each row in the server's tests; restart in the cross-process test"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-42"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+| Lisp unit | `decide` for each request and refusal, as tables of state, input and facts. No database. | `broker/t/` |
+| Lisp process | A real broker on a scratch database: requests over a launch socket, retirement, a restart between a request and its retry. | `broker/t/` with `with-broker`, `with-clients`, `exchange` |
+| Protocol examples | Every valid request, result and error in `protocol/examples/` is read by both languages. | `protocol/examples/`, `client/protocol.test.ts`, the Lisp suite |
+| TypeScript unit | The tool table, the inbox formatter, the mailbox client's retry and `PostalUnavailable`, the JSON-RPC loop over streams. | `client/*.test.ts`, `mcp/*.test.ts` |
+| Cross-process | A real broker, and the MCP server as a child process, over a socket. | `tests/` with `tests/testing.ts` |
+| Harness | The three real harnesses, by hand, jailed and unjailed, recorded in the slice's notes. | manual, once |'''
+satisfied_by = ["PHASE-04/EX-6", "PHASE-05/EX-2", "PHASE-03/EX-3", "PHASE-06/EX-4", "PHASE-07/EX-4", "PHASE-11/EX-2"]
+how = "each level has its phase"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-43"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **A retry sends nothing new.** The same `send` ID twice, and after the answer to its commit is lost (the
+  `call-losing-the-reply-to-commit` seam in `broker/t/test-broker.lisp`): one message, one delivery, the first result back.
+  The same ID with other text: `request-conflict`. The same holds for `reply` and `ack`, and each gives `request-conflict` for other
+  content. So does `self-identify`: a retry after a conversation switch returns the first result and changes nothing.'''
+satisfied_by = ["PHASE-05/EX-2"]
+how = "process tests, including the lost-commit seam"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-44"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **A retry after the recipient retired** still returns the first result.
+- **Retirement strands.** A pending message to a launch that retires becomes `stranded`; its sender's inbox holds one notice for it. Two
+  messages give two notices. A notice that strands gives none. A sender that has retired gets none. A message a launch sent to
+  itself makes no notice.
+- **No pending mail to a retired launch.** After any retirement, including one with mail the launch sent to itself,
+  `pending_deliveries` holds no row for a retired launch.'''
+satisfied_by = ["PHASE-05/EX-2"]
+how = "process tests for retirement"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-45"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **The sender is the socket.** A request cannot name another sender; a launch's own socket cannot read another launch's inbox. `status`
+  and `ack` of another launch's IDs give `not-yours`, and `ack` changes nothing. An ID that does not exist gives `not-yours` too.
+- **`list-agents`** shows a connected and a disconnected launch with `all`, and only the connected one without it.
+- **Send to `human`, an unknown ID, a retired launch, a reused name**: each its own code, and nothing stored.
+- **`reply`** acknowledges and answers in one transaction; to a retired sender it does neither. A notice cannot be replied to.
+- **`follows`** outside the caller's messages is refused.'''
+satisfied_by = ["PHASE-05/EX-2"]
+how = "process tests for not-yours, list-agents, send codes, reply, follows"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-46"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **Limits.** Each field at its limit passes and one over gives `field-too-long` with the field's name. An `inbox` with 51 pending shows 50 and `more: true`.
+  Twenty pending messages of 64 KiB come in more than one read, each answer under 1 MiB, the oldest first, and none is lost. One
+  64 KiB message of control characters is read whole.'''
+satisfied_by = ["PHASE-05/EX-3"]
+how = "limits and the inbox budget over the socket"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-47"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **A claim from another conversation** gives `applied: false`; a new conversation clears the claim. `current` before any conversation is reported
+  also gives `applied: false` and stores no claim.'''
+satisfied_by = ["PHASE-05/EX-2"]
+how = "claims over the socket"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-48"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **Claims in a real launch.** In each harness, a `self-identify` shows in `list-agents`, and a conversation switch clears it.
+- **The hook entry point** reports a main-session event and ignores a sub-agent's (TypeScript unit).'''
+satisfied_by = ["PHASE-11/EX-2", "PHASE-09/EX-1"]
+how = "by hand per harness; the hook's unit test"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-49"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **MCP server up with no broker.** `initialize` and `tools/list` answer; a call fails `not-sent` after the wait. With Codex's
+  `required = true`, Codex starts (EVD-024), checked by hand.'''
+satisfied_by = ["PHASE-07/EX-4", "PHASE-11/EX-3"]
+how = "cross-process with no broker; Codex start by hand"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-50"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **Restart check (CHR-007).** A tool call in flight when the service restarts completes once.'''
+satisfied_by = ["PHASE-07/EX-4", "PHASE-11/EX-3"]
+how = "automated across a broker restart; by hand across a service restart"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-51"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **The log** holds no message text after a `send` and a `reply`.
+- **The shell** still sees a blank `POSTAL_SOCKET`; a jail reaches only its own socket.'''
+satisfied_by = ["PHASE-05/EX-4", "PHASE-08/EX-1", "PHASE-11/EX-3"]
+how = "log test; blanking kept; reach checked by hand for a mail request"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-52"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+| `broker/migrations/0002-mailbox.sql` | new: §2 |
+| `broker/core/protocol.lisp` | seven request structs, rules, results, new error codes |
+| `broker/core/mail.lisp` | new leaf: the mailbox rules (§3) |
+| `broker/core/fields.lisp` | field rules carry a limit; the problem carries its code |
+| `broker/core/decide.lisp` | calls `mail`; retirement adds stranding; claims cleared by two facts |
+| `broker/store.lisp`, `broker/broker.lisp` | reads, fact writers, `request-input` per type; `fact-line` writes sizes for message text and request records |
+| `broker/postal-broker.asd`, `broker/t/**` | new module and tests |
+| `protocol/examples/**` | an example per request, result and error, including `invalid-requests/field-too-long/` |
+| `client/protocol.ts`, `client/connection.ts` | builders; generic request; `sent` mark |
+| `client/tools.ts` (new), `client/inbox-text.ts` (new) | the tool table and the inbox formatter |
+| `mcp/postal-mcp.ts`, `mcp/server.ts` (new) | the MCP server |
+| `hook/postal-hook.ts` (new) | the hook entry point |
+| `harness/pi/postal.ts`, `harness/claude/*`, `harness/codex/config.toml` | tools and MCP entries, and conversation reports |
+| `docs/install.md`, `docs/development.md` | the install steps, layout |
+| `~/flakes` | no change expected: CHR-010 did the node and install. SPEC-003's tables need the MCP surface (flakes REV) |
+| `package.json` | no `dependencies` |'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-03/EX-1", "PHASE-04/EX-1", "PHASE-05/EX-1", "PHASE-06/EX-1", "PHASE-07/EX-1", "PHASE-08/EX-1", "PHASE-09/EX-1", "PHASE-10/EX-3"]
+how = "each path has its phase; ~/flakes is unchanged"
+verdict = "proportionate"
+note = "flakes SPEC-003 REV: deferred, see C-54"
+
+[[commitment]]
+id = "C-53"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+Done-when items map to tests: agents exchanging mail to the harness runs; the restart item to the cross-process test; stranding to the
+Lisp process test; the socket reach item to the existing isolation checks, repeated for a mail request; the `human` refusal and limits
+to unit tests. POL-001's gate runs the Lisp and TypeScript suites, so every new test file joins it, and the gate budget of 30 s is
+checked after each phase.'''
+satisfied_by = ["PHASE-02/EX-4", "PHASE-03/EX-5", "PHASE-04/EX-6", "PHASE-05/EX-5", "PHASE-06/EX-4", "PHASE-07/EX-5", "PHASE-08/EX-3", "PHASE-09/EX-2", "PHASE-10/EX-4", "PHASE-11/EX-4"]
+how = "each phase ends with the gate in budget; done-when items in PHASE-11"
+verdict = "proportionate"
+note = ""
+
+[[commitment]]
+id = "C-54"
+kind = "explicit"
+source = { section = "sec-5", heading = "5. Tests and code impact" }
+quote = '''
+- **DEC-015**: its table gains the MCP and tool pieces.
+- **ADR-002**: "TypeScript has no tests yet" is stale (research).
+- **flakes SPEC-003**: surface and degrade tables for the MCP server.
+- **`docs/brief-v0.1.md` §9**: the build order (CLI after wakes), §4 line on the notice.'''
+satisfied_by = []
+how = "governance revisions"
+verdict = "deferred"
+note = "written by /reconcile after audit (REVs), not by a phase"
+
+[[commitment]]
+id = "C-55"
+kind = "explicit"
+source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
+quote = '''
+3. **Replay records last as long as the launch's row.** A `send` or `reply` record keeps its text a second time, up to 64 KiB.
+   v0.1 accepts this and has no pruning.'''
+satisfied_by = ["PHASE-02/EX-1", "PHASE-05/EX-2"]
+how = "requests has no expiry and nothing deletes from it; a retry across a new run still replays"
+verdict = "proportionate"
+note = ""
+
+[[proof]]
+criterion = "PHASE-01/VA-1"
+proves = ["PHASE-01/EX-1", "PHASE-01/EX-4"]
+
+[[proof]]
+criterion = "PHASE-01/VA-2"
+proves = ["PHASE-01/EX-2", "PHASE-01/EX-4"]
+
+[[proof]]
+criterion = "PHASE-01/VA-3"
+proves = ["PHASE-01/EX-3", "PHASE-01/EX-4"]
+
+[[proof]]
+criterion = "PHASE-01/VA-4"
+proves = ["PHASE-01/EX-5"]
+
+[[proof]]
+criterion = "PHASE-02/VT-1"
+proves = ["PHASE-02/EX-1"]
+
+[[proof]]
+criterion = "PHASE-02/VT-2"
+proves = ["PHASE-02/EX-2"]
+
+[[proof]]
+criterion = "PHASE-02/VT-3"
+proves = ["PHASE-02/EX-3"]
+
+[[proof]]
+criterion = "PHASE-02/VA-1"
+proves = ["PHASE-02/EX-4"]
+
+[[proof]]
+criterion = "PHASE-03/VT-1"
+proves = ["PHASE-03/EX-1"]
+
+[[proof]]
+criterion = "PHASE-03/VT-2"
+proves = ["PHASE-03/EX-2"]
+
+[[proof]]
+criterion = "PHASE-03/VT-3"
+proves = ["PHASE-03/EX-3", "PHASE-03/EX-4"]
+
+[[proof]]
+criterion = "PHASE-03/VA-1"
+proves = ["PHASE-03/EX-3"]
+
+[[proof]]
+criterion = "PHASE-03/VT-4"
+proves = ["PHASE-03/EX-3"]
+
+[[proof]]
+criterion = "PHASE-03/VA-2"
+proves = ["PHASE-03/EX-5"]
+
+[[proof]]
+criterion = "PHASE-04/VT-1"
+proves = ["PHASE-04/EX-2", "PHASE-04/EX-3", "PHASE-04/EX-4", "PHASE-04/EX-6"]
+
+[[proof]]
+criterion = "PHASE-04/VT-2"
+proves = ["PHASE-04/EX-1", "PHASE-04/EX-5", "PHASE-04/EX-6"]
+
+[[proof]]
+criterion = "PHASE-04/VA-1"
+proves = ["PHASE-04/EX-1"]
+
+[[proof]]
+criterion = "PHASE-04/VA-2"
+proves = ["PHASE-04/EX-6"]
+
+[[proof]]
+criterion = "PHASE-05/VT-1"
+proves = ["PHASE-05/EX-1", "PHASE-05/EX-2"]
+
+[[proof]]
+criterion = "PHASE-05/VT-2"
+proves = ["PHASE-05/EX-3"]
+
+[[proof]]
+criterion = "PHASE-05/VT-3"
+proves = ["PHASE-05/EX-4"]
+
+[[proof]]
+criterion = "PHASE-05/VA-1"
+proves = ["PHASE-05/EX-5"]
+
+[[proof]]
+criterion = "PHASE-05/VT-4"
+proves = ["PHASE-05/EX-6"]
+
+[[proof]]
+criterion = "PHASE-06/VT-1"
+proves = ["PHASE-06/EX-1"]
+
+[[proof]]
+criterion = "PHASE-06/VT-2"
+proves = ["PHASE-06/EX-2"]
+
+[[proof]]
+criterion = "PHASE-06/VT-3"
+proves = ["PHASE-06/EX-3"]
+
+[[proof]]
+criterion = "PHASE-06/VA-1"
+proves = ["PHASE-06/EX-4"]
+
+[[proof]]
+criterion = "PHASE-07/VT-1"
+proves = ["PHASE-07/EX-1", "PHASE-07/EX-2", "PHASE-07/EX-3"]
+
+[[proof]]
+criterion = "PHASE-07/VT-2"
+proves = ["PHASE-07/EX-3", "PHASE-07/EX-4"]
+
+[[proof]]
+criterion = "PHASE-07/VT-3"
+proves = ["PHASE-07/EX-5"]
+
+[[proof]]
+criterion = "PHASE-07/VA-1"
+proves = ["PHASE-07/EX-5"]
+
+[[proof]]
+criterion = "PHASE-08/VT-1"
+proves = ["PHASE-08/EX-1", "PHASE-08/EX-2"]
+
+[[proof]]
+criterion = "PHASE-08/VT-2"
+proves = ["PHASE-08/EX-1"]
+
+[[proof]]
+criterion = "PHASE-08/VA-1"
+proves = ["PHASE-08/EX-3"]
+
+[[proof]]
+criterion = "PHASE-09/VT-1"
+proves = ["PHASE-09/EX-1"]
+
+[[proof]]
+criterion = "PHASE-09/VA-1"
+proves = ["PHASE-09/EX-2"]
+
+[[proof]]
+criterion = "PHASE-10/VT-1"
+proves = ["PHASE-10/EX-1"]
+
+[[proof]]
+criterion = "PHASE-10/VT-2"
+proves = ["PHASE-10/EX-2"]
+
+[[proof]]
+criterion = "PHASE-10/VT-3"
+proves = ["PHASE-10/EX-3"]
+
+[[proof]]
+criterion = "PHASE-10/VA-1"
+proves = ["PHASE-10/EX-4"]
+
+[[proof]]
+criterion = "PHASE-10/VA-2"
+proves = ["PHASE-10/EX-3"]
+
+[[proof]]
+criterion = "PHASE-11/VH-1"
+proves = ["PHASE-11/EX-2"]
+
+[[proof]]
+criterion = "PHASE-11/VH-2"
+proves = ["PHASE-11/EX-3"]
+
+[[proof]]
+criterion = "PHASE-11/VA-1"
+proves = ["PHASE-11/EX-1", "PHASE-11/EX-4"]
