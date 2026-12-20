@@ -16,7 +16,7 @@ ref   = "SL-005"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected design-target selectors to match the delivered files; observed bare directories that match nothing"
 detail = """
@@ -49,9 +49,14 @@ tsconfig.json, justfile) belong as design-target too. spikes/hook.ts stays undec
 Brief, per-slice: `doctrine slice selector rm` / `add`, design.md §6 as its mirror.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected design §4's MCP server command to start the server; observed it fails, and the install uses another form"
 detail = """
@@ -82,9 +87,14 @@ Reconciliation Brief, per-slice: design.md §4 gets the two forms and cites EVD-
 commitment ledger records the variance (F-12).
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected fixed begin/end delimiters around inbox text (design §4); observed lines that carry the delivery ID"
 detail = """
@@ -109,9 +119,14 @@ response = """
 The delivery-ID delimiter is the better rule (a sender cannot forge an end line). Reconciliation Brief, per-slice: design.md §4 describes it.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected one broker input per request type (design §3); observed one input, mail-received, with a read set"
 detail = """
@@ -138,9 +153,14 @@ An internal shape with the same behaviour; the module boundary (mail does not im
 per-slice: design.md §3's description of the core's inputs.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected DEC-016 to describe the install; observed the host home also gets ~/.local/lib/postal"
 detail = """
@@ -167,9 +187,14 @@ The host install is needed and was checked in PHASE-11. Reconciliation Brief, go
 knowledge edit verb for a decision record); CHR-010 likewise if it is still open.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Expected a send whose answer was lost to be checkable (design §4); observed the agent cannot tell whether it was stored"
 detail = """
@@ -197,9 +222,14 @@ IMP-004 already holds it, logged on the user's direction (ee7ec62), with two opt
 tools or the protocol, which is beyond a reconcile edit. Design §4's text is accurate about what the tool says; the gap is the missing means.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Expected a name to be private to its project; observed name-reused reveals a live launch of that name in any project"
 detail = """
@@ -224,6 +254,11 @@ response = """
 The user accepted it (notes.md "Implementation run", ee7ec62): the answer carries only a name, and names are per-launch counters
 (`postal.N`) that carry no project content. Revisit with F-14: if mail stays inside a project, this leak matters less still.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
 
 [[finding]]
 id = "F-8"
@@ -320,7 +355,7 @@ list-agents, like postal.12@2647005-1797801115". Test first in broker/t (the fie
 
 [[finding]]
 id = "F-11"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected agents to pass postal_reply a delivery ID; observed a message ID on the first try"
 detail = """
@@ -346,9 +381,14 @@ The description is correct and the broker refused cleanly; the agent recovered i
 protocol for a one-call cost. If F-10's fix touches reply's errors, its `not-yours` text may say "a delivery ID from postal_inbox" too.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-12"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected the commitment ledger to record each decided deviation as a variance; observed none"
 detail = """
@@ -375,9 +415,14 @@ Reconciliation Brief, per-slice: commitment-ledger.toml gains a [[variance]] for
 and the hook's 1 s from process start, each linked to its commitment and citing notes.md.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-13"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected SL-005's design review ledger to be concluded; observed RV-031 active, empty, await=raiser"
 detail = """
@@ -403,9 +448,14 @@ Conclude RV-031 as raiser with a basis saying the design was locked through the 
 no findings). Reconcile does it before close.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-14"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Expected mail to stay inside the sender's project (cross-project mail is a non-goal); observed send delivers to a live launch of any project"
 detail = """
@@ -440,6 +490,11 @@ project, and `send`/`reply` reach any live launch whose ID the sender has. Recon
 in any project. A test pins delivery across projects (fix-now, with the batch).
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
+
 [[finding]]
 id = "F-15"
 status = "answered"
@@ -471,7 +526,7 @@ client/inbox-text.test.ts). Test first. Needs a reinstall of the client files to
 
 [[finding]]
 id = "F-16"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Expected request-conflict for the same ID with another type (design §3 table); observed it only for recorded request types"
 detail = """
@@ -497,6 +552,11 @@ response = """
 The flowchart and rules are the intended behaviour: only recorded types replay. Reconciliation Brief, per-slice: design.md §3 error table,
 `request-conflict` = "The same ID as a recorded request (send, reply, ack, self-identify) with another type or other content".
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "brief entry / ruling recorded in review-032.md (1b6499f)"
 
 [[finding]]
 id = "F-17"
