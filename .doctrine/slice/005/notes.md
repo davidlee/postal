@@ -132,6 +132,15 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 - PHASE-06: an inbox entry that the client does not know is shown as one line of JSON, so that a newer broker hides no mail. (decided)
 - PHASE-06: after `no-answer`, design §4 tells the agent to check `postal_status` or `postal_inbox`. That settles a `reply` (is its delivery still pending?), but not a
   `send`: the agent never got the message ID. The texts follow the design. For `/audit`. (reported)
+- PHASE-07: an unknown tool, and a call without a name, are results with `isError` too. MCP would allow a protocol error, but EX-1 wants the agent to
+  read it. Only an unknown method or a message that is no request gets one. (decided)
+- PHASE-07: the server answers with any protocol version that the client names, as the spike did: it uses only what all versions have. (decided)
+- PHASE-07: the server sets no limit on a line from the harness, its own parent. A call over 1 MiB then fails with `too-long`; with the limit of
+  `lineSplitter` the server would ignore everything after it. (decided)
+- PHASE-08: pi's extension connects at `session_start`, not when it is loaded, and closes at `session_shutdown`. pi's documentation says that a factory
+  may run without a session and must open no socket. EX-1's two-load case therefore starts a session in each load. (decided)
+- PHASE-08: the extension repeats its report until the broker has it. One report fails after 15 s, and pi, unlike a hook on each prompt, makes no other, so a
+  broker that came later would never know the conversation. A refusal or the end of the session ends it. (decided)
 
 ## Workers: PHASE-02 and PHASE-03
 
@@ -170,3 +179,16 @@ A trap: a file restored with its old modification time is not compiled again, so
 | 06 `tools.ts`, `inbox-text.ts` | pi `implement`, about 2 min | All tests passed at first hand-back. Reading it found one type written twice, a schema copied for nothing and vague descriptions. The orchestrator halved the checking code and rewrote the descriptions. |
 
 Stubs with the real signatures let the tests be type-checked and fail at assertions before any code exists.
+
+## Workers: PHASE-07 and PHASE-08
+
+| Task | Worker | Outcome |
+|---|---|---|
+| 07 `mcp/server.test.ts` | Sonnet, 97k tokens, 6.5 min | Accepted with one comment moved. 24 tests; one found a fault in the orchestrator's code (a bad `method` without an ID). |
+| 08 `harness/pi/postal.test.ts` | Sonnet, 73k tokens, 13 min | Accepted; only formatting changed. 29 tests; one gave a better text for a call after the shutdown. Three minutes of each red run are 8 s waits. |
+| 07 `mcp/`, `tests/mcp.test.ts`; 08 `harness/pi/postal.ts`, `tests/blanking.test.ts` | the orchestrator | 170, 130, 80 and 60 lines, written while the two Sonnets ran side by side. A brief would have cost more. |
+
+The scratch directory is shared: one worker deleted a directory there that had the orchestrator's name for its own. Give each worker a directory.
+
+Checked with the real programs, isolated homes and no model call: Claude Code 2.1.353 connects to the MCP server (`claude mcp list`), and pi 1.10.0 loads
+the extension, then reports and leaves one connection after a start, `new_session` and a reload (which PHASE-01 had not observed).
