@@ -81,6 +81,10 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-10 (seat): the install guide gains Codex's hook approval, per home and again if the command changes, with a check that a
   report arrives (EVD-039). (decided)
 
+- PHASE-05 (seat): not split in the plan. Two charters do it in turn: first EX-1 and EX-2 (reads, wiring, behaviour over the socket),
+  then EX-3, EX-4 and EX-6 (limits, log, atomic writes), which completes the phase. EX-5 holds for both. Why: a PHASE-12 would move
+  criteria whose ids are fixed, and change the ledger, for the same result. (decided)
+
 ## Probes (PHASE-01)
 
 2026-12-20: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.353. All run by the sub-orchestrator; no worker was used.
