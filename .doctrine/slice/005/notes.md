@@ -67,3 +67,6 @@ Started 2026-12-20 with `/super-orchestrator`, in the main worktree, on `main`. 
 ## Autonomy log
 
 One line per decision: phase, what, why, tier (decided / deferred / escalated).
+- PHASE-02: in facts, `:content` and `:result` are JSON text, `:refs` is a list, and in `:claim-set` a missing key keeps while NIL clears;
+  the design leaves the Lisp form open. (decided)
+- PHASE-02: a process test expected exactly migration 1 after a start; it now expects that some are recorded. (decided)

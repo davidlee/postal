@@ -31,7 +31,7 @@
                 #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
                 #:open-launches #:socket-server-answer-limit
                 #:next-line #:answer #:end-connection)
-  (:export #:make-broker #:log-line #:change-launch #:check-launches
+  (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
            #:request-stop #:stopping-p #:stop-broker))
 
 (in-package #:postal-broker/broker)
@@ -73,13 +73,20 @@ and still have effects to carry out."
     (string (format nil "~S" value))
     (t (format nil "~(~A~)" value))))
 
+(defun fact-value (key value)
+  "VALUE as the log shows it. The log keeps no mail: what may hold some shows only its size."
+  (if (and (member key '(:text :content :result)) (stringp value))
+      (format nil "<~D bytes>"
+              (length (sb-ext:string-to-octets value :external-format :utf-8)))
+      (log-value value)))
+
 (defun fact-line (fact)
   "The fact's name, its launch, and key=value for each other value that it carries."
   (destructuring-bind (name &key launch &allow-other-keys) fact
     (format nil "~(~A~) ~A~{ ~(~A~)=~A~}" name launch
             (loop for (key value) on (rest fact) by #'cddr
                   unless (eq key :launch)
-                    collect key and collect (log-value value)))))
+                    collect key and collect (fact-value key value)))))
 
 (defun make-broker (store directory log &rest limits)
   "A broker on STORE and the runtime directory DIRECTORY, without any open socket. LOG is called

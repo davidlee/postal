@@ -135,25 +135,79 @@ literal piece of SQL, in which VALUES are $2 and up."
                               ,launch ,@values))
      (error "No live launch ~A is stored." ,launch)))
 
+(defun end-claims (launch)
+  "Claims end with the conversation and with the run."
+  (pomo:execute "delete from claims where launch = $1" launch))
+
+;;; Mail. These facts only insert rows, except that a claim replaces the launch's last one.
+
+(defun insert-message (id &key kind sender text quiet follows notice-of)
+  (pomo:execute "insert into messages (id, kind, sender, text, quiet, follows, notice_of)
+                 values ($1, $2, $3, $4, $5, $6, $7)"
+                id kind (or sender :null) (or text :null) quiet (or follows :null)
+                (or notice-of :null)))
+
+(defun insert-delivery (id message recipient)
+  (pomo:execute "insert into deliveries (id, message, recipient) values ($1, $2, $3)"
+                id message recipient))
+
+(defmacro fact-case (fact &body clauses)
+  "Evaluate the clause with the name of FACT. A clause is a fact's name, the keys that it may
+have, and the body."
+  (let ((name (gensym "NAME")) (values (gensym "VALUES")))
+    `(destructuring-bind (,name &rest ,values) ,fact
+       (ecase ,name
+         ,@(loop for (clause-name keys . body) in clauses
+                 collect `(,clause-name (destructuring-bind (&key ,@keys) ,values ,@body)))))))
+
 (defun store-fact (fact)
   "Store one fact that DECIDE returned; its docstring lists them."
-  (destructuring-bind (name &key launch boot pid-namespace start-ticks
-                              run project worktree harness confinement
-                              conversation evidence)
-      fact
-    (declare (ignore evidence))         ; only the log keeps it
-    (ecase name
-      (:launch-registered
-       (pomo:execute "insert into launches (id, boot, pid_namespace, start_ticks,
-                                            run, project, worktree, harness, confinement)
-                      values ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
-                     launch boot pid-namespace start-ticks
-                     run project worktree harness confinement))
-      (:run-started
-       (update-launch "run = $2, project = $3, worktree = $4, harness = $5, confinement = $6,
-                       conversation = null, conversation_at = null"
-                      launch run project worktree harness confinement))
-      (:conversation-changed
-       (update-launch "conversation = $2, conversation_at = now()" launch conversation))
-      (:launch-retired
-       (update-launch "retired_at = now()" launch)))))
+  (fact-case fact
+    (:launch-registered (launch boot pid-namespace start-ticks
+                         run project worktree harness confinement)
+     (pomo:execute "insert into launches (id, boot, pid_namespace, start_ticks,
+                                          run, project, worktree, harness, confinement)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+                   launch boot pid-namespace start-ticks
+                   run project worktree harness confinement))
+    (:run-started (launch run project worktree harness confinement conversation)
+     (declare (ignore conversation))    ; a new run has none
+     (update-launch "run = $2, project = $3, worktree = $4, harness = $5, confinement = $6,
+                     conversation = null, conversation_at = null"
+                    launch run project worktree harness confinement)
+     (end-claims launch))
+    (:conversation-changed (launch conversation)
+     (update-launch "conversation = $2, conversation_at = now()" launch conversation)
+     (end-claims launch))
+    (:launch-retired (launch evidence)
+     (declare (ignore evidence))        ; only the log keeps it
+     (update-launch "retired_at = now()" launch))
+    (:message-sent (launch message kind text quiet follows delivery recipient)
+     (insert-message message :kind kind :sender launch :text text :quiet quiet :follows follows)
+     (insert-delivery delivery message recipient))
+    (:delivery-acknowledged (launch delivery)
+     (declare (ignore launch))
+     (pomo:execute "insert into acknowledgements (delivery) values ($1)" delivery))
+    (:claim-set (launch conversation (role nil role-p) (refs nil refs-p) (summary nil summary-p))
+     ;; A key that is absent keeps the old value, and NIL clears it.
+     (pomo:execute "insert into claims (launch, conversation, role, refs, summary)
+                    values ($1, $2, $3, $4, $5)
+                    on conflict (launch) do update
+                      set conversation = excluded.conversation,
+                          role = case when $6 then excluded.role else claims.role end,
+                          refs = case when $7 then excluded.refs else claims.refs end,
+                          summary = case when $8 then excluded.summary else claims.summary end,
+                          claimed_at = excluded.claimed_at"
+                   launch conversation (or role :null) (coerce refs 'simple-vector)
+                   (or summary :null) role-p refs-p summary-p))
+    (:delivery-stranded (launch delivery)
+     (declare (ignore launch))
+     (pomo:execute "insert into strandings (delivery) values ($1)" delivery))
+    (:notice-sent (launch message notice-of delivery recipient)
+     (declare (ignore launch))          ; a notice is from postal
+     (insert-message message :kind "stranded-notice" :notice-of notice-of)
+     (insert-delivery delivery message recipient))
+    (:request-recorded (launch request type content result)
+     (pomo:execute "insert into requests (launch, id, type, content, result)
+                    values ($1, $2, $3, $4, $5)"
+                   launch request type content result))))

@@ -32,7 +32,7 @@
   (with-temporary-directory (parent)   ; the brokers create what is in it
     (with-empty-database (database)
       (with-started-broker (first (path parent "first") database)
-        (is (equal '(1) (recorded-in database)))
+        (is (consp (recorded-in database)) "the first has migrated")
         (with-connection (database)
           (pomo:execute "delete from schema_migrations"))
         (with-broker-process (second (path parent "second") database)

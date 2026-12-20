@@ -36,7 +36,7 @@
                 #:migrate #:newer-database #:with-store-transaction
                 #:live-launches #:read-launch #:store-fact #:usable-p)
   (:import-from #:postal-broker/broker
-                #:make-broker #:check-launches #:change-launch
+                #:make-broker #:check-launches #:change-launch #:fact-line
                 #:request-stop #:stopping-p #:stop-broker)
   (:import-from #:postal-broker/main #:write-log #:run-broker)
   (:export #:run-suites #:run-tests))
