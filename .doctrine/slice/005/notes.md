@@ -141,6 +141,15 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
   may run without a session and must open no socket. EX-1's two-load case therefore starts a session in each load. (decided)
 - PHASE-08: the extension repeats its report until the broker has it. One report fails after 15 s, and pi, unlike a hook on each prompt, makes no other, so a
   broker that came later would never know the conversation. A refusal or the end of the session ends it. (decided)
+- PHASE-09: the hook's 1 s counts from the start of its process and covers its input too, not only the report. Otherwise an input that stays open, or a late
+  one before a silent broker, would hold the prompt for longer. The hook prints nothing, also to standard error. (decided)
+- PHASE-10: Claude's server is in a third fragment, `harness/claude/claude.json`, named after the file it goes into. The guide adds it with `claude mcp add-json`, since
+  a running Claude writes to that file too. (decided)
+- PHASE-10: the host gets `~/.local/lib/postal` as well. DEC-016 and CHR-010 speak of the jail home only, but an unjailed Claude or Codex runs the same paths. For
+  `/audit`: DEC-016's text. (decided)
+- PHASE-10: VT-1's test also runs the postal hooks and both server commands from a home laid out as installed, beyond the text check that the plan asked for. (decided)
+- PHASE-10: Codex's hooks stay in `config.toml`, as EX-2 says, although both real homes also have a `hooks.json`: Codex then shows a warning at each start, and runs both
+  (EVD-040). Moving them into `hooks.json` would end the warning and change EX-2. Open for the user. (reported)
 
 ## Workers: PHASE-02 and PHASE-03
 
@@ -192,3 +201,11 @@ The scratch directory is shared: one worker deleted a directory there that had t
 
 Checked with the real programs, isolated homes and no model call: Claude Code 2.1.353 connects to the MCP server (`claude mcp list`), and pi 1.10.0 loads
 the extension, then reports and leaves one connection after a start, `new_session` and a reload (which PHASE-01 had not observed).
+
+## Workers: PHASE-09 and PHASE-10
+
+| Task | Worker | Outcome |
+|---|---|---|
+| 09 hook and its tests | the orchestrator | 30 and 130 lines. 8 mutants; one, a hook that always waits out its limit, was caught only after the tests compared with a clock process. |
+| 10 fragments, tests, guide, real-harness check | the orchestrator | Each step depended on what the last one showed, so a brief would have cost more. |
+| 10 VA-2, review of the guide | Sonnet, 75k tokens, 2 min, read-only: it had to read scripts in `~/flakes`, which pi cannot see | 8 findings, none severe. Accepted: homes without the files, the order for a host without an install, layout of pi's file, the lines of a Codex hook, the code `RV`, other jail homes. Rejected: a guard for each Codex part (the guide says what it skips). One was already shown by EVD-040. |

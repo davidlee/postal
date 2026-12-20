@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a29271-fb46-7d40-97ec-b879da065f69"
+recorded_at = "2026-12-20T07:54:33.158958371Z"
+kind = "friction"
+summary = "A check script ran psql against the user's own PostgreSQL"
+detail = "dev-db env fails without DEV_DB_NAME, and eval of its empty output leaves PGHOST unset, so psql used the host's cluster. An empty database was created and dropped there; nothing else. Scripts should check PGHOST before the first psql, or use just db-psql."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

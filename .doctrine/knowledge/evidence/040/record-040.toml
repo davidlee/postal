@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 40
+slug = "shipped-fragments-in-real-harnesses"
+title = "With the fragments as shipped, real Claude and Codex use postal's server and hook, jailed and unjailed"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-20"
+updated = "2026-12-20"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum        = "Claude Code 2.1.353 and codex-cli 0.177.3, configured with the fragments of harness/ by the commands of docs/install.md, connect to postal's MCP server and report their conversation through postal's hook, unjailed and in their real jails: a claim applied in all four, and a jailed Codex and a jailed Claude exchanged a message and a reply. Both also start and connect the server when no broker runs, Codex with required = true."
+provenance   = "experiment"               # inspection | experiment | reproduction | citation
+confidence   = "high"               # low | medium | high
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-005"
