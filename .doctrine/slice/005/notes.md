@@ -111,6 +111,12 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 - PHASE-04: the 960 KiB is the whole answer line without its line ending, counted with `more` as `false`, so at most one byte is unused. (decided)
 - PHASE-04: `status` is the sender's: a message that the caller only received gives `not-yours`, as brief §4 says "for a sent message". (decided)
 - PHASE-04: after a claim that applies, `claim_age_s` in the result is 0. `ack` answers each distinct ID once. (decided)
+- PHASE-05: the mailbox tests are a third suite, `:mail`, and a gate part `test-mail` beside `test-broker`, whose 17 s set the gate's length.
+  docs/development.md foresaw one. (decided)
+- PHASE-05: the new IDs come from PostgreSQL's `gen_random_uuid()`, in the transaction where the input is built. (decided)
+- PHASE-05: `list-agents` and `status` answer in the order of the launch ID and of the delivery ID; the design sets none. (decided)
+- PHASE-05: `follows` may name a stranded notice that the caller received: it is a message the caller received. No test depends on it. (decided)
+- PHASE-05: a name is reused if a live launch of any project holds it, as a launch's name is not bound to a project. (decided)
 
 ## Workers: PHASE-02 and PHASE-03
 
@@ -127,3 +133,13 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 |---|---|---|
 | contract tests | Sonnet, 198k tokens, 14 min | Accepted. Mutations proved its tables. One gap: no row where a repeated ID is not adjacent. |
 | implementation | pi `implement`, $0.10, 3.6 min | All tests passed at first hand-back. Reading it found a wrong order for a repeated `ack` ID, and an inbox that encoded the whole prefix again for each count, although the brief said once. The orchestrator fixed both, after a red test for the first. |
+
+## Workers: PHASE-05, first part
+
+| Task | Worker | Outcome |
+|---|---|---|
+| process tests of EX-2 | Sonnet, 276k tokens, 18 min | Accepted. All 21 passed against the wiring at the first run, and caught every mutant. The orchestrator added odd text to the `send` retry, and two tests of EX-1. |
+| reads and wiring | the orchestrator | About 200 lines, mostly the transaction and the lock. Written in a scratch copy while the tests were red. |
+
+24 mutants in a scratch copy were all caught: the caller taken from elsewhere, reads before the lock, another project's launches, no record read, undelivered mail not read, and others.
+A trap: a file restored with its old modification time is not compiled again, so the last mutant stays. Touch it.
