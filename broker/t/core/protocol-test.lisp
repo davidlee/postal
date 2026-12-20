@@ -21,11 +21,49 @@
     ("id" . ,(json-string *report-id*))
     ("conversation" . ,(json-string *conversation*))))
 
-(defun read-message (kind &key omit set (greeted (eq kind :report)))
-  "Read a :HELLO or :REPORT message with changes from the base fields."
-  (let ((base (ecase kind (:hello *hello-fields*) (:report *report-fields*))))
-    (read-request (utf8-octets (json-object-text base :omit omit :set set))
-                  greeted)))
+(defparameter *mail-id* "3c9e7a10-52d4-4b8f-a1e6-7d2f0c4b8a95")
+(defparameter *delivery-uuid* "b7a1f0e2-9c34-4d58-8e21-6f5a3c9d0b47")
+(defparameter *message-uuid* "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02")
+(defparameter *peer-launch* "worker@1707900-1797296400")
+
+(defparameter *mail-kinds*
+  '(:list-agents :self-identify :send :inbox :reply :ack :status)
+  "The kinds of the requests that the mailbox adds, which are all of a greeted connection.")
+
+(defparameter *mail-base-fields*
+  `((:list-agents ("type" . "\"list-agents\"") ("id" . ,(json-string *mail-id*)))
+    (:self-identify ("type" . "\"self-identify\"") ("id" . ,(json-string *mail-id*))
+     ("conversation" . ,(format nil "{\"id\":~A}" (json-string *conversation*))))
+    (:send ("type" . "\"send\"") ("id" . ,(json-string *mail-id*))
+     ("to" . ,(json-string *peer-launch*)) ("text" . "\"Please review.\""))
+    (:inbox ("type" . "\"inbox\"") ("id" . ,(json-string *mail-id*)))
+    (:reply ("type" . "\"reply\"") ("id" . ,(json-string *mail-id*))
+     ("delivery" . ,(json-string *delivery-uuid*)) ("text" . "\"Thanks.\""))
+    (:ack ("type" . "\"ack\"") ("id" . ,(json-string *mail-id*))
+     ("deliveries" . ,(format nil "[~A]" (json-string *delivery-uuid*))))
+    (:status ("type" . "\"status\"") ("id" . ,(json-string *mail-id*))
+     ("message" . ,(json-string *message-uuid*))))
+  "The valid fields of the smallest request of each new kind.")
+
+(defun base-fields (kind)
+  (ecase kind
+    (:hello *hello-fields*)
+    (:report *report-fields*)
+    ((:list-agents :self-identify :send :inbox :reply :ack :status)
+     (rest (assoc kind *mail-base-fields*)))))
+
+(defun base-id (kind)
+  "The id of the request that READ-MESSAGE builds of KIND."
+  (ecase kind
+    (:hello *hello-id*)
+    (:report *report-id*)
+    ((:list-agents :self-identify :send :inbox :reply :ack :status) *mail-id*)))
+
+(defun read-message (kind &key omit set (greeted (not (eq kind :hello))))
+  "Read a message of KIND, :HELLO, :REPORT or one of *MAIL-KINDS*, with changes from
+its base fields."
+  (read-request (utf8-octets (json-object-text (base-fields kind) :omit omit :set set))
+                greeted))
 
 (defun answer-summary (answer)
   "The code (or :OK) and id of ANSWER, as a list."
@@ -50,7 +88,7 @@
                   (read-message :report :greeted nil :set '(("type" . "1")))
                   (list :hello-required *report-id*))
             (list "unknown type"
-                  (read-message :report :greeted nil :set '(("type" . "\"send\"")))
+                  (read-message :report :greeted nil :set '(("type" . "\"no-such-type\"")))
                   (list :hello-required *report-id*))
             (list "hello in upper case"
                   (read-message :hello :set '(("type" . "\"HELLO\"")))
@@ -267,8 +305,8 @@
 (test type-is-a-known-clean-string
   (is (typep (read-message :hello :greeted nil) 'hello))
   (is (typep (read-message :report) 'report-conversation))
-  (dolist (raw '("\"send\"" "\"Report-Conversation\"" "\"HELLO\"" "\"\""
-                 "\"send\\u0001\""))
+  (dolist (raw '("\"no-such-type\"" "\"Report-Conversation\"" "\"HELLO\"" "\"\""
+                 "\"SEND\"" "\"Inbox\"" "\"no-such-type\\u0001\""))
     (let ((answer (read-message :report :set (list (cons "type" raw)))))
       (is (equal (list :unknown-type *report-id*) (answer-summary answer))
           "type ~A" raw)))
@@ -360,8 +398,20 @@
                  (:unknown-type . nil)
                  (:bad-message . nil)
                  (:old-run . nil)
-                 (:internal . nil))))
-    (is (= 10 (length table)))
+                 (:internal . nil)
+                 (:no-such-launch . nil)
+                 (:name-reused . nil)
+                 (:recipient-retired . nil)
+                 (:human-unavailable . nil)
+                 (:follows-unknown . nil)
+                 (:not-yours . nil)
+                 (:not-replyable . nil)
+                 (:sender-retired . nil)
+                 (:request-conflict . nil)
+                 (:field-too-long . nil))))
+    (is (= 20 (length table)))
+    (is (= (length postal-broker/core/protocol::*error-codes*) (length table))
+        "the table lists every code that the protocol has")
     (dolist (entry table)
       (let* ((code (car entry))
              (expected (cdr entry))
@@ -433,7 +483,7 @@
                        *hello-id*)
                  (list "report result" (report-result *report-id*) *report-id*)
                  (list "error"
-                       (make-protocol-error :unknown-type "unknown type: send"
+                       (make-protocol-error :unknown-type "unknown type: no-such-type"
                                             *report-id*)
                        *report-id*)))
     (destructuring-bind (name answer id) case
@@ -441,3 +491,379 @@
         (is (hash-table-p object) "~A: ~S" name object)
         (is (equal id (and (hash-table-p object) (gethash "id" object)))
             "~A" name)))))
+
+;;; The mailbox requests
+
+(defun filled-string (count &optional (character #\x))
+  (make-string count :initial-element character))
+
+(defun chars-after (count code)
+  "A string of COUNT letters and then the character with CODE."
+  (concatenate 'string (filled-string count) (chars code)))
+
+(defun json-array (raws)
+  "The JSON array of the JSON texts RAWS."
+  (format nil "[~{~A~^,~}]" raws))
+
+(defun json-strings (strings)
+  "STRINGS as a JSON array of strings."
+  (json-array (mapcar #'json-string strings)))
+
+(defun json-of (value)
+  "VALUE as JSON text: a string, or a list of strings."
+  (if (stringp value) (json-string value) (json-strings value)))
+
+(defun distinct-uuids (count)
+  "COUNT different lower case UUIDs."
+  (loop for index from 1 to count
+        collect (format nil "~(~8,'0x~)-0000-4000-8000-~(~12,'0x~)" index index)))
+
+(defun raw-fields (&rest names-and-raws)
+  "An alist of field names and the JSON text of their values, to :SET in READ-MESSAGE."
+  (loop for (name raw) on names-and-raws by #'cddr
+        collect (cons name raw)))
+
+(defun refusal (answer)
+  "The code, message and id of the protocol-error ANSWER, else :ACCEPTED and its type."
+  (if (typep answer 'protocol-error)
+      (list (protocol-error-code answer) (protocol-error-message answer)
+            (protocol-error-id answer))
+      (list :accepted (type-of answer))))
+
+(defun slots-of (request)
+  "The id and every slot of a mailbox REQUEST, in constructor order. A recipient that
+is a launch ID is its text."
+  (etypecase request
+    (list-agents (list (request-id request) (list-agents-all request)))
+    (self-identify (list (request-id request) (self-identify-conversation request)
+                         (self-identify-role request) (self-identify-summary request)
+                         (self-identify-refs request)))
+    (send (let ((to (send-to request)))
+            (list (request-id request) (if (typep to 'launch-id) (launch-id-text to) to)
+                  (send-text request) (send-quiet request) (send-follows request))))
+    (inbox (list (request-id request)))
+    (reply (list (request-id request) (reply-delivery request) (reply-text request)))
+    (ack (list (request-id request) (ack-deliveries request)))
+    (status (list (request-id request) (status-message request)))))
+
+(defun content-of (kind &key omit set)
+  "The recorded content of the request that READ-MESSAGE makes of KIND."
+  (recorded-request-content (read-message kind :omit omit :set set)))
+
+(defun content-keys (content)
+  (sort (loop for key being the hash-keys of content collect key) #'string<))
+
+(test a-valid-mail-request-reads-every-slot
+  (let ((cases
+          `(("list-agents" :list-agents list-agents () (,*mail-id* nil))
+            ("list-agents all" :list-agents list-agents ,(raw-fields "all" "true")
+             (,*mail-id* t))
+            ("list-agents not all" :list-agents list-agents ,(raw-fields "all" "false")
+             (,*mail-id* nil))
+            ("self-identify" :self-identify self-identify ()
+             (,*mail-id* ,*conversation* :unchanged :unchanged :unchanged))
+            ("self-identify current" :self-identify self-identify
+             ,(raw-fields "conversation" "{\"current\":true}")
+             (,*mail-id* :current :unchanged :unchanged :unchanged))
+            ("self-identify with every field" :self-identify self-identify
+             ,(raw-fields "role" "\"reviewer\"" "summary" "\"checking SL-005\""
+                          "refs" "[\"SL-005\",\"PHASE-03\"]")
+             (,*mail-id* ,*conversation* "reviewer" "checking SL-005"
+                         ("SL-005" "PHASE-03")))
+            ("self-identify with null" :self-identify self-identify
+             ,(raw-fields "role" "null" "summary" "null" "refs" "null")
+             (,*mail-id* ,*conversation* nil nil nil))
+            ("self-identify with empty refs" :self-identify self-identify
+             ,(raw-fields "refs" "[]")
+             (,*mail-id* ,*conversation* :unchanged :unchanged nil))
+            ("self-identify with empty strings" :self-identify self-identify
+             ,(raw-fields "role" "\"\"" "summary" "\"\"" "refs" "[\"\"]")
+             (,*mail-id* ,*conversation* "" "" ("")))
+            ("send" :send send () (,*mail-id* ,*peer-launch* "Please review." nil nil))
+            ("send to human" :send send ,(raw-fields "to" "\"human\"")
+             (,*mail-id* :human "Please review." nil nil))
+            ("send quiet" :send send ,(raw-fields "quiet" "true")
+             (,*mail-id* ,*peer-launch* "Please review." t nil))
+            ("send not quiet" :send send ,(raw-fields "quiet" "false")
+             (,*mail-id* ,*peer-launch* "Please review." nil nil))
+            ("send following" :send send
+             ,(raw-fields "follows" (json-string *message-uuid*))
+             (,*mail-id* ,*peer-launch* "Please review." nil ,*message-uuid*))
+            ("inbox" :inbox inbox () (,*mail-id*))
+            ("reply" :reply reply () (,*mail-id* ,*delivery-uuid* "Thanks."))
+            ("ack" :ack ack () (,*mail-id* (,*delivery-uuid*)))
+            ("ack of none" :ack ack ,(raw-fields "deliveries" "[]") (,*mail-id* nil))
+            ("ack with a repeat" :ack ack
+             ,(raw-fields "deliveries" (json-strings (list *delivery-uuid* *message-uuid*
+                                                           *delivery-uuid*)))
+             (,*mail-id* (,*delivery-uuid* ,*message-uuid* ,*delivery-uuid*)))
+            ("status" :status status () (,*mail-id* ,*message-uuid*)))))
+    (dolist (case cases)
+      (destructuring-bind (name kind type set expected) case
+        (let ((answer (read-message kind :set set)))
+          (is (typep answer type) "~A: ~S" name (refusal answer))
+          (when (typep answer type)
+            (is (equal expected (slots-of answer)) "~A: ~S" name (slots-of answer))))))))
+
+(defparameter *limit-cases*
+  (let ((astral (code-char #x1F600)))
+    `((:self-identify "role" ,(filled-string 64) ,(filled-string 65))
+      (:self-identify "role" ,(filled-string 64 astral) ,(filled-string 65 astral))
+      (:self-identify "summary" ,(filled-string 200) ,(filled-string 201))
+      (:self-identify "summary" ,(filled-string 200 astral) ,(filled-string 201 astral))
+      (:self-identify "refs" ,(make-list 16 :initial-element "r")
+       ,(make-list 17 :initial-element "r"))
+      (:self-identify "refs" ,(list "a" (filled-string 200) "b")
+       ,(list "a" (filled-string 201) "b"))
+      (:self-identify "refs" ,(list (filled-string 200 astral))
+       ,(list "a" (filled-string 201 astral)))
+      ,@(loop for kind in '(:send :reply)
+              append `((,kind "text" ,(filled-string 65536) ,(filled-string 65537))
+                       (,kind "text" ,(filled-string 32768 (code-char #xE9))
+                              ,(filled-string 32769 (code-char #xE9)))
+                       (,kind "text" ,(filled-string 21845 (code-char #x20AC))
+                              ,(filled-string 21846 (code-char #x20AC)))
+                       (,kind "text" ,(filled-string 16384 astral)
+                              ,(filled-string 16385 astral))
+                       (,kind "text" ,(chars-after 65534 #xE9)
+                              ,(chars-after 65535 #xE9))))
+      (:ack "deliveries" ,(distinct-uuids 100) ,(distinct-uuids 101))))
+  "Each limit as (kind field value-at-the-limit value-one-over). A list is an array.")
+
+(test a-field-at-its-limit-is-read-and-one-over-is-field-too-long
+  (loop for (kind field at over) in *limit-cases*
+        do (let ((answer (read-message kind :set (raw-fields field (json-of at)))))
+             (is (not (typep answer 'protocol-error))
+                 "~A ~A at its limit: ~S" kind field (refusal answer)))
+           (is (equal (list :field-too-long (format nil "field too long: ~A" field)
+                            (base-id kind))
+                      (refusal (read-message kind :set (raw-fields field (json-of over)))))
+               "~A ~A one over" kind field)))
+
+(test a-field-over-its-limit-and-badly-formed-is-bad-message
+  (let ((too-many-refs (append (make-list 16 :initial-element "\"r\"") (list "1"))))
+    (dolist (case `((:self-identify "role" ,(json-string (chars-after 65 1)))
+                    (:self-identify "summary" ,(json-string (chars-after 201 1)))
+                    (:self-identify "refs" ,(json-array too-many-refs))
+                    (:self-identify "refs" ,(json-strings (list (chars-after 201 1))))
+                    (:send "text" ,(json-string (chars-after 65537 0)))
+                    (:reply "text" ,(json-string (chars-after 65537 0)))
+                    (:ack "deliveries" ,(json-array (append (mapcar #'json-string
+                                                                    (distinct-uuids 100))
+                                                            (list "1"))))))
+      (destructuring-bind (kind field raw) case
+        (is (equal (list :bad-message (format nil "bad value in field: ~A" field)
+                         (base-id kind))
+                   (refusal (read-message kind :set (raw-fields field raw))))
+            "~A ~A" kind field)))))
+
+(defparameter *bad-uuid-raws*
+  (list "null" "1" "true" "false" "[]" "{}" "\"\"" "\"x\""
+        (json-string (string-upcase *delivery-uuid*))
+        (json-string (subseq *delivery-uuid* 1))
+        (json-string (concatenate 'string *delivery-uuid* "0"))
+        (json-string (substitute #\x #\- *delivery-uuid* :count 1)))
+  "JSON values that are not a lower case UUID.")
+
+(defun control-strings-raw (&optional (before "a") (after "b"))
+  "JSON strings that hold one control character, or U+0000, between BEFORE and AFTER."
+  (loop for code in '(0 1 10 31 127 159)
+        collect (json-string (concatenate 'string before (chars code) after))))
+
+(defparameter *wrong-values*
+  (let ((identify-conversation
+          (lambda (key) (format nil "{\"id\":~A}" (json-string key)))))
+    `((:list-agents "all" ("1" "0" "\"true\"" "null" "[]" "{}"))
+      (:self-identify "conversation"
+       ("\"x\"" "1" "true" "false" "null" "[]" "{}"
+        "{\"id\":\"a\",\"current\":true}" "{\"current\":false}" "{\"current\":\"true\"}"
+        "{\"current\":null}" "{\"current\":1}" "{\"id\":null}" "{\"id\":1}" "{\"id\":\"\"}"
+        "{\"x\":1}" "{\"id\":\"a\",\"x\":1}" "{\"current\":true,\"x\":1}"
+        ,(funcall identify-conversation (filled-string 201))
+        ,(funcall identify-conversation (filled-string 201 (code-char #x1F600)))
+        ,@(mapcar (lambda (code) (funcall identify-conversation (chars 97 code 98)))
+                  '(0 1 10 127 159))))
+      (:self-identify "role"
+       ("1" "true" "false" "[]" "{}" ,@(control-strings-raw)))
+      (:self-identify "summary"
+       ("1" "true" "false" "[]" "{}" ,@(control-strings-raw)))
+      (:self-identify "refs"
+       ("\"x\"" "1" "true" "false" "{}" "[1]" "[null]" "[true]" "[[\"a\"]]" "[{}]"
+        ,@(mapcar (lambda (raw) (format nil "[\"ok\",~A]" raw)) (control-strings-raw))))
+      (:send "to"
+       ("1" "true" "false" "null" "[]" "{}" "\"Human\"" "\"HUMAN\"" "\" human\""
+        "\"human \"" "\"human\\n\"" "\"human\\u0000\""
+        ,@(mapcar #'json-string *unsafe-launch-ids*)))
+      (:send "text" ("1" "true" "false" "null" "[]" "{}" "\"\"" ,(json-string (chars 0))
+                     ,(json-string (chars 97 0 98))))
+      (:send "quiet" ("\"true\"" "\"false\"" "1" "0" "null" "[]" "{}"))
+      (:send "follows" ,*bad-uuid-raws*)
+      (:reply "delivery" ,*bad-uuid-raws*)
+      (:reply "text" ("1" "true" "false" "null" "[]" "{}" "\"\"" ,(json-string (chars 97 0 98))))
+      (:ack "deliveries"
+       ("\"x\"" "1" "true" "false" "null" "{}" "[1]" "[null]" "[true]" "[[]]" "[\"x\"]"
+        ,(json-string *delivery-uuid*)
+        ,(json-strings (list *delivery-uuid* (string-upcase *message-uuid*)))))
+      (:status "message" ,*bad-uuid-raws*)))
+  "Each field's JSON values that are of the wrong type or form, as (kind field raws).")
+
+(test a-value-of-the-wrong-type-or-form-is-a-bad-message-naming-the-field
+  (loop for (kind field raws) in *wrong-values*
+        do (dolist (raw raws)
+             (is (equal (list :bad-message (format nil "bad value in field: ~A" field)
+                              (base-id kind))
+                        (refusal (read-message kind :set (raw-fields field raw))))
+                 "~A ~A = ~A" kind field raw))))
+
+(test a-missing-required-field-is-a-bad-message-naming-the-field
+  (dolist (case '((:self-identify "conversation") (:send "to") (:send "text")
+                  (:reply "delivery") (:reply "text") (:ack "deliveries")
+                  (:status "message")))
+    (destructuring-bind (kind field) case
+      (is (equal (list :bad-message (format nil "missing field: ~A" field) (base-id kind))
+                 (refusal (read-message kind :omit (list field))))
+          "~A ~A" kind field))))
+
+(test null-is-not-the-same-as-omitted-for-role-summary-and-refs
+  (dolist (case `(("role" "\"reviewer\"" "reviewer" ,#'self-identify-role)
+                  ("summary" "\"checking\"" "checking" ,#'self-identify-summary)
+                  ("refs" "[\"SL-005\"]" ("SL-005") ,#'self-identify-refs)))
+    (destructuring-bind (field raw value slot) case
+      (let ((omitted (read-message :self-identify :omit (list field)))
+            (cleared (read-message :self-identify :set (raw-fields field "null")))
+            (given (read-message :self-identify :set (raw-fields field raw))))
+        (is (eq :unchanged (funcall slot omitted)) "~A omitted" field)
+        (is (null (funcall slot cleared)) "~A null" field)
+        (is (equal value (funcall slot given)) "~A given" field)
+        (is (not (nth-value 1 (gethash field (recorded-request-content omitted))))
+            "~A omitted is not in the content" field)
+        (multiple-value-bind (content present-p)
+            (gethash field (recorded-request-content cleared))
+          (is (not (null present-p)) "~A null is in the content" field)
+          (is (eq 'null content) "~A null stays null: ~S" field content))
+        (is (equal value (let ((content (gethash field (recorded-request-content given))))
+                           (if (stringp content) content (coerce content 'list))))
+            "~A given" field))))
+  (let ((answer (read-message :self-identify :set (raw-fields "refs" "[]"))))
+    (is (null (self-identify-refs answer)) "[] clears, as null does")
+    (multiple-value-bind (content present-p) (gethash "refs" (recorded-request-content answer))
+      (is (not (null present-p)))
+      (is (and (vectorp content) (zerop (length content))) "[] stays []: ~S" content))))
+
+(test the-content-is-exactly-the-fields-received-without-type-and-id
+  (dolist (case `((:self-identify () ("conversation"))
+                  (:self-identify ,(raw-fields "role" "null" "summary" "\"s\"" "refs" "[]")
+                   ("conversation" "refs" "role" "summary"))
+                  (:send () ("text" "to"))
+                  (:send ,(raw-fields "quiet" "false" "follows" (json-string *message-uuid*))
+                   ("follows" "quiet" "text" "to"))
+                  (:reply () ("delivery" "text"))
+                  (:ack () ("deliveries"))))
+    (destructuring-bind (kind set keys) case
+      (let ((content (content-of kind :set set)))
+        (is (eq 'equal (hash-table-test content)) "~A: an EQUAL table" kind)
+        (is (equal keys (content-keys content)) "~A: ~S" kind (content-keys content)))))
+  (let ((content (content-of :send :set (raw-fields "quiet" "true"))))
+    (is (equal *peer-launch* (gethash (copy-seq "to") content)))
+    (is (equal "Please review." (gethash "text" content)))
+    (is (eq t (gethash "quiet" content))))
+  (let ((conversation (gethash "conversation" (content-of :self-identify))))
+    (is (equal *conversation* (gethash "id" conversation)))
+    (is (eql 1 (hash-table-count conversation)))))
+
+(test send-reads-human-and-any-launch-id-as-the-recipient
+  (let ((answer (read-message :send :set (raw-fields "to" "\"human\""))))
+    (is (eq :human (send-to answer)))
+    (is (equal "human" (gethash "to" (recorded-request-content answer)))))
+  (dolist (entry *safe-launch-ids*)
+    (destructuring-bind (text name pid) entry
+      (let* ((answer (read-message :send :set (raw-fields "to" (json-string text))))
+             (to (and (typep answer 'send) (send-to answer))))
+        (is (typep to 'launch-id) "~A: ~S" text (refusal answer))
+        (when (typep to 'launch-id)
+          (is (equal text (launch-id-text to)))
+          (is (equal name (launch-id-name to)))
+          (is (eql pid (launch-id-pid to)))))))
+  (let ((long (format nil "~A@1-2" (filled-string 150))))
+    (is (typep (send-to (read-message :send :set (raw-fields "to" (json-string long))))
+               'launch-id)
+        "the length of a socket path is not asked")))
+
+(defparameter *awkward-texts*
+  (list (format nil "a~%b") (format nil "~%") " " (chars 97 13 10 98) (chars 97 9 98)
+        (chars 97 27 91 48 109) (chars 97 127 98) (chars 97 133 98) (chars 8232)
+        (chars #xE9 #x20AC #x1F600) "say \"hi\" \\ done" (format nil "  ~%x~%  ")
+        (filled-string 3 (code-char #x1F600)))
+  "Texts that a message may hold and must come back exactly.")
+
+(test text-keeps-newlines-and-control-characters-exactly-and-refuses-nul
+  (dolist (text *awkward-texts*)
+    (dolist (case '((:send send send-text) (:reply reply reply-text)))
+      (destructuring-bind (kind type accessor) case
+        (let ((answer (read-message kind :set (raw-fields "text" (json-string text)))))
+          (is (typep answer type) "~A ~S" kind text)
+          (when (typep answer type)
+            (is (equal text (funcall accessor answer)) "~A ~S" kind text)
+            (is (equal text (gethash "text" (recorded-request-content answer)))
+                "~A ~S" kind text))))))
+  (dolist (kind '(:send :reply))
+    (dolist (text (list (chars 0) (chars 97 0) (chars 0 97) (chars 97 0 98)))
+      (is (equal (list :bad-message "bad value in field: text" *mail-id*)
+                 (refusal (read-message kind :set (raw-fields "text" (json-string text)))))
+          "~A ~S" kind text))))
+
+(test an-unknown-field-is-a-bad-message-and-comes-before-any-other-problem
+  (dolist (kind *mail-kinds*)
+    (dolist (field '("foo" "conversation" "TYPE"))
+      (unless (and (eq kind :self-identify) (string= field "conversation"))
+        (is (equal (list :bad-message (format nil "unknown field: ~A" field) *mail-id*)
+                   (refusal (read-message kind :set (raw-fields field "1"))))
+            "~A ~A" kind field))))
+  (is (equal (list :bad-message "unknown field: foo" *mail-id*)
+             (refusal (read-message :send :omit '("text")
+                                    :set (raw-fields "foo" "1" "to" "7"))))
+      "an unknown field before a missing one and a bad one"))
+
+(test an-earlier-problem-is-reported-before-a-later-one
+  (let ((too-long (json-string (filled-string 65537)))
+        (over-role (json-string (filled-string 65)))
+        (over-summary (json-string (filled-string 201)))
+        (control (json-string (chars 1))))
+    (dolist (case
+             `((:send ,(raw-fields "to" "7" "text" too-long) ()
+                :bad-message "bad value in field: to")
+               (:send ,(raw-fields "text" too-long "quiet" "\"yes\"") ()
+                :field-too-long "field too long: text")
+               (:send ,(raw-fields "text" "7" "quiet" "\"yes\"") ()
+                :bad-message "bad value in field: text")
+               (:send ,(raw-fields "quiet" "\"yes\"" "follows" "7") ()
+                :bad-message "bad value in field: quiet")
+               (:send ,(raw-fields "text" too-long) ("to")
+                :bad-message "missing field: to")
+               (:self-identify ,(raw-fields "conversation" "7" "role" over-role) ()
+                :bad-message "bad value in field: conversation")
+               (:self-identify ,(raw-fields "role" over-role "summary" control) ()
+                :field-too-long "field too long: role")
+               (:self-identify ,(raw-fields "role" control "summary" over-summary) ()
+                :bad-message "bad value in field: role")
+               (:self-identify ,(raw-fields "summary" over-summary "refs" "7") ()
+                :field-too-long "field too long: summary")
+               (:self-identify ,(raw-fields "role" over-role) ("conversation")
+                :bad-message "missing field: conversation")
+               (:reply ,(raw-fields "delivery" "7" "text" too-long) ()
+                :bad-message "bad value in field: delivery")
+               (:reply ,(raw-fields "text" too-long) ("delivery")
+                :bad-message "missing field: delivery")))
+      (destructuring-bind (kind set omit code message) case
+        (is (equal (list code message *mail-id*)
+                   (refusal (read-message kind :set set :omit omit)))
+            "~A ~S ~S" kind set omit))))
+  (is (equal (list :bad-message "bad value in field: id" nil)
+             (refusal (read-message :send :set (raw-fields "id" "7" "to" "7"))))
+      "type and id come before the fields of the type"))
+
+(test every-mail-request-before-hello-is-hello-required
+  (dolist (kind *mail-kinds*)
+    (is (equal (list :hello-required *mail-id*)
+               (answer-summary (read-message kind :greeted nil)))
+        "~A" kind)))

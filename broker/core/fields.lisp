@@ -54,16 +54,23 @@ like two."
        (notany #'control-character-p value)))
 
 (defun field-problem (object rules)
-  "The first problem with the JSON object OBJECT, as a string, or NIL. Each rule
-is a list of a field's name, the predicate that its value must satisfy, and
-:OPTIONAL if the field may be missing."
-  (loop for (name predicate optional) in rules
+  "The first problem with the JSON object OBJECT, as a message and the code
+:BAD-MESSAGE or :FIELD-TOO-LONG, or NIL and NIL. Each rule is a list of a
+field's name, the predicate that its value must satisfy, NIL or :OPTIONAL, and
+an optional limit function on its value, called after the predicate holds."
+  (loop for (name predicate optional limit) in rules
         do (multiple-value-bind (value present-p) (gethash name object)
              (cond ((not present-p)
                     (unless optional
-                      (return (format nil "missing field: ~A" name))))
+                      (return (values (format nil "missing field: ~A" name)
+                                      :bad-message))))
                    ((not (funcall predicate value))
-                    (return (format nil "bad value in field: ~A" name)))))))
+                    (return (values (format nil "bad value in field: ~A" name)
+                                    :bad-message)))
+                   ((and limit (not (funcall limit value)))
+                    (return (values (format nil "field too long: ~A" name)
+                                    :field-too-long)))))
+        finally (return (values nil nil))))
 
 (defun unknown-field-problem (object rules)
   "Like FIELD-PROBLEM, for a field that no rule names."

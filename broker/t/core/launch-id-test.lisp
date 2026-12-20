@@ -1,11 +1,15 @@
 (in-package #:postal-broker/core/tests)
 (in-suite :core)
 
+(defparameter *safe-launch-ids*
+  '(("postal.2@1707857-1797296380" "postal.2" 1707857)
+    ("a-1-2@3-4" "a-1-2" 3)
+    ("Postal_X.9@00123-00045" "Postal_X.9" 123)
+    ("0abc@0-0" "0abc" 0))
+  "Texts that are launch IDs, with their names and pids.")
+
 (test a-launch-id-round-trips
-  (dolist (entry '(("postal.2@1707857-1797296380" "postal.2" 1707857)
-                   ("a-1-2@3-4" "a-1-2" 3)
-                   ("Postal_X.9@00123-00045" "Postal_X.9" 123)
-                   ("0abc@0-0" "0abc" 0)))
+  (dolist (entry *safe-launch-ids*)
     (destructuring-bind (text expected-name expected-pid) entry
       (multiple-value-bind (id reason) (parse-launch-id text "/tmp/x")
         (declare (ignore reason))
@@ -29,26 +33,30 @@
     (is (string= (format nil "~A/~A" (launch-directory id "/tmp/x") *socket-name*)
                  (socket-path id "/tmp/x")))))
 
+(defparameter *unsafe-launch-ids*
+  (list "../../x"
+        "../../x@1-2"
+        ".hidden@1-2"
+        "a b@1-2"
+        "@1-2"
+        "a@b@1-2"
+        "a/b@1-2"
+        "a:b@1-2"
+        (concatenate 'string (chars 233) "@1-2")
+        "a@-2"
+        "a@"
+        "a@1-"
+        "a-1-2"
+        "a@12"
+        "a@1-2x"
+        (concatenate 'string "a@" (chars 1633) "-2")
+        (concatenate 'string "a@1-" (chars 1633))
+        (concatenate 'string "a@1-2" (chars 10))
+        "")
+  "Texts that are not launch IDs.")
+
 (test an-unsafe-name-is-refused
-  (dolist (text (list "../../x"
-                     "../../x@1-2"
-                     ".hidden@1-2"
-                     "a b@1-2"
-                     "@1-2"
-                     "a@b@1-2"
-                     "a/b@1-2"
-                     "a:b@1-2"
-                     (concatenate 'string (chars 233) "@1-2")
-                     "a@-2"
-                     "a@"
-                     "a@1-"
-                     "a-1-2"
-                     "a@12"
-                     "a@1-2x"
-                     (concatenate 'string "a@" (chars 1633) "-2")
-                     (concatenate 'string "a@1-" (chars 1633))
-                     (concatenate 'string "a@1-2" (chars 10))
-                     ""))
+  (dolist (text *unsafe-launch-ids*)
     (multiple-value-bind (id reason) (parse-launch-id text "/tmp/x")
       (is (null id))
       (is (stringp reason))
@@ -82,3 +90,21 @@
         (declare (ignore reason))
         (is (not (null parsed))))
       (is (null (parse-launch-id id over))))))
+
+(test launch-id-from-has-the-shape-that-parse-launch-id-has
+  (dolist (entry *safe-launch-ids*)
+    (destructuring-bind (text name pid) entry
+      (let ((id (launch-id-from text)))
+        (is (typep id 'launch-id) "~A" text)
+        (when (typep id 'launch-id)
+          (is (string= text (launch-id-text id)))
+          (is (string= name (launch-id-name id)))
+          (is (eql pid (launch-id-pid id)))))))
+  (dolist (text *unsafe-launch-ids*)
+    (is (null (launch-id-from text)) "~S" text)))
+
+(test launch-id-from-ignores-the-length-of-the-socket-path
+  (let ((text (format nil "~A@1-2" (make-string 150 :initial-element #\x))))
+    (is (typep (launch-id-from text) 'launch-id))
+    (is (null (parse-launch-id text "/tmp/x"))
+        "parse-launch-id still refuses it for its socket path")))

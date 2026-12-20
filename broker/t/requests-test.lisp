@@ -77,7 +77,8 @@
   (with-broker (broker directory log)
     (with-client (client (socket-path (make-live broker directory "a") directory))
       (is (greeted-p client))
-      (loop for (type code) in '(("send" "unknown-type") ("report-conversation" "bad-message"))
+      (loop for (type code) in '(("no-such-type" "unknown-type")
+                                 ("report-conversation" "bad-message"))
             do (is (refusal-p (exchange client (format nil "{\"type\":~S,\"id\":~S}"
                                                        type *request-id*))
                               code)))

@@ -4,8 +4,9 @@
   (:use #:cl)
   (:import-from #:postal-broker/core/fields
                 #:ascii-digit-p #:ascii-letter-p #:digits-p)
-  (:export #:parse-launch-id #:socket-path #:launch-directory #:*socket-name*
-           #:launch-id #:launch-id-text #:launch-id-name #:launch-id-pid))
+  (:export #:parse-launch-id #:launch-id-from #:socket-path #:launch-directory
+           #:*socket-name* #:launch-id #:launch-id-text #:launch-id-name
+           #:launch-id-pid))
 
 (in-package #:postal-broker/core/launch-id)
 
@@ -57,14 +58,19 @@ a later hyphen."
                (subseq text (1+ at) hyphen)
                (subseq text (1+ hyphen))))))
 
+(defun launch-id-from (text)
+  "The launch ID that TEXT has the shape of, or NIL, without a runtime directory."
+  (destructuring-bind (&optional name pid created) (split-launch-id text)
+    (and name (name-p name) (digits-p pid) (digits-p created)
+         (%make-launch-id text name (parse-integer pid)))))
+
 (defun parse-launch-id (text runtime-directory)
   "The launch ID in TEXT, or NIL and the reason that it is bad. RUNTIME-DIRECTORY
 decides whether the path of its socket is too long."
-  (destructuring-bind (&optional name pid created) (split-launch-id text)
-    (if (and name (name-p name) (digits-p pid) (digits-p created))
-        (let ((id (%make-launch-id text name (parse-integer pid))))
-          (if (socket-path-fits-p id runtime-directory)
-              id
-              (values nil (format nil "its socket path is over ~D bytes"
-                                  +socket-path-limit+))))
+  (let ((id (launch-id-from text)))
+    (if id
+        (if (socket-path-fits-p id runtime-directory)
+            id
+            (values nil (format nil "its socket path is over ~D bytes"
+                                +socket-path-limit+)))
         (values nil "it is not a safe name, @, pid, - and creation time"))))

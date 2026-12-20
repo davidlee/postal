@@ -2,6 +2,8 @@
 
 export type Wake = "any" | "conversation";
 
+export type ClaimedConversation = { id: string } | { current: true };
+
 export type Request =
   | { type: "hello"; id: string; version: 1; run: string; role: "hook" }
   | {
@@ -14,7 +16,28 @@ export type Request =
       started: number;
       wake?: Wake | undefined;
     }
-  | { type: "report-conversation"; id: string; conversation: string };
+  | { type: "report-conversation"; id: string; conversation: string }
+  | { type: "list-agents"; id: string; all?: boolean | undefined }
+  | {
+      type: "self-identify";
+      id: string;
+      conversation: ClaimedConversation;
+      role?: string | null | undefined;
+      summary?: string | null | undefined;
+      refs?: string[] | null | undefined;
+    }
+  | {
+      type: "send";
+      id: string;
+      to: string;
+      text: string;
+      quiet?: boolean | undefined;
+      follows?: string | undefined;
+    }
+  | { type: "inbox"; id: string }
+  | { type: "reply"; id: string; delivery: string; text: string }
+  | { type: "ack"; id: string; deliveries: string[] }
+  | { type: "status"; id: string; message: string };
 
 export interface ErrorAnswer {
   type: "error";
@@ -52,6 +75,46 @@ export function adapterHello(fields: {
 
 export function conversationReport(fields: { id: string; conversation: string }): Request {
   return { type: "report-conversation", ...fields };
+}
+
+export function listAgentsRequest(fields: { id: string; all?: boolean | undefined }): Request {
+  return { type: "list-agents", ...fields };
+}
+
+export function selfIdentifyRequest(fields: {
+  id: string;
+  conversation: ClaimedConversation;
+  role?: string | null | undefined;
+  summary?: string | null | undefined;
+  refs?: string[] | null | undefined;
+}): Request {
+  return { type: "self-identify", ...fields };
+}
+
+export function sendRequest(fields: {
+  id: string;
+  to: string;
+  text: string;
+  quiet?: boolean | undefined;
+  follows?: string | undefined;
+}): Request {
+  return { type: "send", ...fields };
+}
+
+export function inboxRequest(fields: { id: string }): Request {
+  return { type: "inbox", ...fields };
+}
+
+export function replyRequest(fields: { id: string; delivery: string; text: string }): Request {
+  return { type: "reply", ...fields };
+}
+
+export function ackRequest(fields: { id: string; deliveries: string[] }): Request {
+  return { type: "ack", ...fields };
+}
+
+export function statusRequest(fields: { id: string; message: string }): Request {
+  return { type: "status", ...fields };
 }
 
 /** True for 1 to 200 characters, none of them control characters. Characters are code points. */

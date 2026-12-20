@@ -7,13 +7,24 @@
   (:import-from #:postal-broker/core/fields
                 #:field-problem #:unknown-field-problem
                 #:uuid-p #:uuid #:clean-string-p)
+  (:import-from #:postal-broker/core/launch-id
+                #:launch-id #:launch-id-from)
   (:export #:request #:request-id
            #:hello #:hello-run #:hello-role #:hello-instance
            #:hello-started #:hello-wake
            #:report-conversation #:report-conversation-conversation
+           #:list-agents #:make-list-agents #:list-agents-all
+           #:self-identify #:make-self-identify #:self-identify-conversation
+           #:self-identify-role #:self-identify-summary #:self-identify-refs
+           #:send #:make-send #:send-to #:send-text #:send-quiet #:send-follows
+           #:inbox #:make-inbox
+           #:reply #:make-reply #:reply-delivery #:reply-text
+           #:ack #:make-ack #:ack-deliveries
+           #:status #:make-status #:status-message
+           #:recorded-request #:recorded-request-content
            #:protocol-error #:make-protocol-error #:protocol-error-id
            #:protocol-error-code #:protocol-error-message
-           #:hello-result #:report-result
+           #:hello-result #:report-result #:make-result
            #:error-code #:read-request #:closes-connection-p #:answer-line))
 
 (in-package #:postal-broker/core/protocol)
@@ -29,7 +40,17 @@
       (:old-run . nil)
       (:retired . t)
       (:too-many-connections . t)
-      (:internal . nil))
+      (:internal . nil)
+      (:no-such-launch . nil)
+      (:name-reused . nil)
+      (:recipient-retired . nil)
+      (:human-unavailable . nil)
+      (:follows-unknown . nil)
+      (:not-yours . nil)
+      (:not-replyable . nil)
+      (:sender-retired . nil)
+      (:request-conflict . nil)
+      (:field-too-long . nil))
     "Every code that an error can have, and whether it closes the connection."))
 
 (deftype error-code ()
@@ -58,6 +79,70 @@
             (:predicate nil)
             (:copier nil))
   (conversation nil :type string :read-only t))
+
+(defstruct (recorded-request
+            (:include request)
+            (:constructor nil)
+            (:predicate nil)
+            (:copier nil))
+  "The request's fields as received, without type and id."
+  (content nil :type hash-table :read-only t))
+
+(defstruct (list-agents
+            (:include request)
+            (:constructor make-list-agents (id all))
+            (:predicate nil)
+            (:copier nil))
+  (all nil :type boolean :read-only t))
+
+(defstruct (self-identify
+            (:include recorded-request)
+            (:constructor make-self-identify
+                (id content conversation role summary refs))
+            (:predicate nil)
+            (:copier nil))
+  (conversation nil :type (or string (member :current)) :read-only t)
+  (role nil :type (or null string (member :unchanged)) :read-only t)
+  (summary nil :type (or null string (member :unchanged)) :read-only t)
+  (refs nil :type (or list (member :unchanged)) :read-only t))
+
+(defstruct (send
+            (:include recorded-request)
+            (:constructor make-send (id content to text quiet follows))
+            (:predicate nil)
+            (:copier nil))
+  (to nil :type (or (member :human) launch-id) :read-only t)
+  (text nil :type string :read-only t)
+  (quiet nil :type boolean :read-only t)
+  (follows nil :type (or null uuid) :read-only t))
+
+(defstruct (inbox
+            (:include request)
+            (:constructor make-inbox (id))
+            (:predicate nil)
+            (:copier nil)))
+
+(defstruct (reply
+            (:include recorded-request)
+            (:constructor make-reply (id content delivery text))
+            (:predicate nil)
+            (:copier nil))
+  (delivery nil :type uuid :read-only t)
+  (text nil :type string :read-only t))
+
+(defstruct (ack
+            (:include recorded-request)
+            (:constructor make-ack (id content deliveries))
+            (:predicate nil)
+            (:copier nil))
+  (deliveries nil :type list :read-only t))
+
+(defstruct (status
+            (:include request)
+            (:constructor make-status (id message))
+            (:predicate nil)
+            (:copier nil))
+  (message nil :type uuid :read-only t))
 
 ;;; Answers
 
@@ -113,6 +198,13 @@
 ;;; Field rules
 
 (defconstant +version+ 1)
+(defconstant +conversation-limit+ 200)
+(defconstant +role-limit+ 64)
+(defconstant +summary-limit+ 200)
+(defconstant +refs-limit+ 16)
+(defconstant +ref-limit+ 200)
+(defconstant +text-limit-bytes+ 65536)
+(defconstant +deliveries-limit+ 100)
 
 (defun type-p (value)
   "True for any type, known or not. PostgreSQL cannot store U+0000, so no string
@@ -132,9 +224,64 @@ may hold it. The rules of the other strings already refuse it."
 (defun wake-named (value)
   (cdr (assoc value '(("any" . :any) ("conversation" . :conversation)) :test #'equal)))
 
+(defun boolean-p (value)
+  "True for JSON true and false only, not for JSON null."
+  (typep value 'boolean))
+
+(defun nullable-clean-string-p (value)
+  "True for a clean string and for JSON null, which clears the field."
+  (or (eq value 'null) (clean-string-p value)))
+
+(defun claimed-conversation-p (value)
+  "True for {\"id\": S} with a reported conversation S, or {\"current\": true}."
+  (and (hash-table-p value)
+       (= (hash-table-count value) 1)
+       (or (multiple-value-bind (id present-p) (gethash "id" value)
+             (and present-p (conversation-p id)))
+           (eq (gethash "current" value) t))))
+
+(defun recipient-p (value)
+  "True for \"human\" or a launch ID."
+  (and (stringp value)
+       (or (string= value "human")
+           (not (null (launch-id-from value))))))
+
+(defun message-text-p (value)
+  "A non-empty string without U+0000: control characters are kept."
+  (and (type-p value) (plusp (length value))))
+
+(defun refs-p (value)
+  "True for JSON null or an array of clean strings."
+  (or (eq value 'null)
+      (and (simple-vector-p value)
+           (every #'clean-string-p value))))
+
+(defun deliveries-p (value)
+  "True for an array of lower case UUIDs."
+  (and (simple-vector-p value)
+       (every #'uuid-p value)))
+
 (defun conversation-p (value)
   (and (clean-string-p value)
-       (<= 1 (length value) 200)))
+       (<= 1 (length value) +conversation-limit+)))
+
+(defun role-fits-p (value)
+  (or (eq value 'null) (<= (length value) +role-limit+)))
+
+(defun summary-fits-p (value)
+  (or (eq value 'null) (<= (length value) +summary-limit+)))
+
+(defun refs-fit-p (value)
+  (or (eq value 'null)
+      (and (<= (length value) +refs-limit+)
+           (every (lambda (item) (<= (length item) +ref-limit+)) value))))
+
+(defun text-fits-p (value)
+  (<= (length (sb-ext:string-to-octets value :external-format :utf-8))
+      +text-limit-bytes+))
+
+(defun deliveries-fit-p (value)
+  (<= (length value) +deliveries-limit+))
 
 (defparameter *common-rules*
   '(("type" type-p)
@@ -157,6 +304,37 @@ may hold it. The rules of the other strings already refuse it."
   (append *common-rules*
           '(("conversation" conversation-p))))
 
+(defparameter *list-agents-rules*
+  (append *common-rules*
+          '(("all" boolean-p :optional))))
+
+(defparameter *self-identify-rules*
+  (append *common-rules*
+          '(("conversation" claimed-conversation-p)
+            ("role" nullable-clean-string-p :optional role-fits-p)
+            ("summary" nullable-clean-string-p :optional summary-fits-p)
+            ("refs" refs-p :optional refs-fit-p))))
+
+(defparameter *send-rules*
+  (append *common-rules*
+          '(("to" recipient-p)
+            ("text" message-text-p nil text-fits-p)
+            ("quiet" boolean-p :optional)
+            ("follows" uuid-p :optional))))
+
+(defparameter *reply-rules*
+  (append *common-rules*
+          '(("delivery" uuid-p)
+            ("text" message-text-p nil text-fits-p))))
+
+(defparameter *ack-rules*
+  (append *common-rules*
+          '(("deliveries" deliveries-p nil deliveries-fit-p))))
+
+(defparameter *status-rules*
+  (append *common-rules*
+          '(("message" uuid-p))))
+
 ;;; Reading
 
 (defun valid-id (object)
@@ -171,11 +349,13 @@ may hold it. The rules of the other strings already refuse it."
 
 (defun read-fields (object rules make)
   "What MAKE returns for OBJECT, or a protocol-error when OBJECT breaks RULES."
-  (let ((problem (or (unknown-field-problem object rules)
-                     (field-problem object rules))))
-    (if problem
-        (make-protocol-error :bad-message problem (valid-id object))
-        (funcall make object))))
+  (let ((unknown (unknown-field-problem object rules)))
+    (if unknown
+        (make-protocol-error :bad-message unknown (valid-id object))
+        (multiple-value-bind (problem code) (field-problem object rules)
+          (if problem
+              (make-protocol-error code problem (valid-id object))
+              (funcall make object))))))
 
 (defun hello-from (object)
   (make-hello (gethash "id" object)
@@ -189,13 +369,90 @@ may hold it. The rules of the other strings already refuse it."
   (make-report-conversation (gethash "id" object)
                             (gethash "conversation" object)))
 
+(defun recorded-content (object)
+  "The fields of OBJECT as received, without type and id."
+  (let ((content (make-hash-table :test #'equal)))
+    (loop for key being the hash-keys of object using (hash-value value)
+          unless (member key '("type" "id") :test #'string=)
+            do (setf (gethash key content) value))
+    content))
+
+(defun claimed-value (object name)
+  "What OBJECT says about the claim NAME: :UNCHANGED when it is omitted, NIL when null clears it,
+or else a string, or a list for an array."
+  (let ((value (gethash name object :unchanged)))
+    (cond ((eq value 'null) nil)
+          ((simple-vector-p value) (coerce value 'list))
+          (t value))))
+
+(defun claimed-conversation (object)
+  "The CONVERSATION slot for the validated claim OBJECT."
+  (if (eq (gethash "current" object) t)
+      :current
+      (gethash "id" object)))
+
+(defun list-agents-from (object)
+  (make-list-agents (gethash "id" object) (gethash "all" object)))
+
+(defun self-identify-from (object)
+  (make-self-identify (gethash "id" object)
+                      (recorded-content object)
+                      (claimed-conversation (gethash "conversation" object))
+                      (claimed-value object "role")
+                      (claimed-value object "summary")
+                      (claimed-value object "refs")))
+
+(defun recipient-from (value)
+  "The TO slot for the validated recipient VALUE."
+  (if (string= value "human")
+      :human
+      (launch-id-from value)))
+
+(defun send-from (object)
+  (make-send (gethash "id" object)
+             (recorded-content object)
+             (recipient-from (gethash "to" object))
+             (gethash "text" object)
+             (gethash "quiet" object)
+             (gethash "follows" object)))
+
+(defun inbox-from (object)
+  (make-inbox (gethash "id" object)))
+
+(defun reply-from (object)
+  (make-reply (gethash "id" object)
+              (recorded-content object)
+              (gethash "delivery" object)
+              (gethash "text" object)))
+
+(defun ack-from (object)
+  (make-ack (gethash "id" object)
+            (recorded-content object)
+            (coerce (gethash "deliveries" object) 'list)))
+
+(defun status-from (object)
+  (make-status (gethash "id" object) (gethash "message" object)))
+
+(defparameter *request-table*
+  (list (list "report-conversation" *report-rules* #'report-from)
+        (list "list-agents" *list-agents-rules* #'list-agents-from)
+        (list "self-identify" *self-identify-rules* #'self-identify-from)
+        (list "send" *send-rules* #'send-from)
+        (list "inbox" *common-rules* #'inbox-from)
+        (list "reply" *reply-rules* #'reply-from)
+        (list "ack" *ack-rules* #'ack-from)
+        (list "status" *status-rules* #'status-from))
+  "The types after hello: each name, its field rules and its maker.")
+
 (defun another-version-p (version)
   "True for a version that a client of another age could send."
   (and (integerp version) (/= version +version+)))
 
 (defun read-message (object greeted-p)
   (let* ((type (gethash "type" object))
-         (hello-p (equal type "hello")))
+         (hello-p (equal type "hello"))
+         (entry (and (type-p type)
+                     (assoc type *request-table* :test #'equal))))
     (flet ((refuse (code message)
              (make-protocol-error code message (valid-id object))))
       (cond ((not (or greeted-p hello-p))
@@ -208,8 +465,8 @@ may hold it. The rules of the other strings already refuse it."
                      (format nil "this broker speaks version ~D" +version+)))
             (hello-p
              (read-fields object (hello-rules object) #'hello-from))
-            ((equal type "report-conversation")
-             (read-fields object *report-rules* #'report-from))
+            (entry
+             (read-fields object (second entry) (third entry)))
             ((not (type-p type))
              (refuse :bad-message (field-problem object *common-rules*)))
             (t

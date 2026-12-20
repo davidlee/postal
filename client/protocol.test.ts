@@ -4,13 +4,22 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  ackRequest,
   adapterHello,
   conversationReport,
   hookHello,
+  inboxRequest,
   isConversation,
+  isJsonObject,
+  listAgentsRequest,
   messageLine,
   readMessage,
+  replyRequest,
+  selfIdentifyRequest,
+  sendRequest,
+  statusRequest,
   unknownTypeAnswer,
+  type ClaimedConversation,
   type Request,
   type UnknownRequest,
 } from "./protocol.ts";
@@ -41,6 +50,25 @@ function kind(name: string): Example[] {
   });
 }
 
+const mailId = "3c9e7a10-52d4-4b8f-a1e6-7d2f0c4b8a95";
+const delivery = "b7a1f0e2-9c34-4d58-8e21-6f5a3c9d0b47";
+const otherDelivery = "0e5f3a9c-41d2-4c7b-b8a6-92d1e4f70c35";
+const message = "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02";
+const peer = "worker@1707900-1797296400";
+const claimed: ClaimedConversation = { id: "0199c1f2-4a5b-7c6d-8e9f-0a1b2c3d4e5f" };
+const current: ClaimedConversation = { current: true };
+const emoji = "\u{1F600}";
+const awkwardText =
+  'Hello,\nthe build is "green":\ttake a look\u001b[0m. Caf\u00e9 \u20ac \u{1F600}';
+
+/** The count UUIDs that the examples of long lists use. */
+function uuids(count: number): string[] {
+  return Array.from({ length: count }, (_, index): string => {
+    const hex = (index + 1).toString(16);
+    return `${hex.padStart(8, "0")}-0000-4000-8000-${hex.padStart(12, "0")}`;
+  });
+}
+
 function parse(text: string): unknown {
   const value: unknown = JSON.parse(text);
   return value;
@@ -66,6 +94,107 @@ const builders: Record<string, () => Request> = {
       id: reportId,
       conversation: "0199c1f2-4a5b-7c6d-8e9f-0a1b2c3d4e5f",
     }),
+  "list-agents": () => listAgentsRequest({ id: mailId }),
+  "list-agents-all": () => listAgentsRequest({ id: mailId, all: true }),
+  "list-agents-not-all": () => listAgentsRequest({ id: mailId, all: false }),
+  "self-identify-current-conversation": () =>
+    selfIdentifyRequest({ id: mailId, conversation: current }),
+  "self-identify-conversation-id": () => selfIdentifyRequest({ id: mailId, conversation: claimed }),
+  "self-identify-conversation-id-of-200-characters": () =>
+    selfIdentifyRequest({ id: mailId, conversation: { id: "x".repeat(200) } }),
+  "self-identify-with-all-fields": () =>
+    selfIdentifyRequest({
+      id: mailId,
+      conversation: claimed,
+      role: "reviewer",
+      summary: "Reviewing the mailbox slice",
+      refs: ["SL-005", "PHASE-03"],
+    }),
+  "self-identify-with-role-only": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, role: "reviewer" }),
+  "self-identify-with-summary-only": () =>
+    selfIdentifyRequest({
+      id: mailId,
+      conversation: claimed,
+      summary: "Reviewing the mailbox slice",
+    }),
+  "self-identify-with-refs-only": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, refs: ["SL-005"] }),
+  "self-identify-with-null-role": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, role: null }),
+  "self-identify-with-null-summary": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, summary: null }),
+  "self-identify-with-null-refs": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, refs: null }),
+  "self-identify-with-all-null": () =>
+    selfIdentifyRequest({
+      id: mailId,
+      conversation: current,
+      role: null,
+      summary: null,
+      refs: null,
+    }),
+  "self-identify-with-empty-refs": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, refs: [] }),
+  "self-identify-with-empty-strings": () =>
+    selfIdentifyRequest({
+      id: mailId,
+      conversation: claimed,
+      role: "",
+      summary: "",
+      refs: [""],
+    }),
+  "self-identify-role-of-64-astral-characters": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, role: emoji.repeat(64) }),
+  "self-identify-summary-of-200-astral-characters": () =>
+    selfIdentifyRequest({ id: mailId, conversation: claimed, summary: emoji.repeat(200) }),
+  "self-identify-16-refs-of-200-astral-characters": () =>
+    selfIdentifyRequest({
+      id: mailId,
+      conversation: claimed,
+      refs: Array.from({ length: 16 }, (): string => emoji.repeat(200)),
+    }),
+  "self-identify-with-quotes-and-accents": () =>
+    selfIdentifyRequest({
+      id: mailId,
+      conversation: claimed,
+      role: 'say "é\\€"',
+      summary: "café üñî",
+      refs: ['a "b"', emoji],
+    }),
+  "send-to-launch": () => sendRequest({ id: mailId, to: peer, text: "Please review SL-005." }),
+  "send-to-human": () => sendRequest({ id: mailId, to: "human", text: "Done." }),
+  "send-quiet": () => sendRequest({ id: mailId, to: peer, text: "No reply needed.", quiet: true }),
+  "send-not-quiet": () =>
+    sendRequest({ id: mailId, to: peer, text: "Please answer.", quiet: false }),
+  "send-following-a-message": () =>
+    sendRequest({ id: mailId, to: peer, text: "Following up.", follows: message }),
+  "send-with-all-fields": () =>
+    sendRequest({
+      id: mailId,
+      to: peer,
+      text: "Following up quietly.",
+      quiet: true,
+      follows: message,
+    }),
+  "send-text-of-one-character": () => sendRequest({ id: mailId, to: peer, text: "x" }),
+  "send-text-of-65536-bytes": () => sendRequest({ id: mailId, to: peer, text: "a".repeat(65536) }),
+  "send-text-of-65536-bytes-in-two-byte-characters": () =>
+    sendRequest({ id: mailId, to: peer, text: "é".repeat(32768) }),
+  "send-text-with-newline-tab-escape-quotes-accents-and-emoji": () =>
+    sendRequest({ id: mailId, to: peer, text: awkwardText }),
+  reply: () => replyRequest({ id: mailId, delivery, text: "Thanks, merged." }),
+  "reply-text-of-65536-bytes": () =>
+    replyRequest({ id: mailId, delivery, text: "a".repeat(65536) }),
+  "reply-text-with-newline-tab-escape-quotes-accents-and-emoji": () =>
+    replyRequest({ id: mailId, delivery, text: awkwardText }),
+  inbox: () => inboxRequest({ id: mailId }),
+  "ack-one-delivery": () => ackRequest({ id: mailId, deliveries: [delivery] }),
+  "ack-two-deliveries": () => ackRequest({ id: mailId, deliveries: [delivery, otherDelivery] }),
+  "ack-no-deliveries": () => ackRequest({ id: mailId, deliveries: [] }),
+  "ack-a-delivery-twice": () => ackRequest({ id: mailId, deliveries: [delivery, delivery] }),
+  "ack-100-deliveries": () => ackRequest({ id: mailId, deliveries: uuids(100) }),
+  status: () => statusRequest({ id: mailId, message }),
 };
 
 void test("produces every valid request", (): void => {
@@ -113,19 +242,19 @@ void test("ignores unknown fields and codes in answers", (): void => {
 });
 
 void test("answers an unknown broker request by its type", (): void => {
-  const unknown = { type: "unknown", id: helloId, name: "send" };
-  const valid = { type: "send", id: helloId };
+  const unknown = { type: "unknown", id: helloId, name: "no-such-type" };
+  const valid = { type: "no-such-type", id: helloId };
   assert.deepEqual(readMessage(JSON.stringify(valid)), unknown);
-  const bad = { type: "send", id: "1" };
+  const bad = { type: "no-such-type", id: "1" };
   assert.deepEqual(readMessage(JSON.stringify(bad)), { ...unknown, id: null });
-  const none = { type: "send" };
+  const none = { type: "no-such-type" };
   assert.deepEqual(readMessage(JSON.stringify(none)), { ...unknown, id: null });
-  const request: UnknownRequest = { type: "unknown", id: helloId, name: "send" };
+  const request: UnknownRequest = { type: "unknown", id: helloId, name: "no-such-type" };
   const answer = {
     type: "error",
     id: helloId,
     code: "unknown-type",
-    message: "unknown type: send",
+    message: "unknown type: no-such-type",
   };
   assert.deepEqual(unknownTypeAnswer(request), answer);
   assert.deepEqual(unknownTypeAnswer({ ...request, id: null }), {
@@ -166,5 +295,44 @@ void test("allows 1 to 200 code points that are not control characters", (): voi
   ];
   for (const [text, expected] of cases) {
     assert.equal(isConversation(text), expected, JSON.stringify(text));
+  }
+});
+
+void test("sends a null and leaves out an undefined optional field", (): void => {
+  const sent = (request: Request): Record<string, unknown> => {
+    const fields = parse(messageLine(request));
+    assert.ok(isJsonObject(fields));
+    return fields;
+  };
+  const identify = { id: mailId, conversation: claimed };
+  const left = sent(
+    selfIdentifyRequest({ ...identify, role: undefined, summary: undefined, refs: undefined }),
+  );
+  assert.deepEqual(Object.keys(left), ["type", "id", "conversation"]);
+  const cleared = sent(selfIdentifyRequest({ ...identify, role: null, summary: null, refs: null }));
+  assert.deepEqual(cleared, { ...left, role: null, summary: null, refs: null });
+  const bare = sent(sendRequest({ id: mailId, to: peer, text: "x" }));
+  const undef = sent(
+    sendRequest({ id: mailId, to: peer, text: "x", quiet: undefined, follows: undefined }),
+  );
+  assert.deepEqual(undef, bare);
+  assert.deepEqual(Object.keys(bare), ["type", "id", "to", "text"]);
+  assert.deepEqual(Object.keys(sent(listAgentsRequest({ id: mailId, all: undefined }))), [
+    "type",
+    "id",
+  ]);
+});
+
+void test("builds no valid request that an example of invalid-requests holds", (): void => {
+  const valid = Object.values(builders).map((build): unknown => parse(messageLine(build())));
+  for (const code of ["bad-message", "field-too-long"]) {
+    const files = kind(`invalid-requests/${code}`);
+    for (const file of files) {
+      const refused = parse(file.text);
+      assert.ok(
+        !valid.some((request): boolean => JSON.stringify(request) === JSON.stringify(refused)),
+        `${code}/${file.name} is a valid request`,
+      );
+    }
   }
 });

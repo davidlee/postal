@@ -6,7 +6,8 @@
                 #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p)
   (:import-from #:postal-broker/core/launch-id
                 #:parse-launch-id #:socket-path #:launch-directory #:*socket-name*
-                #:launch-id #:launch-id-text #:launch-id-name #:launch-id-pid)
+                #:launch-id #:launch-id-text #:launch-id-name #:launch-id-pid
+                #:launch-id-from)
   (:import-from #:postal-broker/core/process
                 #:make-process-identity #:make-observation
                 #:stat-start-ticks #:own-pid-namespace-p #:conclude)
@@ -21,6 +22,13 @@
                 #:hello #:hello-run #:hello-role #:hello-instance
                 #:hello-started #:hello-wake
                 #:report-conversation #:report-conversation-conversation
+                #:list-agents #:list-agents-all
+                #:self-identify #:self-identify-conversation #:self-identify-role
+                #:self-identify-summary #:self-identify-refs
+                #:send #:send-to #:send-text #:send-quiet #:send-follows
+                #:inbox #:reply #:reply-delivery #:reply-text
+                #:ack #:ack-deliveries #:status #:status-message
+                #:recorded-request #:recorded-request-content #:make-result
                 #:protocol-error #:make-protocol-error #:protocol-error-id
                 #:protocol-error-code #:protocol-error-message
                 #:hello-result #:report-result #:error-code

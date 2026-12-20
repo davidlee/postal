@@ -97,3 +97,15 @@ Two findings beside the criteria, both for PHASE-10 and PHASE-11; neither blocks
 - **Negative, needs `/consult` before PHASE-10:** `~` in an MCP server's `args` is not expanded (EVD-038). Design §4's `node ~/.local/lib/...` fails in
   both harnesses, and with `required = true` Codex does not start. Hook commands do expand it.
 - Codex skips an untrusted hook without a message (EVD-039). The install guide needs the approval step and a check.
+- PHASE-03: the result of `self-identify` has `applied` and `agent` (the caller's `list-agents` entry); the design names the entry but no key. (decided)
+- PHASE-03: an `ack` may name no delivery, or one twice; the design sets no lower bound. PHASE-04 must make one fact for a repeated ID. (decided)
+- PHASE-03: `launch-id-from` reads the shape of a launch ID without a runtime directory, for `send`'s `to`. `parse-launch-id` uses it. (decided)
+
+## Workers: PHASE-02 and PHASE-03
+
+| Task | Worker | Outcome |
+|---|---|---|
+| 02 contract tests | Sonnet, 92k tokens, 5.5 min | Accepted with a small tidy. One isolated case for each constraint. |
+| 02 migration and writers | the orchestrator | The SQL was taken from the design by a script. A brief would have cost more than the work. |
+| 03 tests and 139 examples | Sonnet, 164k tokens, 9 min | Accepted with one lint fix. It proved its own tests with a throwaway implementation and mutations. |
+| 03 implementation | pi `implement`, $0.07, 2 min | Accepted with small tidies. A fixed interface file was enough of a brief. |
