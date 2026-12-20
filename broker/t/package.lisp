@@ -34,7 +34,11 @@
   (:import-from #:postal-broker/store
                 #:connect #:open-store #:database-in-use #:close-store
                 #:migrate #:newer-database #:with-store-transaction
-                #:live-launches #:read-launch #:store-fact #:usable-p)
+                #:live-launches #:read-launch #:store-fact #:usable-p
+                #:new-id #:read-request-record #:read-standing #:read-name-holder
+                #:message-known-p #:read-original #:read-deliveries #:read-sender
+                #:read-deliveries-of-message #:read-inbox #:read-agent #:read-project-agents
+                #:read-undelivered)
   (:import-from #:postal-broker/broker
                 #:make-broker #:check-launches #:change-launch #:fact-line
                 #:request-stop #:stopping-p #:stop-broker)
@@ -43,9 +47,10 @@
 (in-package #:postal-broker/tests)
 
 (def-suite :broker :description "Tests inside this Lisp.")
+(def-suite :mail :description "Tests of the mailbox inside this Lisp.")
 (def-suite :program :description "Tests that start the broker as a program.")
 
-(defun run-suites (&optional (suites '(:broker :program)))
+(defun run-suites (&optional (suites '(:broker :mail :program)))
   "Run the tests of SUITES. Signal an error when a check fails, so scripts exit non-zero."
   (mapc #'run-suite-or-fail suites))
 

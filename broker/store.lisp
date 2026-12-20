@@ -1,13 +1,20 @@
-;;;; The store: one locked connection to a database, its migrations, and its launches.
+;;;; The store: one locked connection to a database, its migrations, its launches and their mail.
 ;;;; A store is a Postmodern connection that holds the database's advisory lock.
 
 (defpackage #:postal-broker/store
   (:use #:cl)
+  (:local-nicknames (#:jzon #:com.inuoe.jzon))
   (:import-from #:postal-broker/core/launch-id #:launch-id-text)
-  (:import-from #:postal-broker/core/decide #:make-stored-launch)
+  (:import-from #:postal-broker/core/decide #:make-stored-launch #:stored-launch-retired-p)
+  (:import-from #:postal-broker/core/mail
+                #:make-request-record #:make-stored-delivery #:make-original
+                #:make-letter #:make-notice #:make-agent #:make-undelivered)
   (:export #:connect #:open-store #:close-store #:usable-p #:database-in-use
            #:migrate #:newer-database
-           #:with-store-transaction #:live-launches #:read-launch #:store-fact))
+           #:with-store-transaction #:live-launches #:read-launch #:store-fact
+           #:new-id #:read-request-record #:read-standing #:read-name-holder #:message-known-p
+           #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
+           #:read-inbox #:read-agent #:read-project-agents #:read-undelivered))
 
 (in-package #:postal-broker/store)
 
@@ -24,7 +31,7 @@
   (pomo:disconnect store))
 
 (defmacro with-store-transaction ((store) &body body)
-  "Evaluate BODY in a transaction on STORE. READ-LAUNCH and STORE-FACT belong inside: this
+  "Evaluate BODY in a transaction on STORE. The reads and STORE-FACT belong inside: this
 binds Postmodern's current connection, which a new thread does not have."
   `(let ((pomo:*database* ,store))
      (pomo:with-transaction () ,@body)))
@@ -107,6 +114,10 @@ transaction that failed."
 ;;; Launches. These functions run inside WITH-STORE-TRANSACTION. Postmodern reads null as
 ;;; :NULL, and sends NIL as false.
 
+(defun known (value)
+  "VALUE, or NIL when it is null."
+  (if (eq value :null) nil value))
+
 (defun live-launches ()
   "The text of the ID of each launch that has not retired, in order."
   (pomo:query "select id from launches where retired_at is null order by id" :column))
@@ -123,7 +134,7 @@ transaction that failed."
                             :pid-namespace pid-namespace
                             :start-ticks start-ticks
                             :run run
-                            :conversation (if (eq conversation :null) nil conversation)
+                            :conversation (known conversation)
                             :retired-p retired-p)))))
 
 (defmacro update-launch (assignments launch &rest values)
@@ -138,6 +149,160 @@ literal piece of SQL, in which VALUES are $2 and up."
 (defun end-claims (launch)
   "Claims end with the conversation and with the run."
   (pomo:execute "delete from claims where launch = $1" launch))
+
+;;; The read sets of the mailbox rules, inside WITH-STORE-TRANSACTION. A LAUNCH is the text of
+;;; its ID. No function here locks a row: the broker's state lock keeps what they read true until
+;;; the commit.
+
+(defun new-id ()
+  (pomo:query "select gen_random_uuid()" :single))
+
+(defun read-request-record (launch id)
+  "The record of the request ID of LAUNCH, or NIL."
+  (let ((row (pomo:query "select type, content::text, result::text from requests
+                          where launch = $1 and id = $2"
+                         launch id :row)))
+    (when row
+      (destructuring-bind (type content result) row
+        (make-request-record type (jzon:parse content) (jzon:parse result))))))
+
+(defun standing (retired-p)
+  (if retired-p :retired :live))
+
+(defun sender-standing (sender retired-p)
+  "NIL for a notice, which has no sender."
+  (and sender (standing retired-p)))
+
+(defun read-standing (launch-id)
+  "The standing of LAUNCH-ID, or NIL when it has no row."
+  (let ((stored (read-launch launch-id)))
+    (and stored (standing (stored-launch-retired-p stored)))))
+
+(defun read-name-holder (name)
+  "The live launch with NAME, or NIL."
+  (pomo:query "select id from launches where retired_at is null and split_part(id, '@', 1) = $1
+               order by id limit 1"
+              name :single))
+
+(defun message-known-p (launch message)
+  "Whether LAUNCH sent or received MESSAGE."
+  (pomo:query "select exists (select 1 from messages where id = $2 and sender = $1)
+                   or exists (select 1 from deliveries where message = $2 and recipient = $1)"
+              launch message :single))
+
+(defparameter *delivery-columns*
+  "d.id, d.recipient, exists (select 1 from acknowledgements a where a.delivery = d.id),
+   exists (select 1 from strandings s where s.delivery = d.id)"
+  "The columns of a delivery D: the last two are the arguments of DELIVERY-STATE.")
+
+(defun delivery-state (acknowledged-p stranded-p)
+  (cond (acknowledged-p :acknowledged)
+        (stranded-p :stranded)
+        (t :pending)))
+
+(defun read-original (delivery)
+  "The stored delivery with the ID DELIVERY and its message, or NIL."
+  (let ((row (pomo:query (format nil "select ~A, m.id, m.kind, m.sender, l.retired_at is not null
+                                      from deliveries d
+                                      join messages m on m.id = d.message
+                                      left join launches l on l.id = m.sender
+                                      where d.id = $1"
+                                 *delivery-columns*)
+                         delivery :row)))
+    (when row
+      (destructuring-bind (id recipient acknowledged-p stranded-p message kind sender retired-p) row
+        (let ((sender (known sender)))
+          (make-original :id id :recipient recipient
+                         :state (delivery-state acknowledged-p stranded-p)
+                         :message message :kind kind :sender sender
+                         :sender-standing (sender-standing sender retired-p)))))))
+
+(defun deliveries-where (condition value)
+  "The stored deliveries D that meet CONDITION, a piece of SQL in which VALUE is $1."
+  (loop for (id recipient acknowledged-p stranded-p)
+          in (pomo:query (format nil "select ~A from deliveries d where ~A order by d.id"
+                                 *delivery-columns* condition)
+                         value)
+        collect (make-stored-delivery id recipient (delivery-state acknowledged-p stranded-p))))
+
+(defun read-deliveries (ids)
+  "The deliveries for those of IDS that are stored."
+  (deliveries-where "d.id = any($1::uuid[])" (coerce ids 'simple-vector)))
+
+(defun read-deliveries-of-message (message)
+  (deliveries-where "d.message = $1" message))
+
+(defun read-sender (message)
+  "The sender of MESSAGE, or NIL for a notice or an unknown one."
+  (known (pomo:query "select sender from messages where id = $1" message :single)))
+
+(defun read-inbox (launch limit)
+  "The oldest pending letters and notices of LAUNCH, at most LIMIT. Those of one instant are in the
+order of their delivery IDs. A message has one delivery, so a notice names the one recipient."
+  (loop for (delivery message kind sent-at sender confinement follows text about recipient)
+          in (pomo:query "select d.id, m.id, m.kind,
+                                 to_char(m.sent_at at time zone 'UTC',
+                                         'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+                                 m.sender, l.confinement, m.follows, m.text,
+                                 m.notice_of, stranded.recipient
+                          from pending_deliveries d
+                          join messages m on m.id = d.message
+                          left join launches l on l.id = m.sender
+                          left join deliveries stranded on stranded.message = m.notice_of
+                          where d.recipient = $1
+                          order by m.sent_at, d.id limit $2"
+                         launch limit)
+        collect (if (string= kind "message")
+                    (make-letter :delivery delivery :message message :sent-at sent-at
+                                 :sender sender :sender-confinement confinement
+                                 :follows (known follows) :text text)
+                    (make-notice :delivery delivery :message message :sent-at sent-at
+                                 :about about :recipient recipient))))
+
+(defun agents-where (condition launch connected-p)
+  "The agents whose launch L meets CONDITION, a piece of SQL in which LAUNCH is $1. CONNECTED-P
+tells from a launch's text whether an adapter is connected. A clock set back makes no negative age."
+  (loop for (id harness worktree confinement role refs summary claim-age)
+          in (pomo:query (format nil "select l.id, l.harness, l.worktree, l.confinement, c.role,
+                                             coalesce(c.refs, '{}'), c.summary,
+                                             case when c.launch is not null then
+                                               greatest(0, floor(extract(epoch from
+                                                                         now() - c.claimed_at)))
+                                             end::bigint
+                                      from launches l left join claims c on c.launch = l.id
+                                      where ~A order by l.id"
+                                 condition)
+                         launch)
+        collect (make-agent :launch id :harness harness :worktree worktree
+                            :confinement confinement :connected-p (funcall connected-p id)
+                            :role (known role) :refs (coerce refs 'list) :summary (known summary)
+                            :claim-age (known claim-age))))
+
+(defun read-agent (launch connected-p)
+  (first (agents-where "l.id = $1" launch connected-p)))
+
+(defun read-project-agents (launch connected-p)
+  "The live launches of the project of LAUNCH, itself included."
+  (agents-where "l.retired_at is null
+                 and l.project = (select project from launches where id = $1)"
+                launch connected-p))
+
+(defun read-undelivered (launch)
+  "The pending deliveries of LAUNCH, which is about to retire, with new IDs for their notices."
+  (loop for (delivery message kind sender retired-p notice notice-delivery)
+          in (pomo:query "select d.id, m.id, m.kind, m.sender, l.retired_at is not null,
+                                 gen_random_uuid(), gen_random_uuid()
+                          from pending_deliveries d
+                          join messages m on m.id = d.message
+                          left join launches l on l.id = m.sender
+                          where d.recipient = $1
+                          order by m.sent_at, d.id"
+                         launch)
+        for known-sender = (known sender)
+        collect (make-undelivered :delivery delivery :message message :kind kind
+                                  :sender known-sender
+                                  :sender-standing (sender-standing known-sender retired-p)
+                                  :notice notice :notice-delivery notice-delivery)))
 
 ;;; Mail. These facts only insert rows, except that a claim replaces the launch's last one.
 

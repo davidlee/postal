@@ -50,16 +50,18 @@ another thread, so it sees only what is committed."
 ;;; Launches
 
 (defun register (directory name &key (pid (sb-posix:getpid)) (run *run*) (project "postal")
-                                  (later 0))
+                                  (later 0) (harness "claude") (worktree "/tmp/a b")
+                                  (confinement "jailed"))
   "Write the registration of NAME@PID-1, a process that runs, and make the launch's directory.
 With LATER, the file names a process that started that many ticks after it. Return the ID."
   (let ((id (parse-launch-id (format nil "~A@~D-1" name pid) directory)))
     (write-file (registration-path directory id)
                 (format nil "{\"version\": 1, \"run\": ~S, \"boot\": ~S, \"pid_namespace\": ~D,
-                              \"start_ticks\": ~D, \"project\": ~S, \"worktree\": \"/tmp/a b\",
-                              \"harness\": \"claude\", \"confinement\": \"jailed\"}"
+                              \"start_ticks\": ~D, \"project\": ~S, \"worktree\": ~S,
+                              \"harness\": ~S, \"confinement\": ~S}"
                         run (boot) (pid-namespace)
-                        (+ later (stat-start-ticks (stat-line pid))) project))
+                        (+ later (stat-start-ticks (stat-line pid))) project
+                        worktree harness confinement))
     (unless (exists-p (launch-directory id directory))
       (sb-posix:mkdir (launch-directory id directory) #o700))
     id))
@@ -76,6 +78,39 @@ With LATER, the file names a process that started that many ticks after it. Retu
   "A live launch whose process has ended since the last check."
   (with-process (process "sleep" "60")
     (make-live broker directory name :pid (sb-ext:process-pid process))))
+
+(defun call-with-ending-launches (broker directory launches work)
+  "Call WORK with the IDs of live launches, one for each of LAUNCHES (a name, or a list of a name
+and keys of REGISTER), and a function that ends the process of one of them. The next check then
+retires that launch, and no other."
+  (labels ((start (launches ids processes)
+             (if launches
+                 (destructuring-bind (name &rest settings) (if (listp (first launches))
+                                                              (first launches)
+                                                              (list (first launches)))
+                   (with-process (process "sleep" "60")
+                     (start (rest launches)
+                            (cons (apply #'make-live broker directory name
+                                         :pid (sb-ext:process-pid process) settings)
+                                  ids)
+                            (cons process processes))))
+                 (let ((ids (reverse ids)) (processes (reverse processes)))
+                   (funcall work ids
+                            (lambda (id)
+                              (end-process (nth (position id ids :test #'eq) processes))))))))
+    (start launches '() '())))
+
+(defmacro with-ending-launches ((broker directory end &rest launches) &body body)
+  "Evaluate BODY with END a function that ends the process of a launch, and each of LAUNCHES,
+(VARIABLE NAME . SETTINGS), the ID of a live launch with that name and those keys of REGISTER."
+  `(call-with-ending-launches ,broker ,directory
+                              (list ,@(loop for (nil name . settings) in launches
+                                            collect `(list ,name ,@settings)))
+                              (lambda (ids ,end)
+                                (declare (ignorable ,end))
+                                (destructuring-bind ,(mapcar #'first launches) ids
+                                  (declare (ignorable ,@(mapcar #'first launches)))
+                                  ,@body))))
 
 (defun live-p (id)
   (let ((stored (read-launch id)))
@@ -147,6 +182,24 @@ arguments."
                          (lambda () (call-with-notes-of-calls (rest names) make-note work)))
       (funcall work)))
 
+;;; The next broker
+
+(defun call-with-next-broker (broker directory work)
+  "Call WORK with a new broker on the database and the runtime directory of BROKER, which has
+lost its database connection. BROKER's sockets and store are closed first, and the new broker has
+checked the launches, so that its sockets are open."
+  (stop-broker broker)
+  (ignore-errors (close-store (postal-broker/broker::broker-store broker)))
+  (let* ((store (open-store (connection-arguments (pomo:query "select current_database()"
+                                                              :single))))
+         (next (make-broker store directory #'identity)))
+    (unwind-protect (progn (check-launches next)
+                           (funcall work next))
+      (dolist (id (open-launches (server next)))
+        (close-launch-socket (server next) id))
+      (wait-until (lambda () (null (threads-of ""))))
+      (ignore-errors (close-store store)))))
+
 ;;; The memory
 
 (defun hello (run)
@@ -194,6 +247,36 @@ arguments."
 
 (defun report-line (conversation &optional (id *request-id*))
   (format nil "{\"type\":\"report-conversation\",\"id\":~S,\"conversation\":~S}" id conversation))
+
+(defvar *requests* 0 "How many request IDs the tests have made.")
+
+(defun next-request-id ()
+  "A request ID that no other has been, and no test fixes."
+  (format nil "11111111-0000-4000-8000-~12,'0D" (incf *requests*)))
+
+(defun json-line (pairs)
+  "The JSON object of PAIRS, a list of alternating keys and values, with its keys in that order."
+  (format nil "{~{~A~^,~}}"
+          (loop for (key value) on pairs by #'cddr
+                collect (format nil "~A:~A" (com.inuoe.jzon:stringify key)
+                                (com.inuoe.jzon:stringify value)))))
+
+(defun reverse-pairs (pairs)
+  "PAIRS, alternating keys and values, with the last pair first."
+  (loop for (key . value) in (reverse (loop for (key value) on pairs by #'cddr
+                                            collect (cons key value)))
+        collect key
+        collect value))
+
+(defun request-line (type fields &key (id (next-request-id)) reversed)
+  "The line of a request of TYPE with FIELDS, alternating names and values, and a new ID unless
+one is given. REVERSED puts the keys in the opposite order."
+  (let ((pairs (list* "type" type "id" id fields)))
+    (json-line (if reversed (reverse-pairs pairs) pairs))))
+
+(defun line-id (line)
+  "The ID of the request in LINE."
+  (gethash "id" (com.inuoe.jzon:parse line)))
 
 (defun exchange (client line)
   "Send LINE, and return the answer as a table, or :END."

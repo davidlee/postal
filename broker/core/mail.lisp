@@ -22,7 +22,7 @@
            #:make-reply-reads #:make-original #:make-ack-reads #:make-status-reads
            #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
            #:make-agent #:make-self-identify-reads #:make-undelivered
-           #:answer-mail #:strand #:*old-run-message*))
+           #:answer-mail #:strand #:*old-run-message* #:+inbox-limit+))
 
 (in-package #:postal-broker/core/mail)
 

@@ -23,7 +23,7 @@
            #:stored-launch-boot #:stored-launch-pid-namespace
            #:stored-launch-start-ticks #:stored-launch-run
            #:stored-launch-conversation #:stored-launch-retired-p
-           #:state #:make-state
+           #:state #:make-state #:state-stored
            #:make-check #:make-hello-received #:make-report-received
            #:make-mail-received #:make-connection-closed
            #:process-to-check #:names-another-process-p

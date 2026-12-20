@@ -11,17 +11,30 @@
 (defpackage #:postal-broker/broker
   (:use #:cl)
   (:import-from #:postal-broker/core/fields #:control-character-p)
-  (:import-from #:postal-broker/core/launch-id #:launch-id-text #:parse-launch-id)
+  (:import-from #:postal-broker/core/launch-id #:launch-id-text #:launch-id-name #:parse-launch-id)
   (:import-from #:postal-broker/core/process #:process-identity-pid #:conclude)
   (:import-from #:postal-broker/core/decide
                 #:make-state #:make-check #:decide #:process-to-check #:names-another-process-p
-                #:make-hello-received #:make-report-received #:make-connection-closed)
+                #:state-stored #:stored-launch-retired-p
+                #:make-hello-received #:make-report-received #:make-mail-received
+                #:make-connection-closed)
+  (:import-from #:postal-broker/core/attachments #:connected-p)
+  (:import-from #:postal-broker/core/mail
+                #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
+                #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
+                #:+inbox-limit+)
   (:import-from #:postal-broker/core/protocol
-                #:read-request #:request-id #:hello #:hello-run
+                #:read-request #:request #:request-id #:hello #:hello-run #:report-conversation
+                #:send #:send-to #:send-follows #:reply #:reply-delivery #:ack #:ack-deliveries
+                #:status #:status-message #:inbox #:list-agents #:self-identify
                 #:protocol-error #:make-protocol-error)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/store
-                #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p)
+                #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p
+                #:new-id #:read-request-record #:read-standing #:read-name-holder
+                #:message-known-p #:read-original #:read-deliveries #:read-sender
+                #:read-deliveries-of-message #:read-inbox #:read-agent #:read-project-agents
+                #:read-undelivered)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -190,14 +203,53 @@ that failed, and true. When the broker is stopping, do nothing and return two ti
 ;;; along the path. A hello that the path refuses, because the launch has retired, ends the
 ;;; connection.
 
+(defun send-reads (launch request)
+  (let* ((to (send-to request))
+         (launch-p (not (eq to :human)))
+         (follows (send-follows request)))
+    (make-send-reads :record (read-request-record launch (request-id request))
+                     :recipient (and launch-p (read-standing to))
+                     :name-holder (and launch-p (read-name-holder (launch-id-name to)))
+                     :follows-known-p (and follows (message-known-p launch follows))
+                     :message (new-id)
+                     :delivery (new-id))))
+
+(defun mail-reads (broker launch-id run request)
+  "What the rules for REQUEST have to know, the IDs of new rows included."
+  (let ((launch (launch-id-text launch-id)))
+    (flet ((record ()
+             (read-request-record launch (request-id request)))
+           (attached-p (text)
+             (connected-p (gethash text (broker-memory broker)))))
+      (etypecase request
+        (send (send-reads launch request))
+        (reply (make-reply-reads :record (record)
+                                 :original (read-original (reply-delivery request))
+                                 :message (new-id)
+                                 :delivery (new-id)))
+        (ack (make-ack-reads :record (record)
+                             :deliveries (read-deliveries (ack-deliveries request))))
+        (status (let ((message (status-message request)))
+                  (make-status-reads :sender (read-sender message)
+                                     :deliveries (read-deliveries-of-message message))))
+        (inbox (make-inbox-reads (read-inbox launch (1+ +inbox-limit+)))) ; one more than is shown
+        (list-agents (make-list-agents-reads (read-project-agents launch #'attached-p)))
+        (self-identify (make-self-identify-reads :record (record)
+                                                 :run run
+                                                 :agent (read-agent launch #'attached-p)))))))
+
 (defun request-input (broker launch-id connection run request)
-  "A function for CHANGE-LAUNCH. Each hello reads the launch's file, a report does not."
-  (if (typep request 'hello)
-      (lambda (state)
-        (declare (ignore state))
-        (make-hello-received connection request
-                             (values (read-registration (broker-directory broker) launch-id))))
-      (constantly (make-report-received connection run request))))
+  "A function for CHANGE-LAUNCH. Each hello reads the launch's file, and no other request does."
+  (lambda (state)
+    (declare (ignore state))
+    (etypecase request
+      (hello
+       (make-hello-received connection request
+                            (values (read-registration (broker-directory broker) launch-id))))
+      (report-conversation
+       (make-report-received connection run request))
+      (request
+       (make-mail-received connection request (mail-reads broker launch-id run request))))))
 
 (defun log-failed-request (broker launch-id condition)
   (log-line broker (format nil "~A: a request failed: ~A"
@@ -284,8 +336,16 @@ observed is that process's own."
         (conclude process (observe (process-identity-pid process)))
         :unknown)))
 
+(defun undelivered (launch-id state conclusion)
+  "The mail that the launch leaves when this check retires it. Any other check reads none."
+  (let ((stored (state-stored state)))
+    (and (eq conclusion :gone)
+         stored
+         (not (stored-launch-retired-p stored))
+         (read-undelivered (launch-id-text launch-id)))))
+
 (defun read-check (directory launch-id state note)
-  "The input of a check: what the launch's file and its process say now."
+  "The input of a check: what the launch's file and its process say now, and the mail that it leaves."
   (multiple-value-bind (registration bad-file) (read-registration directory launch-id)
     (let ((bad-file (if (names-another-process-p state registration)
                         (reject-registration directory launch-id
@@ -293,7 +353,8 @@ observed is that process's own."
                         bad-file)))
       (when bad-file
         (note-bad-file note bad-file)))
-    (multiple-value-call #'make-check registration (conclusion state registration))))
+    (multiple-value-bind (conclusion evidence) (conclusion state registration)
+      (make-check registration conclusion evidence (undelivered launch-id state conclusion)))))
 
 (defun check-launch (broker launch-id note)
   "A failure of this launch alone is noted. Without the store no launch can be checked, so then the
