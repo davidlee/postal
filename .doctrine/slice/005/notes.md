@@ -49,3 +49,21 @@ No further review pass is needed. Slips in the recipe go to red/green tests.
 
 - The CLI follow-up slice does not exist yet.
 - `docs/brief-v0.1.md` §9: the build order is stale (CLI after wakes).
+
+## Implementation run
+
+Started 2026-12-20 with `/super-orchestrator`, in the main worktree, on `main`. Each charter points here.
+
+- **Host gate:** `just gate`, from the repository root. Baseline at 4c6219c: green in 18 s of the 30 s budget. It already runs its parts
+  side by side.
+- **quotient forms:** `read` cannot write to the checkout. `implement` can, and passes every gate recipe except `lint-sh`
+  (`shellcheck` is missing there). `pi`, `codex` and `claude` are missing in both, so a probe of a real harness runs on the host.
+- **Workers (user, 2026-12-20):** choose Sonnet or pi by which gives the best result for the specific task, and tune as the run goes.
+  This replaces "pi by default". Record what each was used for and how it did.
+- **DEC-020:** its correction is committed (4c6219c). No wake field.
+- **PHASE-01 and PHASE-02/03 run side by side.** The plan says the broker phases do not wait for the probes. PHASE-01 edits no source.
+- **PHASE-11 needs the user** (its EN-2: the push, the broker upgrade, the edits of the harness homes). The run stops before it.
+
+## Autonomy log
+
+One line per decision: phase, what, why, tier (decided / deferred / escalated).
