@@ -74,6 +74,13 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
   `flake.nix`. That edit would have changed the jails and pi forms that PHASE-02 uses. (decided)
 - PHASE-01: `spikes/hook.ts` gained `POSTAL_PROBE_LOG`, which records the event and the two postal variables. (decided)
 
+- PHASE-10 (seat): the MCP server's path. Claude: `command = "node"` with `${HOME}/.local/lib/postal/mcp/postal-mcp.ts` in `args`. Codex:
+  `command = "sh"`, `args = ["-c", "exec node ~/.local/lib/postal/mcp/postal-mcp.ts --harness codex"]`. Why: `~` is not expanded in
+  `args` (EVD-038); both forms were seen to work, and neither names a user. This corrects the command in design §4 and PHASE-10/EX-1 and
+  EX-2; the file, the flags, `required` and `env_vars` stay. PHASE-10 checks both jailed. For `/audit`: design text differs. (decided)
+- PHASE-10 (seat): the install guide gains Codex's hook approval, per home and again if the command changes, with a check that a
+  report arrives (EVD-039). (decided)
+
 ## Probes (PHASE-01)
 
 2026-12-20: pi 1.10.0, codex-cli 0.177.3, Claude Code 2.1.353. All run by the sub-orchestrator; no worker was used.
