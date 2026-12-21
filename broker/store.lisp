@@ -137,14 +137,32 @@ transaction that failed."
                             :conversation (known conversation)
                             :retired-p retired-p)))))
 
+(defmacro update-one (table assignments condition object &rest values)
+  "Change the single row of TABLE that CONDITION selects; OBJECT is $1 and VALUES are $2
+and up. Signal an error unless exactly one row changes."
+  `(unless (= 1 (pomo:execute ,(format nil "update ~A set ~A where ~A"
+                                       table assignments condition)
+                              ,object ,@values))
+     (error "No row of ~A to update for ~A." ,table ,object)))
+
 (defmacro update-launch (assignments launch &rest values)
   "Change the row of LAUNCH, which must exist and not have retired. ASSIGNMENTS is a
 literal piece of SQL, in which VALUES are $2 and up."
-  `(unless (= 1 (pomo:execute ,(format nil "update launches set ~A
-                                            where id = $1 and retired_at is null"
-                                       assignments)
-                              ,launch ,@values))
-     (error "No live launch ~A is stored." ,launch)))
+  `(update-one "launches" ,assignments "id = $1 and retired_at is null" ,launch ,@values))
+
+(defmacro update-wakes (assignments deliveries &rest values)
+  "Change the wake row of each of DELIVERIES, which must all exist. ASSIGNMENTS is a piece
+of SQL, in which VALUES are $2 and up. Repeated IDs count once."
+  (let ((ids (gensym "DELIVERIES")) (changed (gensym "CHANGED")))
+    `(let* ((,ids ,deliveries)
+            (,changed (pomo:execute
+                       ,(format nil "update wakes set ~A
+                                     where delivery = any($1::uuid[])"
+                                assignments)
+                       (coerce ,ids 'simple-vector)
+                       ,@values)))
+       (unless (= ,changed (length (remove-duplicates ,ids :test #'equal)))
+         (error "Some wake of ~A is not stored." ,ids)))))
 
 (defun end-claims (launch)
   "Claims end with the conversation and with the run."
@@ -312,9 +330,13 @@ tells from a launch's text whether an adapter is connected. A clock set back mak
                 id kind (or sender :null) (or text :null) quiet (or follows :null)
                 (or notice-of :null)))
 
-(defun insert-delivery (id message recipient)
-  (pomo:execute "insert into deliveries (id, message, recipient) values ($1, $2, $3)"
-                id message recipient))
+(defun insert-delivery (id message recipient &optional reply-to)
+  (pomo:execute "insert into deliveries (id, message, recipient, reply_to)
+                 values ($1, $2, $3, $4)"
+                id message recipient (or reply-to :null)))
+
+(defun insert-wake (delivery)
+  (pomo:execute "insert into wakes (delivery) values ($1)" delivery))
 
 (defmacro fact-case (fact &body clauses)
   "Evaluate the clause with the name of FACT. A clause is a fact's name, the keys that it may
@@ -329,17 +351,18 @@ have, and the body."
   "Store one fact that DECIDE returned; its docstring lists them."
   (fact-case fact
     (:launch-registered (launch boot pid-namespace start-ticks
-                         run project worktree harness confinement)
+                         run project worktree harness confinement send-cap)
      (pomo:execute "insert into launches (id, boot, pid_namespace, start_ticks,
-                                          run, project, worktree, harness, confinement)
-                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+                                          run, project, worktree, harness, confinement, send_cap)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
                    launch boot pid-namespace start-ticks
-                   run project worktree harness confinement))
-    (:run-started (launch run project worktree harness confinement conversation)
+                   run project worktree harness confinement (or send-cap :null)))
+    (:run-started (launch run project worktree harness confinement conversation send-cap)
      (declare (ignore conversation))    ; a new run has none
      (update-launch "run = $2, project = $3, worktree = $4, harness = $5, confinement = $6,
-                     conversation = null, conversation_at = null"
-                    launch run project worktree harness confinement)
+                     conversation = null, conversation_at = null, turn = null, sends = 0,
+                     send_cap = $7"
+                    launch run project worktree harness confinement (or send-cap :null))
      (end-claims launch))
     (:conversation-changed (launch conversation)
      (update-launch "conversation = $2, conversation_at = now()" launch conversation)
@@ -347,9 +370,11 @@ have, and the body."
     (:launch-retired (launch evidence)
      (declare (ignore evidence))        ; only the log keeps it
      (update-launch "retired_at = now()" launch))
-    (:message-sent (launch message kind text quiet follows delivery recipient)
+    (:message-sent (launch message kind text quiet follows delivery recipient
+                    reply-to wake)
      (insert-message message :kind kind :sender launch :text text :quiet quiet :follows follows)
-     (insert-delivery delivery message recipient))
+     (insert-delivery delivery message recipient reply-to)
+     (when wake (insert-wake delivery)))
     (:delivery-acknowledged (launch delivery)
      (declare (ignore launch))
      (pomo:execute "insert into acknowledgements (delivery) values ($1)" delivery))
@@ -368,11 +393,30 @@ have, and the body."
     (:delivery-stranded (launch delivery)
      (declare (ignore launch))
      (pomo:execute "insert into strandings (delivery) values ($1)" delivery))
-    (:notice-sent (launch message notice-of delivery recipient)
+    (:notice-sent (launch message notice-of delivery recipient wake)
      (declare (ignore launch))          ; a notice is from postal
      (insert-message message :kind "stranded-notice" :notice-of notice-of)
-     (insert-delivery delivery message recipient))
+     (insert-delivery delivery message recipient)
+     (when wake (insert-wake delivery)))
     (:request-recorded (launch request type content result)
      (pomo:execute "insert into requests (launch, id, type, content, result)
                     values ($1, $2, $3, $4, $5)"
-                   launch request type content result))))
+                   launch request type content result))
+    (:hint-started (launch hint deliveries)
+     (pomo:execute "insert into hints (id, launch) values ($1, $2)" hint launch)
+     (update-wakes "status = 'attempting', attempts = attempts + 1, hint = $2"
+                   deliveries hint))
+    (:hint-ended (launch hint outcome reason)
+     (update-one "hints" "outcome = $3, ended_at = now(), reason = $4"
+                 "id = $1 and launch = $2 and outcome is null"
+                 hint launch (string-downcase outcome) (or reason :null)))
+    (:wakes-changed (launch status deliveries)
+     (declare (ignore launch))
+     (update-wakes "status = $2" deliveries (string-downcase status)))
+    (:mail-seen (launch deliveries)
+     (declare (ignore launch))
+     (update-wakes "seen_at = coalesce(seen_at, now())" deliveries))
+    (:turn-started (launch turn)
+     (update-launch "turn = $2, sends = 0" launch turn))
+    (:send-counted (launch sends)
+     (update-launch "sends = $2" launch sends))))

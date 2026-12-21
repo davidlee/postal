@@ -250,18 +250,27 @@ launch share its process, so this makes the file a bad one."
   "What INPUT changes, as three values: the facts to store, the new memory, and the
 effects to carry out in order once the facts are stored. The facts, as lists:
   (:launch-registered :launch :boot :pid-namespace :start-ticks
-                      :run :project :worktree :harness :confinement)
-  (:run-started :launch :run :project :worktree :harness :confinement :conversation)
+                      :run :project :worktree :harness :confinement :send-cap)
+  (:run-started :launch :run :project :worktree :harness :confinement :conversation
+                :send-cap)
   (:conversation-changed :launch :conversation)
   (:launch-retired :launch :evidence)
-  (:message-sent :launch :message :kind :text :quiet :follows :delivery :recipient)
+  (:message-sent :launch :message :kind :text :quiet :follows :delivery :recipient
+                 :reply-to :wake)
   (:delivery-acknowledged :launch :delivery)
   (:claim-set :launch :role :refs :summary :conversation)
   (:delivery-stranded :launch :delivery)
-  (:notice-sent :launch :message :notice-of :delivery :recipient)
+  (:notice-sent :launch :message :notice-of :delivery :recipient :wake)
   (:request-recorded :launch :request :type :content :result)
+  (:hint-started :launch :hint :deliveries)
+  (:hint-ended :launch :hint :outcome :reason)
+  (:wakes-changed :launch :status :deliveries)
+  (:mail-seen :launch :deliveries)
+  (:turn-started :launch :turn)
+  (:send-counted :launch :sends)
 with a value after each key, except that :CLAIM-SET leaves out what the claim does not change.
-:CONTENT and :RESULT are JSON text, and :REFS is a list. The effects:
+:CONTENT and :RESULT are JSON text, and :REFS is a list. :STATUS and :OUTCOME are string
+designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The effects:
   (:open-socket)                   of this launch
   (:close-socket)                  of this launch, with all its connections
   (:delete-files)                  of this launch

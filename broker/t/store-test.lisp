@@ -68,7 +68,8 @@
   (loop for (key value) on (pomo:query "select id as launch, boot, pid_namespace, start_ticks,
                                                run, project, worktree, harness, confinement,
                                                conversation, conversation_at::text,
-                                               registered_at::text, retired_at::text
+                                               registered_at::text, retired_at::text,
+                                               turn, sends, send_cap
                                         from launches where id = $1"
                                        (launch-id-text launch-id) :plist)
           by #'cddr
@@ -99,6 +100,14 @@
   (with-open-file (stream (format nil "~A/~A" directory name)
                           :direction :output :if-exists :supersede)
     (write-string sql stream)))
+
+(defun copy-real-migrations (directory &rest names)
+  "Write copies of the real migration files NAMES into DIRECTORY."
+  (dolist (name names)
+    (write-migration directory name
+                     (uiop:read-file-string
+                      (asdf:system-relative-pathname
+                       "postal-broker" (format nil "migrations/~A" name))))))
 
 (defmacro with-migrations ((directory &rest files) &body body)
   "Evaluate BODY with DIRECTORY bound to a new directory that holds FILES, each a list of
@@ -263,13 +272,19 @@ a name and SQL."
       (let ((retired (row *launch-id*)))
         (is (stringp (getf retired :retired-at)))
         (is (shows-p retired (list :retired-at (getf retired :retired-at)) before))
-        (dolist (fact (list *registered* *run-started* *conversation-changed-again* *launch-retired*))
+        (dolist (fact (list *registered* *run-started* *conversation-changed-again*
+                            *launch-retired*
+                            '(:turn-started :launch "postal.2@1707857-1797296380" :turn "t")
+                            '(:send-counted :launch "postal.2@1707857-1797296380" :sends 3)))
           (signals error (store-facts store fact))
           (is (equal retired (row *launch-id*))))))))
 
 (test a-fact-needs-its-launch
   (with-test-database (store)
-    (dolist (fact (list *run-started* *conversation-changed* *launch-retired* '(:no-such-fact)))
+    (dolist (fact (list *run-started* *conversation-changed* *launch-retired*
+                        '(:turn-started :launch "postal.2@1707857-1797296380" :turn "t")
+                        '(:send-counted :launch "postal.2@1707857-1797296380" :sends 3)
+                        '(:no-such-fact)))
       (signals error (store-facts store fact)))))
 
 ;;; Transactions
@@ -358,6 +373,16 @@ a name and SQL."
   (pomo:execute "insert into deliveries (id, message, recipient) values ($1, $2, $3)"
                 id message recipient))
 
+(defun insert-launch-before-0003 (registered)
+  "Insert the launch of the fact REGISTERED with SQL of the test's own, without the columns of 0003."
+  (destructuring-bind (&key launch boot pid-namespace start-ticks
+                         run project worktree harness confinement)
+      (rest registered)
+    (pomo:execute "insert into launches (id, boot, pid_namespace, start_ticks,
+                                         run, project, worktree, harness, confinement)
+                   values ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+                  launch boot pid-namespace start-ticks run project worktree harness confinement)))
+
 (defun insert-request (launch id &key (type "send") (content "{}") (result "{}"))
   "Insert a row of requests. CONTENT and RESULT are JSON text, or :null."
   (pomo:execute "insert into requests (launch, id, type, content, result)
@@ -391,9 +416,46 @@ database, not by the broker."
                       column column table key-column)
               key :single))
 
+(defun launch-row-before-0003 (launch)
+  "Every column of the launch's row before migration 0003, as a plist. Times are text."
+  (query-row "select id as launch, boot, pid_namespace, start_ticks, run, project,
+                     worktree, harness, confinement, conversation,
+                     conversation_at::text, registered_at::text, retired_at::text
+              from launches where id = $1"
+             launch))
+
+(defun delivery-reply-to (delivery)
+  "The reply_to of the delivery, as text, or NIL."
+  (getf (query-row "select reply_to::text from deliveries where id = $1" delivery)
+        :reply-to))
+
+(defun wake-row (delivery)
+  "Every column of the wake's row, as a plist. Times are text."
+  (query-row "select delivery::text, status, attempts, hint::text, seen_at::text
+              from wakes where delivery = $1"
+             delivery))
+
+(defun wake-rows ()
+  "All wake rows, in delivery order."
+  (pomo:query "select delivery::text, status, attempts, hint::text, seen_at::text
+               from wakes order by delivery"))
+
+(defun hint-row (id)
+  "Every column of the hint's row, as a plist. Times are text."
+  (query-row "select id::text, number, launch, started_at::text, outcome,
+                     ended_at::text, reason
+              from hints where id = $1"
+             id))
+
+(defun hint-rows ()
+  "All hint rows, in number order."
+  (pomo:query "select id::text, number, launch, started_at::text, outcome,
+                      ended_at::text, reason
+               from hints order by number"))
+
 (test the-mailbox-migration-creates-its-tables-view-and-index
   (with-test-database (store)
-    (is (equal '(1 2) (recorded-migrations)))
+    (is (equal '(1 2 3) (recorded-migrations)))
     (dolist (table *mailbox-tables*)
       (is (pomo:table-exists-p table) "~A is missing" table))
     (is (equal '("pending_deliveries")
@@ -490,30 +552,151 @@ database, not by the broker."
 
 (test a-database-at-0001-gains-the-mailbox-and-an-older-broker-refuses-it
   (with-empty-database (name)
-    (with-migrations (first-only (list "0001-launches.sql"
-                                       (uiop:read-file-string
-                                        (asdf:system-relative-pathname
-                                         "postal-broker" "migrations/0001-launches.sql"))))
+    (with-temporary-directory (first-only)
+      (copy-real-migrations first-only "0001-launches.sql")
       (let (before)
         (with-open-store (store name first-only)
-          (store-facts store *registered*)
-          (setf before (row *launch-id*))
+          (insert-launch-before-0003 *registered*)
+          (setf before (launch-row-before-0003 *launch-text*))
           (is (not (pomo:table-exists-p "messages"))))
         (with-open-store (store name)
-          (is (equal '(1 2) (recorded-migrations)))
-          (is (equal before (row *launch-id*)))
+          (is (equal '(1 2 3) (recorded-migrations)))
+          (is (equal (append before (list :turn nil :sends 0 :send-cap nil))
+                     (row *launch-id*)))
           (dolist (table *mailbox-tables*)
             (is (pomo:table-exists-p table) "~A is missing" table))))
       (signals newer-database (open-store (connection-arguments name) first-only)))))
+
+(test a-database-at-0002-gains-wakes-and-keeps-its-mail
+  (with-empty-database (name)
+    (with-temporary-directory (at-0002)
+      (copy-real-migrations at-0002 "0001-launches.sql" "0002-mailbox.sql")
+      (let (pending-before launches-before)
+        (with-open-store (store name at-0002)
+          (with-store-transaction (store)
+            (mapc #'insert-launch-before-0003 (list *registered* *other-registered*))
+            (insert-message (test-uuid 1))
+            (insert-delivery (test-uuid 11) (test-uuid 1) *other-launch-text*)
+            (insert-message (test-uuid 2) :sender *other-launch-text* :text "reply")
+            (insert-delivery (test-uuid 12) (test-uuid 2) *launch-text*)
+            (insert-request *other-launch-text* (test-uuid 22) :type "reply"
+                            :content (format nil "{\"delivery\":\"~A\"}" (test-uuid 11))
+                            :result (format nil "{\"message\":\"~A\"}" (test-uuid 2)))
+            (insert-message (test-uuid 3) :sender *other-launch-text* :text "reply again")
+            (insert-delivery (test-uuid 13) (test-uuid 3) *launch-text*)
+            (insert-request *other-launch-text* (test-uuid 23) :type "reply"
+                            :content (format nil "{\"delivery\":\"~A\"}" (test-uuid 11))
+                            :result (format nil "{\"message\":\"~A\"}" (test-uuid 3)))
+            (pomo:execute "insert into acknowledgements (delivery) values ($1)"
+                          (test-uuid 13))
+            (insert-message (test-uuid 4) :text "sent")
+            (insert-delivery (test-uuid 14) (test-uuid 4) *other-launch-text*)
+            (insert-request *launch-text* (test-uuid 24) :type "send"
+                            :content (format nil "{\"to\":\"~A\"}" *other-launch-text*)
+                            :result (format nil "{\"message\":\"~A\",\"delivery\":\"~A\"}"
+                                            (test-uuid 4) (test-uuid 14)))
+            (pomo:execute "insert into strandings (delivery) values ($1)" (test-uuid 14)))
+          (setf pending-before
+                (pomo:query "select id::text, message::text, recipient
+                             from pending_deliveries order by id"))
+          (setf launches-before
+                (mapcar #'launch-row-before-0003
+                        (list *launch-text* *other-launch-text*))))
+        (with-open-store (store name)
+          (is (equal '(1 2 3) (recorded-migrations)))
+          (is (zerop (pomo:query "select count(*) from wakes" :single)))
+          (is (zerop (pomo:query "select count(*) from hints" :single)))
+          (is (null (delivery-reply-to (test-uuid 11))))
+          (is (equal (test-uuid 11) (delivery-reply-to (test-uuid 12))))
+          (is (equal (test-uuid 11) (delivery-reply-to (test-uuid 13))))
+          (is (null (delivery-reply-to (test-uuid 14))))
+          (is (equal pending-before
+                     (pomo:query "select id::text, message::text, recipient
+                                  from pending_deliveries order by id")))
+          (is (member "reply_to"
+                      (pomo:query "select column_name from information_schema.columns
+                                   where table_name = 'pending_deliveries'"
+                                  :column)
+                      :test #'equal))
+          (is (equal (test-uuid 11)
+                     (getf (query-row "select reply_to::text from pending_deliveries
+                                       where id = $1"
+                                      (test-uuid 12))
+                           :reply-to)))
+          (loop for before in launches-before
+                for id in (list *launch-id* *other-launch-id*)
+                do (is (equal (append before (list :turn nil :sends 0 :send-cap nil))
+                              (row id)))))
+        (signals newer-database (open-store (connection-arguments name) at-0002))))))
+
+(test the-wake-tables-refuse-broken-rows-and-allow-only-one-open-hint
+  (with-test-database (store)
+    (store-facts store *registered* *other-registered*)
+    (each-rejected cl-postgres-error:check-violation
+      (pomo:execute "update launches set send_cap = 0 where id = $1" *launch-text*)
+      (pomo:execute "update launches set send_cap = 1001 where id = $1" *launch-text*))
+    (dolist (cap '(1 1000))
+      (pomo:execute "update launches set send_cap = $1 where id = $2" cap *launch-text*)
+      (is (= cap (column *launch-id* :send-cap))))
+    (insert-message (test-uuid 1))
+    (insert-message (test-uuid 2))
+    (insert-delivery (test-uuid 11) (test-uuid 1) *other-launch-text*)
+    (insert-delivery (test-uuid 12) (test-uuid 2) *other-launch-text*)
+    (each-rejected cl-postgres-error:check-violation
+      (pomo:execute "insert into hints (id, launch, outcome, ended_at)
+                     values ($1, $2, 'done', now())" (test-uuid 31) *launch-text*)
+      (pomo:execute "insert into hints (id, launch, outcome)
+                     values ($1, $2, 'requested')" (test-uuid 31) *launch-text*)
+      (pomo:execute "insert into hints (id, launch, ended_at)
+                     values ($1, $2, now())" (test-uuid 31) *launch-text*)
+      (pomo:execute "insert into wakes (delivery, status)
+                     values ($1, 'done')" (test-uuid 11)))
+    (each-rejected cl-postgres-error:foreign-key-violation
+      (pomo:execute "insert into hints (id, launch) values ($1, $2)"
+                    (test-uuid 32) "postal.9@1-1")
+      (pomo:execute "insert into wakes (delivery) values ($1)" (test-uuid 99))
+      (pomo:execute "insert into wakes (delivery, hint) values ($1, $2)"
+                    (test-uuid 12) (test-uuid 99)))
+    (pomo:execute "insert into wakes (delivery) values ($1)" (test-uuid 11))
+    (is (shows-p (wake-row (test-uuid 11))
+                 (list :status "waiting" :attempts 0 :hint nil :seen-at nil)))
+    (let ((first (test-uuid 31)) (other (test-uuid 33)) (later (test-uuid 35)))
+      (pomo:execute "insert into hints (id, launch) values ($1, $2)"
+                    first *launch-text*)
+      (let ((message nil))
+        (handler-case
+            (pomo:execute "insert into hints (id, launch) values ($1, $2)"
+                          (test-uuid 34) *launch-text*)
+          (cl-postgres-error:unique-violation (condition)
+            (setf message (cl-postgres:database-error-message condition))))
+        (is (search "one_attempt_per_launch" message)))
+      (pomo:execute "insert into hints (id, launch) values ($1, $2)"
+                    other *other-launch-text*)
+      (pomo:execute "update hints set outcome = 'requested', ended_at = now()
+                     where id = $1" first)
+      (pomo:execute "insert into hints (id, launch) values ($1, $2)"
+                    later *launch-text*)
+      (is (< (getf (hint-row first) :number)
+             (getf (hint-row later) :number))))
+    (dolist (name '("deliveries_by_reply_to" "one_attempt_per_launch" "hints_by_launch"
+                    "wakes_by_hint" "open_wakes"))
+      (is (= 1 (pomo:query "select count(*) from pg_indexes
+                            where schemaname = 'public' and indexname = $1"
+                           name :single))
+          "~A is missing" name))))
 
 ;;; The mailbox: facts
 
 (defun message-sent (message delivery &key (launch *launch-text*)
                                         (recipient *other-launch-text*)
-                                        (text "hello") quiet follows)
+                                        (text "hello") quiet follows
+                                        (reply-to nil reply-to-p)
+                                        (wake nil wake-p))
   "A :message-sent fact, as DECIDE returns it, of a message from LAUNCH to RECIPIENT."
-  (list :message-sent :launch launch :message message :kind "message" :text text
-                      :quiet quiet :follows follows :delivery delivery :recipient recipient))
+  (append (list :message-sent :launch launch :message message :kind "message" :text text
+                :quiet quiet :follows follows :delivery delivery :recipient recipient)
+          (when reply-to-p (list :reply-to reply-to))
+          (when wake-p (list :wake wake))))
 
 (defun message-row (id)
   "Every column of the message's row, as a plist. Times are text."
@@ -713,6 +896,227 @@ database, not by the broker."
         (is (equal '(0 0 0 0 0 2) (mailbox-counts)))
         (is (request-recorded-p *launch-text* id content result))
         (is (equal launches (list (row *launch-id*) (row *other-launch-id*))))))))
+
+;;; Wakes, hints and turns
+
+(test messages-and-notices-create-wakes-only-when-asked
+  (with-test-database (store)
+    (store-facts store *registered* *other-registered*)
+    (store-facts store (message-sent (test-uuid 1) (test-uuid 11)))
+    (is (null (wake-row (test-uuid 11))))
+    (is (null (delivery-reply-to (test-uuid 11))))
+    (store-facts store (message-sent (test-uuid 2) (test-uuid 12)
+                                     :reply-to (test-uuid 11) :wake t))
+    (is (equal (test-uuid 11) (delivery-reply-to (test-uuid 12))))
+    (is (shows-p (wake-row (test-uuid 12))
+                 (list :status "waiting" :attempts 0 :hint nil :seen-at nil)))
+    (store-facts store (message-sent (test-uuid 3) (test-uuid 13) :wake nil))
+    (is (null (delivery-reply-to (test-uuid 13))))
+    (is (null (wake-row (test-uuid 13))))
+    (store-facts store (list :notice-sent :launch *launch-text*
+                                         :message (test-uuid 4)
+                                         :notice-of (test-uuid 1)
+                                         :delivery (test-uuid 14)
+                                         :recipient *other-launch-text* :wake t))
+    (is (shows-p (wake-row (test-uuid 14))
+                 (list :status "waiting" :attempts 0 :hint nil :seen-at nil)))
+    (is (null (delivery-reply-to (test-uuid 14))))
+    (store-facts store (list :notice-sent :launch *launch-text*
+                                         :message (test-uuid 5)
+                                         :notice-of (test-uuid 1)
+                                         :delivery (test-uuid 15)
+                                         :recipient *other-launch-text*))
+    (is (null (wake-row (test-uuid 15))))
+    (is (null (delivery-reply-to (test-uuid 15))))
+    (is (equal (list (test-uuid 12) (test-uuid 14))
+               (pomo:query "select delivery::text from wakes order by delivery"
+                           :column)))))
+
+(test a-hint-covers-exactly-its-deliveries-and-ends-with-its-outcome
+  (with-test-database (store)
+    (store-facts store *registered* *other-registered*)
+    (dolist (entry '((1 11) (2 12) (3 13)))
+      (destructuring-bind (message delivery) entry
+        (store-facts store (message-sent (test-uuid message) (test-uuid delivery)
+                                         :launch *other-launch-text*
+                                         :recipient *launch-text* :wake t))))
+    (dolist (entry '((4 14) (5 15)))
+      (destructuring-bind (message delivery) entry
+        (store-facts store (message-sent (test-uuid message) (test-uuid delivery)
+                                         :launch *launch-text*
+                                         :recipient *other-launch-text* :wake t))))
+    (insert-message (test-uuid 6))
+    (insert-delivery (test-uuid 16) (test-uuid 6) *launch-text*)
+    (pomo:execute "update wakes set attempts = 1 where delivery = $1" (test-uuid 12))
+    (pomo:execute "update wakes set attempts = 2 where delivery = $1" (test-uuid 13))
+    (let ((hint (test-uuid 31)) (other-hint (test-uuid 32))
+          (named (list (test-uuid 11) (test-uuid 12)))
+          (before (wake-rows)))
+      (store-facts store (list :hint-started :launch *launch-text*
+                                              :hint hint :deliveries named))
+      (is (shows-p (hint-row hint)
+                   (list :id hint :launch *launch-text* :outcome nil
+                         :ended-at nil :reason nil)))
+      (is (recent-p "hints" "started_at" "id" hint))
+      (is (shows-p (wake-row (test-uuid 11))
+                   (list :status "attempting" :attempts 1 :hint hint)))
+      (is (shows-p (wake-row (test-uuid 12))
+                   (list :status "attempting" :attempts 2 :hint hint)))
+      (is (equal (remove-if (lambda (r) (member (first r) named :test #'equal)) before)
+                 (remove-if (lambda (r) (member (first r) named :test #'equal))
+                            (wake-rows))))
+      (let ((hints-before (hint-rows)) (wakes-before (wake-rows)))
+        (signals error
+          (store-facts store (list :hint-started :launch *launch-text*
+                                                  :hint (test-uuid 33)
+                                                  :deliveries (list (test-uuid 13) (test-uuid 16)))))
+        (is (equal hints-before (hint-rows)))
+        (is (equal wakes-before (wake-rows))))
+      (store-facts store (list :hint-started :launch *other-launch-text*
+                                              :hint other-hint
+                                              :deliveries (list (test-uuid 14))))
+      (let ((hints-before (hint-rows)) (wakes-before (wake-rows))
+            (started (getf (hint-row hint) :started-at)))
+        (store-facts store (list :hint-ended :launch *launch-text* :hint hint
+                                                :outcome "no-effect"
+                                                :reason "the adapter failed"))
+        (let ((ended (hint-row hint)))
+          (is (equal "no-effect" (getf ended :outcome)))
+          (is (equal "the adapter failed" (getf ended :reason)))
+          (is (equal started (getf ended :started-at)))
+          (is (stringp (getf ended :ended-at)))
+          (is (recent-p "hints" "ended_at" "id" hint)))
+        (is (equal wakes-before (wake-rows)))
+        (is (equal (remove-if (lambda (r) (equal (first r) hint)) hints-before)
+                   (remove-if (lambda (r) (equal (first r) hint)) (hint-rows)))))
+      (let ((hints-before (hint-rows)) (wakes-before (wake-rows)))
+        (store-facts store (list :hint-ended :launch *other-launch-text*
+                                                :hint other-hint
+                                                :outcome "requested" :reason nil))
+        (let ((ended (hint-row other-hint)))
+          (is (equal "requested" (getf ended :outcome)))
+          (is (null (getf ended :reason)))
+          (is (stringp (getf ended :ended-at)))
+          (is (recent-p "hints" "ended_at" "id" other-hint)))
+        (is (equal (remove-if (lambda (r) (equal (first r) other-hint)) hints-before)
+                   (remove-if (lambda (r) (equal (first r) other-hint)) (hint-rows))))
+        (is (equal wakes-before (wake-rows))))
+      (let ((hints-before (hint-rows)) (wakes-before (wake-rows)))
+        (signals error
+          (store-facts store (list :hint-ended :launch *launch-text* :hint hint
+                                                  :outcome "requested" :reason nil)))
+        (signals error
+          (store-facts store (list :hint-ended :launch *launch-text*
+                                                  :hint (test-uuid 99)
+                                                  :outcome "requested" :reason nil)))
+        (is (equal hints-before (hint-rows)))
+        (is (equal wakes-before (wake-rows)))))))
+
+(test only-the-named-wakes-change-status-and-seen-time
+  (with-test-database (store)
+    (store-facts store *registered* *other-registered*)
+    (dolist (entry '((1 11) (2 12) (3 13)))
+      (destructuring-bind (message delivery) entry
+        (store-facts store (message-sent (test-uuid message) (test-uuid delivery)
+                                         :launch *other-launch-text*
+                                         :recipient *launch-text* :wake t))))
+    (dolist (entry '((4 14) (5 15)))
+      (destructuring-bind (message delivery) entry
+        (store-facts store (message-sent (test-uuid message) (test-uuid delivery)
+                                         :launch *launch-text*
+                                         :recipient *other-launch-text* :wake t))))
+    (insert-message (test-uuid 6))
+    (insert-delivery (test-uuid 16) (test-uuid 6) *launch-text*)
+    (pomo:execute "insert into hints (id, launch) values ($1, $2)"
+                  (test-uuid 31) *launch-text*)
+    (pomo:execute "update wakes set attempts = 2, hint = $1,
+                           seen_at = now() - interval '1 hour'
+                    where delivery = $2" (test-uuid 31) (test-uuid 12))
+    (pomo:execute "update wakes set attempts = 1 where delivery = $1" (test-uuid 13))
+    (let* ((named (list (test-uuid 11) (test-uuid 12)))
+           (before-11 (wake-row (test-uuid 11)))
+           (before-12 (wake-row (test-uuid 12)))
+           (others-before (remove-if (lambda (r) (member (first r) named :test #'equal))
+                                     (wake-rows))))
+      (store-facts store (list :wakes-changed :launch *launch-text*
+                                                  :status :unneeded
+                                                  :deliveries (append named named)))
+      (flet ((same-but-status (before after)
+               (and (equal "unneeded" (getf after :status))
+                    (equal (getf before :attempts) (getf after :attempts))
+                    (equal (getf before :hint) (getf after :hint))
+                    (equal (getf before :seen-at) (getf after :seen-at)))))
+        (is (same-but-status before-11 (wake-row (test-uuid 11))))
+        (is (same-but-status before-12 (wake-row (test-uuid 12)))))
+      (is (equal others-before
+                 (remove-if (lambda (r) (member (first r) named :test #'equal))
+                            (wake-rows))))
+      (let ((wakes-before (wake-rows)))
+        (signals error
+          (store-facts store (list :wakes-changed :launch *launch-text*
+                                                  :status "failed"
+                                                  :deliveries (list (test-uuid 13) (test-uuid 16)))))
+        (is (equal wakes-before (wake-rows))))
+      (let ((status-11 (getf (wake-row (test-uuid 11)) :status))
+            (status-13 (getf (wake-row (test-uuid 13)) :status))
+            (old-seen-12 (getf (wake-row (test-uuid 12)) :seen-at)))
+        (store-facts store (list :mail-seen :launch *launch-text*
+                                            :deliveries (list (test-uuid 11))))
+        (is (recent-p "wakes" "seen_at" "delivery" (test-uuid 11)))
+        (is (equal status-11 (getf (wake-row (test-uuid 11)) :status)))
+        (is (null (getf (wake-row (test-uuid 13)) :seen-at)))
+        (let ((seen-11 (getf (wake-row (test-uuid 11)) :seen-at)))
+          (is (stringp seen-11))
+          (store-facts store (list :mail-seen :launch *launch-text*
+                                              :deliveries (list (test-uuid 11)
+                                                                (test-uuid 13))))
+          (is (equal seen-11 (getf (wake-row (test-uuid 11)) :seen-at)))
+          (is (recent-p "wakes" "seen_at" "delivery" (test-uuid 13)))
+          (is (equal status-13 (getf (wake-row (test-uuid 13)) :status))))
+        (is (equal old-seen-12 (getf (wake-row (test-uuid 12)) :seen-at)))
+        (is (null (getf (wake-row (test-uuid 14)) :seen-at)))
+        (is (null (getf (wake-row (test-uuid 15)) :seen-at)))
+        (is (equal status-11 (getf (wake-row (test-uuid 11)) :status))))
+      (let ((wakes-before (wake-rows)))
+        (signals error
+          (store-facts store (list :mail-seen :launch *launch-text*
+                                              :deliveries (list (test-uuid 13) (test-uuid 16)))))
+        (is (equal wakes-before (wake-rows)))))))
+
+(test turns-counts-caps-and-a-new-run-or-conversation
+  (with-test-database (store)
+    (store-facts store (list* :launch-registered :send-cap 5 (rest *registered*))
+                 *other-registered*)
+    (let ((default-row (row *other-launch-id*)))
+      (is (shows-p default-row (list :send-cap nil :turn nil :sends 0)))
+      (is (shows-p (row *launch-id*) (list :send-cap 5 :turn nil :sends 0)))
+      (flet ((launch (&rest facts)
+               (apply #'shows-p (row *launch-id*) facts))
+             (unchanged-other () (is (equal default-row (row *other-launch-id*)))))
+        (store-facts store (list :send-counted :launch *launch-text* :sends 2))
+        (is (launch (list :sends 2)))
+        (unchanged-other)
+        (store-facts store (list :send-counted :launch *launch-text* :sends 5))
+        (is (launch (list :sends 5)))
+        (unchanged-other)
+        (store-facts store (list :turn-started :launch *launch-text* :turn "turn-one"))
+        (is (launch (list :turn "turn-one" :sends 0 :send-cap 5)))
+        (unchanged-other)
+        (store-facts store (list :send-counted :launch *launch-text* :sends 4))
+        (store-facts store (list* :run-started :send-cap 7 (rest *run-started*)))
+        (is (launch (list :run "22222222-2222-4222-8222-222222222222"
+                          :turn nil :sends 0 :send-cap 7)))
+        (unchanged-other)
+        (store-facts store (list :turn-started :launch *launch-text* :turn "turn-two")
+                     (list :send-counted :launch *launch-text* :sends 3)
+                     *conversation-changed*)
+        (is (launch (list :conversation "0199c1f2-4a5b-7c6d-8e9f-0a1b2c3d4e5f"
+                          :turn "turn-two" :sends 3 :send-cap 7)))
+        (unchanged-other)
+        (store-facts store *run-started*)
+        (is (launch (list :run "22222222-2222-4222-8222-222222222222"
+                          :conversation nil :turn nil :sends 0 :send-cap nil)))
+        (unchanged-other)))))
 
 ;;; The log keeps the size of mail, not its text
 
