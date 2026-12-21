@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a296c9-397c-7e21-9689-a7f2c34b6f8c"
+recorded_at = "2026-12-21T04:08:19.580885348Z"
+kind = "friction"
+summary = "pi unavailable in PHASE-06: provider balance empty"
+detail = "Two pi_agent runs ended in 1.4 s with state failed, final false and no reason in the result. Only events.jsonl shows '402 Insufficient Balance' from the provider behind the gateway. Sonnet took over."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
