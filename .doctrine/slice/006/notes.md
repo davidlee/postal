@@ -150,6 +150,9 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-05: a connection for which no pipe can be made is closed and reported, and the launch goes on accepting. (decided)
 - PHASE-05: `wait-until-usable` keeps its name and arguments and now calls `poll` for both directions, so there is one wait and no test of today changed. (decided)
 - PHASE-05: no Opus review: 20 of 24 mutants were killed, the other four are equivalent, and 54 runs of the suite were clean. (decided)
+- PHASE-06: pi answered `402 Insufficient Balance` (the provider's account) at 03:51Z and again at 04:03Z, so Sonnet wrote the tests and the code. (decided)
+- PHASE-06: a delivery's `wake` is NIL in the core when it has no row in `wakes`; the word `quiet` is made only for the result. (decided)
+- PHASE-06: only a check that retires a launch reads wakes, and its `wake-reads` has no hint, because nothing can start one before PHASE-08. (decided)
 
 ## Worker passes
 
@@ -164,6 +167,8 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-04 code | pi `implement` | $0.08 | Rules right, code tidied. To please the short hint IDs of the tests it built a struct past its type check with SBCL internals, and said so. Removed; the tests now use UUIDs. |
 | PHASE-05 tests | Sonnet: race tests that must follow a contract closely | | Kept. It tried them on a throwaway implementation and on mutants. One test asked for a `notinline` in the code only for its sake; it now wraps `connection-for`. |
 | PHASE-05 code | pi `implement` | $0.05 | Green at once, then tidied by hand: a return value of `answer` could leave `next-line` as a line, one failed close skipped the next, and the header had lost a rule. |
+| PHASE-06 tests | pi `implement`, then Sonnet twice (sockets; pure core) | $0 | pi: no balance. Sonnet's tests kept. Two expectations were out of date with the contract and were corrected by hand. |
+| PHASE-06 code | pi `implement`, then Sonnet | $0 | pi: no balance. Sonnet's code kept. It reported the two wrong expectations and did not touch them. |
 
 ## For the next phases (from PHASE-05)
 
@@ -188,3 +193,15 @@ Reported by PHASE-04's sub-orchestrator; check against `broker/core/wakes.lisp`.
 - **PHASE-08, retirement:** `settle-retired` returns only bodies, so `decide` must clear the hint from the attachments itself.
 - **PHASE-08, reads:** `make-wake`, `make-hint` and `make-wake-reads` need every slot. The store's status and outcome strings must become keywords, and SQL null NIL. `age` may be negative.
 - **Time of `:wakes`:** 5 to 6 s after PHASE-05, and PHASE-08/EX-6 allows 8 s. Tests that need no socket belong in the core's suites (seat).
+
+## For the next phases (from PHASE-06)
+
+- **PHASE-07, the cap:** `reply-wakes-p` in `core/mail.lisp` also asks whether the original is a reply, so it is not "the first reply". The free reply of design §6 depends on `original-replied-p` alone: the first
+  reply to a reply does not wake, and is free.
+- **PHASE-07, `report-notice`:** `(see open-wakes deliveries)` is all it needs. `read-open-wakes` in the store gives the caller's open wakes, so another launch's ID has no effect by itself.
+- **PHASE-08, reads:** `wake-reads` in `broker.lisp` reads only for a check that retires the launch (`retires-launch-p`), with `:hint nil :new-hint nil`. It has to read every live launch, with its hint. Until then a retirement
+  would not end a hint, and nothing can start one. The core's half (`retirement-bodies` in `decide.lisp`) ends it already and is tested, except for clearing the attachment's slot.
+- **PHASE-08, `conclusions-of-check`** in `broker/t/check-test.lisp` now lists four things: the conclusion, the evidence, the mail and the wake reads.
+- **Helpers in `broker/t/wakes-test.lisp`:** `wake-versions` (rows with `xmin`, so any write shows), `call-seeing`, `check-inbox-writes-nothing`, `wake-state`, `insert-pending-letters`.
+- **Negative controls:** 15 mutants of the rules, the reads and the log, all killed.
+- **Time:** the gate 23 s. `test-wakes` 6 s inside the gate and 5.1 s alone; PHASE-08/EX-6 allows 8.
