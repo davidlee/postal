@@ -2,7 +2,7 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-21 · plan reviewed (RV-034, RV-035), 15 phases; next is PHASE-01 or PHASE-02 · committed on top of 60a2c8c
+fresh-as-of: 2026-12-21 · plan approved, slice ready; no phase started · committed on top of 41aae89
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); EVD-041 (f557367)
@@ -21,6 +21,8 @@ fresh-as-of: 2026-12-21 · plan reviewed (RV-034, RV-035), 15 phases; next is PH
 ## User rulings
 
 - 2026-12-21: go to wakes in the real harnesses before the CLI. Steps 5 and 6 are one slice; split it if the design gets unwieldy. Confirmed at inq-13: the slice stays whole.
+- 2026-12-21: the plan is approved, and so is the temporary, uncommitted edit of `flake.nix` for the Claude probe (PHASE-01/EN-2), while no other phase is in
+  progress. The implementation runs with `/super-orchestrator`.
 
 ## Questions that the research adds
 
