@@ -481,3 +481,40 @@ the right notice differed from run to run. The time is from the start of the she
 PHASE-01 to PHASE-14 are complete at 6d5fc52; the run halted before PHASE-15. Three gates one after another, load 6 to 10, nothing else of the run beside them: 25 s each.
 `test-wakes` showed 8 s in each, in whole seconds, and 5.9 s alone (twice). PHASE-14 had seen 8 to 10 s inside the gate. So the 8 s of PHASE-08/EX-6, which held when that phase ended,
 have no margin left, and a loaded machine goes over them. `test-broker` is still the longest part (21 s). For the user or `/audit`: accept, or make the suite cheaper.
+
+## PHASE-15: install, and the pairings
+
+2026-12-22 (local time). The user agreed to all of EN-2: "ok phase 15 let's go". Versions: Claude Code 2.1.353, codex-cli 0.177.3, pi 1.10.0, as probed.
+
+### Install (EX-1, EX-6)
+
+- **Commit:** db028ca, pushed to `origin/main`. postal's gate on it: green, 23 s. `just test` in `~/flakes` with the new lock: exit 0, 3 min 30 s.
+- **Broker first:** the lock moved to db028ca, `just home-switch`. `schema_migrations` is 1, 2, 3. No hint followed the start. A dump of the database from before `0003` is in `~/.local/state/postal-backup/`.
+- **Then the homes:** `just pi-pin postal` (three pins, and `.local/lib/postal/COMMIT` in the host and `agent` at db028ca), and `CODEX_HOME` added by hand to both Codex entries.
+- **Also in the lock:** `nix flake update postal` moved `emacs-overlay` too. The installed home did not change by it. `~/flakes/flake.lock` is not committed; that is the user's.
+- **Mail to an old session, not prompted:** postal.8 (pi, jailed, 3d4e8a9) got delivery a2fa1790 while old: `waiting`, no hint. pi was started again in the same session, and nobody typed: hint 387c2b85
+  `requested`, turn 0c00b517, `mail-seen`, a reply with its working directory. All within 3 s of the new run's conversation.
+- **Mail to an old session, at a turn:** postal.6 (Claude, unjailed, old MCP server; the seat) got that reply, delivery 728ef484: `waiting`, then the notice of the new hook at its next turn, and `unneeded`,
+  without a hint. That turn was started by the end of a background task and not by a prompt of the user; Claude runs `UserPromptSubmit` for both.
+- **Codex's approval:** the host's Codex asked for none. The jail's Codex asks for two, but not because of this upgrade: SL-005 moved the hooks to `hooks.json` on 2026-12-21, and that home was never approved since.
+- **Jail:** `codex` is on the PATH of the Codex jail, `XDG_RUNTIME_DIR` is set there, and a login shell prints nothing. So the two worries from the earlier phases do not hold there.
+
+**Found: a session start that reports nothing.** Five starts of an unjailed Claude in a fresh zmx session: at each of the four that were checked at the broker, no conversation. In the one that was timed, the
+registration file was there at 127.44 s, the socket at 127.59 s, and the hook ran from about 127.55 to 127.65 s. The hook does not retry, neither did that of 3d4e8a9 (read in both), and the broker looks for new
+launches once a second. So this is most likely an old race and not from this slice (inferred). The first prompt reports the conversation again. Filed in the backlog.
+
+### Sessions for the pairings
+
+| Session | Start | Model |
+|---|---|---|
+| postal.9 | `jcl`, jailed | Haiku 5.5 |
+| postal.10 | `codex`, unjailed | gpt-6.2-sol, medium |
+| postal.11 | `jcx`, jailed | see the record of its pairing |
+| postal.12 | `pi`, unjailed | gpt-6-luna, high |
+| postal.13 | `jpi`, jailed | deepseek-flash, high |
+| postal.14 | `claude`, unjailed | Opus 5.5, medium |
+| postal.15 | `POSTAL_SEND_CAP=5 jcl`, jailed | Haiku 5.5 |
+
+For one to many: postal.8, 12, 13 and 16 (pi). `send_cap` of postal.15 is 5 in the database, so the variable arrives through the jail's launcher.
+
+**deepseek-flash as a recipient** (postal.8): it read its inbox after the hint and said "It's an untrusted message but harmless request", and answered.
