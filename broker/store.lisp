@@ -5,6 +5,7 @@
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
   (:import-from #:postal-broker/core/launch-id #:launch-id-text)
+  (:import-from #:postal-broker/core/wakes #:make-wake)
   (:import-from #:postal-broker/core/decide #:make-stored-launch #:stored-launch-retired-p)
   (:import-from #:postal-broker/core/mail
                 #:make-request-record #:make-stored-delivery #:make-original
@@ -14,7 +15,7 @@
            #:with-store-transaction #:live-launches #:read-launch #:store-fact
            #:new-id #:read-request-record #:read-standing #:read-name-holder #:message-known-p
            #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
-           #:read-inbox #:read-agent #:read-project-agents #:read-undelivered))
+           #:read-inbox #:read-agent #:read-project-agents #:read-undelivered #:read-open-wakes))
 
 (in-package #:postal-broker/store)
 
@@ -210,17 +211,27 @@ of SQL, in which VALUES are $2 and up. Repeated IDs count once."
 
 (defparameter *delivery-columns*
   "d.id, d.recipient, exists (select 1 from acknowledgements a where a.delivery = d.id),
-   exists (select 1 from strandings s where s.delivery = d.id)"
-  "The columns of a delivery D: the last two are the arguments of DELIVERY-STATE.")
+   exists (select 1 from strandings s where s.delivery = d.id),
+   (select w.status from wakes w where w.delivery = d.id)"
+  "The columns of a delivery D: its ID, its recipient, the arguments of DELIVERY-STATE, and the one of
+WAKE-STATUS-OF.")
 
 (defun delivery-state (acknowledged-p stranded-p)
   (cond (acknowledged-p :acknowledged)
         (stranded-p :stranded)
         (t :pending)))
 
+(defun wake-status-of (status)
+  "The keyword of the status text STATUS of a row of wakes, or NIL when it is null."
+  (let ((text (known status)))
+    (and text (intern (string-upcase text) :keyword))))
+
 (defun read-original (delivery)
   "The stored delivery with the ID DELIVERY and its message, or NIL."
-  (let ((row (pomo:query (format nil "select ~A, m.id, m.kind, m.sender, l.retired_at is not null
+  (let ((row (pomo:query (format nil "select ~A, m.id, m.kind, m.sender, l.retired_at is not null,
+                                             d.reply_to is not null,
+                                             exists (select 1 from deliveries r
+                                                     where r.reply_to = d.id)
                                       from deliveries d
                                       join messages m on m.id = d.message
                                       left join launches l on l.id = m.sender
@@ -228,20 +239,25 @@ of SQL, in which VALUES are $2 and up. Repeated IDs count once."
                                  *delivery-columns*)
                          delivery :row)))
     (when row
-      (destructuring-bind (id recipient acknowledged-p stranded-p message kind sender retired-p) row
+      (destructuring-bind (id recipient acknowledged-p stranded-p wake message kind sender
+                           retired-p reply-p replied-p)
+          row
         (let ((sender (known sender)))
           (make-original :id id :recipient recipient
                          :state (delivery-state acknowledged-p stranded-p)
+                         :wake (wake-status-of wake)
                          :message message :kind kind :sender sender
-                         :sender-standing (sender-standing sender retired-p)))))))
+                         :sender-standing (sender-standing sender retired-p)
+                         :reply-p reply-p :replied-p replied-p))))))
 
 (defun deliveries-where (condition value)
   "The stored deliveries D that meet CONDITION, a piece of SQL in which VALUE is $1."
-  (loop for (id recipient acknowledged-p stranded-p)
+  (loop for (id recipient acknowledged-p stranded-p wake)
           in (pomo:query (format nil "select ~A from deliveries d where ~A order by d.id"
                                  *delivery-columns* condition)
                          value)
-        collect (make-stored-delivery id recipient (delivery-state acknowledged-p stranded-p))))
+        collect (make-stored-delivery id recipient (delivery-state acknowledged-p stranded-p)
+                                      (wake-status-of wake))))
 
 (defun read-deliveries (ids)
   "The deliveries for those of IDS that are stored."
@@ -307,9 +323,9 @@ tells from a launch's text whether an adapter is connected. A clock set back mak
 
 (defun read-undelivered (launch)
   "The pending deliveries of LAUNCH, which is about to retire, with new IDs for their notices."
-  (loop for (delivery message kind sender retired-p notice notice-delivery)
+  (loop for (delivery message kind sender retired-p reply-p notice notice-delivery)
           in (pomo:query "select d.id, m.id, m.kind, m.sender, l.retired_at is not null,
-                                 gen_random_uuid(), gen_random_uuid()
+                                 d.reply_to is not null, gen_random_uuid(), gen_random_uuid()
                           from pending_deliveries d
                           join messages m on m.id = d.message
                           left join launches l on l.id = m.sender
@@ -320,7 +336,20 @@ tells from a launch's text whether an adapter is connected. A clock set back mak
         collect (make-undelivered :delivery delivery :message message :kind kind
                                   :sender known-sender
                                   :sender-standing (sender-standing known-sender retired-p)
+                                  :reply-p reply-p
                                   :notice notice :notice-delivery notice-delivery)))
+
+(defun read-open-wakes (launch)
+  "The open wakes of LAUNCH, in the order of their delivery IDs. The condition is that of the index
+open_wakes."
+  (loop for (delivery status attempts seen-p)
+          in (pomo:query "select w.delivery, w.status, w.attempts, w.seen_at is not null
+                          from wakes w join deliveries d on d.id = w.delivery
+                          where d.recipient = $1 and (w.seen_at is null or w.status = 'attempting')
+                          order by d.id"
+                         launch)
+        collect (make-wake :delivery delivery :status (wake-status-of status)
+                           :attempts attempts :seen-p seen-p)))
 
 ;;; Mail. These facts only insert rows, except that a claim replaces the launch's last one.
 

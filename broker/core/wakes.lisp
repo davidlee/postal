@@ -8,7 +8,7 @@
                 #:carry-hint #:forget-hint #:hint-carrier #:preferred-adapter)
   (:import-from #:postal-broker/core/protocol
                 #:hello-wake #:make-wake-request)
-  (:export #:make-wake #:make-hint #:make-wake-reads
+  (:export #:wake-status #:wake-reads #:make-wake #:make-hint #:make-wake-reads
            #:see #:end-hint #:settle-retired #:next-step
            #:wake-reads-hint #:hint-id))
 
@@ -30,12 +30,14 @@
 (defparameter *retired-reason*
   "the launch retired before the hint had a result")
 
+(deftype wake-status ()
+  "The status of a row of wakes."
+  '(member :waiting :attempting :requested :failed :uncertain :unneeded))
+
 (defstruct (wake (:predicate nil) (:copier nil))
   "An open wake: unseen, or :ATTEMPTING. ATTEMPTS includes the running attempt."
   (delivery (error "DELIVERY is required.") :type string :read-only t)
-  (status (error "STATUS is required.")
-          :type (member :waiting :attempting :requested :failed :uncertain :unneeded)
-          :read-only t)
+  (status (error "STATUS is required.") :type wake-status :read-only t)
   (attempts (error "ATTEMPTS is required.") :type (integer 0) :read-only t)
   (seen-p (error "SEEN-P is required.") :type boolean :read-only t))
 

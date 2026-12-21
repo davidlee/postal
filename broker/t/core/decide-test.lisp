@@ -304,7 +304,7 @@ of *LAUNCH-ID* stamps it."
 they read."
   (ecase kind
     (:list-agents (make-list-agents-reads (first plist)))
-    (:inbox (inbox-reads-of (first plist)))
+    (:inbox (inbox-reads-of (first plist) (second plist)))
     ((:send :reply :ack :status :self-identify) (apply #'mail-reads kind plist))))
 
 (defun expect-mail-answer (answer request outcome label)
@@ -365,19 +365,21 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
         (:accepted ,(inbox-value-text (list (letter 1)) nil)))
        ("status" :status ,(mail-request :status)
         (:sender ,*caller-launch*
-         :deliveries (,(make-stored-delivery (numbered-uuid 1) *peer-launch* :pending)))
+         :deliveries (,(make-stored-delivery (numbered-uuid 1) *peer-launch* :pending nil)))
         () (:accepted "{\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
-  \"state\":\"pending\"}]}"))
+  \"state\":\"pending\",\"wake\":\"quiet\"}]}"))
        ("send" :send ,send (:recipient :live)
         ((:message-sent :launch "postal.2@1707857-1797296380" :message ,*new-message*
                         :kind "message" :text "Please review." :quiet nil :follows nil
-                        :delivery ,*new-delivery* :recipient ,*peer-launch*)
+                        :delivery ,*new-delivery* :recipient ,*peer-launch*
+                        :reply-to nil :wake t)
          ,(recorded-fact send (sent-value)))
         (:accepted ,(sent-value)))
        ("reply" :reply ,reply (:original ,(mail-original))
         ((:message-sent :launch "postal.2@1707857-1797296380" :message ,*new-message*
                         :kind "message" :text "Thanks." :quiet nil :follows ,*message-uuid*
-                        :delivery ,*new-delivery* :recipient ,*peer-launch*)
+                        :delivery ,*new-delivery* :recipient ,*peer-launch*
+                        :reply-to ,*delivery-uuid* :wake t)
          (:delivery-acknowledged :launch "postal.2@1707857-1797296380"
                                  :delivery ,*delivery-uuid*)
          ,(recorded-fact reply (reply-value)))
@@ -392,6 +394,12 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
                      :conversation ,*conversation*)
          ,(recorded-fact self (claimed-value-text :role "\"reviewer\"")))
         (:accepted ,(claimed-value-text :role "\"reviewer\"")))
+       ("an inbox that shows a delivery with an unseen open wake"
+        :inbox ,(mail-request :inbox) (,(list (letter 1) (letter 2)) ,(list (open-wake 1)))
+        ((:mail-seen :launch "postal.2@1707857-1797296380" :deliveries ,(numbered-uuids 1))
+         (:wakes-changed :launch "postal.2@1707857-1797296380" :status :unneeded
+                         :deliveries ,(numbered-uuids 1)))
+        (:accepted ,(inbox-value-text (list (letter 1) (letter 2)) nil)))
        ("a send to the human" :send ,human (:recipient nil) ()
         (:refused :human-unavailable ,*human-message*))
        ("a reply to nothing" :reply ,reply (:original nil) ()
@@ -414,10 +422,11 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
   (let ((launch-id (parse-launch-id "postal.3@4242-1797296380" "/tmp/x"))
         (request (ack-request 1)))
     (expect-mail-decision
-     (stored) request (make-ack-reads :record nil
+     (stored) request (make-ack-reads :record nil :open-wakes ()
                                       :deliveries (list (make-stored-delivery
                                                          (numbered-uuid 1)
-                                                         "postal.3@4242-1797296380" :pending)))
+                                                         "postal.3@4242-1797296380" :pending
+                                                         nil)))
      `((:delivery-acknowledged :launch "postal.3@4242-1797296380" :delivery ,(numbered-uuid 1))
        (:request-recorded :launch "postal.3@4242-1797296380" :request ,*mail-id* :type "ack"
                           :content ,(recorded-request-content request)
@@ -425,7 +434,8 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
      `(:accepted ,(acknowledged-value 1)) "the caller is the launch of the state"
      :launch-id launch-id)
     (expect-mail-decision
-     (stored) request (make-ack-reads :record nil :deliveries (list (owned 1))) ()
+     (stored) request (make-ack-reads :record nil :deliveries (list (owned 1)) :open-wakes ())
+     ()
      `(:refused :not-yours ,*not-yours-message*) "a delivery of another launch"
      :launch-id launch-id)))
 
@@ -447,25 +457,31 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
 
 (defun stranding-undelivered ()
   "The undelivered mail of a launch that retires: a message of a live sender, a notice, a message
-of a retired sender, one of the launch itself, and a message of another live sender."
+of a retired sender, one of the launch itself, a message of another live sender, and a reply
+of a live sender."
   (list (undelivered-example 1)
         (undelivered-example 2 :kind "stranded-notice" :sender nil :standing nil)
         (undelivered-example 3 :sender *other-launch* :standing :retired)
         (undelivered-example 4 :sender *caller-launch*)
-        (undelivered-example 5 :sender *other-launch*)))
+        (undelivered-example 5 :sender *other-launch*)
+        (undelivered-example 6 :reply-p t)))
 
 (defparameter *stranding-facts*
   `((:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 1))
     (:notice-sent :launch "postal.2@1707857-1797296380" :message ,(numbered-uuid 201)
                   :notice-of ,(numbered-uuid 101) :delivery ,(numbered-uuid 301)
-                  :recipient "worker@1707900-1797296400")
+                  :recipient "worker@1707900-1797296400" :wake t)
     (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 2))
     (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 3))
     (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 4))
     (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 5))
     (:notice-sent :launch "postal.2@1707857-1797296380" :message ,(numbered-uuid 205)
                   :notice-of ,(numbered-uuid 105) :delivery ,(numbered-uuid 305)
-                  :recipient "scout@1707950-1797296450"))
+                  :recipient "scout@1707950-1797296450" :wake t)
+    (:delivery-stranded :launch "postal.2@1707857-1797296380" :delivery ,(numbered-uuid 6))
+    (:notice-sent :launch "postal.2@1707857-1797296380" :message ,(numbered-uuid 206)
+                  :notice-of ,(numbered-uuid 106) :delivery ,(numbered-uuid 306)
+                  :recipient "worker@1707900-1797296400" :wake nil))
   "The :delivery-stranded and :notice-sent facts for STRANDING-UNDELIVERED.")
 
 (defun checked-with-mail (file conclusion undelivered)
@@ -507,6 +523,95 @@ UNDELIVERED."
                                (decide state (checked-with-mail file conclusion
                                                                 (stranding-undelivered)))))
                        "~A, ~S, ~S" label file conclusion)))))))
+
+;;; Retirement settles the wakes of the launch that retires.
+
+(defparameter *retiring-launch* "postal.2@1707857-1797296380")
+
+(defun checked-with-wakes (file conclusion wake-reads &optional undelivered)
+  "The check of FILE and CONCLUSION, as in *EVERY-CONCLUSION*, that also read WAKE-READS."
+  (make-check file (first conclusion) (second conclusion) undelivered wake-reads))
+
+(defun retired-facts (evidence &rest more)
+  "The facts of a retirement with the evidence, then those of the stranding, then MORE."
+  (append (list (list :launch-retired :launch *retiring-launch* :evidence evidence))
+          *stranding-facts*
+          more))
+
+(defun expect-retirement (evidence wake-reads facts label)
+  "Check that the launch, with the file of each kind, retires with FACTS and the same effects."
+  (dolist (file (every-file))
+    (dolist (socket-open-p '(nil t))
+      (let ((attachments (attached '(:a))))
+        (is (equal (list facts attachments '((:close-socket) (:delete-files)))
+                   (multiple-value-list
+                    (decide (state-of (stored) :attachments attachments
+                                               :socket-open-p socket-open-p)
+                            (checked-with-wakes file (list :gone evidence) wake-reads
+                                                (stranding-undelivered)))))
+            "~A, ~S, ~S, ~S" label evidence file socket-open-p)))))
+
+(test a-launch-that-retires-settles-its-waiting-wakes-after-stranding
+  (dolist (evidence '(:process-ended :rebooted))
+    (expect-retirement
+     evidence
+     (wake-reads-fixture (list (open-wake 11) (open-wake 12)) :hint nil :new-hint *new-hint*)
+     (retired-facts evidence
+                    `(:wakes-changed :launch ,*retiring-launch* :status :unneeded
+                                     :deliveries ,(numbered-uuids 11 12)))
+     "waiting wakes, no hint")
+    (expect-retirement
+     evidence
+     (wake-reads-fixture (list (open-wake 11 :status :requested :attempts 1)
+                               (open-wake 12 :status :failed :attempts 3)
+                               (open-wake 13 :status :uncertain :attempts 1))
+                         :hint (hint-fixture "h1" :outcome :requested :age 0)
+                         :new-hint *new-hint*)
+     (retired-facts evidence)
+     "wakes that no longer wait")
+    (expect-retirement
+     evidence (wake-reads-fixture '() :hint nil :new-hint nil) (retired-facts evidence)
+     "no open wake")
+    (expect-retirement evidence nil (retired-facts evidence) "no reads of wakes")))
+
+(test a-launch-that-retires-ends-the-hint-that-has-no-result
+  (dolist (evidence '(:process-ended :rebooted))
+    (let* ((open (list (open-wake 11 :status :attempting :attempts 1) (open-wake 12)
+                       (open-wake 13 :status :attempting :attempts 1 :seen-p t) (open-wake 14)))
+           (reads (wake-reads-fixture open :hint (hint-fixture "h1" :outcome nil :age 5)
+                                           :new-hint *new-hint*))
+           (facts (decide (state-of (stored)) (checked-with-wakes nil (list :gone evidence) reads
+                                                                  (stranding-undelivered))))
+           (reason (hint-ended-reason facts)))
+      (is (broker-reason-p reason "retired") "~S" reason)
+      (is (equal (bodies-with-hint-reason
+                  (retired-facts evidence
+                                 `(:hint-ended :launch ,*retiring-launch* :hint "h1"
+                                               :outcome :uncertain :reason "x")
+                                 `(:wakes-changed :launch ,*retiring-launch* :status :uncertain
+                                                  :deliveries ,(numbered-uuids 11 13))
+                                 `(:wakes-changed :launch ,*retiring-launch* :status :unneeded
+                                                  :deliveries ,(numbered-uuids 12 14)))
+                  reason)
+                 facts)
+          "~S" evidence))))
+
+(test only-the-retirement-of-a-live-launch-settles-wakes
+  (let ((reads (wake-reads-fixture (list (open-wake 11) (open-wake 12 :status :requested
+                                                                      :attempts 1))
+                                   :hint nil :new-hint *new-hint*)))
+    (loop for (label stored) in `(("live" ,(stored)) ("retired" ,(stored :retired-p t))
+                                  ("not stored" nil))
+          do (dolist (file (every-file))
+               (dolist (conclusion *every-conclusion*)
+                 (unless (and (string= label "live") (eq :gone (first conclusion)))
+                   ;; An adapter that can be woken: a hint would start if wakes were looked at.
+                   (let ((state (state-of stored :attachments (attached '(:a :wake :any)))))
+                     (is (equal (multiple-value-list
+                                 (decide state (apply #'make-check file conclusion)))
+                                (multiple-value-list
+                                 (decide state (checked-with-wakes file conclusion reads))))
+                         "~A, ~S, ~S" label file conclusion))))))))
 
 ;;; A caller's mistake signals an error, and never looks like a process that has gone.
 

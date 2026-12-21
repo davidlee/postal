@@ -932,6 +932,29 @@ database, not by the broker."
                (pomo:query "select delivery::text from wakes order by delivery"
                            :column)))))
 
+(test the-open-wakes-of-a-launch-are-the-unseen-and-the-attempting
+  (with-test-database (store)
+    (store-facts store *registered* *other-registered*)
+    (loop for (number status attempts seen-p recipient)
+            in `((18 "waiting" 0 nil ,*launch-text*) (11 "waiting" 2 nil ,*launch-text*)
+                 (12 "attempting" 1 nil ,*launch-text*) (13 "attempting" 3 t ,*launch-text*)
+                 (14 "requested" 1 nil ,*launch-text*) (15 "requested" 1 t ,*launch-text*)
+                 (16 "unneeded" 0 t ,*launch-text*) (17 "waiting" 0 nil ,*other-launch-text*))
+          do (store-facts store (message-sent (test-uuid (+ 100 number)) (test-uuid number)
+                                              :recipient recipient :wake t))
+             (pomo:execute "update wakes set status = $2, attempts = $3,
+                                             seen_at = case when $4 then now() end
+                            where delivery = $1"
+                           (test-uuid number) status attempts seen-p))
+    (store-facts store (message-sent (test-uuid 119) (test-uuid 19) :recipient *launch-text*))
+    (is (equalp (loop for (number status attempts seen-p)
+                        in '((11 :waiting 2 nil) (12 :attempting 1 nil) (13 :attempting 3 t)
+                             (14 :requested 1 nil) (18 :waiting 0 nil))
+                      collect (make-wake :delivery (test-uuid number) :status status
+                                         :attempts attempts :seen-p seen-p))
+                (with-store-transaction (store)
+                  (read-open-wakes *launch-text*))))))
+
 (test a-hint-covers-exactly-its-deliveries-and-ends-with-its-outcome
   (with-test-database (store)
     (store-facts store *registered* *other-registered*)

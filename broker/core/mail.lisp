@@ -5,6 +5,7 @@
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
   (:import-from #:postal-broker/core/json #:json-equal)
   (:import-from #:postal-broker/core/fields #:uuid)
+  (:import-from #:postal-broker/core/wakes #:wake-status #:see)
   (:import-from #:postal-broker/core/launch-id
                 #:launch-id-from #:launch-id-name #:launch-id-text)
   (:import-from #:postal-broker/core/protocol
@@ -61,35 +62,44 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
   (delivery (error "DELIVERY is required.") :type uuid :read-only t))
 
 (defstruct (stored-delivery
-            (:constructor make-stored-delivery (id recipient state))
+            (:constructor make-stored-delivery (id recipient state wake))
             (:predicate nil)
             (:copier nil))
-  "A delivery row: RECIPIENT is the launch's text and STATE its derived state."
+  "A delivery row: RECIPIENT is the launch's text and STATE its derived state. WAKE is the
+status of its row in wakes, NIL without one."
   (id (error "ID is required.") :type uuid :read-only t)
   (recipient (error "RECIPIENT is required.") :type string :read-only t)
   (state (error "STATE is required.")
-         :type (member :pending :acknowledged :stranded) :read-only t))
+         :type (member :pending :acknowledged :stranded) :read-only t)
+  (wake (error "WAKE is required.") :type (or null wake-status) :read-only t))
 
 (defstruct (original
             (:include stored-delivery)
             (:predicate nil)
             (:copier nil))
-  "A stored delivery, with its message. A notice has no sender."
+  "A stored delivery, with its message. A notice has no sender. REPLY-P: it is a reply. REPLIED-P:
+some delivery is a reply to it."
   (message (error "MESSAGE is required.") :type uuid :read-only t)
   (kind (error "KIND is required.") :type string :read-only t)
   (sender (error "SENDER is required.") :type (or null string) :read-only t)
   (sender-standing (error "SENDER-STANDING is required.")
-                   :type (or null (member :live :retired)) :read-only t))
+                   :type (or null (member :live :retired)) :read-only t)
+  (reply-p (error "REPLY-P is required.") :type boolean :read-only t)
+  (replied-p (error "REPLIED-P is required.") :type boolean :read-only t))
 
 (defstruct (reply-reads (:include recorded-reads) (:predicate nil) (:copier nil))
-  "ORIGINAL is the delivery replied to, NIL when not stored. MESSAGE and DELIVERY are new IDs."
+  "ORIGINAL is the delivery replied to, NIL when not stored. MESSAGE and DELIVERY are new IDs.
+OPEN-WAKES are the caller's open wakes."
   (original (error "ORIGINAL is required.") :type (or null original) :read-only t)
+  (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t)
   (message (error "MESSAGE is required.") :type uuid :read-only t)
   (delivery (error "DELIVERY is required.") :type uuid :read-only t))
 
 (defstruct (ack-reads (:include recorded-reads) (:predicate nil) (:copier nil))
-  "DELIVERIES are the stored deliveries for those IDs of the request that are stored."
-  (deliveries (error "DELIVERIES is required.") :type list :read-only t))
+  "DELIVERIES are the stored deliveries for those IDs of the request that are stored.
+OPEN-WAKES are the caller's open wakes."
+  (deliveries (error "DELIVERIES is required.") :type list :read-only t)
+  (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t))
 
 (defstruct (status-reads (:predicate nil) (:copier nil))
   "SENDER is the message's sender text, NIL for a notice or unknown message."
@@ -97,11 +107,13 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
   (deliveries (error "DELIVERIES is required.") :type list :read-only t))
 
 (defstruct (inbox-reads
-            (:constructor make-inbox-reads (pending))
+            (:constructor make-inbox-reads (pending open-wakes))
             (:predicate nil)
             (:copier nil))
-  "PENDING is the ordered letters and notices, oldest first, up to 51."
-  (pending (error "PENDING is required.") :type list :read-only t))
+  "PENDING is the ordered letters and notices, oldest first, up to 51. OPEN-WAKES are the
+caller's open wakes."
+  (pending (error "PENDING is required.") :type list :read-only t)
+  (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t))
 
 (defstruct (letter (:predicate nil) (:copier nil))
   "A message in an inbox."
@@ -145,13 +157,15 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
   (agent (error "AGENT is required.") :type agent :read-only t))
 
 (defstruct (undelivered (:predicate nil) (:copier nil))
-  "A pending delivery of a launch that retires, with new IDs for its notice."
+  "A pending delivery of a launch that retires, with new IDs for its notice. REPLY-P: it is a
+reply."
   (delivery (error "DELIVERY is required.") :type uuid :read-only t)
   (message (error "MESSAGE is required.") :type uuid :read-only t)
   (kind (error "KIND is required.") :type string :read-only t)
   (sender (error "SENDER is required.") :type (or null string) :read-only t)
   (sender-standing (error "SENDER-STANDING is required.")
                    :type (or null (member :live :retired)) :read-only t)
+  (reply-p (error "REPLY-P is required.") :type boolean :read-only t)
   (notice (error "NOTICE is required.") :type uuid :read-only t)
   (notice-delivery (error "NOTICE-DELIVERY is required.") :type uuid :read-only t))
 
@@ -211,9 +225,21 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
   (format nil "a live launch now holds the name ~A, and the message is not sent to it"
           (launch-name (launch-id-text launch-id))))
 
-(defun message-sent-body (message text quiet follows delivery recipient)
+(defun message-sent-body (message text quiet follows delivery recipient reply-to wake)
   (list :message-sent :message message :kind "message" :text text :quiet quiet
-        :follows follows :delivery delivery :recipient recipient))
+        :follows follows :delivery delivery :recipient recipient :reply-to reply-to :wake wake))
+
+(defun wake-word (status)
+  "The \"wake\" of a value: the name of STATUS, a wake-status, or quiet for NIL."
+  (if status (state-name status) "quiet"))
+
+(defun wake-fact-word (wake)
+  "The \"wake\" of a value for the :WAKE of a fact: a delivery that wakes waits."
+  (wake-word (and wake :waiting)))
+
+(defun reply-wakes-p (original)
+  "True when a reply to ORIGINAL wakes: only the first reply to a delivery that is no reply."
+  (not (or (original-reply-p original) (original-replied-p original))))
 
 (defun agent-object (agent)
   "The JSON object of AGENT."
@@ -267,11 +293,13 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
            (refusal :follows-unknown *follows-message*))
           (t
            (let ((message (send-reads-message reads))
-                 (delivery (send-reads-delivery reads)))
+                 (delivery (send-reads-delivery reads))
+                 (wake (not (send-quiet request))))
              (acceptance (list (message-sent-body message (send-text request)
                                                   (send-quiet request) (send-follows request)
-                                                  delivery (launch-id-text to)))
-                         (json-object "message" message "delivery" delivery)))))))
+                                                  delivery (launch-id-text to) nil wake))
+                         (json-object "message" message "delivery" delivery
+                                      "wake" (wake-fact-word wake))))))))
 
 (defun acknowledgements (deliveries)
   "The bodies that acknowledge those of DELIVERIES that are still pending."
@@ -289,13 +317,17 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
           ((not (live-p (original-sender-standing original)))
            (refusal :sender-retired *sender-retired-message*))
           (t
-           (let ((message (reply-reads-message reads)))
+           (let ((message (reply-reads-message reads))
+                 (wake (reply-wakes-p original)))
              (acceptance
-              (cons (message-sent-body message (reply-text request) nil
-                                       (original-message original) (reply-reads-delivery reads)
-                                       (original-sender original))
-                    (acknowledgements (list original)))
-              (json-object "message" message)))))))
+              (append (list (message-sent-body message (reply-text request) nil
+                                               (original-message original)
+                                               (reply-reads-delivery reads)
+                                               (original-sender original)
+                                               (original-id original) wake))
+                      (acknowledgements (list original))
+                      (see (reply-reads-open-wakes reads) (list (original-id original))))
+              (json-object "message" message "wake" (wake-fact-word wake))))))))
 
 (defun ack-answer (caller request reads)
   (let* ((ids (remove-duplicates (ack-deliveries request)
@@ -310,7 +342,8 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
                               (caller-launch caller))))
               found)
         (refusal :not-yours *not-yours-message*)
-        (acceptance (acknowledgements found)
+        (acceptance (append (acknowledgements found)
+                            (see (ack-reads-open-wakes reads) (mapcar #'stored-delivery-id found)))
                     (json-object "acknowledged" (json-array ids))))))
 
 (defun status-answer (caller reads)
@@ -321,7 +354,8 @@ the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs
         (let ((entries
                 (mapcar (lambda (delivery)
                           (json-object "recipient" (stored-delivery-recipient delivery)
-                                       "state" (state-name (stored-delivery-state delivery))))
+                                       "state" (state-name (stored-delivery-state delivery))
+                                       "wake" (wake-word (stored-delivery-wake delivery))))
                         (status-reads-deliveries reads))))
           (acceptance '() (json-object "deliveries" (json-array entries)))))))
 
@@ -392,7 +426,9 @@ answer line without any. Each entry is encoded once, and none after the first th
   (let* ((pending (inbox-reads-pending reads))
          (empty-line (message-line (make-result (request-id request) (inbox-value '() nil))))
          (shown (objects-that-fit pending (length empty-line))))
-    (acceptance '() (inbox-value shown (< (length shown) (length pending))))))
+    (acceptance (see (inbox-reads-open-wakes reads)
+                     (mapcar (lambda (object) (gethash "delivery" object)) shown))
+                (inbox-value shown (< (length shown) (length pending))))))
 
 (defun list-agents-answer (request reads)
   (let* ((agents (list-agents-reads-agents reads))
@@ -462,4 +498,5 @@ type and content match, or request-conflict."
                         :message (undelivered-notice item)
                         :notice-of (undelivered-message item)
                         :delivery (undelivered-notice-delivery item)
-                        :recipient (undelivered-sender item))))
+                        :recipient (undelivered-sender item)
+                        :wake (not (undelivered-reply-p item)))))

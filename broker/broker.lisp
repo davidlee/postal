@@ -23,6 +23,7 @@
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
                 #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
                 #:+inbox-limit+)
+  (:import-from #:postal-broker/core/wakes #:make-wake-reads)
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request #:request-id #:hello #:hello-run #:report-conversation
                 #:send #:send-to #:send-follows #:reply #:reply-delivery #:ack #:ack-deliveries
@@ -34,7 +35,7 @@
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
                 #:read-deliveries-of-message #:read-inbox #:read-agent #:read-project-agents
-                #:read-undelivered)
+                #:read-undelivered #:read-open-wakes)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -226,14 +227,17 @@ that failed, and true. When the broker is stopping, do nothing and return two ti
         (send (send-reads launch request))
         (reply (make-reply-reads :record (record)
                                  :original (read-original (reply-delivery request))
+                                 :open-wakes (read-open-wakes launch)
                                  :message (new-id)
                                  :delivery (new-id)))
         (ack (make-ack-reads :record (record)
-                             :deliveries (read-deliveries (ack-deliveries request))))
+                             :deliveries (read-deliveries (ack-deliveries request))
+                             :open-wakes (read-open-wakes launch)))
         (status (let ((message (status-message request)))
                   (make-status-reads :sender (read-sender message)
                                      :deliveries (read-deliveries-of-message message))))
-        (inbox (make-inbox-reads (read-inbox launch (1+ +inbox-limit+)))) ; one more than is shown
+        (inbox (make-inbox-reads (read-inbox launch (1+ +inbox-limit+)) ; one more than is shown
+                                 (read-open-wakes launch)))
         (list-agents (make-list-agents-reads (read-project-agents launch #'attached-p)))
         (self-identify (make-self-identify-reads :record (record)
                                                  :run run
@@ -337,16 +341,27 @@ observed is that process's own."
         (conclude process (observe (process-identity-pid process)))
         :unknown)))
 
-(defun undelivered (launch-id state conclusion)
-  "The mail that the launch leaves when this check retires it. Any other check reads none."
+(defun retires-launch-p (state conclusion)
+  "True when a check with CONCLUSION retires the launch of STATE: it is stored, live and gone."
   (let ((stored (state-stored state)))
     (and (eq conclusion :gone)
          stored
-         (not (stored-launch-retired-p stored))
-         (read-undelivered (launch-id-text launch-id)))))
+         (not (stored-launch-retired-p stored)))))
+
+(defun undelivered (launch-id state conclusion)
+  "The mail that the launch leaves when this check retires it. Any other check reads none."
+  (and (retires-launch-p state conclusion)
+       (read-undelivered (launch-id-text launch-id))))
+
+(defun wake-reads (launch-id state conclusion)
+  "The open wakes that the launch leaves when this check retires it, or NIL. No hint exists yet."
+  (and (retires-launch-p state conclusion)
+       (make-wake-reads :open (read-open-wakes (launch-id-text launch-id))
+                        :hint nil :new-hint nil)))
 
 (defun read-check (directory launch-id state note)
-  "The input of a check: what the launch's file and its process say now, and the mail that it leaves."
+  "The input of a check: what the launch's file and its process say now, and the mail and the
+wakes that it leaves."
   (multiple-value-bind (registration bad-file) (read-registration directory launch-id)
     (let ((bad-file (if (names-another-process-p state registration)
                         (reject-registration directory launch-id
@@ -355,7 +370,8 @@ observed is that process's own."
       (when bad-file
         (note-bad-file note bad-file)))
     (multiple-value-bind (conclusion evidence) (conclusion state registration)
-      (make-check registration conclusion evidence (undelivered launch-id state conclusion)))))
+      (make-check registration conclusion evidence (undelivered launch-id state conclusion)
+                  (wake-reads launch-id state conclusion)))))
 
 (defun check-launch (broker launch-id note)
   "A failure of this launch alone is noted. Without the store no launch can be checked, so then the

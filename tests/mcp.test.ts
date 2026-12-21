@@ -36,7 +36,7 @@ void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
     parsed(await codex.call("postal_reply", { delivery: question?.delivery, text: "Yes." }));
     assert.equal(await codex.call("postal_inbox"), "No mail is waiting.");
     assert.deepEqual(parsed(await claude.call("postal_status", { message })), {
-      deliveries: [{ recipient: b.id, state: "acknowledged" }],
+      deliveries: [{ recipient: b.id, state: "acknowledged", wake: "unneeded" }],
     });
     const answers = await mailOf(claude);
     assert.deepEqual(

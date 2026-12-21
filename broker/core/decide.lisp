@@ -17,6 +17,7 @@
                 #:make-protocol-error #:closes-connection-p
                 #:hello-result #:report-result #:make-result)
   (:import-from #:postal-broker/core/attachments #:attach #:detach)
+  (:import-from #:postal-broker/core/wakes #:wake-reads #:settle-retired)
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:answer-mail #:strand #:*old-run-message*)
   (:export #:stored-launch #:make-stored-launch
@@ -53,22 +54,25 @@ no pid: that is always the launch ID's."
 ;;; Inputs. A REGISTRATION is NIL when the launch's file is bad or absent.
 
 (defstruct (check
-            (:constructor %make-check (registration conclusion evidence undelivered))
+            (:constructor %make-check
+                (registration conclusion evidence undelivered wake-reads))
             (:predicate nil)
             (:copier nil))
   "The launch's file, and what CONCLUDE says about the process of PROCESS-TO-CHECK.
-UNDELIVERED is the mail that is pending when the launch is about to retire, for STRAND."
+UNDELIVERED is the mail that is pending when the launch is about to retire, for STRAND.
+WAKE-READS is what its wakes need, or NIL."
   (registration nil :type (or null registration) :read-only t)
   (conclusion nil :type (member :present :gone :unknown) :read-only t)
   (evidence nil :type (member :rebooted :process-ended nil) :read-only t)
-  (undelivered nil :type list :read-only t))
+  (undelivered nil :type list :read-only t)
+  (wake-reads nil :type (or null wake-reads) :read-only t))
 
-(defun make-check (registration conclusion &optional evidence undelivered)
-  "CONCLUSION and EVIDENCE are the values of CONCLUDE. UNDELIVERED only
-matters with :GONE."
+(defun make-check (registration conclusion &optional evidence undelivered wake-reads)
+  "CONCLUSION and EVIDENCE are the values of CONCLUDE. UNDELIVERED and WAKE-READS only
+matter with :GONE."
   (unless (eq (eq conclusion :gone) (and evidence t))
     (error "Evidence ~S does not belong to ~S." evidence conclusion))
-  (%make-check registration conclusion evidence undelivered))
+  (%make-check registration conclusion evidence undelivered wake-reads))
 
 (defstruct (request-received (:constructor nil) (:predicate nil) (:copier nil))
   (connection nil :read-only t)
@@ -171,6 +175,12 @@ launch share its process, so this makes the file a bad one."
 ;;; Decisions. The clauses below are the rows of the two tables in SL-003's design,
 ;;; section 4, and their order matters.
 
+(defun retirement-bodies (state check)
+  "The bodies that strand the mail of the launch that CHECK retires, then settle its wakes."
+  (let ((wake-reads (check-wake-reads check)))
+    (append (strand (launch-id-text (state-launch-id state)) (check-undelivered check))
+            (and wake-reads (settle-retired wake-reads)))))
+
 (defun decide-check (state check)
   "The facts and the effects. Only :GONE retires a launch. Unknown changes nothing."
   (let* ((stored (state-stored state))
@@ -181,8 +191,7 @@ launch share its process, so this makes the file a bad one."
            (values '() '((:delete-files))))
           ((and stored (eq conclusion :gone))
            (values (cons (fact :launch-retired state :evidence (check-evidence check))
-                         (stamped state (strand (launch-id-text (state-launch-id state))
-                                                (check-undelivered check))))
+                         (stamped state (retirement-bodies state check)))
                    '((:close-socket) (:delete-files))))
           ((and stored (new-run-p state registration))
            (values (list (run-started state registration)) open-if-closed))

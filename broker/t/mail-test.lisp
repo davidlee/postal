@@ -135,8 +135,8 @@ keys, an array is (:ARRAY . items), false is NIL, and null stays NULL."
 ;;; What is stored
 
 (defun mailbox-content ()
-  "Every row of the mailbox tables as text: any change of them shows."
-  (loop for table in *mailbox-tables*
+  "Every row of the mailbox tables and of wakes as text: any change of them shows."
+  (loop for table in (append *mailbox-tables* '("wakes"))
         collect (pomo:query (format nil "select coalesce(string_agg(to_jsonb(t)::text, ',' order by
                                          to_jsonb(t)::text), '') from ~A t" table)
                             :single)))
@@ -208,10 +208,11 @@ result. Return the error's message."
 (defun entry-plain (entry)
   (without '("sent_at") (plain entry)))
 
-(defun status-plain (recipient state)
+(defun status-plain (recipient state wake)
   "What PLAIN gives for the value of a status with one delivery."
   (list (list "deliveries" :array (list (cons "recipient" (id-text recipient))
-                                        (cons "state" state)))))
+                                        (cons "state" state)
+                                        (cons "wake" wake)))))
 
 ;;; A retry sends nothing new
 
@@ -220,7 +221,7 @@ result. Return the error's message."
     (let* ((id (next-request-id))
            (fields (send-fields b *awkward-string*)) ; which jsonb has to give back unchanged
            (value (value-of (exchange alice (request-line "send" fields :id id)))))
-      (is (equal '("delivery" "message") (keys-of value)))
+      (is (equal '("delivery" "message" "wake") (keys-of value)))
       (is (equal '(1 1 0 0 0 1) (mailbox-counts)))
       (let ((content (mailbox-content))
             (retry (exchange alice (request-line "send" fields :id id :reversed t))))
@@ -249,7 +250,7 @@ result. Return the error's message."
            (id (next-request-id))
            (fields (list "delivery" delivery "text" "pong"))
            (value (value-of (exchange bob (request-line "reply" fields :id id)))))
-      (is (equal '("message") (keys-of value)))
+      (is (equal '("message" "wake") (keys-of value)))
       (is (equal '(2 2 1 0 0 2) (mailbox-counts)))
       (let ((content (mailbox-content))
             (retry (exchange bob (request-line "reply" fields :id id :reversed t))))
@@ -364,10 +365,12 @@ is done by the new broker."
       (let* ((line (request-line "send" (send-fields b "hello bob")))
              (value (value-of (exchange alice line))))
         (is (hash-table-p value))
+        (is (equal "waiting" (get-field value "wake")))
         (retire broker end b)
-        (let ((content (mailbox-content)))
-          (is (equal (plain value) (plain (value-of (exchange alice line))))
-              "the retry has the first result")
+        (let* ((content (mailbox-content))
+               (retry (value-of (exchange alice line))))
+          (is (equal (plain value) (plain retry)) "the retry has the first result")
+          (is (equal "waiting" (get-field retry "wake")) "and says that it waited")
           (is (equal content (mailbox-content)) "and stores nothing"))
         (check-refusal alice (request-line "send" (send-fields b "again")) "recipient-retired")))))
 
@@ -386,7 +389,7 @@ is done by the new broker."
           (retire broker end b)
           (is (equal '(5 5 1 2 0 4) (mailbox-counts)))
           (loop for (sent state) in `((,one "stranded") (,two "stranded") (,three "acknowledged"))
-                do (is (equal (status-plain b state)
+                do (is (equal (status-plain b state "unneeded")
                               (plain (value-of (ask alice "status" "message"
                                                     (get-field sent "message")))))
                        "the state of ~A" (get-field sent "message")))
@@ -482,7 +485,7 @@ is done by the new broker."
         (check-refusal alice (request-line "ack" (list "deliveries" deliveries)) "not-yours"))
       (is (zerop (third (mailbox-counts))) "nothing was acknowledged")
       (is (member alices (pending-delivery-ids) :test #'equal) "the caller's own is pending")
-      (is (equal (status-plain b "pending")
+      (is (equal (status-plain b "pending" "unneeded")
                  (plain (value-of (ask alice "status" "message"
                                        (get-field to-bob "message")))))))))
 
@@ -629,7 +632,7 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
            (delivery (get-field sent "delivery"))
            (value (value-of (ask bob "reply" "delivery" delivery "text" "pong")))
            (reply (get-field value "message")))
-      (is (equal '("message") (keys-of value)))
+      (is (equal '("message" "wake") (keys-of value)))
       (is (equal (list (id-text b) "pong" original "message")
                  (pomo:query "select sender, text, follows::text, kind from messages
                               where id = $1"
@@ -790,16 +793,16 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
       (let* ((one (posted alice b "one"))
              (two (posted alice b "two"))
              (entry (first (inbox-entries bob))))
-        (is (equal '("delivery" "message") (keys-of one)))
+        (is (equal '("delivery" "message" "wake") (keys-of one)))
         (is (equal '("deliveries" "more") (keys-of (value-of (ask bob "inbox")))))
         (is (equal '("delivery" "follows" "from" "from_confinement" "from_name" "kind" "message"
                      "sent_at" "text")
                    (keys-of entry)))
         (let ((status (value-of (ask alice "status" "message" (get-field one "message")))))
           (is (equal '("deliveries") (keys-of status)))
-          (is (equal '("recipient" "state")
+          (is (equal '("recipient" "state" "wake")
                      (keys-of (first (items-of (get-field status "deliveries")))))))
-        (is (equal '("message")
+        (is (equal '("message" "wake")
                    (keys-of (value-of (ask bob "reply" "delivery" (get-field one "delivery")
                                                        "text" "r")))))
         (is (equal '("acknowledged")
@@ -909,10 +912,11 @@ check that it called each with the state lock held and inside a transaction."
                     read-request-record read-standing read-name-holder message-known-p
                     new-id new-id)
                    ("reply" ("delivery" ,delivery "text" "re")
-                    read-request-record read-original new-id new-id)
-                   ("ack" ("deliveries" ,(vector delivery)) read-request-record read-deliveries)
+                    read-request-record read-original read-open-wakes new-id new-id)
+                   ("ack" ("deliveries" ,(vector delivery))
+                    read-request-record read-deliveries read-open-wakes)
                    ("status" ("message" ,message) read-sender read-deliveries-of-message)
-                   ("inbox" () read-inbox)
+                   ("inbox" () read-inbox read-open-wakes)
                    ("list-agents" () read-project-agents)
                    ("self-identify" ("conversation" ,(object-of "id" "c"))
                     read-request-record read-agent))
@@ -921,7 +925,8 @@ check that it called each with the state lock held and inside a transaction."
                            broker
                            '(read-request-record read-standing read-name-holder message-known-p
                              new-id read-original read-deliveries read-sender
-                             read-deliveries-of-message read-inbox read-agent read-project-agents)
+                             read-deliveries-of-message read-inbox read-agent read-project-agents
+                             read-open-wakes)
                            (lambda ()
                              (is (accepted-p alice (request-line type fields)) "~A" type))))
                    "what ~A reads" type)))))
@@ -931,7 +936,8 @@ check that it called each with the state lock held and inside a transaction."
     (with-ending-launches (broker directory end (b "bob"))
       (posted alice b "pending")
       (flet ((reads-of-a-check ()
-               (call-noting-reads broker '(read-undelivered) (lambda () (check-launches broker)))))
+               (call-noting-reads broker '(read-undelivered read-open-wakes)
+                                  (lambda () (check-launches broker)))))
         (is (null (reads-of-a-check)) "both live")
         (with-process (process "sleep" "60")
           (register directory "carol" :pid (sb-ext:process-pid process)))
@@ -939,7 +945,7 @@ check that it called each with the state lock held and inside a transaction."
         (funcall end b)
         (call-with-wrapper 'delete-launch-files (constantly "the files stay")
                            (lambda ()
-                             (is (equal '(read-undelivered) (reads-of-a-check)))
+                             (is (equal '(read-undelivered read-open-wakes) (reads-of-a-check)))
                              (is (retired-p b))
                              (is (null (reads-of-a-check)) "gone, but retired already")))))))
 
@@ -974,9 +980,10 @@ check that it called each with the state lock held and inside a transaction."
           (release sending)
           (await-end check)))
       (let ((value (value-of (answer-of alice))))
-        (is (equal '("delivery" "message") (keys-of value)) "the send succeeds")
+        (is (equal '("delivery" "message" "wake") (keys-of value)) "the send succeeds")
+        (is (equal "waiting" (get-field value "wake")))
         (is (retired-p b))
-        (is (equal (status-plain b "stranded")
+        (is (equal (status-plain b "stranded" "unneeded")
                    (plain (value-of (ask alice "status" "message" (get-field value "message"))))))
         (is (equal (list (get-field value "message"))
                    (mapcar (lambda (entry) (get-field entry "about")) (inbox-entries alice)))

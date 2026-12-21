@@ -61,12 +61,15 @@
 
 (defun mail-original (&key (id *delivery-uuid*) (recipient *caller-launch*) (state :pending)
                         (message *message-uuid*) (kind "message") (sender *peer-launch*)
-                        (sender-standing :live))
-  (make-original :id id :recipient recipient :state state :message message :kind kind
-                 :sender sender :sender-standing sender-standing))
+                        (sender-standing :live) wake reply-p replied-p)
+  (make-original :id id :recipient recipient :state state :wake wake :message message :kind kind
+                 :sender sender :sender-standing sender-standing
+                 :reply-p reply-p :replied-p replied-p))
 
-(defun reply-reads (&key record original (message *new-message*) (delivery *new-delivery*))
-  (make-reply-reads :record record :original original :message message :delivery delivery))
+(defun reply-reads (&key record original open-wakes (message *new-message*)
+                      (delivery *new-delivery*))
+  (make-reply-reads :record record :original original :open-wakes open-wakes
+                    :message message :delivery delivery))
 
 (defun mail-agent (&rest changes)
   "The agent that a claim finds, with CHANGES to what it says."
@@ -93,14 +96,28 @@
   (ecase kind
     (:send (apply #'send-reads plist))
     (:reply (apply #'reply-reads plist))
-    (:ack (destructuring-bind (&key record deliveries) plist
-            (make-ack-reads :record record :deliveries deliveries)))
+    (:ack (destructuring-bind (&key record deliveries open-wakes) plist
+            (make-ack-reads :record record :deliveries deliveries :open-wakes open-wakes)))
     (:status (destructuring-bind (&key sender deliveries) plist
                (make-status-reads :sender sender :deliveries deliveries)))
     (:self-identify (apply #'self-reads plist))))
 
 (defun mail-record (type content)
   (make-request-record type content (json-value *stored-result-text*)))
+
+;;; Open wakes and what seeing them gives
+
+(defun numbered-uuids (&rest numbers)
+  (mapcar #'numbered-uuid numbers))
+
+(defun open-wake (number &rest options)
+  "An open wake of the NUMBERth delivery. OPTIONS are those of WAKE-FIXTURE."
+  (apply #'wake-fixture (numbered-uuid number) options))
+
+(defun seen-bodies (seen &optional unneeded)
+  "The bodies of seeing the deliveries SEEN, of which those UNNEEDED had a wake that waited."
+  (cons `(:mail-seen :deliveries ,seen)
+        (and unneeded `((:wakes-changed :status :unneeded :deliveries ,unneeded)))))
 
 ;;; Comparing the whole outcome. A JSON object that a body is expected to hold is JSON text in it.
 
@@ -179,12 +196,16 @@ after it."
 
 ;;; send
 
-(defun sent-body (&key (recipient *peer-launch*) (text "Please review.") quiet follows)
+(defun sent-body (&key (recipient *peer-launch*) (text "Please review.") quiet follows
+                    (wake (not quiet)))
   `(:message-sent :message ,*new-message* :kind "message" :text ,text :quiet ,quiet
-                  :follows ,follows :delivery ,*new-delivery* :recipient ,recipient))
+                  :follows ,follows :delivery ,*new-delivery* :recipient ,recipient
+                  :reply-to nil :wake ,wake))
 
-(defun sent-value ()
-  (format nil "{\"message\":\"~A\",\"delivery\":\"~A\"}" *new-message* *new-delivery*))
+(defun sent-value (&optional (wake "waiting"))
+  "The value of an accepted send, whose \"wake\" is the string WAKE."
+  (format nil "{\"message\":\"~A\",\"delivery\":\"~A\",\"wake\":\"~A\"}"
+          *new-message* *new-delivery* wake))
 
 (test a-send-is-accepted-with-its-facts
   (let ((texts (format nil "a~Cb~%c~Cd ~A~A" #\Tab (code-char 1) (chars #xE9) (chars #x1F600))))
@@ -194,7 +215,7 @@ after it."
        ("quiet, and following a message that the caller knows"
         :send ,(mail-request :send "quiet" "true" "follows" (json-string *followed-message*))
         (:recipient :live :follows-known-p t)
-        (,(sent-body :quiet t :follows *followed-message*)) ,(sent-value))
+        (,(sent-body :quiet t :follows *followed-message*)) ,(sent-value "quiet"))
        ("a name that another live launch holds means nothing to a live recipient"
         :send ,(mail-request :send) (:recipient :live :name-holder ,*name-holder*)
         (,(sent-body)) ,(sent-value))
@@ -253,15 +274,26 @@ after it."
 (test each-send-rule-refuses-and-the-first-in-order-answers
   (expect-refusal-rows (send-refusal-rows)))
 
+(test what-wakes-a-send-is-every-message-that-is-not-quiet
+  (loop for (label fields wake word)
+          in '(("not quiet" () t "waiting")
+               ("quiet false" ("quiet" "false") t "waiting")
+               ("quiet" ("quiet" "true") nil "quiet"))
+        do (expect-accepted (mail-caller) (apply #'mail-request :send fields) (send-reads)
+                            (list (sent-body :quiet (not wake) :wake wake)) (sent-value word)
+                            label)))
+
 ;;; reply
 
-(defun reply-value ()
-  (format nil "{\"message\":\"~A\"}" *new-message*))
+(defun reply-value (&optional (wake "waiting"))
+  "The value of an accepted reply, whose \"wake\" is the string WAKE."
+  (format nil "{\"message\":\"~A\",\"wake\":\"~A\"}" *new-message* wake))
 
-(defun replied-body ()
-  "The message to the peer that sent *MESSAGE-UUID*."
+(defun replied-body (&key (wake t))
+  "The message to the peer that sent *MESSAGE-UUID*, in reply to *DELIVERY-UUID*."
   `(:message-sent :message ,*new-message* :kind "message" :text "Thanks." :quiet nil
-                  :follows ,*message-uuid* :delivery ,*new-delivery* :recipient ,*peer-launch*))
+                  :follows ,*message-uuid* :delivery ,*new-delivery* :recipient ,*peer-launch*
+                  :reply-to ,*delivery-uuid* :wake ,wake))
 
 (test a-reply-is-a-message-to-the-sender-and-acknowledges-a-pending-delivery
   (let ((reply (mail-request :reply)))
@@ -273,6 +305,71 @@ after it."
         (,(replied-body)) ,(reply-value))
        ("stranded" :reply ,reply (:original ,(mail-original :state :stranded))
         (,(replied-body)) ,(reply-value))))))
+
+(defparameter *reply-wake-table*
+  '((nil nil t "waiting") (t nil nil "quiet") (nil t nil "quiet") (t t nil "quiet"))
+  "Rows (reply-p replied-p wake word): whether a reply wakes, by whether the delivery replied to
+is a reply and has been replied to. WAKE is the :wake of the fact and WORD the \"wake\" of the
+value.")
+
+(test what-wakes-a-reply-is-the-first-one-to-a-delivery-that-is-not-a-reply
+  (loop for (reply-p replied-p wake word) in *reply-wake-table*
+        do (dolist (state '(:pending :acknowledged :stranded))
+             (expect-accepted
+              (mail-caller) (mail-request :reply)
+              (reply-reads :original (mail-original :state state :reply-p reply-p
+                                                    :replied-p replied-p))
+              (cons (replied-body :wake wake)
+                    (and (eq state :pending)
+                         `((:delivery-acknowledged :delivery ,*delivery-uuid*))))
+              (reply-value word)
+              (format nil "reply-p ~S, replied-p ~S, ~A" reply-p replied-p state)))))
+
+(test the-fact-of-a-reply-names-the-delivery-and-not-the-message
+  (expect-accepted
+   (mail-caller) (mail-request :reply "delivery" (json-string (numbered-uuid 7)))
+   (reply-reads :original (mail-original :id (numbered-uuid 7) :message (numbered-uuid 8)))
+   `((:message-sent :message ,*new-message* :kind "message" :text "Thanks." :quiet nil
+                    :follows ,(numbered-uuid 8) :delivery ,*new-delivery*
+                    :recipient ,*peer-launch* :reply-to ,(numbered-uuid 7) :wake t)
+     (:delivery-acknowledged :delivery ,(numbered-uuid 7)))
+   (reply-value) "a delivery and a message with other IDs"))
+
+(test a-reply-sees-the-delivery-replied-to-and-no-other
+  (let ((reply (mail-request :reply))
+        (delivery (list *delivery-uuid*))
+        (acknowledged `(:delivery-acknowledged :delivery ,*delivery-uuid*)))
+    (expect-accepted-rows
+     `(("a waiting wake of the delivery, and one of another"
+        :reply ,reply
+        (:original ,(mail-original :wake :waiting)
+         :open-wakes (,(open-wake 1) ,(wake-fixture *delivery-uuid*) ,(open-wake 2)))
+        (,(replied-body) ,acknowledged ,@(seen-bodies delivery delivery))
+        ,(reply-value))
+       ("acknowledged before"
+        :reply ,reply
+        (:original ,(mail-original :state :acknowledged :wake :waiting)
+         :open-wakes (,(wake-fixture *delivery-uuid*)))
+        (,(replied-body) ,@(seen-bodies delivery delivery))
+        ,(reply-value))
+       ("a wake that was requested"
+        :reply ,reply
+        (:original ,(mail-original :wake :requested)
+         :open-wakes (,(wake-fixture *delivery-uuid* :status :requested :attempts 1)))
+        (,(replied-body) ,acknowledged ,@(seen-bodies delivery))
+        ,(reply-value))
+       ("a wake that is seen already"
+        :reply ,reply
+        (:original ,(mail-original :wake :attempting)
+         :open-wakes (,(wake-fixture *delivery-uuid* :status :attempting :attempts 1
+                                                     :seen-p t)))
+        (,(replied-body) ,acknowledged)
+        ,(reply-value))
+       ("only wakes of other deliveries"
+        :reply ,reply
+        (:original ,(mail-original) :open-wakes (,(open-wake 1) ,(open-wake 2)))
+        (,(replied-body) ,acknowledged)
+        ,(reply-value))))))
 
 (defun reply-refusal-rows ()
   "Each rule of reply fails alone, and then together with each rule after it."
@@ -311,12 +408,12 @@ after it."
 
 ;;; ack
 
-(defun owned (number &optional (state :pending))
+(defun owned (number &optional (state :pending) wake)
   "A delivery to the caller. Its ID is NUMBER's."
-  (make-stored-delivery (numbered-uuid number) *caller-launch* state))
+  (make-stored-delivery (numbered-uuid number) *caller-launch* state wake))
 
 (defun foreign (number)
-  (make-stored-delivery (numbered-uuid number) *other-launch* :pending))
+  (make-stored-delivery (numbered-uuid number) *other-launch* :pending nil))
 
 (defun ack-request (&rest numbers)
   (mail-request :ack "deliveries" (json-strings (mapcar #'numbered-uuid numbers))))
@@ -362,6 +459,128 @@ after it."
          collect `(,label :ack ,(apply #'ack-request ids) (:deliveries ,deliveries)
                           :not-yours ,*not-yours-message*))))
 
+;; The ack of a delivery sees it, whatever its state, once, and in the order of the open wakes.
+(test an-ack-sees-the-deliveries-that-it-names-and-no-other
+  (expect-accepted-rows
+   `(("a pending delivery whose wake waits"
+      :ack ,(ack-request 1)
+      (:deliveries (,(owned 1 :pending :waiting)) :open-wakes (,(open-wake 1)))
+      (,(acknowledged-body 1) ,@(seen-bodies (numbered-uuids 1) (numbered-uuids 1)))
+      ,(acknowledged-value 1))
+     ("an ID twice"
+      :ack ,(ack-request 1 1)
+      (:deliveries (,(owned 1 :pending :waiting)) :open-wakes (,(open-wake 1)))
+      (,(acknowledged-body 1) ,@(seen-bodies (numbered-uuids 1) (numbered-uuids 1)))
+      ,(acknowledged-value 1))
+     ("one that was acknowledged before"
+      :ack ,(ack-request 1)
+      (:deliveries (,(owned 1 :acknowledged :waiting)) :open-wakes (,(open-wake 1)))
+      ,(seen-bodies (numbered-uuids 1) (numbered-uuids 1))
+      ,(acknowledged-value 1))
+     ("one of two wakes"
+      :ack ,(ack-request 1)
+      (:deliveries (,(owned 1 :pending :waiting)) :open-wakes (,(open-wake 1) ,(open-wake 2)))
+      (,(acknowledged-body 1) ,@(seen-bodies (numbered-uuids 1) (numbered-uuids 1)))
+      ,(acknowledged-value 1))
+     ("two, in the order of the wakes and not of the request"
+      :ack ,(ack-request 3 1)
+      (:deliveries (,(owned 1 :pending :waiting) ,(owned 3 :pending :waiting))
+       :open-wakes (,(open-wake 1) ,(open-wake 2) ,(open-wake 3)))
+      (,(acknowledged-body 3) ,(acknowledged-body 1)
+       ,@(seen-bodies (numbered-uuids 1 3) (numbered-uuids 1 3)))
+      ,(acknowledged-value 3 1))
+     ("a wake that was requested"
+      :ack ,(ack-request 1)
+      (:deliveries (,(owned 1 :pending :requested))
+       :open-wakes (,(open-wake 1 :status :requested :attempts 1)))
+      (,(acknowledged-body 1) ,@(seen-bodies (numbered-uuids 1)))
+      ,(acknowledged-value 1))
+     ("a wake that is seen already"
+      :ack ,(ack-request 1)
+      (:deliveries (,(owned 1 :pending :attempting))
+       :open-wakes (,(open-wake 1 :status :attempting :attempts 1 :seen-p t)))
+      (,(acknowledged-body 1))
+      ,(acknowledged-value 1))
+     ("no delivery named"
+      :ack ,(ack-request) (:deliveries () :open-wakes (,(open-wake 1)))
+      () ,(acknowledged-value)))))
+
+;;; A refusal and a retry see nothing
+
+(test a-refusal-sees-nothing-whatever-open-wakes-it-has
+  (let ((delivery-wake (wake-fixture *delivery-uuid*))
+        (reply (mail-request :reply)))
+    (expect-refusal-rows
+     `(("a reply to nothing" :reply ,reply (:original nil :open-wakes (,delivery-wake))
+        :not-yours ,*not-yours-message*)
+       ("a reply to a delivery of another launch"
+        :reply ,reply
+        (:original ,(mail-original :recipient *other-launch* :wake :waiting)
+         :open-wakes (,delivery-wake))
+        :not-yours ,*not-yours-message*)
+       ("a reply to a notice"
+        :reply ,reply
+        (:original ,(mail-original :kind "stranded-notice" :sender nil :sender-standing nil
+                                   :wake :waiting)
+         :open-wakes (,delivery-wake))
+        :not-replyable ,*not-replyable-message*)
+       ("a reply to a retired sender"
+        :reply ,reply
+        (:original ,(mail-original :sender-standing :retired :wake :waiting)
+         :open-wakes (,delivery-wake))
+        :sender-retired ,*sender-retired-message*)
+       ("an ack with a delivery of another launch"
+        :ack ,(ack-request 1 4)
+        (:deliveries (,(owned 1 :pending :waiting) ,(foreign 4))
+         :open-wakes (,(open-wake 1) ,(open-wake 4)))
+        :not-yours ,*not-yours-message*)
+       ("an ack with a delivery that is not stored"
+        :ack ,(ack-request 1 2)
+        (:deliveries (,(owned 1 :pending :waiting)) :open-wakes (,(open-wake 1) ,(open-wake 2)))
+        :not-yours ,*not-yours-message*)))))
+
+(test a-retry-sees-nothing-and-answers-with-what-it-recorded
+  (loop for (label kind request plist)
+          in `(("a reply" :reply ,(mail-request :reply)
+                (:original ,(mail-original :wake :waiting)
+                 :open-wakes (,(wake-fixture *delivery-uuid*))))
+               ("an ack" :ack ,(ack-request 1)
+                (:deliveries (,(owned 1 :pending :waiting)) :open-wakes (,(open-wake 1)))))
+        for type = (request-type-name request)
+        do (flet ((answer-with (content)
+                    (answer-mail (mail-caller) request
+                                 (apply #'mail-reads kind
+                                        :record (mail-record type content) plist))))
+             (let ((outcome (answer-with (json-copy (recorded-request-content request)))))
+               (is (and (listp outcome) (= 3 (length outcome)) (eq :accepted (first outcome))
+                        (null (second outcome))
+                        (json-equal (json-value *stored-result-text*) (third outcome)))
+                   "~A, a record of its content: ~S" label outcome))
+             (is (equal (list :refused :request-conflict *conflict-message*)
+                        (answer-with (json-value "{\"other\":1}")))
+                 "~A, a record of other content" label))))
+
+(test the-record-of-a-retry-decides-wake
+  (loop for (label kind request plist quiet-value waiting-value)
+          in `(("a quiet send that a record has as waiting" :send
+                ,(mail-request :send "quiet" "true") (:recipient :live)
+                ,(sent-value "quiet") ,(sent-value))
+               ("a reply to a delivery that has been replied to since" :reply
+                ,(mail-request :reply) (:original ,(mail-original :replied-p t))
+                ,(reply-value "quiet") ,(reply-value)))
+        for record = (make-request-record (request-type-name request)
+                                          (json-copy (recorded-request-content request))
+                                          (json-value waiting-value))
+        for fresh = (answer-mail (mail-caller) request (apply #'mail-reads kind plist))
+        for replay = (answer-mail (mail-caller) request
+                                  (apply #'mail-reads kind :record record plist))
+        do (is (and (eq :accepted (first fresh))
+                    (json-equal (json-value quiet-value) (third fresh)))
+               "~A, without a record: ~S" label fresh)
+           (is (and (eq :accepted (first replay)) (null (second replay))
+                    (json-equal (json-value waiting-value) (third replay)))
+               "~A, with the record: ~S" label replay)))
+
 ;;; status
 
 (test a-status-gives-the-deliveries-in-the-order-read
@@ -370,12 +589,13 @@ after it."
      `(("three states"
         :status ,request
         (:sender ,*caller-launch*
-         :deliveries (,(make-stored-delivery (numbered-uuid 3) *peer-launch* :pending)
-                      ,(make-stored-delivery (numbered-uuid 1) *other-launch* :acknowledged)
-                      ,(make-stored-delivery (numbered-uuid 2) *ghost-launch* :stranded)))
-        () "{\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",\"state\":\"pending\"},
-  {\"recipient\":\"scout@1707950-1797296450\",\"state\":\"acknowledged\"},
-  {\"recipient\":\"ghost@1-2\",\"state\":\"stranded\"}]}")
+         :deliveries (,(make-stored-delivery (numbered-uuid 3) *peer-launch* :pending nil)
+                      ,(make-stored-delivery (numbered-uuid 1) *other-launch* :acknowledged nil)
+                      ,(make-stored-delivery (numbered-uuid 2) *ghost-launch* :stranded nil)))
+        () "{\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
+  \"state\":\"pending\",\"wake\":\"quiet\"},
+  {\"recipient\":\"scout@1707950-1797296450\",\"state\":\"acknowledged\",\"wake\":\"quiet\"},
+  {\"recipient\":\"ghost@1-2\",\"state\":\"stranded\",\"wake\":\"quiet\"}]}")
        ("none" :status ,request (:sender ,*caller-launch* :deliveries ()) ()
         "{\"deliveries\":[]}")))))
 
@@ -386,8 +606,38 @@ after it."
          collect `(,label :status ,(mail-request :status)
                           (:sender ,sender
                            :deliveries (,(make-stored-delivery (numbered-uuid 1) *caller-launch*
-                                                               :pending)))
+                                                               :pending nil)))
                           :not-yours ,*not-yours-message*))))
+
+;; Each delivery has a state and a wake. They are read in an order that no sort gives.
+(defparameter *delivery-states* '((:pending "pending") (:acknowledged "acknowledged")
+                                  (:stranded "stranded")))
+
+(defparameter *wake-words*
+  '((nil "quiet") (:waiting "waiting") (:attempting "attempting") (:requested "requested")
+    (:failed "failed") (:uncertain "uncertain") (:unneeded "unneeded"))
+  "Each status of a row of wakes, or NIL without a row, and the \"wake\" that status gives.")
+
+(test a-status-gives-the-wake-of-each-delivery-in-the-order-read
+  (let ((cells (reverse (loop for (state state-word) in *delivery-states*
+                              append (loop for (wake word) in *wake-words*
+                                           collect (list state state-word wake word))))))
+    (expect-accepted
+     (mail-caller) (mail-request :status)
+     (make-status-reads
+      :sender *caller-launch*
+      :deliveries (loop for (state nil wake nil) in cells
+                        for number from 1
+                        collect (make-stored-delivery (numbered-uuid number)
+                                                      (format nil "r~D@1-~D" number number)
+                                                      state wake)))
+     ()
+     (format nil "{\"deliveries\":[~{~A~^,~}]}"
+             (loop for (nil state-word nil word) in cells
+                   for number from 1
+                   collect (format nil "{\"recipient\":\"r~D@1-~D\",\"state\":\"~A\",
+  \"wake\":\"~A\"}" number number state-word word)))
+     "three states, each with every wake")))
 
 ;;; self-identify
 
@@ -572,11 +822,12 @@ refuse the request if it had no record."
   (format nil "{\"deliveries\":[~{~A~^,~}],\"more\":~A}"
           (mapcar #'entry-json entries) (if more "true" "false")))
 
-(defun inbox-reads-of (entries)
+(defun inbox-reads-of (entries &optional open-wakes)
   (make-inbox-reads (loop for (kind . plist) in entries
                           collect (ecase kind
                                     (:letter (apply #'make-letter plist))
-                                    (:notice (apply #'make-notice plist))))))
+                                    (:notice (apply #'make-notice plist))))
+                    open-wakes))
 
 (defun letter (number &rest options)
   (cons :letter (apply #'letter-plist number options)))
@@ -584,10 +835,11 @@ refuse the request if it had no record."
 (defun notice (number &rest options)
   (cons :notice (apply #'notice-plist number options)))
 
-(defun expect-inbox (entries kept more label)
-  "The inbox of the pending ENTRIES shows the first KEPT, and MORE says whether it left any out."
-  (expect-accepted (mail-caller) (mail-request :inbox) (inbox-reads-of entries) ()
-                   (inbox-value-text (subseq entries 0 kept) more) label))
+(defun expect-inbox (entries kept more label &key open-wakes bodies)
+  "The inbox of the pending ENTRIES shows the first KEPT, and MORE says whether it left any out.
+With the caller's OPEN-WAKES it also gives BODIES."
+  (expect-accepted (mail-caller) (mail-request :inbox) (inbox-reads-of entries open-wakes)
+                   bodies (inbox-value-text (subseq entries 0 kept) more) label))
 
 (test an-inbox-shows-letters-and-notices-in-the-order-given
   (expect-inbox () 0 nil "none")
@@ -652,6 +904,51 @@ refuse the request if it had no record."
     (expect-inbox (append (entries-of-size (list small) 2 :ascii limit) (list tail)) 2 t
                   "three, of which the second is at the limit")))
 
+(test an-inbox-sees-only-what-its-answer-shows
+  (let* ((small (letter 1 :text "hi"))
+         (seen (numbered-uuids 1)))
+    ;; The 51st letter is left out by count, though it has a wake.
+    (expect-inbox (inbox-entries 51) 50 t "fifty-one, the last has a wake"
+                  :open-wakes (list (open-wake 3) (open-wake 7) (open-wake 50) (open-wake 51))
+                  :bodies (seen-bodies (numbered-uuids 3 7 50) (numbered-uuids 3 7 50)))
+    ;; The second is left out by size.
+    (expect-inbox (entries-of-size (list small) 2 :ascii (1+ *inbox-limit*)) 1 t
+                  "the second is a byte over, and has a wake"
+                  :open-wakes (list (open-wake 1) (open-wake 2))
+                  :bodies (seen-bodies seen seen))
+    (expect-inbox (list small) 1 nil "a wake of a delivery that is not in the answer"
+                  :open-wakes (list (open-wake 9)))
+    (expect-inbox (list small) 1 nil "no open wake")
+    (expect-inbox (list (notice 1)) 1 nil "a notice counts like a letter"
+                  :open-wakes (list (open-wake 1))
+                  :bodies (seen-bodies seen seen))))
+
+(test an-inbox-sees-a-wake-of-every-status-and-ends-only-one-that-waits
+  (loop for (label wake seen-p unneeded-p)
+          in '(("waiting" (:waiting 0) nil t)
+               ("attempting" (:attempting 1) nil nil)
+               ("requested" (:requested 1) nil nil)
+               ("failed" (:failed 3) nil nil)
+               ("uncertain" (:uncertain 1) nil nil)
+               ("unneeded" (:unneeded 0) nil nil)
+               ("attempting, and seen already" (:attempting 1) t nil))
+        for entries = (list (letter 1) (letter 2))
+        for one = (open-wake 2 :status (first wake) :attempts (second wake)
+                                     :seen-p seen-p)
+        do (expect-inbox entries 2 nil label
+                         :open-wakes (list one)
+                         :bodies (and (not seen-p)
+                                      (seen-bodies (numbered-uuids 2)
+                                                   (and unneeded-p (numbered-uuids 2)))))))
+
+(test an-inbox-sees-all-its-wakes-in-one-pair-of-bodies
+  (expect-inbox (list (letter 1) (notice 2) (letter 3) (letter 4)) 4 nil "four, three with wakes"
+                :open-wakes (list (open-wake 1) (open-wake 2 :status :requested :attempts 1)
+                                  (open-wake 3 :status :attempting :attempts 1 :seen-p t)
+                                  (open-wake 4 :status :failed :attempts 3)
+                                  (open-wake 5))
+                :bodies (seen-bodies (numbered-uuids 1 2 4) (numbered-uuids 1))))
+
 ;;; list-agents
 
 (defun agent-examples ()
@@ -692,19 +989,19 @@ refuse the request if it had no record."
 ;;; strand
 
 (defun undelivered-example (number &key (kind "message") (sender *peer-launch*)
-                                     (standing :live))
+                                     (standing :live) reply-p)
   "A pending delivery of the launch that retires, with the IDs of its notice."
   (make-undelivered :delivery (numbered-uuid number) :message (numbered-uuid (+ 100 number))
-                    :kind kind :sender sender :sender-standing standing
+                    :kind kind :sender sender :sender-standing standing :reply-p reply-p
                     :notice (numbered-uuid (+ 200 number))
                     :notice-delivery (numbered-uuid (+ 300 number))))
 
 (defun stranded-body (number)
   `(:delivery-stranded :delivery ,(numbered-uuid number)))
 
-(defun noticed-body (number recipient)
+(defun noticed-body (number recipient &optional (wake t))
   `(:notice-sent :message ,(numbered-uuid (+ 200 number)) :notice-of ,(numbered-uuid (+ 100 number))
-                 :delivery ,(numbered-uuid (+ 300 number)) :recipient ,recipient))
+                 :delivery ,(numbered-uuid (+ 300 number)) :recipient ,recipient :wake ,wake))
 
 (test strand-strands-every-delivery-and-notifies-live-senders-of-messages
   (loop for (label launch undelivered bodies)
@@ -738,7 +1035,36 @@ refuse the request if it had no record."
                  ,(stranded-body 5) ,(noticed-body 5 *other-launch*))))
         do (is (equal bodies (strand launch undelivered)) "~A" label)))
 
+(test strand-wakes-the-notice-of-a-delivery-that-is-not-a-reply
+  (loop for (label undelivered bodies)
+          in `(("a message that is not a reply" (,(undelivered-example 1))
+                (,(stranded-body 1) ,(noticed-body 1 *peer-launch* t)))
+               ("a reply" (,(undelivered-example 1 :reply-p t))
+                (,(stranded-body 1) ,(noticed-body 1 *peer-launch* nil)))
+               ("a reply of a retired sender"
+                (,(undelivered-example 2 :sender *other-launch* :standing :retired :reply-p t))
+                (,(stranded-body 2)))
+               ("a reply of the launch itself"
+                (,(undelivered-example 3 :sender *caller-launch* :reply-p t))
+                (,(stranded-body 3)))
+               ("both, in order"
+                (,(undelivered-example 4 :reply-p t) ,(undelivered-example 5)
+                 ,(undelivered-example 6 :sender *other-launch* :reply-p t))
+                (,(stranded-body 4) ,(noticed-body 4 *peer-launch* nil)
+                 ,(stranded-body 5) ,(noticed-body 5 *peer-launch* t)
+                 ,(stranded-body 6) ,(noticed-body 6 *other-launch* nil))))
+        do (is (equal bodies (strand *caller-launch* undelivered)) "~A" label)))
+
 ;;; Constructors
+
+(test a-stored-delivery-has-a-wake-that-is-a-status-or-nil
+  (let ((id (numbered-uuid 1)))
+    (dolist (wake '(nil :waiting :attempting :requested :failed :uncertain :unneeded))
+      (is (not (refuses-p #'make-stored-delivery (list id *caller-launch* :pending wake)))
+          "~S" wake))
+    (is (refuses-p #'make-stored-delivery (list id *caller-launch* :pending)))
+    (is (refuses-p #'make-stored-delivery (list id *caller-launch* :pending :asleep)))
+    (is (refuses-p #'make-inbox-reads (list ())))))
 
 (test every-mail-keyword-constructor-needs-every-argument
   (let ((agent (mail-agent)))
@@ -746,12 +1072,13 @@ refuse the request if it had no record."
              `((make-send-reads :record nil :recipient :live :name-holder nil
                                 :follows-known-p nil :message ,*new-message*
                                 :delivery ,*new-delivery*)
-               (make-reply-reads :record nil :original nil :message ,*new-message*
-                                 :delivery ,*new-delivery*)
+               (make-reply-reads :record nil :original nil :open-wakes ()
+                                 :message ,*new-message* :delivery ,*new-delivery*)
                (make-original :id ,*delivery-uuid* :recipient ,*caller-launch* :state :pending
-                              :message ,*message-uuid* :kind "message" :sender ,*peer-launch*
-                              :sender-standing :live)
-               (make-ack-reads :record nil :deliveries ())
+                              :wake nil :message ,*message-uuid* :kind "message"
+                              :sender ,*peer-launch* :sender-standing :live
+                              :reply-p nil :replied-p nil)
+               (make-ack-reads :record nil :deliveries () :open-wakes ())
                (make-status-reads :sender nil :deliveries ())
                (make-letter ,@(letter-plist 1))
                (make-notice ,@(notice-plist 1))
@@ -761,7 +1088,8 @@ refuse the request if it had no record."
                (make-self-identify-reads :record nil :run ,*run-uuid* :agent ,agent)
                (make-undelivered :delivery ,(numbered-uuid 1) :message ,(numbered-uuid 2)
                                  :kind "message" :sender ,*peer-launch* :sender-standing :live
-                                 :notice ,(numbered-uuid 3) :notice-delivery ,(numbered-uuid 4))))
+                                 :reply-p nil :notice ,(numbered-uuid 3)
+                                 :notice-delivery ,(numbered-uuid 4))))
       (destructuring-bind (constructor &rest arguments) row
         (is (not (refuses-p (symbol-function constructor) arguments)) "~A as given" constructor)
         (is (needs-every-argument-p (symbol-function constructor) arguments)

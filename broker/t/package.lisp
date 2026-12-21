@@ -13,6 +13,7 @@
                 #:make-hello #:make-report-conversation #:hello-result #:message-line
                 #:read-request #:make-wake-request)
   (:import-from #:postal-broker/core/attachments #:attachment-connection)
+  (:import-from #:postal-broker/core/wakes #:make-wake)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:open-launch-socket #:close-launch-socket
@@ -38,7 +39,7 @@
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
                 #:read-deliveries-of-message #:read-inbox #:read-agent #:read-project-agents
-                #:read-undelivered)
+                #:read-undelivered #:read-open-wakes)
   (:import-from #:postal-broker/broker
                 #:make-broker #:check-launches #:change-launch #:fact-line
                 #:request-stop #:stopping-p #:stop-broker)

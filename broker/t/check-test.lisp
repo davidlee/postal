@@ -211,7 +211,8 @@ also says whether another connection can see the fact."
       (is (socket-open-p (server broker) id)))))
 
 (defun conclusions-of-check (broker)
-  "What a check passes to DECIDE about each process, with the evidence and the mail."
+  "What a check passes to DECIDE about each process, with the evidence, the mail and the
+wakes."
   (let ((conclusions (make-notes)))
     (call-with-notes-of-calls '(make-check)
                               (lambda (name registration &rest conclusion)
@@ -224,7 +225,7 @@ also says whether another connection can see the fact."
   (with-broker (broker directory log)
     (let ((id (make-ended broker directory "a")))
       (pomo:execute "update launches set pid_namespace = pid_namespace + 1, boot = $1" *run*)
-      (is (equal '((:unknown nil nil)) (conclusions-of-check broker)))
+      (is (equal '((:unknown nil nil nil)) (conclusions-of-check broker)))
       (is (live-p id))
       (is (equal '(:socket :directory :registration) (remaining-files directory id))))))
 
@@ -233,7 +234,7 @@ also says whether another connection can see the fact."
     (let ((id (with-process (process "sleep" "60")
                 (register directory "a" :pid (sb-ext:process-pid process)))))
       (write-file (registration-path directory id) "{}")
-      (is (equal '((:unknown nil nil)) (conclusions-of-check broker)))
+      (is (equal '((:unknown nil nil nil)) (conclusions-of-check broker)))
       (is (null (read-launch id)))
       (is (equal '(:directory :registration) (remaining-files directory id))))))
 
