@@ -1,44 +1,82 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { Times } from "../../client/connection.ts";
+import { HINT, notice } from "../../client/notice-text.ts";
 import { TOOLS } from "../../client/tools.ts";
 import {
   FakeBroker,
   freeSocketPath,
+  sleep,
   startBroker,
   within,
   type FakeConnection,
   type Message,
 } from "../../client/testing.ts";
-import postal, { type PiApi, type PiContext, type PiTool } from "./postal.ts";
+import postal, {
+  type PiApi,
+  type PiContext,
+  type PiHandlers,
+  type PiMessage,
+  type PiTool,
+} from "./postal.ts";
 
 const RUN = "5f0c6a52-8f0e-4b7e-9a55-0d5b7c1f2f5e";
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** A request fails here only when something else than its time limit ends it. */
 const PATIENT: Times = { retry: 5, answer: 60_000 };
 /** For the tests of the limit itself. */
 const SHORT: Times = { retry: 5, answer: 300 };
 
-type Event = Parameters<PiApi["on"]>[0];
-type Handler = Parameters<PiApi["on"]>[1];
-
 /** The part of pi that the extension uses: it records what the extension registers, and fires events as pi does. */
 class FakePi implements PiApi {
   readonly tools: PiTool[] = [];
-  readonly #handlers: Record<Event, Handler[]> = { session_start: [], session_shutdown: [] };
+  readonly sent: { message: PiMessage; options: Parameters<PiApi["sendMessage"]>[1] }[] = [];
+  /** What `sendMessage` throws. */
+  failure: Error | undefined;
+  readonly #handlers: { [E in keyof PiHandlers]: PiHandlers[E][] } = {
+    session_start: [],
+    session_shutdown: [],
+    before_agent_start: [],
+    context: [],
+  };
 
   registerTool(tool: PiTool): void {
     this.tools.push(tool);
   }
 
-  on(event: Event, handler: Handler): void {
+  on<E extends keyof PiHandlers>(event: E, handler: PiHandlers[E]): void {
     this.#handlers[event].push(handler);
   }
 
-  fire(event: Event, ctx: PiContext, payload: object = {}): void {
+  sendMessage(message: PiMessage, options: { triggerTurn: true; deliverAs: "followUp" }): void {
+    this.sent.push({ message, options });
+    if (this.failure !== undefined) {
+      throw this.failure;
+    }
+  }
+
+  fire(event: "session_start" | "session_shutdown", ctx: PiContext, payload: object = {}): void {
     for (const handler of this.#handlers[event]) {
       handler(payload, ctx);
     }
+  }
+
+  /** Gives what `before_agent_start` adds to the turn. */
+  async startTurn(ctx: PiContext): Promise<{ message: PiMessage } | undefined> {
+    const [handler] = this.#handlers.before_agent_start;
+    assert.ok(handler !== undefined, "no before_agent_start handler");
+    return handler({}, ctx);
+  }
+
+  /** A request to the model with these messages. */
+  context(messages: readonly unknown[]): void {
+    // Unknown, so that a promise, for which pi would wait, is seen.
+    const handler: ((...args: Parameters<PiHandlers["context"]>) => unknown) | undefined =
+      this.#handlers.context[0];
+    assert.ok(handler !== undefined, "no context handler");
+    assert.equal(handler({ messages }, sessionContext("s-1")), undefined);
   }
 
   async call(name: string, params: unknown, ctx: PiContext): ReturnType<PiTool["execute"]> {
@@ -145,6 +183,63 @@ async function roundTrip(
   await result;
 }
 
+/** A session that is connected and has reported its conversation, `s-1`. */
+interface Session {
+  broker: FakeBroker;
+  pi: FakePi;
+  ctx: PiContext;
+  connection: FakeConnection;
+}
+
+async function openSession(t: TestContext): Promise<Session> {
+  const { broker, pi } = await setup(t);
+  const ctx = begin(t, pi, "s-1");
+  const { connection } = await connected(broker);
+  return { broker, pi, ctx, connection };
+}
+
+/** A turn that has been reported, and not answered yet. */
+interface Turn {
+  report: Message;
+  turn: string;
+  added: ReturnType<FakePi["startTurn"]>;
+}
+
+async function startTurn({ pi, ctx, connection }: Session, own = ctx): Promise<Turn> {
+  const added = pi.startTurn(own);
+  const report = await nextRequest(connection);
+  const { id, turn } = report;
+  assert.ok(typeof turn === "string");
+  assert.match(turn, UUID);
+  const conversation = own.sessionManager.getSessionId();
+  assert.deepEqual(report, { type: "report-turn", id, conversation, turn });
+  return { report, turn, added };
+}
+
+function noticeOf(turn: string, count: number): PiMessage {
+  return { customType: "postal", content: notice(count), display: true, details: { turn } };
+}
+
+/** Starts a turn while these deliveries wait, and gives the notice that is added to it. */
+async function noticedTurn(session: Session, ...deliveries: string[]): Promise<PiMessage> {
+  const { report, turn, added } = await startTurn(session);
+  session.connection.answer(report, { pending: deliveries.length, deliveries });
+  const message = noticeOf(turn, deliveries.length);
+  assert.deepEqual(await within(added, "the notice"), { message });
+  return message;
+}
+
+/** Proves that nothing was sent since the last message that the test has read. */
+async function nothingSent({ pi, ctx, connection }: Session): Promise<void> {
+  await roundTrip(connection, pi, ctx);
+}
+
+async function noticeReport({ connection }: Session, ...deliveries: string[]): Promise<Message> {
+  const report = await nextRequest(connection);
+  assert.deepEqual(report, { type: "report-notice", id: report["id"], deliveries });
+  return report;
+}
+
 async function rejectsWith(promise: Promise<unknown>, expected: string | RegExp): Promise<void> {
   await assert.rejects(within(promise, "a rejection"), (error: unknown) => {
     assert.ok(error instanceof Error);
@@ -182,13 +277,13 @@ void test("loading makes no connection: the first one is that of the session tha
   assert.equal(broker.accepted, 1);
 });
 
-void test("the hello has the run of POSTAL_RUN and the adapter role, and no wake", async (t) => {
+void test("the hello has the run of POSTAL_RUN, the adapter role, and wake any", async (t) => {
   const { broker, pi } = await setup(t);
   begin(t, pi, "s-1");
   const { hello } = await connected(broker);
   assert.equal(hello["run"], RUN);
   assert.equal(hello["role"], "adapter");
-  assert.ok(!("wake" in hello));
+  assert.equal(hello["wake"], "any");
 });
 
 for (const reason of ["startup", "reload", "new", "resume", "fork"]) {
@@ -403,4 +498,205 @@ void test("two calls at once each get their own answer, also when the broker ans
     (await within(call, "an answer")).content[0]?.text ?? "";
   assert.equal(await text(first), JSON.stringify({ echo: "one" }));
   assert.equal(await text(second), JSON.stringify({ echo: "two" }));
+});
+
+const WAKES: { name: string; wake: object; failure?: string; value: object }[] = [
+  { name: "a wake", wake: {}, value: { outcome: "requested" } },
+  {
+    name: "a wake that names a conversation",
+    wake: { conversation: "s-1" },
+    value: { outcome: "requested" },
+  },
+  {
+    name: "a wake for which sendMessage throws",
+    wake: {},
+    failure: "stale",
+    value: { outcome: "no-effect", reason: "sendMessage failed: stale" },
+  },
+];
+
+for (const { name, wake, failure, value } of WAKES) {
+  void test(`${name} gives the hint to sendMessage once, and its outcome to the broker`, async (t) => {
+    const { pi, connection } = await openSession(t);
+    pi.failure = failure === undefined ? undefined : new Error(failure);
+    const id = randomUUID();
+    connection.send({ type: "wake", id, ...wake });
+    assert.deepEqual(await connection.message(), { type: "result", id, value });
+    assert.deepEqual(pi.sent, [
+      {
+        message: { customType: "postal", content: HINT, display: true },
+        options: { triggerTurn: true, deliverAs: "followUp" },
+      },
+    ]);
+  });
+}
+
+void test("before_agent_start reports a new turn each time, with the session ID of its own ctx", async (t) => {
+  const session = await openSession(t);
+  const turns = new Set<string>();
+  for (const id of ["s-1", "s-turn", "s-turn"]) {
+    const { report, turn, added } = await startTurn(session, sessionContext(id));
+    turns.add(turn);
+    session.connection.answer(report, { pending: 0, deliveries: [] });
+    assert.equal(await within(added, "the turn"), undefined);
+  }
+  assert.equal(turns.size, 3);
+});
+
+void test("before_agent_start adds the notice, with the turn in its details, for all the mail that waits", async (t) => {
+  const session = await openSession(t);
+  const { report, turn, added } = await startTurn(session);
+  session.connection.answer(report, { pending: 101, deliveries: ["d-1", "d-2"] });
+  assert.deepEqual(await within(added, "the notice"), { message: noticeOf(turn, 101) });
+});
+
+void test("a turn gets no notice without mail, after a refusal, and for an answer that breaks the protocol", async (t) => {
+  const session = await openSession(t);
+  const answers = [
+    { pending: 0, deliveries: [] },
+    {},
+    { pending: "1", deliveries: ["d-1"] },
+    undefined, // A refusal.
+  ];
+  for (const answer of answers) {
+    const { report, added } = await startTurn(session);
+    if (answer === undefined) {
+      session.connection.refuse(report, "old-run");
+    } else {
+      session.connection.answer(report, answer);
+    }
+    assert.equal(await within(added, "the turn"), undefined);
+  }
+});
+
+const NO_CONVERSATION: [string, PiContext][] = [
+  ["a stale ctx", staleContext()],
+  ["an empty session ID", sessionContext("")],
+  ["a session ID of 201 characters", sessionContext("a".repeat(201))],
+  ["a session ID with a control character", sessionContext("a\nb")],
+];
+
+void test("a turn whose ctx gives no conversation starts without a notice, and nothing is sent", async (t) => {
+  const session = await openSession(t);
+  for (const [name, ctx] of NO_CONVERSATION) {
+    assert.equal(await within(session.pi.startTurn(ctx), name), undefined, name);
+  }
+  await nothingSent(session);
+});
+
+void test("a turn before session_start and one after session_shutdown start without a notice", async (t) => {
+  const { broker, pi } = await setup(t);
+  assert.equal(await within(pi.startTurn(sessionContext("s-1")), "a turn before"), undefined);
+  assert.equal(broker.accepted, 0);
+  const ctx = begin(t, pi, "s-1");
+  const { connection } = await connected(broker);
+  pi.fire("session_shutdown", ctx);
+  assert.equal(await within(pi.startTurn(ctx), "a turn after"), undefined);
+  await within(connection.ended, "the connection to end");
+  assert.equal(connection.received, 2); // The hello and the report.
+});
+
+void test("without a socket a turn starts at once, without a notice", async (t) => {
+  useEnvironment(t, undefined);
+  const pi = load();
+  const began = performance.now();
+  assert.equal(await within(pi.startTurn(begin(t, pi, "s-1")), "the turn"), undefined);
+  assert.ok(performance.now() - began < 900);
+});
+
+void test("without an answer to report-turn the turn starts after 1 s, and a late answer changes nothing", async (t) => {
+  const session = await openSession(t);
+  const began = performance.now();
+  const { report, turn, added } = await startTurn(session);
+  assert.equal(await within(added, "the turn"), undefined);
+  assert.ok(performance.now() - began >= 900, "it waited for an answer");
+  session.connection.answer(report, { pending: 1, deliveries: ["d-1"] });
+  await nothingSent(session);
+  session.pi.context([noticeOf(turn, 1)]);
+  await nothingSent(session);
+});
+
+void test("a broker that comes back gets the conversation, and not the turn that started without it", async (t) => {
+  const broker = new FakeBroker(await freeSocketPath(t));
+  t.after(() => broker.stop());
+  useEnvironment(t, broker.socketPath);
+  const pi = load();
+  const ctx = begin(t, pi, "s-1");
+  assert.equal(await within(pi.startTurn(ctx), "the turn"), undefined);
+  await broker.start();
+  const { connection, report } = await connected(broker);
+  assert.equal(report["type"], "report-conversation");
+  assert.equal(report["conversation"], "s-1");
+  await roundTrip(connection, pi, ctx);
+});
+
+void test("context sends report-notice once, for the deliveries of the turn's answer, when the notice is there", async (t) => {
+  const session = await openSession(t);
+  const message = await noticedTurn(session, "d-1", "d-2");
+  const prompt = { role: "user", content: "hello" };
+  session.pi.context([prompt]); // Another extension took it out, for this request.
+  await nothingSent(session);
+  session.pi.context([prompt, message]);
+  session.pi.context([prompt, message]);
+  session.connection.answer(await noticeReport(session, "d-1", "d-2"));
+  session.pi.context([prompt, message]);
+  await nothingSent(session);
+});
+
+void test("context knows the notice by its turn: the same words elsewhere do not count", async (t) => {
+  const session = await openSession(t);
+  const earlier = await noticedTurn(session, "d-1");
+  session.pi.context([earlier]);
+  session.connection.answer(await noticeReport(session, "d-1"));
+
+  const current = await noticedTurn(session, "d-2");
+  assert.equal(current.content, earlier.content);
+  const { content, details } = current;
+  const others = [
+    earlier,
+    { customType: "postal", content, display: true },
+    { customType: "postal", content, display: true, details: null },
+    { customType: "another", content, display: true, details },
+    { role: "user", content },
+    content,
+    null,
+  ];
+  for (const other of others) {
+    session.pi.context([other]);
+  }
+  await nothingSent(session);
+  session.pi.context([...others, current]);
+  await noticeReport(session, "d-2");
+});
+
+void test("a notice that never got into a request is not reported in a later turn", async (t) => {
+  const session = await openSession(t);
+  const lost = await noticedTurn(session, "d-1");
+  const { report, added } = await startTurn(session);
+  session.pi.context([lost]); // While the next turn waits for its answer.
+  session.connection.answer(report, { pending: 0, deliveries: [] });
+  assert.equal(await within(added, "a turn without mail"), undefined);
+  session.pi.context([lost]);
+  await nothingSent(session);
+  const later = await noticedTurn(session, "d-2");
+  session.pi.context([lost, later]);
+  await noticeReport(session, "d-2");
+});
+
+void test("a report-notice that fails is not sent again, and its failure is not unhandled", async (t) => {
+  const session = await openSession(t);
+  const refused = await noticedTurn(session, "d-1");
+  session.pi.context([refused]);
+  session.connection.refuse(await noticeReport(session, "d-1"), "old-run");
+  session.pi.context([refused]);
+  await nothingSent(session);
+
+  session.pi.context([await noticedTurn(session, "d-2")]);
+  await noticeReport(session, "d-2");
+  await sleep(1100); // Its limit is 1 s.
+  await session.broker.stop();
+  await session.broker.start();
+  const connection = await session.broker.connection();
+  await connection.accept();
+  await nothingSent({ ...session, connection });
 });

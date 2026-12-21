@@ -1,11 +1,24 @@
-/** pi's extension: the tools, the conversation reports, and a blank POSTAL_SOCKET for the agent's shell (DEC-003). */
+/**
+ * pi's extension: the tools, the waker, the reports of conversations and turns, the notice of waiting mail, and a blank
+ * POSTAL_SOCKET for the agent's shell (DEC-003).
+ */
+import { randomUUID } from "node:crypto";
 import {
   connectAdapter,
   PostalUnavailable,
   type Adapter,
   type Times,
+  type Waker,
 } from "../../client/connection.ts";
-import type { ClaimedConversation } from "../../client/protocol.ts";
+import { HINT, notice } from "../../client/notice-text.ts";
+import {
+  isConversation,
+  isJsonObject,
+  readPendingMail,
+  type ClaimedConversation,
+  type PendingMail,
+  type WakeOutcome,
+} from "../../client/protocol.ts";
 import { TOOL_TIMES, TOOLS } from "../../client/tools.ts";
 
 declare global {
@@ -35,12 +48,31 @@ export interface PiTool {
   ): Promise<{ content: { type: "text"; text: string }[]; details: object }>;
 }
 
+/** A message that an extension puts into the session. The model gets no `details`, but `context` shows them (EVD-042). */
+export interface PiMessage {
+  customType: string;
+  content: string;
+  display: boolean;
+  details?: object;
+}
+
+export interface PiHandlers {
+  session_start: (event: unknown, ctx: PiContext) => void;
+  session_shutdown: (event: unknown, ctx: PiContext) => void;
+  /** pi waits for it before the turn begins, and adds the message to the turn. */
+  before_agent_start: (
+    event: unknown,
+    ctx: PiContext,
+  ) => Promise<{ message: PiMessage } | undefined>;
+  /** Before each request to the model, with what it will get. pi waits for a promise. */
+  context: (event: { messages: readonly unknown[] }, ctx: PiContext) => void;
+}
+
 export interface PiApi {
   registerTool(tool: PiTool): void;
-  on(
-    event: "session_start" | "session_shutdown",
-    handler: (event: unknown, ctx: PiContext) => void,
-  ): void;
+  on<E extends keyof PiHandlers>(event: E, handler: PiHandlers[E]): void;
+  /** Returns before the turn that it starts. */
+  sendMessage(message: PiMessage, options: { triggerTurn: true; deliverAs: "followUp" }): void;
 }
 
 /**
@@ -57,17 +89,66 @@ async function report(adapter: Adapter, conversation: string): Promise<void> {
   }
 }
 
+/** The `customType` of what postal puts into a session. */
+const POSTAL = "postal";
+
+/** In milliseconds, for each of a turn's two reports. pi has no limit of its own, and waits for the first. */
+const TURN_LIMIT = 1000;
+
+function piWaker(pi: PiApi): Waker {
+  const sendHint = (): WakeOutcome => {
+    try {
+      pi.sendMessage(
+        { customType: POSTAL, content: HINT, display: true },
+        { triggerTurn: true, deliverAs: "followUp" },
+      );
+      return { outcome: "requested" };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { outcome: "no-effect", reason: `sendMessage failed: ${message}` };
+    }
+  };
+  return { needs: "any", wake: () => Promise.resolve(sendHint()) };
+}
+
+/** Reports the turn, once, and gives the mail that waits. Whatever fails, the turn starts, and without a notice. */
+async function reportTurn(
+  adapter: Adapter | undefined,
+  ctx: PiContext,
+  turn: string,
+): Promise<PendingMail | undefined> {
+  try {
+    const conversation = ctx.sessionManager.getSessionId();
+    return isConversation(conversation)
+      ? readPendingMail(await adapter?.request("report-turn", { conversation, turn }, TURN_LIMIT))
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The words are no sign of a turn: an earlier notice can have the same. */
+function isNoticeOf(turn: string, message: unknown): boolean {
+  if (!isJsonObject(message) || message["customType"] !== POSTAL) {
+    return false;
+  }
+  const { details } = message;
+  return isJsonObject(details) && details["turn"] === turn;
+}
+
 /**
  * Registers the tools. Connects when a session starts and not before, because pi may load an extension without one, and
  * closes the connection when the session shuts down: pi then loads the extension again in the same process.
  */
 export default function postal(pi: PiApi, times: Times = TOOL_TIMES): void {
   let adapter: Adapter | undefined;
+  /** The current turn's notice, until it is in a request to the model. */
+  let unseen: { turn: string; deliveries: string[] } | undefined;
 
   pi.on("session_start", (_event, ctx) => {
     void adapter?.close();
     adapter = connectAdapter(
-      { socketPath: globalThis.postalSocket, run: process.env["POSTAL_RUN"] },
+      { socketPath: globalThis.postalSocket, run: process.env["POSTAL_RUN"], waker: piWaker(pi) },
       times,
     );
     void report(adapter, ctx.sessionManager.getSessionId());
@@ -75,6 +156,25 @@ export default function postal(pi: PiApi, times: Times = TOOL_TIMES): void {
   pi.on("session_shutdown", () => {
     void adapter?.close();
     adapter = undefined;
+  });
+  pi.on("before_agent_start", async (_event, ctx) => {
+    unseen = undefined;
+    const turn = randomUUID();
+    const mail = await reportTurn(adapter, ctx, turn);
+    if (mail === undefined) {
+      return undefined;
+    }
+    unseen = { turn, deliveries: mail.deliveries };
+    const content = notice(mail.count);
+    return { message: { customType: POSTAL, content, display: true, details: { turn } } };
+  });
+  pi.on("context", ({ messages }) => {
+    const current = unseen;
+    if (current === undefined || !messages.some((message) => isNoticeOf(current.turn, message))) {
+      return;
+    }
+    unseen = undefined;
+    void adapter?.request("report-notice", { deliveries: current.deliveries }, TURN_LIMIT);
   });
 
   for (const tool of TOOLS) {

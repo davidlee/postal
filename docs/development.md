@@ -107,10 +107,10 @@ spikes/    throwaway probes from SL-001; not linted
 
 - **A waker** is what an adapter gives to `connectAdapter` so that its harness can be woken (`Waker` in `client/connection.ts`): `needs`, which goes into the hello, and `wake`,
   which gives the outcome. The client answers the broker, and makes `uncertain` of a waker that throws. A waker needs a time limit of its own. Two wakes at once call it twice.
-  Those of Claude and Codex are in `mcp/wakers.ts`; pi's extension has none yet. They take their environment as an argument, so that no test can reach the inbox of the
-  session that runs it. `no-effect` allows the broker another attempt, so give it only when nothing can have reached the harness.
+  Those of Claude and Codex are in `mcp/wakers.ts`, and pi's is in its extension. The first two take their environment as an argument, so that no test can reach the inbox of the
+  session that runs it. pi's needs no limit, because `sendMessage` returns at once. `no-effect` allows the broker another attempt, so give it only when nothing can have reached the harness.
 - **A turn's start** is two requests: `report-turn`, and `report-notice` for the deliveries that the agent was told about. A program that ends makes them with `onShortConnection`
-  (`client/report.ts`). `readPendingMail` (`client/protocol.ts`) reads the first answer. The hook does this for Claude and Codex; pi's extension does not yet.
+  (`client/report.ts`). `readPendingMail` (`client/protocol.ts`) reads the first answer. The hook does this for Claude and Codex. pi's extension uses its adapter, with a limit of 1 s for each request.
 - **The words** that postal says to an agent by itself are in `client/notice-text.ts`: the hint of a wake and the notice of waiting mail. The user agreed to them (DEC-032).
   They take a number and nothing else, so that no text of a peer can get into them. Keep it so.
 - **The agent tools** are one table, `client/tools.ts`, for the MCP server and the pi extension. Each tool checks its input against the schema that
@@ -124,7 +124,9 @@ spikes/    throwaway probes from SL-001; not linted
   written does it send `report-notice`. Otherwise it reports the conversation. In every other case it prints nothing, also on standard error.
 - **The fragments** of Claude's and Codex's settings in `harness/` name both programs by their place in the installed home. `tests/blanking.test.ts` runs each command of them.
 - **The pi extension** is `harness/pi/postal.ts`. pi runs it again for each session, in the same process, so it connects at `session_start` and closes the
-  connection at `session_shutdown`. It repeats the conversation report until the broker has it.
+  connection at `session_shutdown`. It repeats the conversation report until the broker has it. `before_agent_start` makes the turn's ID, because pi has none, reports the turn once
+  and adds the notice. `context`, before each request to the model, shows the messages that the model gets: only when the notice is among them does `report-notice` go out. The notice is known by the
+  turn's ID in its `details`, which the model does not get (EVD-042), because an earlier notice can have the same words.
 
 `just lint` covers every language: Lisp, TypeScript and sh.
 

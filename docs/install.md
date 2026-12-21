@@ -325,14 +325,13 @@ systemctl --user restart postal-broker                    # running agents keep 
 
 ### Wakes and the send cap
 
-The broker can wake an idle agent when mail arrives, and refuse the sends of a turn above a cap. **This package uses only a part of that yet:**
+The broker wakes an idle agent when mail arrives, and refuses the sends of a turn above a cap.
 
-- **Claude and Codex are woken, pi is not.** Their MCP server starts a turn in an idle session, with a fixed text that says that mail is waiting. Codex can only be woken once it has had
-  a prompt. pi's extension cannot wake it yet: `wake` in the answer of `postal_send` is then `waiting`, and stays so in `postal_status` until pi's agent sees the mail or its launch retires, so
-  the human still prompts it to look at its inbox.
-- **A notice** at the start of a turn tells Claude and Codex how many messages are waiting. Their hook gives it, together with the user's prompt. If postal does not answer within 1 s, the turn
-  starts without it. pi gets no notice yet.
-- **The cap** limits how many messages Claude and Codex can send in one turn. The first reply to a message is free. For pi no cap applies yet, because the broker does not know its turns.
+- **A wake** starts a turn in an idle session, with a fixed text that says that mail is waiting. In Claude and Codex the MCP server does this, in pi the extension. Codex can only be woken once it
+  has had a prompt.
+- **A notice** at the start of a turn tells the agent how many messages are waiting. In Claude and Codex the hook gives it, together with the user's prompt, and in pi the extension does. If postal
+  does not answer within 1 s, the turn starts without it.
+- **The cap** limits how many messages an agent can send in one turn. The first reply to a message is free. No cap applies until the broker knows the launch's turn.
   The cap of a launch is `POSTAL_SEND_CAP` in the environment in which a harness is started, a whole number from 1 to 1000. Unset or empty means the
   default, 3. When the launch is registered, any other value gets a line on standard error, and the default applies. Each start of a harness in the session reads it again.
 

@@ -185,6 +185,11 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-12: exit code 1 counts as no effect only once Codex's error output has closed. If a process that it left behind still holds it, that may yet queue something, and the limit makes it `uncertain`. (decided)
 - PHASE-12: a server that ends while `codex queue` runs does not wait for it, and kills it. After a SIGTERM to the server alone, the child runs on. (decided)
 - PHASE-12: no Opus review: every cell of the table read and tested, 31 faults put into the wakers, 30 found, and the last was shown by hand (no free descriptor). (decided)
+- PHASE-13: EN-2 holds without a new probe: the installed pi is 1.10.0, the version of EVD-042. (decided)
+- PHASE-13: the reason of a failed wake is `sendMessage failed: ` and the error's message. It is pi's own text and the only clue, and it cannot hold mail, because postal gives pi nothing but the hint. (decided)
+- PHASE-13: a turn whose `ctx` gives no conversation (a stale one, or an ID that the broker would refuse) is not reported, and starts without a notice. The design does not name the case. (decided)
+- PHASE-13: if another extension takes the notice out of one request, a later request of the same turn that has it still counts. (decided)
+- PHASE-13: no Opus review: 27 faults put into the extension, all found. (decided)
 
 ## Worker passes
 
@@ -217,6 +222,8 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-11 code | by hand | | About 40 lines, less than a brief. The tests found one fault: a failed write counted as completed. |
 | PHASE-12 tests of the wakers | pi `implement` | $0.19 | Stopped after 10 minutes, once it was only trying faults. The cases were right; rewritten by hand, because it had packed several statements into a line to stay within the brief's length. Its fake `codex` used a whole CPU. |
 | PHASE-12 code and the other tests | by hand | | About 165 lines, written beside pi from the same contract. pi's tests passed on it at once. |
+| PHASE-13 tests | pi `implement` | $0.22 | Stopped at its request limit. The cases were right, and its first version was readable; to stay within the brief's length it then packed several behaviours into one test. Rewritten by hand. Do not give a length in a brief. |
+| PHASE-13 code | by hand | | About 85 lines, written beside pi from the same contract. |
 
 ## For the next phases (from PHASE-05)
 
@@ -417,3 +424,11 @@ the right notice differed from run to run. The time is from the start of the she
 - **Time:** the gate 24 and 24 s, load 5 at the start and 11 to 13 at the end, so PHASE-11's 26 to 27 s were the load. `test-broker` 20, `test-program` 16, `test-e2e` 8 to 9, `test-client`, `test-mail` and
   `test-wakes` 8, `lint-ts` 6. The wakers' tests take 1.5 s alone.
 - **Repeats:** the wakers' tests 21 times and `tests/mcp.test.ts` 12 times, three at once, without a failure.
+
+## For the next phases (from PHASE-13)
+
+- **PHASE-15, pi:** the probe's turns were run on pi 1.10.0 with a throwaway extension (EVD-042); the shipped extension has only met a fake pi. Look for the notice in a turn that a prompt starts, and for
+  `requested` after a wake.
+- **PHASE-15, a hint during a turn:** pi takes it as a follow-up of the running work, without a new `before_agent_start`. So it starts no new turn, and the count of sends goes on.
+- **Time:** the gate 26 s, load 4 to 6. `test-client` 8 s: the tests of the extension take 3.6 s, of which 3 s are limits that have to pass, beside the other files.
+- **Repeats:** the extension's tests 21 times, three at once, without a failure.
