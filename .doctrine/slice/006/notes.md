@@ -176,3 +176,15 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - **The gate's time:** 22 to 23 s with `:wakes` (22 to 24 before). `:wakes` takes 5 to 6 s of its 8 s target, of which about 3.5 s are the outbox tests and the rest is loading. So PHASE-06 to
   PHASE-08 have about 2 s for their tests before the target is reached, and more before the gate is slower: `test-broker` needs 19 s.
 - **Two test recipes at once** on a stopped dev database fail, because both start it. Run `just db-up` first.
+
+## For the next phases (from PHASE-04)
+
+Reported by PHASE-04's sub-orchestrator; check against `broker/core/wakes.lisp`.
+
+- **PHASE-06:** `(see open deliveries)` gives `:mail-seen`, then `:wakes-changed :unneeded` for those that were waiting. It gives NIL when no unseen open wake is concerned.
+- **PHASE-08, next step:** `(next-step reads attachments run conversation)` returns three values: bodies, attachments, and `(CONNECTION . wake-request)` or NIL. The bodies lack
+  `:launch`; `stamped` in `decide.lisp` adds it.
+- **PHASE-08, results:** a result counts when its connection is `eql` to `(hint-carrier attachments ID)`. Then call `end-hint` and `forget-hint`.
+- **PHASE-08, retirement:** `settle-retired` returns only bodies, so `decide` must clear the hint from the attachments itself.
+- **PHASE-08, reads:** `make-wake`, `make-hint` and `make-wake-reads` need every slot. The store's status and outcome strings must become keywords, and SQL null NIL. `age` may be negative.
+- **Time of `:wakes`:** 5 to 6 s after PHASE-05, and PHASE-08/EX-6 allows 8 s. Tests that need no socket belong in the core's suites (seat).
