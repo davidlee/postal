@@ -102,6 +102,39 @@ also says whether another connection can see the fact."
     (is (equal (append under-the-lock '((close-launch-socket nil) (delete-launch-files nil)))
                (steps-of-check :retirement)))))
 
+(test a-check-that-starts-a-hint-sends-it-after-the-commit
+  (let ((delivery (test-uuid 11)) (steps (make-notes)) (the-broker nil))
+    (flet ((visible-p ()
+             (equal "attempting"
+                    (pomo:query "select status from wakes where delivery = $1"
+                                delivery :single))))
+      (with-broker (broker directory log
+                    :watch-log (lambda (line)
+                                 (when (and the-broker (logged-p line "hint-started"))
+                                   (note (list 'log (state-lock-held-p the-broker)
+                                               (and (visible-p) t))
+                                         steps))))
+        (let ((id (make-live broker directory "a")))
+          (with-client (client (socket-path id directory))
+            (is (greeted-p client :wake "any"))
+            (insert-message (test-uuid 1) :sender (launch-id-text id) :text "pending")
+            (insert-delivery delivery (test-uuid 1) (launch-id-text id))
+            (pomo:execute "insert into wakes (delivery) values ($1)" delivery)
+            (setf the-broker broker)
+            (call-with-notes-of-calls
+             '(read-wake-reads store-fact post)
+             (lambda (name &rest arguments)
+               (declare (ignore arguments))
+               (note (list name (state-lock-held-p broker) (and (visible-p) t)) steps))
+             (lambda () (check-launches broker)))
+            (is (equal '((read-wake-reads t nil)
+                         (store-fact t nil)
+                         (log t t)
+                         (post nil t))
+                       (reverse (car steps)))
+                "the reads, the fact and the log under the lock, then the post: ~S"
+                (reverse (car steps)))))))))
+
 (test a-failed-effect-does-not-stop-the-next
   (loop for (failure text) in `((,(lambda () *failure*) ,*failure*)
                                 (,(lambda () (error *failure*)) ,*failure*)
@@ -210,14 +243,35 @@ also says whether another connection can see the fact."
       (is (equal before (row id)))
       (is (socket-open-p (server broker) id)))))
 
+(defun wake-reads-shown (wake-reads)
+  "WAKE-READS as plain data, or NIL."
+  (and wake-reads
+       (list :open
+             (mapcar (lambda (wake)
+                       (list :delivery (postal-broker/core/wakes::wake-delivery wake)
+                             :status (postal-broker/core/wakes::wake-status wake)
+                             :attempts (postal-broker/core/wakes::wake-attempts wake)
+                             :seen-p (postal-broker/core/wakes::wake-seen-p wake)))
+                     (postal-broker/core/wakes::wake-reads-open wake-reads))
+             :hint
+             (let ((hint (postal-broker/core/wakes::wake-reads-hint wake-reads)))
+               (and hint
+                    (list :id (postal-broker/core/wakes::hint-id hint)
+                          :outcome (postal-broker/core/wakes::hint-outcome hint)
+                          :age (postal-broker/core/wakes::hint-age hint)
+                          :seen-p (postal-broker/core/wakes::hint-seen-p hint))))
+             :new-hint (postal-broker/core/wakes::wake-reads-new-hint wake-reads))))
+
 (defun conclusions-of-check (broker)
   "What a check passes to DECIDE about each process, with the evidence, the mail and the
 wakes."
   (let ((conclusions (make-notes)))
     (call-with-notes-of-calls '(make-check)
-                              (lambda (name registration &rest conclusion)
+                              (lambda (name registration conclusion &rest rest)
                                 (declare (ignore name registration))
-                                (note conclusion conclusions))
+                                (note (list conclusion (first rest) (second rest)
+                                            (wake-reads-shown (third rest)))
+                                      conclusions))
                               (lambda () (check-launches broker)))
     (car conclusions)))
 
@@ -225,7 +279,8 @@ wakes."
   (with-broker (broker directory log)
     (let ((id (make-ended broker directory "a")))
       (pomo:execute "update launches set pid_namespace = pid_namespace + 1, boot = $1" *run*)
-      (is (equal '((:unknown nil nil nil)) (conclusions-of-check broker)))
+      (is (equal '((:unknown nil nil (:open nil :hint nil :new-hint nil)))
+                 (conclusions-of-check broker)))
       (is (live-p id))
       (is (equal '(:socket :directory :registration) (remaining-files directory id))))))
 
@@ -237,6 +292,59 @@ wakes."
       (is (equal '((:unknown nil nil nil)) (conclusions-of-check broker)))
       (is (null (read-launch id)))
       (is (equal '(:directory :registration) (remaining-files directory id))))))
+
+(test a-check-passes-its-wake-reads
+  (with-broker (broker directory log)
+    (make-live broker directory "a")
+    (is (equal '((:present nil nil (:open nil :hint nil :new-hint nil)))
+               (conclusions-of-check broker))
+        "a live launch without open wakes reads an empty wake-reads"))
+  (with-broker (broker directory log)
+    (let ((id (make-live broker directory "a")))
+      (with-client (client (socket-path id directory))
+        (is (greeted-p client :wake "any"))
+        (let* ((answer (exchange client
+                                 (request-line
+                                  "send" (list "to" (launch-id-text id) "text" "pending"))))
+               (delivery (gethash "delivery" (gethash "value" answer)))
+               (before (first (conclusions-of-check broker)))
+               (hint (getf (wake-row delivery) :hint)))
+          (is (equal (list :present nil nil
+                           (list :open (list (list :delivery delivery :status :waiting
+                                                   :attempts 0 :seen-p nil))
+                                 :hint nil :new-hint hint))
+                     before)
+              "waiting mail with the new hint: ~S" before)
+          (is (stringp hint) "the check started a hint")
+          (when (stringp hint)
+            (send-line client
+                       (format nil "{\"type\":\"result\",\"id\":~S,~
+                                     \"value\":{\"outcome\":\"no-effect\",~
+                                                \"reason\":\"later\"}}"
+                               hint))
+            (wait-until (lambda () (getf (hint-row hint) :outcome)))
+            (let* ((after (first (conclusions-of-check broker)))
+                   (reads (fourth after))
+                   (open (getf reads :open))
+                   (last-hint (getf reads :hint)))
+              (is (equal :present (first after)))
+              (is (equal (list (list :delivery delivery :status :waiting
+                                     :attempts 1 :seen-p nil))
+                         open))
+              (is (equal hint (getf last-hint :id)))
+              (is (equal :no-effect (getf last-hint :outcome)))
+              (is (<= 0 (getf last-hint :age) 10))
+              (is (eq nil (getf last-hint :seen-p)))
+              (is (uuid-p (getf reads :new-hint)))
+              (is (not (equal hint (getf reads :new-hint))))))))))
+  (with-broker (broker directory log)
+    (let ((id (make-ended broker directory "a")))
+      (call-with-wrapper 'delete-launch-files (constantly "the files stay")
+                         (lambda () (check-launches broker)))
+      (is (retired-p id))
+      (let ((conclusion (first (conclusions-of-check broker))))
+        (is (equal :gone (first conclusion)))
+        (is (null (fourth conclusion)) "a retired launch reads no wakes")))))
 
 (test a-launch-that-ended-unseen-is-cleared-away
   (with-broker (broker directory log)

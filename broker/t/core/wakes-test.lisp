@@ -245,6 +245,108 @@ Return that reason."
   (is (null (settle-retired
              (wake-reads-fixture '() :hint nil :new-hint nil)))))
 
+;;; A result of the attempt
+
+(test take-result-ends-the-hint-from-its-carrier
+  (let* ((open (list (wake-fixture "one" :status :attempting :attempts 1)
+                     (wake-fixture "three" :status :attempting :attempts 3)
+                     (wake-fixture "seen" :status :attempting :attempts 1 :seen-p t)
+                     (wake-fixture "waiting")))
+         (base (attached '(:a :started 100 :wake :any)
+                         '(:b :started 200 :wake :any)
+                         '(:c :started 50 :wake :any)))
+         (attachments (carry-hint (carry-hint base :a "h1") :b "other"))
+         (b-before (find :b attachments :key #'attachment-connection))
+         (c-before (find :c attachments :key #'attachment-connection))
+         (reads (wake-reads-fixture
+                 open :hint (hint-fixture "h1" :age 0) :new-hint *new-hint*)))
+    (loop for (outcome reason expected)
+            in (list
+                (list :requested nil
+                      '((:hint-ended :hint "h1" :outcome :requested :reason nil)
+                        (:wakes-changed :status :requested
+                                        :deliveries ("one" "three" "seen"))))
+                (list :no-effect "no effect"
+                      '((:hint-ended :hint "h1" :outcome :no-effect
+                                     :reason "no effect")
+                        (:wakes-changed :status :unneeded :deliveries ("seen"))
+                        (:wakes-changed :status :failed :deliveries ("three"))
+                        (:wakes-changed :status :waiting :deliveries ("one"))))
+                (list :uncertain "unsure"
+                      '((:hint-ended :hint "h1" :outcome :uncertain :reason "unsure")
+                        (:wakes-changed :status :uncertain
+                                        :deliveries ("one" "three" "seen")))))
+          do (multiple-value-bind (bodies after)
+                 (take-result reads attachments :a "h1" outcome reason)
+               (is (equal expected bodies) "~A" outcome)
+               (is (equal '(:c :b :a) (mapcar #'attachment-connection after)))
+               (is (null (hint-carrier after "h1")))
+               (is (eq :b (hint-carrier after "other")))
+               (is (eq b-before (find :b after :key #'attachment-connection)))
+               (is (eq c-before (find :c after :key #'attachment-connection)))
+               (is (eq :a (hint-carrier attachments "h1")))))
+    (let* ((attachments (carry-hint
+                         (attached (list :a :run *earlier-run-uuid* :wake :any))
+                         :a "h1"))
+           (reads (wake-reads-fixture
+                   open :hint (hint-fixture "h1" :age 0) :new-hint *new-hint*)))
+      (multiple-value-bind (bodies after)
+          (take-result reads attachments :a "h1" :requested nil)
+        (is (equal '((:hint-ended :hint "h1" :outcome :requested :reason nil)
+                     (:wakes-changed :status :requested
+                                     :deliveries ("one" "three" "seen")))
+                   bodies))
+        (is (equal '(:a) (mapcar #'attachment-connection after)))
+        (is (null (hint-carrier after "h1")))))))
+
+(test take-result-changes-nothing-when-it-does-not-count
+  (let* ((open (list (wake-fixture "one" :status :attempting :attempts 1)))
+         (base (attached '(:a :started 100 :wake :any)
+                         '(:b :started 200 :wake :any)))
+         (carrier (carry-hint base :a "h1"))
+         (reads (wake-reads-fixture
+                 open :hint (hint-fixture "h1" :age 0) :new-hint *new-hint*))
+         (reads-with-outcome
+           (wake-reads-fixture
+            open :hint (hint-fixture "h1" :outcome :requested :age 0)
+            :new-hint *new-hint*))
+         (reads-without-hint
+           (wake-reads-fixture open :hint nil :new-hint *new-hint*))
+         (earlier-reads
+           (wake-reads-fixture
+            open :hint (hint-fixture "earlier" :age 0) :new-hint *new-hint*)))
+    (flet ((unchanged (attachments reads connection id label)
+             (multiple-value-bind (bodies after)
+                 (take-result reads attachments connection id :uncertain "late")
+               (is (null bodies) "~A" label)
+               (is (equal attachments after) "~A" label))))
+      (unchanged carrier reads :b "h1"
+                 "another connection of the launch that carries nothing")
+      (unchanged carrier reads :ghost "h1" "a connection that is not attached")
+      (unchanged carrier reads :a "unknown" "an unknown ID from the carrier")
+      (unchanged (carry-hint base :a "newer") earlier-reads :a "earlier"
+                 "the ID of an earlier hint than the one the connection carries")
+      (unchanged carrier reads-with-outcome :a "h1"
+                 "a hint in the reads that already has an outcome")
+      (unchanged carrier reads-without-hint :a "h1" "reads without a hint")
+      (unchanged carrier reads :b "h1"
+                 "another connection that carries nothing with the right ID"))
+    (let* ((attachments (carry-hint base :a "h1"))
+           (reads (wake-reads-fixture
+                   (list (wake-fixture "one" :status :attempting :attempts 1)
+                         (wake-fixture "two" :status :attempting :attempts 1))
+                   :hint (hint-fixture "h1" :age 0) :new-hint *new-hint*))
+           (first (multiple-value-list
+                   (take-result reads attachments :a "h1" :requested nil)))
+           (after (second first)))
+      (is (equal '((:hint-ended :hint "h1" :outcome :requested :reason nil)
+                   (:wakes-changed :status :requested :deliveries ("one" "two")))
+                 (first first)))
+      (multiple-value-bind (bodies again)
+          (take-result reads after :a "h1" :no-effect "no effect")
+        (is (null bodies))
+        (is (equal after again))))))
+
 ;;; The check's next step, row by row
 
 (test a-hint-that-no-connection-carries-is-uncertain

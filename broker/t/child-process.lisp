@@ -10,7 +10,7 @@
           return value
         when (> (get-internal-real-time) deadline)
           do (error "Nothing happened within ~A s." limit)
-        do (sleep 0.01)))
+        do (sleep 0.002)))
 
 (defmacro within ((seconds) &body body)
   "The values of BODY. Signal an error after SECONDS, which fails the test. SBCL's own condition is

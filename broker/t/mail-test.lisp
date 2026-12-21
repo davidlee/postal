@@ -6,16 +6,23 @@
 ;;; Launches and their clients
 
 (defun call-with-greeted (directory ids work &optional clients)
-  "Call WORK with a client of each of IDS, in order, each of which has said hello."
+  "Call WORK with a client of each of IDS, in order, each of which has said hello. Each entry is
+an ID, or a list of an ID and fields of HELLO-LINE."
   (if ids
-      (with-client (client (socket-path (first ids) directory))
-        (is (greeted-p client))
-        (call-with-greeted directory (rest ids) work (append clients (list client))))
+      (destructuring-bind (id &rest fields)
+          (let ((entry (first ids)))
+            (if (consp entry) entry (list entry)))
+        (with-client (client (socket-path id directory))
+          (is (apply #'greeted-p client fields))
+          (call-with-greeted directory (rest ids) work (append clients (list client)))))
       (funcall work clients)))
 
 (defmacro with-greeted ((directory &rest bindings) &body body)
-  "Evaluate BODY with each CLIENT of BINDINGS, (CLIENT ID), on the socket of ID, after its hello."
-  `(call-with-greeted ,directory (list ,@(mapcar #'second bindings))
+  "Evaluate BODY with each CLIENT of BINDINGS, (CLIENT ID . FIELDS), on the socket of ID, after
+its hello with FIELDS."
+  `(call-with-greeted ,directory
+                      (list ,@(loop for binding in bindings
+                                    collect `(list ,(second binding) ,@(cddr binding))))
                       (lambda (clients)
                         (destructuring-bind ,(mapcar #'first bindings) clients
                           (declare (ignorable ,@(mapcar #'first bindings)))
@@ -929,28 +936,45 @@ check that it called each with the state lock held and inside a transaction."
                            '(read-request-record read-standing read-name-holder message-known-p
                              new-id read-original read-deliveries read-sender
                              read-deliveries-of-message read-inbox read-turn-reads read-agent
-                             read-project-agents read-open-wakes)
+                             read-project-agents read-open-wakes read-wake-reads)
                            (lambda ()
                              (is (accepted-p alice (request-line type fields)) "~A" type))))
-                   "what ~A reads" type)))))
+                   "what ~A reads" type))
+      (let ((line (request-line "result"
+                                (list "value" (object-of "outcome" "requested"))
+                                :id (test-uuid 7777))))
+        (is (equal '(read-wake-reads)
+                   (call-noting-reads
+                    broker
+                    '(read-wake-reads)
+                    (lambda ()
+                      (send-line alice line)
+                      (is (accepted-p alice (request-line "list-agents" '()))
+                          "a result is not answered, and the next request is"))))
+            "what a result reads")))))
 
 (test only-the-check-that-retires-a-launch-reads-its-mail
   (with-mail (broker directory (alice a "alice"))
     (with-ending-launches (broker directory end (b "bob"))
       (posted alice b "pending")
       (flet ((reads-of-a-check ()
-               (call-noting-reads broker '(read-undelivered read-open-wakes)
+               (call-noting-reads broker '(read-undelivered read-wake-reads)
                                   (lambda () (check-launches broker)))))
-        (is (null (reads-of-a-check)) "both live")
+        (is (equal '(read-wake-reads read-wake-reads) (reads-of-a-check)) "both live")
         (with-process (process "sleep" "60")
           (register directory "carol" :pid (sb-ext:process-pid process)))
-        (is (null (reads-of-a-check)) "gone, but never stored")
+        (is (equal '(read-wake-reads read-wake-reads) (reads-of-a-check))
+            "gone, but never stored")
         (funcall end b)
         (call-with-wrapper 'delete-launch-files (constantly "the files stay")
                            (lambda ()
-                             (is (equal '(read-undelivered read-open-wakes) (reads-of-a-check)))
+                             (let ((reads (reads-of-a-check)))
+                               (is (= 1 (count 'read-undelivered reads)) "the retiring check")
+                               (is (= 2 (count 'read-wake-reads reads))
+                                   "one for each live launch: ~S" reads))
                              (is (retired-p b))
-                             (is (null (reads-of-a-check)) "gone, but retired already")))))))
+                             (is (equal '(read-wake-reads) (reads-of-a-check))
+                                 "gone, but retired already")))))))
 
 ;;; Requests and checks side by side
 

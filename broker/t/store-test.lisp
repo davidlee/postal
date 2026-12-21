@@ -958,6 +958,208 @@ database, not by the broker."
                 (with-store-transaction (store)
                   (read-open-wakes *launch-text*))))))
 
+(test the-wake-reads-of-a-launch
+  (with-test-database (store)
+    (labels ((read-of (launch)
+               (with-store-transaction (store) (read-wake-reads launch)))
+             (open-of (reads) (postal-broker/core/wakes::wake-reads-open reads))
+             (hint-of (reads) (postal-broker/core/wakes:wake-reads-hint reads))
+             (new-hint-of (reads)
+               (postal-broker/core/wakes::wake-reads-new-hint reads))
+             (hint-id-of (hint) (postal-broker/core/wakes:hint-id hint))
+             (outcome-of (hint) (postal-broker/core/wakes::hint-outcome hint))
+             (age-of (hint) (postal-broker/core/wakes::hint-age hint))
+             (seen-p-of (hint) (postal-broker/core/wakes::hint-seen-p hint))
+             (near (actual expected) (< (abs (- actual expected)) 0.001)))
+      (store-facts store *registered* *other-registered*)
+      ;; No open wake: even with a requested hint whose mail is seen, reads are empty.
+      (store-facts store
+                   (message-sent (test-uuid 1) (test-uuid 11)
+                                 :launch *other-launch-text* :recipient *launch-text*
+                                 :wake t))
+      (store-facts store (list :hint-started :launch *launch-text*
+                                              :hint (test-uuid 31)
+                                              :deliveries (list (test-uuid 11))))
+      (store-facts store (list :hint-ended :launch *launch-text*
+                                              :hint (test-uuid 31)
+                                              :outcome "requested" :reason nil))
+      (pomo:execute "update wakes set status = 'requested', seen_at = now()
+                     where delivery = $1" (test-uuid 11))
+      (let ((reads (read-of *launch-text*)))
+        (is (equal "requested" (getf (hint-row (test-uuid 31)) :outcome)))
+        (is (null (open-of reads)))
+        (is (null (hint-of reads)))
+        (is (null (new-hint-of reads))))
+      ;; Open wakes, never a hint: two calls give two different new hints.
+      (store-facts store
+                   (message-sent (test-uuid 2) (test-uuid 12)
+                                 :recipient *other-launch-text* :wake t)
+                   (message-sent (test-uuid 9) (test-uuid 13)
+                                 :recipient *other-launch-text* :wake t))
+      (let* ((first (read-of *other-launch-text*))
+             (second (read-of *other-launch-text*))
+             (new-hint (new-hint-of first)))
+        (is (= 2 (length (open-of first))))
+        (is (null (hint-of first)))
+        (is (uuid-p new-hint))
+        (is (null (hint-of second)))
+        (is (uuid-p (new-hint-of second)))
+        (is (string/= new-hint (new-hint-of second))))
+      ;; The last hint without result, started 12.5 s ago.
+      (store-facts store
+                   (message-sent (test-uuid 3) (test-uuid 14)
+                                 :launch *other-launch-text* :recipient *launch-text*
+                                 :wake t))
+      (store-facts store (list :hint-started :launch *launch-text*
+                                              :hint (test-uuid 32)
+                                              :deliveries (list (test-uuid 14))))
+      (let* ((reads (with-store-transaction (store)
+                      (pomo:execute
+                       "update hints set started_at = now() - interval '12.5 seconds'
+                        where id = $1" (test-uuid 32))
+                      (read-wake-reads *launch-text*)))
+             (hint (hint-of reads)))
+        (is (equal (test-uuid 32) (hint-id-of hint)))
+        (is (null (outcome-of hint)))
+        (is (near (age-of hint) 12.5))
+        (is (not (seen-p-of hint))))
+      ;; Once ended, each outcome counts its age from the end, not the long-ago start.
+      (dolist (case '(("requested" :requested) ("no-effect" :no-effect)
+                      ("uncertain" :uncertain)))
+        (destructuring-bind (text keyword) case
+          (let* ((reads (with-store-transaction (store)
+                          (pomo:execute
+                           "update hints set started_at = now() - interval '100 seconds',
+                                           ended_at = now() - interval '3 seconds',
+                                           outcome = $2
+                            where id = $1"
+                           (test-uuid 32) text)
+                          (read-wake-reads *launch-text*)))
+                 (hint (hint-of reads)))
+            (is (eq keyword (outcome-of hint)) "~A" text)
+            (is (near (age-of hint) 3) "~A" text))))
+      ;; A time in the future gives a negative age.
+      (store-facts store (list :hint-started :launch *launch-text*
+                                              :hint (test-uuid 33)
+                                              :deliveries (list (test-uuid 14))))
+      (let* ((reads (with-store-transaction (store)
+                      (pomo:execute
+                       "update hints set started_at = now() + interval '5 seconds'
+                        where id = $1" (test-uuid 33))
+                      (read-wake-reads *launch-text*)))
+             (hint (hint-of reads)))
+        (is (minusp (age-of hint)))
+        (is (near (age-of hint) -5)))
+      (store-facts store (list :hint-ended :launch *launch-text*
+                                              :hint (test-uuid 33)
+                                              :outcome "requested" :reason nil))
+      ;; Two hints whose times contradict their numbers: the higher number wins.
+      (dolist (id (list (test-uuid 34) (test-uuid 35)))
+        (store-facts store (list :hint-started :launch *launch-text*
+                                                :hint id
+                                                :deliveries (list (test-uuid 14))))
+        (store-facts store (list :hint-ended :launch *launch-text*
+                                                :hint id
+                                                :outcome "requested" :reason nil)))
+      (is (< (getf (hint-row (test-uuid 34)) :number)
+             (getf (hint-row (test-uuid 35)) :number)))
+      (let ((reads (with-store-transaction (store)
+                     (pomo:execute
+                      "update hints set started_at = now() - interval '10 seconds',
+                                       ended_at = now() - interval '5 seconds'
+                       where id = $1" (test-uuid 34))
+                     (pomo:execute
+                      "update hints set started_at = now() - interval '100 seconds',
+                                       ended_at = now() - interval '90 seconds'
+                       where id = $1" (test-uuid 35))
+                     (read-wake-reads *launch-text*))))
+        (is (equal (test-uuid 35) (hint-id-of (hint-of reads))))
+        (is (eq :requested (outcome-of (hint-of reads))))
+        (is (near (age-of (hint-of reads)) 90)))
+      ;; seen-p: one of two covered wakes seen, its status requested (no longer open).
+      (store-facts store
+                   (message-sent (test-uuid 4) (test-uuid 15)
+                                 :launch *other-launch-text* :recipient *launch-text*
+                                 :wake t)
+                   (message-sent (test-uuid 5) (test-uuid 16)
+                                 :launch *other-launch-text* :recipient *launch-text*
+                                 :wake t))
+      (store-facts store (list :hint-started :launch *launch-text*
+                                              :hint (test-uuid 36)
+                                              :deliveries (list (test-uuid 15)
+                                                                (test-uuid 16))))
+      (pomo:execute "update wakes set status = 'requested', seen_at = now()
+                     where delivery = $1" (test-uuid 15))
+      (let ((hint (hint-of (read-of *launch-text*))))
+        (is (equal (test-uuid 36) (hint-id-of hint)))
+        (is (null (outcome-of hint)))
+        (is (seen-p-of hint)))
+      (store-facts store (list :hint-ended :launch *launch-text*
+                                              :hint (test-uuid 36)
+                                              :outcome "requested" :reason nil))
+      ;; seen-p: seen while attempting.
+      (store-facts store
+                   (message-sent (test-uuid 6) (test-uuid 17)
+                                 :launch *other-launch-text* :recipient *launch-text*
+                                 :wake t))
+      (store-facts store (list :hint-started :launch *launch-text*
+                                              :hint (test-uuid 37)
+                                              :deliveries (list (test-uuid 17))))
+      (pomo:execute "update wakes set seen_at = now() where delivery = $1"
+                    (test-uuid 17))
+      (let ((hint (hint-of (read-of *launch-text*))))
+        (is (equal (test-uuid 37) (hint-id-of hint)))
+        (is (seen-p-of hint)))
+      (store-facts store (list :hint-ended :launch *launch-text*
+                                              :hint (test-uuid 37)
+                                              :outcome "requested" :reason nil))
+      ;; seen-p: mail seen of an earlier hint, or of another launch's hint, is NIL.
+      (store-facts store
+                   (message-sent (test-uuid 7) (test-uuid 18)
+                                 :launch *other-launch-text* :recipient *launch-text*
+                                 :wake t))
+      (store-facts store (list :hint-started :launch *launch-text*
+                                              :hint (test-uuid 38)
+                                              :deliveries (list (test-uuid 18))))
+      (store-facts store (list :hint-started :launch *other-launch-text*
+                                              :hint (test-uuid 51)
+                                              :deliveries (list (test-uuid 12))))
+      (pomo:execute "update wakes set status = 'requested', seen_at = now()
+                     where delivery = $1" (test-uuid 12))
+      (store-facts store (list :hint-ended :launch *other-launch-text*
+                                              :hint (test-uuid 51)
+                                              :outcome "requested" :reason nil))
+      (let ((hint (hint-of (read-of *launch-text*))))
+        (is (equal (test-uuid 38) (hint-id-of hint)))
+        (is (null (outcome-of hint)))
+        (is (not (seen-p-of hint))))
+      (store-facts store (list :hint-ended :launch *launch-text*
+                                              :hint (test-uuid 38)
+                                              :outcome "requested" :reason nil))
+      ;; Another launch's hint and wakes never show.
+      (store-facts store (list :hint-started :launch *other-launch-text*
+                                              :hint (test-uuid 52)
+                                              :deliveries (list (test-uuid 13))))
+      (let* ((q-reads (with-store-transaction (store)
+                        (pomo:execute
+                         "update hints set started_at = now() - interval '7 seconds'
+                          where id = $1" (test-uuid 52))
+                        (read-wake-reads *other-launch-text*)))
+             (q-hint (hint-of q-reads))
+             (q-open (mapcar #'postal-broker/core/wakes::wake-delivery
+                             (open-of q-reads)))
+             (p-reads (read-of *launch-text*))
+             (p-hint (hint-of p-reads))
+             (p-open (mapcar #'postal-broker/core/wakes::wake-delivery
+                             (open-of p-reads))))
+        (is (equal (test-uuid 52) (hint-id-of q-hint)))
+        (is (null (outcome-of q-hint)))
+        (is (near (age-of q-hint) 7))
+        (is (equal (list (test-uuid 13)) q-open))
+        (is (equal (test-uuid 38) (hint-id-of p-hint)))
+        (is (eq :requested (outcome-of p-hint)))
+        (is (not (member (test-uuid 13) p-open :test #'equal)))))))
+
 (test a-hint-covers-exactly-its-deliveries-and-ends-with-its-outcome
   (with-test-database (store)
     (store-facts store *registered* *other-registered*)

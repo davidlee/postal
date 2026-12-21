@@ -9,7 +9,7 @@
   (:import-from #:postal-broker/core/protocol
                 #:hello-wake #:make-wake-request)
   (:export #:wake-status #:wake-reads #:make-wake #:make-hint #:make-wake-reads
-           #:see #:end-hint #:settle-retired #:next-step
+           #:see #:end-hint #:settle-retired #:take-result #:next-step
            #:wake-reads-hint #:hint-id))
 
 (in-package #:postal-broker/core/wakes)
@@ -111,6 +111,21 @@ when OPEN is empty."
                  (end-hint open hint :uncertain *retired-reason*))
             (wakes-changed :unneeded (having-status :waiting open)))))
 
+(defun end-carried-hint (open hint attachments outcome reason)
+  "The bodies that end HINT, and the attachments, in which nobody carries it any more."
+  (values (end-hint open hint outcome reason)
+          (forget-hint attachments (hint-id hint))))
+
+(defun take-result (reads attachments connection id outcome reason)
+  "The bodies and the attachments after CONNECTION has given a result for the hint ID. It counts
+only while the hint runs and CONNECTION carries it. Any other result changes nothing."
+  (let ((hint (wake-reads-hint reads)))
+    (if (and (without-result-p hint)
+             (string= id (hint-id hint))
+             (eql connection (hint-carrier attachments id)))
+        (end-carried-hint (wake-reads-open reads) hint attachments outcome reason)
+        (values '() attachments))))
+
 (defun ended-within-p (hint outcome limit)
   "True when HINT ended with OUTCOME less than LIMIT seconds ago. HINT may be NIL."
   (and hint
@@ -134,9 +149,9 @@ rows of the table \"What a check does\" in SL-006's design, section 2, and their
     (flet ((nothing ()
              (values '() attachments nil))
            (end-uncertain (reason)
-             (values (end-hint open hint :uncertain reason)
-                     (forget-hint attachments (hint-id hint))
-                     nil)))
+             (multiple-value-bind (bodies after)
+                 (end-carried-hint open hint attachments :uncertain reason)
+               (values bodies after nil))))
       (cond ((and (without-result-p hint)
                   (null (hint-carrier attachments (hint-id hint))))
              (end-uncertain *no-connection-reason*))

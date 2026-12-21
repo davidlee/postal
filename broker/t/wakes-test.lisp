@@ -1,8 +1,8 @@
 (in-package #:postal-broker/tests)
 (in-suite :wakes)
 
-;;;; Which mail wakes, and what seeing it does, over real launch sockets and a database. Nothing
-;;;; here sends a hint: every wake stays `waiting` until a person or a rule sees the mail.
+;;;; Which mail wakes, what seeing it does, and the check's hints and their results, over real
+;;;; launch sockets and a database.
 
 ;;; What is stored
 
@@ -34,6 +34,100 @@ and then the columns that WAKE-ROWS gives. Times are text."
   (pomo:query "select xmin::text || ' ' || row_to_json(l)::text
                from launches l where l.id = $1"
               (id-text launch) :single))
+
+;;; Helpers for the hints. Time passes only in the database.
+
+(defun delivered (client to text)
+  "Send the message TEXT to the launch TO, and return the ID of its delivery."
+  (get-field (posted client to text) "delivery"))
+
+(defun hint-of (delivery)
+  "The ID of the last hint that covered DELIVERY."
+  (or (getf (wake-row delivery) :hint)
+      (error "No hint has covered ~A." delivery)))
+
+(defun read-wake (client)
+  "The hint's ID and the conversation, or NIL without one, of the wake that is the next line of
+CLIENT."
+  (let* ((line (next-received client))
+         (wake (and (stringp line) (com.inuoe.jzon:parse line))))
+    (unless (equal "wake" (get-field wake "type"))
+      (error "This is no wake: ~S" line))
+    (values (get-field wake "id") (get-field wake "conversation"))))
+
+(defun no-wake-came (client)
+  "Check that nothing has been sent to CLIENT: the answer to a request comes next, after all that
+was posted or sent before. By then the broker is also done with the earlier lines of CLIENT."
+  (let ((line (request-line "list-agents" '())))
+    (is (equal (line-id line) (get-field (exchange client line) "id"))
+        "something else came first")))
+
+(defun wake-result-line (id outcome &optional reason)
+  (request-line "result"
+                (list "value" (apply #'object-of "outcome" outcome
+                                     (and reason (list "reason" reason))))
+                :id id))
+
+(defun wake-error-line (id code message)
+  (request-line "error" (list "code" code "message" message) :id id))
+
+(defun age-hint (id seconds)
+  "Move the times of the hint ID back by SECONDS."
+  (pomo:execute "update hints set started_at = started_at - $2::int * interval '1 second',
+                                  ended_at = ended_at - $2::int * interval '1 second'
+                 where id = $1"
+                id seconds))
+
+(defun check-ended (hint outcome reason)
+  "Wait until HINT has ended, and check its OUTCOME and REASON."
+  (wait-until (lambda () (getf (hint-row hint) :outcome)))
+  (is (equal (list outcome reason)
+             (list (getf (hint-row hint) :outcome) (getf (hint-row hint) :reason)))))
+
+(defun finish-hint (client hint outcome &optional reason)
+  "Send the result of HINT from CLIENT, and wait until it is stored."
+  (send-line client (wake-result-line hint outcome reason))
+  (check-ended hint outcome reason))
+
+(defun check-ended-uncertain (hint delivery word)
+  "Check that HINT and the wake of DELIVERY are uncertain, for the broker's own reason with WORD:
+`connection` when nobody carried the hint any more, `30 s` when its time was over, `retired`."
+  (let ((row (hint-row hint)))
+    (is (equal "uncertain" (getf row :outcome)) "the hint: ~S" row)
+    (is (search word (getf row :reason)) "its reason: ~S" row))
+  (is (equal '("uncertain" nil) (wake-state delivery)) "the wake of ~A" delivery))
+
+(defun check-changes-nothing (label work)
+  "Check that WORK changes no row of hints, of wakes or of the mailbox, and no launch."
+  (flet ((rows ()
+           (list (hint-rows) (wake-versions) (mailbox-content)
+                 (pomo:query "select xmin::text, id from launches order by id"))))
+    (let ((before (rows)))
+      (funcall work)
+      (is (equal before (rows)) "~A changed a row" label))))
+
+(defun backend-state (broker)
+  "What PostgreSQL says about the broker's connection: `idle` when no transaction is open."
+  (pomo:query "select state from pg_stat_activity where pid = $1" (broker-backend broker) :single))
+
+(defun check-nothing-is-held (broker)
+  "Check that the broker has no open transaction and that nobody has the state lock."
+  (is (null (sb-thread:mutex-owner (postal-broker/broker::broker-lock broker))))
+  (is (equal "idle" (backend-state broker))))
+
+(defun await-disconnected (launch)
+  "Wait until no thread serves a connection of LAUNCH."
+  (wait-until (lambda () (null (threads-of (id-text launch) "connection")))))
+
+(defun fill-socket (broker launch)
+  "Write to the only connection of LAUNCH until its socket takes no more, while its thread waits.
+Its client does not read, so the thread cannot send the next line."
+  (let ((socket (postal-broker/socket-server::connection-socket
+                 (first (connections (server broker) launch))))
+        (chunk (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 65)))
+    (wait-until (lambda ()
+                  (blocked-in-p (first (threads-of (id-text launch) "connection")) :poll)))
+    (loop while (sb-bsd-sockets:socket-send socket chunk nil :nosignal t :dontwait t))))
 
 (defun call-seeing (concerned work)
   "Call WORK, and check that it sees the wakes of the deliveries CONCERNED and no other: each has a
@@ -754,3 +848,313 @@ With OVERLAP, hold the first after its decision, until the other waits at the st
             (room-round "b-held" :a :overlap t)
             (dotimes (n 10)
               (room-round (format nil "b-free-~D" n) (if (evenp n) :a :b)))))))))
+
+;;; Hints and their results. The adapters here can be woken, and each test makes the checks itself.
+
+(defmacro with-adapters ((broker directory log &rest settings) launches &body body)
+  "Evaluate BODY with a broker, and with each of LAUNCHES, (CLIENT ID NAME): the ID of a live launch
+with that name, and an adapter of it that can be woken without a conversation."
+  `(with-broker (,broker ,directory ,log ,@settings)
+     (let ,(loop for (nil id name) in launches
+                 collect `(,id (make-live ,broker ,directory ,name)))
+       (with-greeted (,directory ,@(loop for (client id) in launches
+                                         collect `(,client ,id :wake "any")))
+         ,@body))))
+
+(test an-attempt-that-a-restart-cuts-off-is-uncertain-and-not-repeated
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))
+    (let ((delivery (delivered alice b "first"))
+          (seen (make-notes)))
+      ;; The broker stops between the commit and the write: this POST does nothing.
+      (call-with-wrapper
+       'post
+       (lambda (post &rest arguments)
+         (declare (ignore post arguments))
+         (note (list (getf (hint-row (hint-of delivery)) :outcome)
+                     (wake-state delivery)
+                     (state-lock-held-p broker)
+                     (backend-state broker))
+               seen)
+         nil)
+       (lambda () (check-launches broker)))
+      (is (equal '((nil ("attempting" nil) nil "idle")) (car seen))
+          "at the post the attempt is committed, and no lock is held and no transaction open: ~S"
+          (car seen))
+      (let ((hint (hint-of delivery)))
+        (call-with-next-broker
+         broker directory
+         (lambda (next)
+           (check-ended-uncertain hint delivery "connection")
+           (with-greeted (directory (alice a :wake "any") (bob b :wake "any"))
+             (check-changes-nothing "the next check, and a late result"
+                                    (lambda ()
+                                      (check-launches next)
+                                      (no-wake-came bob)
+                                      (send-line bob (wake-result-line hint "requested"))
+                                      (no-wake-came bob)))
+             (let ((later (delivered alice b "later")))
+               (check-launches next)
+               (is (equal (hint-of later) (read-wake bob)) "later mail gets a hint")
+               (is (= 2 (length (hint-rows))))
+               (is (equal hint (hint-of delivery)) "which does not cover the first")
+               (is (equal '("uncertain" nil) (wake-state delivery)))))))))))
+
+(test an-adapter-that-does-not-read-loses-its-connection
+  ;; The limit is 5 s, and 0.5 s here. This is the one test of the rules that waits for its limit.
+  (with-adapters (broker directory log :limits '(:answer-limit 0.5))
+      ((alice a "alice") (bob b "bob") (carol c "carol"))
+    (let ((delivery (delivered alice b "for one that does not read"))
+          (thread (first (threads-of (id-text b) "connection")))
+          (connection (first (connections (server broker) b))))
+      (fill-socket broker b)
+      (check-launches broker)
+      (wait-until (lambda () (and (null (postal-broker/socket-server::connection-outbox connection))
+                                  (blocked-in-p thread :poll))))
+      (check-nothing-is-held broker)
+      (let ((other (delivered alice c "for another launch")))
+        (check-launches broker)
+        (is (equal (hint-of other) (read-wake carol)) "another launch gets its wake meanwhile"))
+      (await-disconnected b)
+      (check-launches broker)
+      (check-ended-uncertain (hint-of delivery) delivery "connection")
+      (check-changes-nothing "the next check" (lambda () (check-launches broker))))))
+
+(test a-wake-without-a-result-holds-up-nobody
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob") (carol c "carol"))
+    (let ((delivery (delivered alice b "for a busy one"))
+          (other (delivered alice c "for another launch")))
+      (with-held-call (busy 'read-request :before t)
+        (send-line bob (request-line "list-agents" '()))
+        (await-held busy)
+        (check-launches broker)
+        (check-nothing-is-held broker)
+        (is (equal (hint-of other) (read-wake carol)))
+        (finish-hint carol (hint-of other) "requested")
+        (is (equal '("requested" nil) (wake-state other)))
+        (release busy)
+        (is (value-of (answer-of bob)) "the request that kept it busy"))
+      (let ((hint (read-wake bob)))
+        (is (equal hint (hint-of delivery)))
+        (age-hint hint 29)
+        (check-changes-nothing "a check after 29 s" (lambda () (check-launches broker)))
+        (no-wake-came bob)
+        (check-nothing-is-held broker)
+        (age-hint hint 1)
+        (check-launches broker)
+        (check-ended-uncertain hint delivery "30 s")
+        (check-changes-nothing "a result after the limit"
+                               (lambda ()
+                                 (send-line bob (wake-result-line hint "requested"))
+                                 (no-wake-came bob)))))))
+
+(test a-wake-that-goes-out-late-changes-nothing
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))
+    (let ((first (delivered alice b "one")) (second nil))
+      (with-held-call (busy 'read-request :before t)
+        (send-line bob (request-line "list-agents" '()))
+        (await-held busy)
+        (check-launches broker)
+        (age-hint (hint-of first) 30)
+        (check-launches broker)
+        (check-ended-uncertain (hint-of first) first "30 s")
+        (setf second (delivered alice b "two"))
+        (check-launches broker)
+        (release busy)
+        (is (value-of (answer-of bob)) "the request that kept it busy"))
+      (is (equal (hint-of first) (read-wake bob)) "the hint that has ended goes out late")
+      (is (equal (hint-of second) (read-wake bob)) "and beside it the newer one")
+      (check-changes-nothing "the result of the first"
+                             (lambda ()
+                               (send-line bob (wake-result-line (hint-of first) "requested"))
+                               (no-wake-came bob)))
+      (finish-hint bob (hint-of second) "requested")
+      (is (equal '(("uncertain" nil) ("requested" nil))
+                 (mapcar #'wake-state (list first second)))))))
+
+(test a-result-that-is-not-stored-ends-by-the-limit
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))
+    (let ((delivery (delivered alice b "pending")))
+      (check-launches broker)
+      (let ((hint (read-wake bob)))
+        (check-changes-nothing
+         "a result whose transaction fails"
+         (lambda ()
+           (setf (car log) '())
+           (call-with-failure 'store-fact
+                              (lambda ()
+                                (send-line bob (wake-result-line hint "requested"))
+                                (is (refusal-p (answer-of bob) "internal" hint))))
+           (is (equal 1 (count-if (lambda (line) (logged-p line (id-text b) *failure*))
+                                  (car log)))
+               "the failure was reached: ~S" (car log))))
+        (is (accepted-p bob (request-line "list-agents" '())) "the connection goes on")
+        (age-hint hint 30)
+        (check-launches broker)
+        (check-ended-uncertain hint delivery "30 s")))))
+
+(test a-sender-that-does-not-read-delays-no-wake
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))
+    (flet ((sender-blocked-p ()
+             (let ((thread (first (threads-of (id-text a) "connection"))))
+               (and thread (blocked-in-p thread :poll)))))
+      (fill-socket broker a)
+      (send-line alice (request-line "send" (send-fields b "from one that does not read")))
+      (wait-until #'wake-rows)
+      (wait-until #'sender-blocked-p)
+      (check-nothing-is-held broker)
+      (let ((delivery (first (first (wake-rows)))))
+        (check-launches broker)
+        (is (equal (hint-of delivery) (read-wake bob)))
+        (finish-hint bob (hint-of delivery) "requested")
+        (is (equal '("requested" nil) (wake-state delivery))))
+      (is (sender-blocked-p) "the sender still has no answer"))))
+
+(test a-launch-that-retires-during-an-attempt-ends-it-uncertain
+  (with-adapters (broker directory log) ((alice a "alice"))
+    (with-ending-launches (broker directory end (b "bob"))
+      (with-greeted (directory (bob b :wake "any"))
+        (let ((delivery (delivered alice b "covered by the hint")))
+          (check-launches broker)
+          (let ((hint (read-wake bob))
+                (later (delivered alice b "later")))
+            (funcall end b)
+            ;; The connection is still open and attached until the socket is closed.
+            (with-held-call (closing 'close-launch-socket :before t)
+              (let ((check (start-check broker)))
+                (await-held closing)
+                (is (= 1 (length (connections-in-memory broker b))))
+                (is (null (hint-carrier (gethash (id-text b)
+                                                 (postal-broker/broker::broker-memory broker))
+                                        hint))
+                    "nobody carries the hint")
+                (check-changes-nothing "a result after the retirement"
+                                       (lambda ()
+                                         (send-line bob (wake-result-line hint "requested"))
+                                         (is (refusal-p (answer-of bob) "retired" hint))))
+                (is (eq :end (receive bob)))
+                (release closing)
+                (await-end check)))
+            (check-ended-uncertain hint delivery "retired")
+            (is (equal '("unneeded" nil) (wake-state later)))
+            ;; Alice's own check may already have sent a hint for the stranded notices.
+            (is (equal (list (launch-xmin b))
+                       (pomo:query "select xmin::text from hints where id = $1
+                                    union select xmin::text from wakes where delivery = any($2)"
+                                   hint (vector delivery later) :column))
+                "all of it is written in the transaction of the retirement")))))))
+
+(test only-the-connection-that-carries-a-hint-can-end-it
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))
+    ;; Both adapters are of one launch. Bob's started later, so it gets the wakes.
+    (with-client (other (socket-path b directory))
+      (is (greeted-p other :wake "any" :started 0 :instance (test-uuid 5)))
+      (let ((first (delivered alice b "first")))
+        (check-launches broker)
+        (let ((hint (read-wake bob)))
+          (check-changes-nothing
+           "the right ID from another connection, and another ID from the right one"
+           (lambda ()
+             (send-line other (wake-result-line hint "requested"))
+             (no-wake-came other)
+             (send-line bob (wake-result-line (test-uuid 9999) "requested"))
+             (no-wake-came bob)))
+          (finish-hint bob hint "requested")
+          (is (equal '("requested" nil) (wake-state first)))
+          (no-wake-came bob)            ; and no answer to the result
+          (check-changes-nothing "a second result"
+                                 (lambda ()
+                                   (send-line bob (wake-result-line hint "requested"))
+                                   (send-line bob (wake-result-line hint "no-effect" "late"))
+                                   (no-wake-came bob)))
+          (age-hint hint 600)
+          (let ((second (delivered alice b "second")))
+            (check-launches broker)
+            (let ((hint (read-wake bob)))
+              ;; An error in answer to a wake is a result too.
+              (send-line bob (wake-error-line hint "unknown-type" "there is no wake"))
+              (check-ended hint "no-effect" "unknown-type: there is no wake")
+              (is (equal '("waiting" nil) (wake-state second)))
+              (no-wake-came bob))))))))
+
+(test later-mail-is-hinted-at-once-after-a-read
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))
+    (flet ((check-hint (delivery conversation)
+             "Check that the next check sends a hint for DELIVERY alone, and let it work."
+             (check-launches broker)
+             (multiple-value-bind (hint its-conversation) (read-wake bob)
+               (is (equal conversation its-conversation))
+               (is (equal (list delivery)
+                          (pomo:query "select delivery::text from wakes where hint = $1"
+                                      hint :column)))
+               (finish-hint bob hint "requested"))))
+      (let ((first (delivered alice b "one")))
+        (check-hint first nil)
+        (let ((second (delivered alice b "while the hint is outstanding")))
+          (check-changes-nothing "a check while the hint is outstanding"
+                                 (lambda () (check-launches broker)))
+          (no-wake-came bob)
+          (is (equal (list first second) (entry-ids (inbox-entries bob))))
+          (is (equal '(("requested" t) ("unneeded" t))
+                     (mapcar #'wake-state (list first second))))))
+      ;; No time has to pass after a read. The wake names the conversation of the moment.
+      (is (accepted-p bob (report-line "conv-one")))
+      (check-hint (delivered alice b "after the read") "conv-one")
+      (is (= 3 (length (inbox-entries bob))))
+      (is (accepted-p bob (report-line "conv-two")))
+      (check-hint (delivered alice b "after another") "conv-two"))))
+
+(test reconnects-bring-one-hint-for-the-same-mail
+  (with-adapters (broker directory log) ((alice a "alice"))
+    (let* ((b (make-live broker directory "bob"))
+           (delivery (delivered alice b "one")))
+      (with-greeted (directory (bob b :wake "any"))
+        (check-launches broker)
+        (finish-hint bob (read-wake bob) "requested"))
+      (check-changes-nothing "three reconnects, each with a check"
+                             (lambda ()
+                               (dotimes (round 3)
+                                 (await-disconnected b)
+                                 (with-greeted (directory (bob b :wake "any"))
+                                   (check-launches broker)
+                                   (no-wake-came bob)))))
+      (is (equal '("requested" nil) (wake-state delivery))))))
+
+(test the-log-tells-how-each-hint-ended
+  (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))
+    (let* ((delivery (delivered alice b "quokka hint-log-marker ocelot"))
+           (send-lines (car log)))
+      (setf (car log) '())
+      (check-launches broker)
+      (let ((failed (read-wake bob)))
+        (finish-hint bob failed "no-effect" "no such thread")
+        (age-hint failed 10)
+        (check-launches broker)
+        (let ((worked (read-wake bob)))
+          (finish-hint bob worked "requested")
+          (no-wake-came bob)            ; so the lines of the result are in the log
+          (flet ((line (control &rest arguments)
+                   (format nil "~?" control arguments)))
+            (is (equal (list (line "hint-started ~A hint=~S deliveries=(~S)"
+                                   (id-text b) failed delivery)
+                             (line "hint-ended ~A hint=~S outcome=no-effect reason=~S"
+                                   (id-text b) failed "no such thread")
+                             (line "wakes-changed ~A status=waiting deliveries=(~S)"
+                                   (id-text b) delivery)
+                             (line "hint-started ~A hint=~S deliveries=(~S)"
+                                   (id-text b) worked delivery)
+                             (line "hint-ended ~A hint=~S outcome=requested reason=null"
+                                   (id-text b) worked)
+                             (line "wakes-changed ~A status=requested deliveries=(~S)"
+                                   (id-text b) delivery))
+                       (reverse (car log)))))
+          (is (notany (lambda (line) (search "hint-log-marker" line))
+                      (append send-lines (car log)))
+              "no line has the text of the message"))))
+    ;; A post to a connection that has gone.
+    (is (inbox-entries bob))
+    (delivered alice b "another")
+    (setf (car log) '())
+    (call-with-wrapper 'post (constantly "the connection has gone")
+                       (lambda () (check-launches broker)))
+    (is (equal (format nil "~A: wake failed: the connection has gone" (id-text b))
+               (first (car log))))))

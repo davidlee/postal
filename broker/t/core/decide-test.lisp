@@ -118,6 +118,15 @@ effects expected. The memory must never change."
   "Check that the launch stays live: the one effect is to open a socket that is closed."
   (expect-check stored file conclusion facts :when-closed '((:open-socket))))
 
+(defun effect-parts (effect)
+  "EFFECT, with a :WAKE request as its connection, ID and conversation."
+  (if (eq (first effect) :wake)
+      (let ((request (third effect)))
+        (list :wake (second effect)
+              (wake-request-id request)
+              (wake-request-conversation request)))
+      effect))
+
 (test a-retired-launch-never-becomes-live
   (dolist (file (every-file))
     (dolist (conclusion *every-conclusion*)
@@ -765,8 +774,16 @@ UNDELIVERED."
                        (open-wake 13 :status :attempting :attempts 1 :seen-p t) (open-wake 14)))
            (reads (wake-reads-fixture open :hint (hint-fixture "h1" :outcome nil :age 5)
                                            :new-hint *new-hint*))
-           (facts (decide (state-of (stored)) (checked-with-wakes nil (list :gone evidence) reads
-                                                                  (stranding-undelivered))))
+           (base (attached '(:a :wake :any) '(:b :wake :any)))
+           (attachments (carry-hint (carry-hint base :a "h1") :b "other"))
+           (b-before (find :b attachments :key #'attachment-connection))
+           (result (multiple-value-list
+                    (decide (state-of (stored) :attachments attachments)
+                            (checked-with-wakes nil (list :gone evidence) reads
+                                                (stranding-undelivered)))))
+           (facts (first result))
+           (memory (second result))
+           (effects (third result))
            (reason (hint-ended-reason facts)))
       (is (broker-reason-p reason "retired") "~S" reason)
       (is (equal (bodies-with-hint-reason
@@ -779,24 +796,217 @@ UNDELIVERED."
                                                   :deliveries ,(numbered-uuids 12 14)))
                   reason)
                  facts)
-          "~S" evidence))))
+          "~S" evidence)
+      (is (equal '(:b :a) (mapcar #'attachment-connection memory)))
+      (is (null (hint-carrier memory "h1")))
+      (is (eq :b (hint-carrier memory "other")))
+      (is (eq b-before (find :b memory :key #'attachment-connection)))
+      (is (eq :a (hint-carrier attachments "h1")))
+      (is (equal '((:close-socket) (:delete-files)) effects)))))
 
-(test only-the-retirement-of-a-live-launch-settles-wakes
+(test retired-and-new-run-checks-ignore-wakes
   (let ((reads (wake-reads-fixture (list (open-wake 11) (open-wake 12 :status :requested
                                                                       :attempts 1))
                                    :hint nil :new-hint *new-hint*)))
-    (loop for (label stored) in `(("live" ,(stored)) ("retired" ,(stored :retired-p t))
+    (loop for (label stored) in `(("retired" ,(stored :retired-p t))
                                   ("not stored" nil))
           do (dolist (file (every-file))
                (dolist (conclusion *every-conclusion*)
-                 (unless (and (string= label "live") (eq :gone (first conclusion)))
-                   ;; An adapter that can be woken: a hint would start if wakes were looked at.
-                   (let ((state (state-of stored :attachments (attached '(:a :wake :any)))))
-                     (is (equal (multiple-value-list
-                                 (decide state (apply #'make-check file conclusion)))
-                                (multiple-value-list
-                                 (decide state (checked-with-wakes file conclusion reads))))
-                         "~A, ~S, ~S" label file conclusion))))))))
+                 (let ((state (state-of stored :attachments (attached '(:a :wake :any)))))
+                   (is (equal (multiple-value-list
+                               (decide state (apply #'make-check file conclusion)))
+                              (multiple-value-list
+                               (decide state (checked-with-wakes file conclusion reads))))
+                       "~A, ~S, ~S" label file conclusion)))))
+    (dolist (conclusion (remove-if (lambda (c) (eq :gone (first c))) *every-conclusion*))
+      (let ((state (state-of (stored) :attachments (attached '(:a :wake :any)))))
+        (is (equal (multiple-value-list
+                    (decide state (make-check (new-run-file) (first conclusion)
+                                              (second conclusion))))
+                   (multiple-value-list
+                    (decide state (checked-with-wakes (new-run-file) conclusion reads))))
+            "new run, ~S" conclusion)))
+    (let ((state (state-of (stored) :attachments (attached '(:a :wake :any)))))
+      (is (not (equal (multiple-value-list (decide state (make-check nil :present)))
+                      (multiple-value-list
+                       (decide state (checked-with-wakes nil '(:present) reads)))))
+          "a live check does not ignore its wakes"))))
+
+;;; The check's step, a result, and what a new run or a retirement does
+
+(test a-check-starts-a-hint-and-posts-a-wake
+  (let* ((open (list (open-wake 11) (open-wake 12 :status :requested :attempts 1)))
+         (reads (wake-reads-fixture open :hint nil :new-hint *new-hint*))
+         (expected-facts
+           `((:hint-started :launch "postal.2@1707857-1797296380" :hint ,*new-hint*
+                            :deliveries ,(numbered-uuids 11)))))
+    (dolist (conclusion '(:present :unknown))
+      (dolist (file (list nil (parse-example)))
+        (dolist (conversation (list *conversation* nil))
+          (dolist (socket-open-p '(nil t))
+            (let* ((attachments (attached '(:a :started 100 :wake :any)
+                                          '(:b :started 50 :wake :any)))
+                   (b-before (find :b attachments :key #'attachment-connection))
+                   (state (state-of (stored :conversation conversation)
+                                    :attachments attachments
+                                    :socket-open-p socket-open-p))
+                   (result (multiple-value-list
+                            (decide state (make-check file conclusion nil nil reads))))
+                   (facts (first result))
+                   (memory (second result))
+                   (effects (mapcar #'effect-parts (third result)))
+                   (expected-effects
+                     `(,@(unless socket-open-p '((:open-socket)))
+                       (:wake :a ,*new-hint* ,conversation))))
+              (is (equal expected-facts facts) "~S ~S ~S ~S"
+                  conclusion file conversation socket-open-p)
+              (is (equal expected-effects effects) "~S ~S ~S ~S"
+                  conclusion file conversation socket-open-p)
+              (is (equal '(:b :a) (mapcar #'attachment-connection memory)))
+              (is (eq :a (hint-carrier memory *new-hint*)))
+              (is (eq b-before (find :b memory :key #'attachment-connection)))
+              (is (null (hint-carrier attachments *new-hint*))))))))))
+
+(test a-check-ends-a-hint-without-a-result
+  (let* ((open (list (open-wake 11 :status :attempting :attempts 1) (open-wake 12)))
+         (expected `((:hint-ended :launch "postal.2@1707857-1797296380" :hint "h1"
+                                   :outcome :uncertain :reason "x")
+                      (:wakes-changed :launch "postal.2@1707857-1797296380"
+                                      :status :uncertain
+                                      :deliveries ,(numbered-uuids 11)))))
+    (let ((attachments (attached '(:a :wake :any) '(:b :wake :any)))
+          (reads (wake-reads-fixture
+                  open :hint (hint-fixture "h1" :outcome nil :age 0)
+                  :new-hint *new-hint*)))
+      (dolist (socket-open-p '(nil t))
+        (let* ((state (state-of (stored) :attachments attachments
+                                        :socket-open-p socket-open-p))
+               (result (multiple-value-list
+                        (decide state (make-check nil :present nil nil reads)))))
+          (expect-broker-end-bodies (first result) expected "connection")
+          (is (equal (if socket-open-p '() '((:open-socket))) (third result)))
+          (is (eq attachments (second result))))))
+    (let* ((base (attached '(:a :wake :any) '(:b :wake :any)))
+           (attachments (carry-hint (carry-hint base :a "h1") :b "other"))
+           (b-before (find :b attachments :key #'attachment-connection))
+           (reads (wake-reads-fixture
+                   open :hint (hint-fixture "h1" :outcome nil :age 30)
+                   :new-hint *new-hint*)))
+      (dolist (socket-open-p '(nil t))
+        (let* ((state (state-of (stored) :attachments attachments
+                                        :socket-open-p socket-open-p))
+               (result (multiple-value-list
+                        (decide state (make-check nil :present nil nil reads))))
+               (memory (second result)))
+          (expect-broker-end-bodies (first result) expected "30 s")
+          (is (equal (if socket-open-p '() '((:open-socket))) (third result)))
+          (is (equal '(:b :a) (mapcar #'attachment-connection memory)))
+          (is (null (hint-carrier memory "h1")))
+          (is (eq :b (hint-carrier memory "other")))
+          (is (eq b-before (find :b memory :key #'attachment-connection)))
+          (is (eq :a (hint-carrier attachments "h1"))))))))
+
+(test a-new-run-ignores-wakes
+  (let* ((waiting-reads (wake-reads-fixture
+                         (list (open-wake 11)) :hint nil :new-hint *new-hint*))
+         (hint-reads (wake-reads-fixture
+                      (list (open-wake 11 :status :attempting :attempts 1)
+                            (open-wake 12))
+                      :hint (hint-fixture "h1" :outcome nil :age 0)
+                      :new-hint *new-hint*)))
+    (dolist (reads (list waiting-reads hint-reads))
+      (dolist (conclusion '(:present :unknown))
+        (dolist (socket-open-p '(nil t))
+          (let* ((attachments (attached '(:a :wake :any)))
+                 (state (state-of (stored :conversation *conversation*)
+                                  :attachments attachments
+                                  :socket-open-p socket-open-p))
+                 (result (multiple-value-list
+                          (decide state (make-check (new-run-file) conclusion
+                                                    nil nil reads)))))
+            (is (equal (list *new-run-started*) (first result)))
+            (is (eq attachments (second result)))
+            (is (equal (if socket-open-p '() '((:open-socket))) (third result)))))))))
+
+(test a-check-without-wake-reads-or-open-wakes-changes-nothing
+  (dolist (reads (list nil (wake-reads-fixture '() :hint nil :new-hint nil)))
+    (dolist (conclusion '(:present :unknown))
+      (dolist (socket-open-p '(nil t))
+        (let* ((attachments (attached '(:a :wake :any)))
+               (state (state-of (stored :conversation *conversation*)
+                                :attachments attachments
+                                :socket-open-p socket-open-p))
+               (result (multiple-value-list
+                        (decide state (make-check nil conclusion nil nil reads)))))
+          (is (equal '() (first result)))
+          (is (eq attachments (second result)))
+          (is (equal (if socket-open-p '() '((:open-socket))) (third result))))))))
+
+(test a-wake-result-counts-only-from-its-carrier
+  (let* ((hint-id (hint-uuid 7))
+         (open (list (open-wake 11 :status :attempting :attempts 1)
+                     (open-wake 12 :status :attempting :attempts 3)
+                     (open-wake 13 :status :attempting :attempts 1 :seen-p t)
+                     (open-wake 14)))
+         (reads (wake-reads-fixture
+                 open :hint (hint-fixture hint-id :age 0) :new-hint *new-hint*))
+         (base (attached '(:a :wake :any) '(:b :wake :any)))
+         (carrier (carry-hint (carry-hint base :a hint-id) :b "other"))
+         (b-before (find :b carrier :key #'attachment-connection))
+         (expected-facts
+           `((:hint-ended :launch "postal.2@1707857-1797296380"
+                          :hint ,hint-id :outcome :requested :reason nil)
+             (:wakes-changed :launch "postal.2@1707857-1797296380"
+                             :status :requested
+                             :deliveries ,(numbered-uuids 11 12 13)))))
+    (dolist (socket-open-p '(nil t))
+      (let* ((state (state-of (stored) :attachments carrier
+                                       :socket-open-p socket-open-p))
+             (result (multiple-value-list
+                      (decide state
+                              (make-wake-result-received
+                               :a (make-wake-result hint-id :requested nil) reads))))
+             (memory (second result)))
+        (is (equal expected-facts (first result)))
+        (is (equal '() (third result)))
+        (is (equal '(:b :a) (mapcar #'attachment-connection memory)))
+        (is (null (hint-carrier memory hint-id)))
+        (is (eq :b (hint-carrier memory "other")))
+        (is (eq b-before (find :b memory :key #'attachment-connection)))
+        (is (eq :a (hint-carrier carrier hint-id)))))
+    (let ((attachments (carry-hint base :a hint-id)))
+      (dolist (socket-open-p '(nil t))
+        (let* ((state (state-of (stored) :attachments attachments
+                                        :socket-open-p socket-open-p))
+               (result (multiple-value-list
+                        (decide state
+                                (make-wake-result-received
+                                 :b (make-wake-result hint-id :no-effect "no effect")
+                                 reads)))))
+          (is (equal '() (first result)))
+          (is (equal attachments (second result)))
+          (is (equal '() (third result))))))
+    (let* ((attachments (carry-hint
+                         (attached (list :a :run *earlier-run-uuid* :wake :any))
+                         :a hint-id))
+           (state (state-of (stored) :attachments attachments))
+           (result (multiple-value-list
+                    (decide state
+                            (make-wake-result-received
+                             :a (make-wake-result hint-id :requested nil) reads)))))
+      (is (equal expected-facts (first result)))
+      (is (null (hint-carrier (second result) hint-id)))
+      (is (equal '() (third result))))
+    (let* ((request-id (hint-uuid 8))
+           (request (make-wake-result request-id :uncertain "late"))
+           (state (state-of (stored :retired-p t) :attachments carrier))
+           (result (multiple-value-list
+                    (decide state (make-wake-result-received :b request reads)))))
+      (is (equal '() (first result)))
+      (is (equal carrier (second result)))
+      (is (equal (list (list :answer :b (list :retired request-id))
+                       (list :close-connection :b))
+                 (mapcar #'readable-effect (third result)))))))
 
 ;;; A caller's mistake signals an error, and never looks like a process that has gone.
 

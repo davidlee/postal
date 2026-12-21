@@ -17,16 +17,15 @@
                 #:make-state #:make-check #:decide #:process-to-check #:names-another-process-p
                 #:state-stored #:stored-launch-retired-p
                 #:make-hello-received #:make-report-received #:make-mail-received
-                #:make-connection-closed)
+                #:make-wake-result-received #:make-connection-closed)
   (:import-from #:postal-broker/core/attachments #:connected-p)
   (:import-from #:postal-broker/core/mail
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
                 #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
                 #:+inbox-limit+)
-  (:import-from #:postal-broker/core/wakes #:make-wake-reads)
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request #:request-id #:hello #:hello-run #:report-conversation
-                #:report-turn #:report-notice
+                #:report-turn #:report-notice #:wake-result
                 #:send #:send-to #:send-follows #:reply #:reply-delivery #:ack #:ack-deliveries
                 #:status #:status-message #:inbox #:list-agents #:self-identify
                 #:protocol-error #:make-protocol-error)
@@ -36,7 +35,7 @@
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
                 #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
-                #:read-project-agents #:read-undelivered #:read-open-wakes)
+                #:read-project-agents #:read-undelivered #:read-open-wakes #:read-wake-reads)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -45,7 +44,7 @@
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
                 #:open-launches #:socket-server-answer-limit
-                #:next-line #:answer #:end-connection)
+                #:next-line #:answer #:post #:end-connection)
   (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
            #:request-stop #:stopping-p #:stop-broker))
 
@@ -153,6 +152,7 @@ return NIL instead."
         (:open-socket (open-launch-socket (broker-server broker) launch-id))
         (:close-socket (close-launch-socket (broker-server broker) launch-id))
         (:delete-files (delete-launch-files (broker-directory broker) launch-id))
+        (:wake (post (broker-server broker) launch-id (second effect) (third effect)))
         (:answer (answer (second effect) (third effect)) nil)
         (:close-connection (end-connection (second effect)) nil))
     (error (condition) (condition-text condition))))
@@ -260,6 +260,9 @@ that failed, and true. When the broker is stopping, do nothing and return two ti
                              (read-open-wakes (launch-id-text launch-id))))
       (report-conversation
        (make-report-received connection run request))
+      (wake-result
+       (make-wake-result-received connection request
+                                  (read-wake-reads (launch-id-text launch-id))))
       (request
        (make-mail-received connection request (mail-reads broker launch-id run request))))))
 
@@ -348,27 +351,25 @@ observed is that process's own."
         (conclude process (observe (process-identity-pid process)))
         :unknown)))
 
-(defun retires-launch-p (state conclusion)
-  "True when a check with CONCLUSION retires the launch of STATE: it is stored, live and gone."
+(defun stored-live-p (state)
+  "True when the launch of STATE is stored and has not retired."
   (let ((stored (state-stored state)))
-    (and (eq conclusion :gone)
-         stored
-         (not (stored-launch-retired-p stored)))))
+    (and stored (not (stored-launch-retired-p stored)))))
 
 (defun undelivered (launch-id state conclusion)
   "The mail that the launch leaves when this check retires it. Any other check reads none."
-  (and (retires-launch-p state conclusion)
+  (and (eq conclusion :gone)
+       (stored-live-p state)
        (read-undelivered (launch-id-text launch-id))))
 
-(defun wake-reads (launch-id state conclusion)
-  "The open wakes that the launch leaves when this check retires it, or NIL. No hint exists yet."
-  (and (retires-launch-p state conclusion)
-       (make-wake-reads :open (read-open-wakes (launch-id-text launch-id))
-                        :hint nil :new-hint nil)))
+(defun wake-reads (launch-id state)
+  "What the wakes of a launch need that is stored and live, or NIL."
+  (and (stored-live-p state)
+       (read-wake-reads (launch-id-text launch-id))))
 
 (defun read-check (directory launch-id state note)
-  "The input of a check: what the launch's file and its process say now, and the mail and the
-wakes that it leaves."
+  "The input of a check: what the launch's file and its process say now, the mail that its
+retirement leaves, and the wakes of a stored live launch."
   (multiple-value-bind (registration bad-file) (read-registration directory launch-id)
     (let ((bad-file (if (names-another-process-p state registration)
                         (reject-registration directory launch-id
@@ -378,7 +379,7 @@ wakes that it leaves."
         (note-bad-file note bad-file)))
     (multiple-value-bind (conclusion evidence) (conclusion state registration)
       (make-check registration conclusion evidence (undelivered launch-id state conclusion)
-                  (wake-reads launch-id state conclusion)))))
+                  (wake-reads launch-id state)))))
 
 (defun check-launch (broker launch-id note)
   "A failure of this launch alone is noted. Without the store no launch can be checked, so then the

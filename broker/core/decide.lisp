@@ -17,9 +17,12 @@
                 #:report-conversation #:report-conversation-conversation
                 #:report-turn #:report-turn-turn #:report-notice #:report-notice-deliveries
                 #:make-protocol-error #:closes-connection-p
-                #:hello-result #:report-result #:turn-result #:make-result)
-  (:import-from #:postal-broker/core/attachments #:attach #:detach)
-  (:import-from #:postal-broker/core/wakes #:wake-reads #:settle-retired #:see)
+                #:hello-result #:report-result #:turn-result #:make-result
+                #:wake-result #:wake-result-outcome #:wake-result-reason)
+  (:import-from #:postal-broker/core/attachments #:attach #:detach #:forget-hint)
+  (:import-from #:postal-broker/core/wakes
+                #:wake-reads #:wake-reads-hint #:hint-id
+                #:settle-retired #:take-result #:next-step #:see)
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:answer-mail #:strand #:*old-run-message*)
   (:export #:stored-launch #:make-stored-launch
@@ -32,7 +35,7 @@
            #:turn-reads #:make-turn-reads
            #:turn-reads-pending #:turn-reads-oldest
            #:make-check #:make-hello-received #:make-report-received
-           #:make-mail-received #:make-connection-closed
+           #:make-mail-received #:make-wake-result-received #:make-connection-closed
            #:process-to-check #:names-another-process-p
            #:decide))
 
@@ -69,7 +72,7 @@ no pid: that is always the launch ID's."
             (:copier nil))
   "The launch's file, and what CONCLUDE says about the process of PROCESS-TO-CHECK.
 UNDELIVERED is the mail that is pending when the launch is about to retire, for STRAND.
-WAKE-READS is what its wakes need, or NIL."
+WAKE-READS is what the wakes of a stored live launch need, or NIL."
   (registration nil :type (or null registration) :read-only t)
   (conclusion nil :type (member :present :gone :unknown) :read-only t)
   (evidence nil :type (member :rebooted :process-ended nil) :read-only t)
@@ -77,8 +80,8 @@ WAKE-READS is what its wakes need, or NIL."
   (wake-reads nil :type (or null wake-reads) :read-only t))
 
 (defun make-check (registration conclusion &optional evidence undelivered wake-reads)
-  "CONCLUSION and EVIDENCE are the values of CONCLUDE. UNDELIVERED and WAKE-READS only
-matter with :GONE."
+  "CONCLUSION and EVIDENCE are the values of CONCLUDE. UNDELIVERED only matters with :GONE;
+WAKE-READS only when the launch is stored and live."
   (unless (eq (eq conclusion :gone) (and evidence t))
     (error "Evidence ~S does not belong to ~S." evidence conclusion))
   (%make-check registration conclusion evidence undelivered wake-reads))
@@ -121,6 +124,14 @@ report-notice."
             (:copier nil))
   "READS is the read set for REQUEST, chosen by its type."
   (reads nil :type t :read-only t))
+
+(defstruct (wake-result-received
+            (:include request-received (request nil :type wake-result :read-only t))
+            (:constructor make-wake-result-received (connection request reads))
+            (:predicate nil)
+            (:copier nil))
+  "What the adapter did with a wake, or the error that it gave. Its run does not matter."
+  (reads nil :type wake-reads :read-only t))
 
 (defstruct (connection-closed
             (:constructor make-connection-closed (connection))
@@ -203,28 +214,56 @@ launch share its process, so this makes the file a bad one."
     (append (strand (launch-id-text (state-launch-id state)) (check-undelivered check))
             (and wake-reads (settle-retired wake-reads)))))
 
+(defun attachments-after-retirement (state check)
+  "The memory, in which nobody carries the hint that the retirement ended."
+  (let* ((attachments (state-attachments state))
+         (wake-reads (check-wake-reads check))
+         (hint (and wake-reads (wake-reads-hint wake-reads))))
+    (if hint
+        (forget-hint attachments (hint-id hint))
+        attachments)))
+
+(defun take-wake-step (state check)
+  "The facts, the new memory and the effects of the one step that CHECK takes for the wakes of a
+live launch."
+  (let ((stored (state-stored state))
+        (wake-reads (check-wake-reads check)))
+    (if wake-reads
+        (multiple-value-bind (bodies attachments wake)
+            (next-step wake-reads (state-attachments state)
+                       (stored-launch-run stored) (stored-launch-conversation stored))
+          (values (stamped state bodies)
+                  attachments
+                  (and wake (list (list :wake (car wake) (cdr wake))))))
+        (values '() (state-attachments state) '()))))
+
 (defun decide-check (state check)
-  "The facts and the effects. Only :GONE retires a launch. Unknown changes nothing."
+  "The facts, the new memory and the effects. Only :GONE retires a launch. Unknown changes nothing
+but the wakes: a check that neither retires the launch nor finds a new run takes their next step."
   (let* ((stored (state-stored state))
          (registration (check-registration check))
          (conclusion (check-conclusion check))
+         (attachments (state-attachments state))
          (open-if-closed (if (state-socket-open-p state) '() '((:open-socket)))))
     (cond ((and stored (stored-launch-retired-p stored))
-           (values '() '((:delete-files))))
+           (values '() attachments '((:delete-files))))
           ((and stored (eq conclusion :gone))
            (values (cons (fact :launch-retired state :evidence (check-evidence check))
                          (stamped state (retirement-bodies state check)))
+                   (attachments-after-retirement state check)
                    '((:close-socket) (:delete-files))))
           ((and stored (new-run-p state registration))
-           (values (list (run-started state registration)) open-if-closed))
+           (values (list (run-started state registration)) attachments open-if-closed))
           (stored
-           (values '() open-if-closed))
+           (multiple-value-bind (facts attachments wake-effects) (take-wake-step state check)
+             (values facts attachments (append open-if-closed wake-effects))))
           ((and registration (eq conclusion :present))
-           (values (list (launch-registered state registration)) '((:open-socket))))
+           (values (list (launch-registered state registration)) attachments
+                   '((:open-socket))))
           ((and registration (eq conclusion :gone))
-           (values '() '((:delete-files))))
+           (values '() attachments '((:delete-files))))
           (t
-           (values '() '())))))
+           (values '() attachments '())))))
 
 (defun answer-effects (input answer)
   (list (list :answer (request-received-connection input) answer)))
@@ -300,6 +339,18 @@ launch share its process, so this makes the file a bad one."
             (report-outcome state report (report-received-reads input))
           (values facts (answer-effects input value))))))
 
+(defun decide-wake-result (state input)
+  "The facts, the new memory and no effect: a result gets no answer."
+  (let ((request (request-received-request input)))
+    (multiple-value-bind (bodies memory)
+        (take-result (wake-result-received-reads input)
+                     (state-attachments state)
+                     (request-received-connection input)
+                     (request-id request)
+                     (wake-result-outcome request)
+                     (wake-result-reason request))
+      (values (stamped state bodies) memory '()))))
+
 (defun decide (state input)
   "What INPUT changes, as three values: the facts to store, the new memory, and the
 effects to carry out in order once the facts are stored. The facts, as lists:
@@ -328,13 +379,14 @@ designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The e
   (:open-socket)                   of this launch
   (:close-socket)                  of this launch, with all its connections
   (:delete-files)                  of this launch
+  (:wake CONNECTION WAKE-REQUEST)  the hint that has just started
   (:answer CONNECTION ANSWER)
   (:close-connection CONNECTION)"
   (flet ((with-same-memory (facts effects)
            (values facts (state-attachments state) effects)))
     (etypecase input
       (check
-       (multiple-value-call #'with-same-memory (decide-check state input)))
+       (decide-check state input))
       (connection-closed
        (values '()
                (detach (state-attachments state) (connection-closed-connection input))
@@ -349,6 +401,8 @@ designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The e
                 (decide-hello state input))
                ((typep input 'mail-received)
                 (multiple-value-call #'with-same-memory (decide-mail state input)))
+               ((typep input 'wake-result-received)
+                (decide-wake-result state input))
                (t
                 (multiple-value-call #'with-same-memory
                   (decide-report state input)))))))))

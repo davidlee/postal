@@ -5,7 +5,7 @@
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
   (:import-from #:postal-broker/core/launch-id #:launch-id-text)
-  (:import-from #:postal-broker/core/wakes #:make-wake)
+  (:import-from #:postal-broker/core/wakes #:make-wake #:make-hint #:make-wake-reads)
   (:import-from #:postal-broker/core/decide
                 #:make-stored-launch #:stored-launch-retired-p #:make-turn-reads)
   (:import-from #:postal-broker/core/mail
@@ -17,7 +17,7 @@
            #:new-id #:read-request-record #:read-standing #:read-name-holder #:message-known-p
            #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
            #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-undelivered
-           #:read-open-wakes))
+           #:read-open-wakes #:read-wake-reads))
 
 (in-package #:postal-broker/store)
 
@@ -221,17 +221,17 @@ of SQL, in which VALUES are $2 and up. Repeated IDs count once."
    exists (select 1 from strandings s where s.delivery = d.id),
    (select w.status from wakes w where w.delivery = d.id)"
   "The columns of a delivery D: its ID, its recipient, the arguments of DELIVERY-STATE, and the one of
-WAKE-STATUS-OF.")
+KEYWORD-OF.")
 
 (defun delivery-state (acknowledged-p stranded-p)
   (cond (acknowledged-p :acknowledged)
         (stranded-p :stranded)
         (t :pending)))
 
-(defun wake-status-of (status)
-  "The keyword of the status text STATUS of a row of wakes, or NIL when it is null."
-  (let ((text (known status)))
-    (and text (intern (string-upcase text) :keyword))))
+(defun keyword-of (text)
+  "The keyword named by TEXT, a status or an outcome, or NIL when it is null."
+  (let ((name (known text)))
+    (and name (intern (string-upcase name) :keyword))))
 
 (defun read-original (delivery)
   "The stored delivery with the ID DELIVERY and its message, or NIL."
@@ -252,7 +252,7 @@ WAKE-STATUS-OF.")
         (let ((sender (known sender)))
           (make-original :id id :recipient recipient
                          :state (delivery-state acknowledged-p stranded-p)
-                         :wake (wake-status-of wake)
+                         :wake (keyword-of wake)
                          :message message :kind kind :sender sender
                          :sender-standing (sender-standing sender retired-p)
                          :reply-p reply-p :replied-p replied-p))))))
@@ -264,7 +264,7 @@ WAKE-STATUS-OF.")
                                  *delivery-columns* condition)
                          value)
         collect (make-stored-delivery id recipient (delivery-state acknowledged-p stranded-p)
-                                      (wake-status-of wake))))
+                                      (keyword-of wake))))
 
 (defun read-deliveries (ids)
   "The deliveries for those of IDS that are stored."
@@ -370,8 +370,35 @@ open_wakes."
                           where d.recipient = $1 and (w.seen_at is null or w.status = 'attempting')
                           order by d.id"
                          launch)
-        collect (make-wake :delivery delivery :status (wake-status-of status)
+        collect (make-wake :delivery delivery :status (keyword-of status)
                            :attempts attempts :seen-p seen-p)))
+
+(defun read-last-hint (launch)
+  "The last hint of LAUNCH by its number, because a clock can go back, or NIL when it never had
+one."
+  (let ((row (pomo:query "select h.id, h.outcome,
+                                 extract(epoch from
+                                         (now() - coalesce(h.ended_at, h.started_at)))
+                                   ::double precision,
+                                 exists (select 1 from wakes w
+                                         where w.hint = h.id and w.seen_at is not null)
+                          from hints h
+                          where h.launch = $1
+                          order by h.number desc
+                          limit 1"
+                         launch :row)))
+    (when row
+      (destructuring-bind (id outcome age seen-p) row
+        (make-hint :id id :outcome (keyword-of outcome) :age age :seen-p seen-p)))))
+
+(defun read-wake-reads (launch)
+  "The open wakes of LAUNCH, and if it has any, its last hint and a new hint ID."
+  (let ((open (read-open-wakes launch)))
+    (if open
+        (make-wake-reads :open open
+                         :hint (read-last-hint launch)
+                         :new-hint (new-id))
+        (make-wake-reads :open '() :hint nil :new-hint nil))))
 
 ;;; Mail. These facts only insert rows, except that a claim replaces the launch's last one.
 

@@ -240,11 +240,13 @@ checked the launches, so that its sockets are open."
 ;;; Messages. Each is made from the text of its fields, as a client would send it.
 
 (defun hello-line (&key (run *run*) (role "adapter") (id *request-id*) (version 1)
-                        (instance *instance*) (started 1))
+                        (instance *instance*) (started 1) wake)
+  "WAKE, \"any\" or \"conversation\", says how the adapter can be woken. NIL leaves the field out."
   (format nil "{\"type\":\"hello\",\"id\":~S,\"version\":~D,\"run\":~S,\"role\":~S~@[,~A~]}"
           id version run role
           (and (equal role "adapter")
-               (format nil "\"instance\":~S,\"started\":~D" instance started))))
+               (format nil "\"instance\":~S,\"started\":~D~@[,\"wake\":~S~]"
+                       instance started wake))))
 
 (defun report-line (conversation &optional (id *request-id*))
   (format nil "{\"type\":\"report-conversation\",\"id\":~S,\"conversation\":~S}" id conversation))

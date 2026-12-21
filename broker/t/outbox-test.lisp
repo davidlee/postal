@@ -117,7 +117,6 @@ CALL-WITH-BUSY-CONNECTION."
 (test the-answer-to-the-hello-goes-out-first
   (with-busy-connection (server id connection client hold)
     (is (null (call-in-thread (lambda () (post-wake server id connection 1)))))
-    (is (eq :nothing (next-received client 0.3)))
     (release hold)
     (is (equal (list (answer-line "hold") (wake-text 1)) (receive-lines client 2)))))
 
@@ -144,7 +143,8 @@ CALL-WITH-BUSY-CONNECTION."
                         (serve-and-take leaver notes))))
             (wait-until (lambda () (not (member gone (connections server id)))))
             (is (stringp (post-wake server id gone 1)) "the client left")
-            (is (eq :nothing (next-received neighbour 0.3)))))
+            ;; What a thread finds in its outbox goes out before the answer to a later line.
+            (is (served-p neighbour "no post came before this"))))
         (with-client (bystander (socket-path other-id directory))
           (serve-and-take bystander notes)
           (with-client (busy path)
@@ -158,14 +158,14 @@ CALL-WITH-BUSY-CONNECTION."
                      (is (null (open-launch-socket server id)))
                      (is (stringp (post-wake server id connection 3)) "the launch is open again")
                      (is (stringp (post-wake server other-id connection 4)) "another launch")
-                     (is (eq :nothing (next-received bystander 0.3))))
+                     (is (served-p bystander "nor here")))
                 (release hold)))))))))
 
 ;;; Many posts
 
 (defparameter *posters* 8)
 (defparameter *posts-each* 200)
-(defparameter *requests* 100)
+(defparameter *lines-between* 100 "The lines that a client sends while the wakes arrive.")
 
 (defun start-posters (server id connection failures start)
   "Threads that wait for START and then each post *POSTS-EACH* wakes, whose conversations are
@@ -184,10 +184,10 @@ POSTER/N. A post that gives a reason or fails is noted in FAILURES."
                            (note reason failures)))))))))
 
 (defun receive-while-requesting (client count)
-  "Send *REQUESTS* lines, one before each line that it reads, and return the COUNT lines that
+  "Send *LINES-BETWEEN* lines, one before each line that it reads, and return the COUNT lines that
 come, or fewer with :END or :NOTHING at the end."
   (loop for round below count
-        for line = (progn (when (< round *requests*)
+        for line = (progn (when (< round *lines-between*)
                             (send-line client (format nil "request ~D" round)))
                           (next-received client))
         collect line
@@ -206,12 +206,12 @@ come, or fewer with :END or :NOTHING at the end."
         (let* ((connection (serve-and-take client notes))
                (posters (start-posters server id connection failures start))
                (lines (progn (sb-thread:signal-semaphore start *posters*)
-                             (receive-while-requesting client (+ *requests*
+                             (receive-while-requesting client (+ *lines-between*
                                                                  (* *posters* *posts-each*))))))
           (dolist (poster posters)
             (is (not (eq :late (sb-thread:join-thread poster :timeout 20 :default :late)))))
           (is (null (car failures)))
-          (is (equal (loop for request below *requests*
+          (is (equal (loop for request below *lines-between*
                            collect (answer-line (format nil "request ~D" request)))
                      (remove-if (lambda (line) (gethash line wakes)) lines))
               "each answer once, in order")
@@ -414,14 +414,14 @@ as ORDER says, :HANG-UP or :POST. Return what the posts gave: NIL, a reason, or 
           (is (= 1 (length (threads-of "a@1-2" "connection"))))
           (is (null (post-wake server id connection "after")))
           (is (equal (list (wake-text "after")) (receive-lines client 1))))))
-    (with-socket-server (server directory id :hello-limit 0.5)
+    (with-socket-server (server directory id :hello-limit 0.2)
       (call-with-collections
        (lambda ()
          (with-client (silent (socket-path id directory))
            (let* ((started (get-internal-real-time))
                   (refused (within (6) (refused-p silent "hello-required"))))
              (is (eq t refused))
-             (is (<= 0.45 (seconds-since started) 2)))))))))
+             (is (<= 0.15 (seconds-since started) 2)))))))))
 
 ;;; A descriptor that was given away
 
