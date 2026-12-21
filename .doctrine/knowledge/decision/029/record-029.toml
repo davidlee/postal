@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 29
+slug = "report-turn-then-report-notice"
+title = "A turn start is two requests: report-turn answers with the pending mail, and report-notice names what the notice covered"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "DEC-002 counts a notice only once it is written (Claude, Codex) or in a model request (pi). The hook has 1 s for everything."
+choice = "report-turn, which includes the conversation and answers with the pending mail, and then report-notice for the deliveries covered."
+alternatives = ["Separate requests for the conversation, the turn and the pending mail: each does one thing, but four requests in 1 s, and a turn without its conversation in between", "Mark mail as seen when report-turn is answered: one request, but contradicts DEC-002"]
+rationale = "Two requests are the fewest that keep DEC-002, and the broker never knows a turn without its conversation."
+consequences = ["The hook prints for the first time", "Protocol version 1 stays (DEC-007); the broker is upgraded first"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

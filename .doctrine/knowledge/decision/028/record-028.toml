@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 28
+slug = "wakes-and-hints-tables"
+title = "Two tables, wakes and hints, hold the wake state; the outstanding hint, the pause and quiet are derived"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Wakes, attempts, the hint and coverage must survive a restart (brief v0.1 section 7). SL-005 records nothing when an inbox is read."
+choice = "A table for attempts and a table for due wakes. Everything that follows from them is derived."
+alternatives = ["Only the current hint, one row per launch: smaller, but no history of why a wake failed", "Wake columns on deliveries: one table fewer, but delivery rows would no longer be insert-only"]
+rationale = "Attempts keep their reasons for diagnosis and for the release checks, and old mail needs no migration of data."
+consequences = ["Reading an inbox can write", "hints grows and is not pruned in v0.1"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

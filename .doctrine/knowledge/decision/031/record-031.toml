@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 31
+slug = "send-cap-set-at-launch"
+title = "POSTAL_SEND_CAP sets a launch's send cap, through an optional registration field"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief v0.1 section 6 lets the cap be set at launch or with postal cap. The CLI comes after this slice (DEC-017, DEC-019). An orchestrator can have more than three peers."
+choice = "An environment variable that postal-launch reads, and an optional registration field."
+alternatives = ["One default for the whole broker: smallest, but raises the cap for everyone", "Always three until the CLI: nothing to build, but an orchestrator needs several turns to reach four peers"]
+rationale = "The second main use of v0.1 needs it before the CLI exists."
+consequences = ["The launcher needs a new build in ~/flakes"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

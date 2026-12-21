@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 30
+slug = "send-cap-counting"
+title = "The send cap counts on the launch's row, and does not apply while the turn is unknown"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief v0.1 section 6 sets three sends for each turn. Sessions that run during the upgrade keep adapters that report no turns."
+choice = "Three columns on launches. No cap while the turn is unknown."
+alternatives = ["Apply the cap while the turn is unknown: stricter, but a session with an old adapter can send only three messages ever"]
+rationale = "The count survives a restart and is checked in the send's own transaction. Letting an old session send is the better failure."
+consequences = ["A launch whose adapter never reports a turn has no cap"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

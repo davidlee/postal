@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 26
+slug = "check-decides-wakes-connection-thread-writes"
+title = "The once-a-second check decides every wake, and the connection's own thread writes it"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Only a connection's own thread may write to it, and it waits in a read between requests. Effects run on the thread that made the change, so one that waits delays a sender's answer or every launch's check."
+choice = "The check decides, through decide. The connection's own thread writes, from an outbox that a pipe signals."
+alternatives = ["Decide after each event on the thread that caused it: no delay, but many triggers, and the check is still needed for time limits", "Let any thread write under a lock for each connection: no pipe, but a weaker thread rule, and a wake can wait 5 s behind a slow answer"]
+rationale = "One place holds the wake rules and covers retries, limits, reconnects and restarts. The thread rule stays as it is."
+consequences = ["A wake starts up to 1 s late", "A pipe for each connection, and a wait on two descriptors"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

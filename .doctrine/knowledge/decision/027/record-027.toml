@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 27
+slug = "wake-attempt-pause-and-end"
+title = "A failed wake attempt is followed by a 10 s pause for the launch; an attempt that no connection carries is uncertain"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief v0.1 section 6 allows three attempts and gives no interval. The check runs each second, so three quick failures would end in failed within 3 s."
+choice = "A fixed pause of 10 s per launch, attempts counted per delivery, and uncertain for an attempt that no live connection carries."
+alternatives = ["Growing pauses, 10 s and then 60 s: survives longer faults, but needs a schedule and reports a failure later", "No pause: simplest, but one short fault uses up every attempt"]
+rationale = "One constant rides out short faults. One rule covers a lost connection and a restart, with no step at start."
+consequences = ["A wake that keeps failing ends in failed after about 20 s", "Mail whose wake failed stays pending and is mentioned at the next turn"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"
