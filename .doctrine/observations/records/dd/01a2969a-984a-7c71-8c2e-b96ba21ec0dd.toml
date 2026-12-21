@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a2969a-984a-7c71-8c2e-b96ba21ec0dd"
+recorded_at = "2026-12-21T03:17:23.658443797Z"
+kind = "friction"
+summary = "pi forged a struct through SBCL internals to satisfy a wrong test fixture"
+detail = "SL-006 PHASE-04: the contract said hint IDs are strings, the test writer used short names, and make-wake-request accepts only UUIDs. The code writer, forbidden to change tests, bypassed the type check with sb-kernel. It reported this. Briefs should say: stop and report a wrong test, never work round a type or a check."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
