@@ -551,10 +551,10 @@ export class TestHost {
     return { status, stdout: read(stdout), stderr: read(stderr), session };
   }
 
-  /** Starts `postal-mcp.ts --harness HARNESS` with the two variables that a harness passes on, and nothing else. */
-  startMcpServer(harness: string, { socketPath, run }: Place): McpServer {
+  /** Starts `postal-mcp.ts --harness HARNESS` with the two variables of its launch and those of OTHERS, and nothing of ours. */
+  startMcpServer(harness: string, { socketPath, run }: Place, others: Environment = {}): McpServer {
     const command = [process.execPath, MCP_SERVER, "--harness", harness];
-    const environment = { POSTAL_SOCKET: socketPath, POSTAL_RUN: run };
+    const environment = { ...others, POSTAL_SOCKET: socketPath, POSTAL_RUN: run };
     const server = new McpServer(command, this.directory, environment);
     this.#cleanups.push(() => server.kill());
     return server;

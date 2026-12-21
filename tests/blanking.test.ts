@@ -264,10 +264,11 @@ void describe("harness/codex/config.toml", () => {
     assert.deepEqual(table("[shell_environment_policy]"), ['set = { POSTAL_SOCKET = "" }']);
   });
 
-  void test("its server is required, gets the two variables, and starts from the home", (t) => {
+  void test("its server is required, gets its three variables, and starts from the home", (t) => {
     const [command, args, ...others] = table("[mcp_servers.postal]");
     assert.equal(command, 'command = "sh"');
-    assert.deepEqual(others, ["required = true", 'env_vars = ["POSTAL_SOCKET", "POSTAL_RUN"]']);
+    const passedOn = 'env_vars = ["POSTAL_SOCKET", "POSTAL_RUN", "CODEX_HOME"]';
+    assert.deepEqual(others, ["required = true", passedOn]);
     const list: unknown = JSON.parse(args?.replace("args = ", "") ?? "");
     assert.ok(Array.isArray(list) && list.length === 2);
     const [option, script] = list.map(String);

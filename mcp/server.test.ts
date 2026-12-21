@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test, { type TestContext } from "node:test";
-import type { Times } from "../client/connection.ts";
+import type { Times, Waker } from "../client/connection.ts";
 import { isJsonArray, isJsonObject } from "../client/protocol.ts";
 import { TOOLS } from "../client/tools.ts";
 import {
@@ -24,6 +24,11 @@ const PATIENT: Times = { retry: 5, answer: 30_000 };
 
 const key = (id: unknown): string => JSON.stringify(id);
 
+const NEVER_WOKEN: Waker = {
+  needs: "any",
+  wake: () => Promise.reject(new Error("no wake belongs to this test")),
+};
+
 /** One server on two streams, as a harness sees it. */
 class McpSession {
   readonly input = new PassThrough();
@@ -44,6 +49,7 @@ class McpSession {
     socketPath: string | undefined,
     times: Times,
     run: string | undefined,
+    waker: Waker,
   ) {
     let rest = "";
     this.output.setEncoding("utf8").on("data", (part: string) => {
@@ -54,7 +60,8 @@ class McpSession {
       });
     });
     this.output.on("error", () => undefined);
-    this.done = serve({ harness, socketPath, run, input: this.input, output: this.output }, times);
+    const { input, output } = this;
+    this.done = serve({ harness, waker, socketPath, run, input, output }, times);
     // A server that ends before its input does would leave every wait to its time limit.
     this.#early = new Promise<never>((_resolve, reject) => {
       this.done.then(() => {
@@ -167,10 +174,15 @@ class McpSession {
 
 function startSession(
   t: TestContext,
-  { harness = "claude", socketPath, times = PATIENT }: Partial<SessionOptions> = {},
+  {
+    harness = "claude",
+    socketPath,
+    times = PATIENT,
+    waker = NEVER_WOKEN,
+  }: Partial<SessionOptions> = {},
   run: string | undefined = RUN,
 ): McpSession {
-  const session = new McpSession(harness, socketPath, times, run);
+  const session = new McpSession(harness, socketPath, times, run, waker);
   t.after(() => session.stop());
   return session;
 }
@@ -179,6 +191,7 @@ interface SessionOptions {
   harness: McpHarness;
   socketPath: string | undefined;
   times: Times;
+  waker: Waker;
 }
 
 interface Connected {
@@ -621,6 +634,41 @@ void test("a restart of the broker during a call gives one answer, from the same
   assert.equal(resultText(await session.answer(id)).text, '{"message":"m"}');
   await session.ask("ping");
   assert.equal(session.lines.filter((line) => line["id"] === id).length, 1);
+});
+
+void test("the hello says what the waker needs, and the waker gets each wake's conversation", async (t) => {
+  for (const needs of ["any", "conversation"] as const) {
+    const wakes: unknown[] = [];
+    const wake: Waker["wake"] = (conversation) => {
+      wakes.push(conversation);
+      return Promise.resolve({ outcome: "requested" });
+    };
+    const broker = await startBroker(t);
+    const session = startSession(t, { socketPath: broker.socketPath, waker: { needs, wake } });
+    const connection = await session.until(broker.connection());
+    assert.equal((await session.until(connection.accept()))["wake"], needs);
+    connection.send({ type: "wake", id: RUN, conversation: "thread 1" });
+    const outcome = await session.until(connection.message());
+    assert.deepEqual(outcome, { type: "result", id: RUN, value: { outcome: "requested" } });
+    assert.deepEqual(wakes, ["thread 1"]);
+  }
+});
+
+void test("a wake that has not ended delays no answer, and not the server's end", async (t) => {
+  const wakes = new Arrivals<string | undefined>();
+  const wake: Waker["wake"] = (conversation) => {
+    wakes.put(conversation);
+    return new Promise(() => undefined);
+  };
+  const { session, connection } = await startConnected(t, { waker: { needs: "any", wake } });
+  connection.send({ type: "wake", id: RUN });
+  assert.equal(await session.until(wakes.next("the wake")), undefined);
+  resultOf(await session.ask("initialize"));
+  const listed = session.ok("postal_list_agents");
+  assert.equal((await answerNext({ session, connection }))["type"], "list-agents");
+  await listed;
+  session.closeBy((input) => input.end());
+  await within(session.done, "the end of serve");
 });
 
 void test("a call whose answer is lost, with no connection again, gives no-answer", async (t) => {

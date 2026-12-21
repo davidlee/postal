@@ -1,11 +1,14 @@
 /** The MCP server as a child process, `node mcp/postal-mcp.ts`, on the socket of a launch of the real broker. */
 import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
+import { HINT } from "../client/notice-text.ts";
 import { isJsonObject } from "../client/protocol.ts";
-import type { Message } from "../client/testing.ts";
+import { startBroker as startFakeInbox, type Message } from "../client/testing.ts";
 import { TOOLS } from "../client/tools.ts";
 import { Relay } from "./relay.ts";
-import { startLaunch, TestHost, type McpServer } from "./testing.ts";
+import { startLaunch, TestHost, until, type McpServer } from "./testing.ts";
 
 function parsed(text: string): Message {
   const value: unknown = text.startsWith("isError") ? undefined : JSON.parse(text);
@@ -18,6 +21,25 @@ async function mailOf(server: McpServer): Promise<{ delivery: string; text: stri
   const inbox = await server.call("postal_inbox");
   const blocks = inbox.matchAll(/^--- begin message (\S+) ---\n(.*?)\n--- end message \1 ---$/gms);
   return Array.from(blocks, ([, delivery = "", text = ""]) => ({ delivery, text }));
+}
+
+/** Puts a `codex` that notes its arguments, one on each line, into a directory of its own. */
+function fakeCodex(host: TestHost): { PATH: string; argumentsRead: () => string } {
+  const PATH = join(host.directory, "codex-bin");
+  const program = join(PATH, "codex");
+  const noted = join(host.directory, "codex-arguments");
+  mkdirSync(PATH);
+  writeFileSync(program, `#!/bin/sh\nprintf '%s\\n' "$@" > '${noted}'\n`);
+  chmodSync(program, 0o755);
+  return { PATH, argumentsRead: () => (existsSync(noted) ? readFileSync(noted, "utf8") : "") };
+}
+
+/** Waits until the broker knows that the only delivery of MESSAGE has woken its recipient. */
+function wakeRequested(sender: McpServer, message: unknown): Promise<void> {
+  return until(async () => {
+    const status = await sender.call("postal_status", { message });
+    return status.includes('"wake":"requested"');
+  }, "the wake is requested");
 }
 
 void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
@@ -46,6 +68,41 @@ void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
     const refused = await claude.call("postal_send", { to: "human", text });
     assert.match(refused, /^isError: human-unavailable: /);
     assert.deepEqual([await claude.finish(), await codex.finish()], [0, 0]);
+  });
+
+  void test("a question wakes Codex by `codex queue`, and its answer wakes Claude by its inbox", async (t) => {
+    const host = new TestHost(t);
+    await host.startBroker();
+    const a = await startLaunch(host, { name: "a" });
+    const b = await startLaunch(host, { name: "b" });
+    await b.session.connected();
+    assert.equal(await b.session.report("thread 1"), null);
+    const inbox = await startFakeInbox(t);
+    const claude = host.startMcpServer("claude", a, {
+      CLAUDE_CODE_MESSAGING_SOCKET: inbox.socketPath,
+      CLAUDE_CODE_MESSAGING_TOKEN: "the token",
+    });
+    const { PATH, argumentsRead } = fakeCodex(host);
+    const codex = host.startMcpServer("codex", b, { PATH });
+
+    const question = parsed(await claude.call("postal_send", { to: b.id, text: "a question" }));
+    await wakeRequested(claude, question["message"]);
+    assert.equal(argumentsRead(), `queue\n--thread\nthread 1\n--message\n${HINT}\n`);
+
+    const [mail] = await mailOf(codex);
+    const input = { delivery: mail?.delivery, text: "an answer" };
+    const answer = parsed(await codex.call("postal_reply", input));
+    await wakeRequested(codex, answer["message"]);
+    const post = await inbox.connection();
+    assert.deepEqual(
+      [await post.message(), await post.message()],
+      [
+        { type: "auth", token: "the token" },
+        { type: "user", message: { role: "user", content: HINT } },
+      ],
+    );
+    assert.deepEqual([await claude.finish(), await codex.finish()], [0, 0]);
+    assert.deepEqual([claude.errors, codex.errors, inbox.accepted], ["", "", 1]);
   });
 
   void test("a claim holds for the conversation of its harness, and for no other", async (t) => {

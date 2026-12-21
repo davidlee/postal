@@ -1,6 +1,6 @@
 /** The MCP server: JSON-RPC 2.0 over two streams, one message on each line (DEC-024). */
 import type { Readable, Writable } from "node:stream";
-import { connectAdapter, type Times } from "../client/connection.ts";
+import { connectAdapter, type Times, type Waker } from "../client/connection.ts";
 import { lineSplitter } from "../client/lines.ts";
 import { isConversation, isJsonObject, type ClaimedConversation } from "../client/protocol.ts";
 import { TOOL_TIMES, TOOLS, type ToolContext } from "../client/tools.ts";
@@ -11,6 +11,7 @@ export type McpHarness = (typeof HARNESSES)[number];
 export interface ServerOptions {
   /** Says where a claim's conversation comes from (DEC-008). */
   harness: McpHarness;
+  waker: Waker;
   socketPath: string | undefined; // POSTAL_SOCKET
   run: string | undefined; // POSTAL_RUN
   input: Readable;
@@ -128,8 +129,8 @@ async function outcomeOf(method: string, params: Fields, context: ToolContext): 
 
 /** Serves one harness until its input closes or its output fails. Calls without an answer then fail, and nothing stays open. */
 export async function serve(options: ServerOptions, times: Times = TOOL_TIMES): Promise<void> {
-  const { harness, socketPath, run, input, output } = options;
-  const adapter = connectAdapter({ socketPath, run }, times);
+  const { harness, waker, socketPath, run, input, output } = options;
+  const adapter = connectAdapter({ socketPath, run, waker }, times);
 
   const write = (answer: Faulty | ({ id: Id } & Outcome)): void => {
     output.write(`${JSON.stringify({ jsonrpc: "2.0", ...answer })}\n`);

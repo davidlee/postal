@@ -3,9 +3,10 @@
 set = { POSTAL_SOCKET = "" }
 
 # postal: the agent's tools. `sh` expands `~`; Codex does not. Codex does not start without this server, and it
-# then starts the server again at each switch of the conversation (EVD-024).
+# then starts the server again at each switch of the conversation (EVD-024). With CODEX_HOME,
+# `codex queue`, which wakes the session, finds one that has another home (DEC-033).
 [mcp_servers.postal]
 command = "sh"
 args = ["-c", "exec node ~/.local/lib/postal/mcp/postal-mcp.ts --harness codex"]
 required = true
-env_vars = ["POSTAL_SOCKET", "POSTAL_RUN"]
+env_vars = ["POSTAL_SOCKET", "POSTAL_RUN", "CODEX_HOME"]

@@ -327,8 +327,9 @@ systemctl --user restart postal-broker                    # running agents keep 
 
 The broker can wake an idle agent when mail arrives, and refuse the sends of a turn above a cap. **This package uses only a part of that yet:**
 
-- **Nobody is woken.** Neither the MCP server nor pi's extension tells the broker that its harness can be woken. `wake` in the answer of `postal_send` can be
-  `waiting`, and stays so in `postal_status` until the recipient sees the mail, is told of it at the start of a turn, or its launch retires. The human still prompts an agent to look at its inbox.
+- **Claude and Codex are woken, pi is not.** Their MCP server starts a turn in an idle session, with a fixed text that says that mail is waiting. Codex can only be woken once it has had
+  a prompt. pi's extension cannot wake it yet: `wake` in the answer of `postal_send` is then `waiting`, and stays so in `postal_status` until pi's agent sees the mail or its launch retires, so
+  the human still prompts it to look at its inbox.
 - **A notice** at the start of a turn tells Claude and Codex how many messages are waiting. Their hook gives it, together with the user's prompt. If postal does not answer within 1 s, the turn
   starts without it. pi gets no notice yet.
 - **The cap** limits how many messages Claude and Codex can send in one turn. The first reply to a message is free. For pi no cap applies yet, because the broker does not know its turns.

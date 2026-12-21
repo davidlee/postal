@@ -1,5 +1,6 @@
 /** `postal-mcp.ts --harness claude|codex`: the MCP server that Claude and Codex start. It writes only protocol to stdout. */
 import { HARNESSES, serve } from "./server.ts";
+import { WAKERS } from "./wakers.ts";
 
 const USAGE = `postal-mcp.ts --harness ${HARNESSES.join("|")}`;
 
@@ -13,6 +14,7 @@ export async function main(argv: readonly string[]): Promise<0 | 2> {
   }
   await serve({
     harness,
+    waker: WAKERS[harness](process.env),
     socketPath: process.env["POSTAL_SOCKET"],
     run: process.env["POSTAL_RUN"],
     input: process.stdin,

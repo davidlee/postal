@@ -107,7 +107,8 @@ spikes/    throwaway probes from SL-001; not linted
 
 - **A waker** is what an adapter gives to `connectAdapter` so that its harness can be woken (`Waker` in `client/connection.ts`): `needs`, which goes into the hello, and `wake`,
   which gives the outcome. The client answers the broker, and makes `uncertain` of a waker that throws. A waker needs a time limit of its own. Two wakes at once call it twice.
-  Only the tests have one so far, so the broker sends no wake to a shipped adapter.
+  Those of Claude and Codex are in `mcp/wakers.ts`; pi's extension has none yet. They take their environment as an argument, so that no test can reach the inbox of the
+  session that runs it. `no-effect` allows the broker another attempt, so give it only when nothing can have reached the harness.
 - **A turn's start** is two requests: `report-turn`, and `report-notice` for the deliveries that the agent was told about. A program that ends makes them with `onShortConnection`
   (`client/report.ts`). `readPendingMail` (`client/protocol.ts`) reads the first answer. The hook does this for Claude and Codex; pi's extension does not yet.
 - **The words** that postal says to an agent by itself are in `client/notice-text.ts`: the hint of a wake and the notice of waiting mail. The user agreed to them (DEC-032).
