@@ -237,8 +237,8 @@ source = { section = "sec-2", heading = "What a check does" }
 quote = '''
 - **A retired launch** gets no further wake step; its checks only delete its files, as today. The retirement's own transaction turns its
   `waiting` wakes into `unneeded`, and ends an attempt as `uncertain`.'''
-satisfied_by = ["PHASE-06/EX-4"]
-how = "settle-retired in the retirement's own transaction"
+satisfied_by = ["PHASE-06/EX-4", "PHASE-08/EX-4"]
+how = "settle-retired in the retirement's own transaction; during an attempt too, once there are any"
 verdict = "proportionate"
 note = ""
 
@@ -586,7 +586,7 @@ quote = '''
 | `report-turn` | The number of pending deliveries, and the IDs of the oldest 100 |
 | A wake's result | `wake-reads` |
 | Retirement | For each pending delivery, whether it is a reply |'''
-satisfied_by = ["PHASE-06/EX-5", "PHASE-07/EX-1", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-06/EX-5", "PHASE-07/EX-1", "PHASE-08/EX-1", "PHASE-08/EX-3"]
 how = "each input's reads in the phase that uses them"
 verdict = "proportionate"
 note = ""
@@ -873,8 +873,8 @@ source = { section = "sec-7", heading = "The shared client" }
 quote = '''
 - **A time limit for one request:** `request(type, fields, limit?)`. Today one limit holds for all: 15 s for tools. pi's two reports use 1 s. A request that has
   reached its limit is forgotten, so it is never sent again after a reconnect.'''
-satisfied_by = ["PHASE-09/EX-2"]
-how = "a limit for one request, then forgotten"
+satisfied_by = ["PHASE-09/EX-2", "PHASE-13/EX-2", "PHASE-13/EX-3"]
+how = "a limit for one request, then forgotten; 1 s for both of pi's reports"
 verdict = "proportionate"
 note = ""
 
@@ -1035,7 +1035,7 @@ quote = '''
 `postal-launch` reads `POSTAL_SEND_CAP` and adds `send_cap` to the registration file. The file's version stays 1, because the broker ignores fields that it does not know.
 A value that is not a whole number from 1 to 1000 gets one line on standard error, and the field is left out: a bad value must not cost the launch its messaging. An empty
 one counts as unset. Each new run writes the file again, so the cap follows the latest run.'''
-satisfied_by = ["PHASE-07/EX-5", "PHASE-10/EX-3"]
+satisfied_by = ["PHASE-07/EX-5", "PHASE-07/EX-7"]
 how = "the launcher writes the field, the broker reads it at each run"
 verdict = "proportionate"
 note = ""
@@ -1048,7 +1048,7 @@ quote = '''
 In `~/flakes` the jail's launcher script calls `postal-launch` on the host, in its own environment (`agents/postal-launch.nix`, read on 2026-12-21). So the variable arrives without a change
 there. Only the package needs a new build.'''
 satisfied_by = ["PHASE-15/EX-4"]
-how = "a cap of 5 in a real session needs the new build"
+how = "a cap of 5 in a jailed session needs the new build and the jail's launcher"
 verdict = "proportionate"
 note = ""
 
@@ -1240,7 +1240,7 @@ kind = "explicit"
 source = { section = "sec-8", heading = "The faults of the brief" }
 quote = '''
 - launcher: a cap of 1, of 1000, and each kind of bad value.'''
-satisfied_by = ["PHASE-10/EX-3"]
+satisfied_by = ["PHASE-07/EX-7"]
 how = "1, 1000 and each kind of bad value"
 verdict = "proportionate"
 note = ""
@@ -1325,7 +1325,7 @@ quote = '''
 | `docs/harness-capabilities.md` | `CODEX_HOME` in `env_vars`; the versions of the new checks |
 | `docs/development.md` | The suite `:wakes`; the hook may print; the waker; the outbox; the checks with real harnesses |
 | `docs/install.md` | Codex's changed entry; `POSTAL_SEND_CAP`; what a session with an old adapter does; checking a wake; going back from `0003` |'''
-satisfied_by = ["PHASE-10/EX-5", "PHASE-11/EX-5", "PHASE-14/EX-2", "PHASE-14/EX-3"]
+satisfied_by = ["PHASE-10/EX-5", "PHASE-11/EX-5", "PHASE-14/EX-2", "PHASE-14/EX-3", "PHASE-15/EX-3"]
 how = "each document in the phase whose behaviour it describes"
 verdict = "proportionate"
 note = ""
@@ -1473,6 +1473,10 @@ criterion = "PHASE-06/VT-4"
 proves = ["PHASE-06/EX-2"]
 
 [[proof]]
+criterion = "PHASE-06/VT-5"
+proves = ["PHASE-06/EX-2"]
+
+[[proof]]
 criterion = "PHASE-06/VA-1"
 proves = ["PHASE-06/EX-6"]
 
@@ -1493,6 +1497,10 @@ criterion = "PHASE-07/VT-4"
 proves = ["PHASE-07/EX-1", "PHASE-07/EX-2", "PHASE-07/EX-3"]
 
 [[proof]]
+criterion = "PHASE-07/VT-5"
+proves = ["PHASE-07/EX-7"]
+
+[[proof]]
 criterion = "PHASE-07/VA-1"
 proves = ["PHASE-07/EX-6"]
 
@@ -1507,6 +1515,10 @@ proves = ["PHASE-08/EX-2", "PHASE-08/EX-4"]
 [[proof]]
 criterion = "PHASE-08/VT-3"
 proves = ["PHASE-08/EX-3"]
+
+[[proof]]
+criterion = "PHASE-08/VT-4"
+proves = ["PHASE-08/EX-1"]
 
 [[proof]]
 criterion = "PHASE-08/VA-1"
@@ -1539,10 +1551,6 @@ proves = ["PHASE-10/EX-2"]
 [[proof]]
 criterion = "PHASE-10/VT-2"
 proves = ["PHASE-10/EX-1"]
-
-[[proof]]
-criterion = "PHASE-10/VT-3"
-proves = ["PHASE-10/EX-3"]
 
 [[proof]]
 criterion = "PHASE-10/VT-4"
@@ -1586,6 +1594,10 @@ proves = ["PHASE-12/EX-4"]
 
 [[proof]]
 criterion = "PHASE-12/VT-3"
+proves = ["PHASE-12/EX-4"]
+
+[[proof]]
+criterion = "PHASE-12/VT-4"
 proves = ["PHASE-12/EX-4"]
 
 [[proof]]

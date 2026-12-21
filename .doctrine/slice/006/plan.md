@@ -18,7 +18,7 @@ flowchart TD
     P6 --> P7["7 turns, notices, cap"]
     P7 --> P8["8 the check sends hints"]
     P3 --> P9["9 client: waker,<br/>turn reports"]
-    P8 --> P10["10 end to end,<br/>launcher's cap, documents"]
+    P8 --> P10["10 end to end,<br/>documents"]
     P9 --> P10
   end
   P10 ==>|"place to split"| P11
@@ -39,7 +39,8 @@ negative. The order of work is the order in `plan.toml`, 1 to 15.
 ## Why this order
 
 - **Probes first (1).** Both assumptions carry adapter code, and a negative result changes the design. Known early, it costs least. They edit
-  no source, and the broker phases do not wait for them, so they can run beside 2 and 3. A harness can be updated before its adapter is
+  no source, and the broker phases do not wait for them. The probe of pi can run beside 2 and 3. That of Claude runs while no other phase is in progress,
+  because its temporary edit of `flake.nix` keeps every other postal jail from starting. A harness can be updated before its adapter is
   built, so 12 and 13 check the version again.
 - **Writers before rules (2, 3, then 4).** As in SL-005: one phase is SQL and fact writers, one is the wire in both languages, and the
   core needs both. The writers accept the new facts and keys before anything gives them, so the gate stays green in between.
@@ -61,7 +62,8 @@ The slice stays whole (the user, 2026-12-21). If it has to be split, it is after
 
 - No shipped adapter has a waker, and the shipped hook and pi extension report no turn. So this broker and launcher can be installed
   alone: nobody is woken, no cap applies, and the tools' descriptions are still true.
-- The documents of the part are written: the brief, the suite, the cap at launch, and going back from migration `0003`.
+- The documents of the part are written, and say what holds then: the brief, the suite, a cap that is stored and not yet applied, and going back
+  from migration `0003`.
 - Every row of the design's faults table passes. That is the scope's "done when" for the stub harnesses.
 
 PHASE-11 to PHASE-15 would then be the second slice. PHASE-01's records would go with it.
@@ -86,7 +88,7 @@ its two exchanges within 1 s (PHASE-11/EX-4). That `codex queue` with exit code 
   more over the whole path.
 - **The outbox has a test file of its own,** `broker/t/outbox-test.lisp`, in the suite `:wakes`. The tests of the rules are in `broker/t/wakes-test.lisp`.
 - **A bad `send_cap` in a registration makes the file bad,** as any other bad field does. The launcher never writes one.
-- **The launcher's cap is in the stub part (10),** because the cap works without any real adapter.
+- **The launcher's cap is beside the broker's (7):** one field with the same limits, once in each language. It needs no real adapter.
 - **`docs/development.md` and `docs/install.md` change twice,** each time with the behaviour they describe, so the guides are true at the place to split.
 
 ## Not in a phase

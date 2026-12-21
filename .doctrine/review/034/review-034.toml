@@ -1,0 +1,227 @@
+id    = 34
+slug  = "sl-006-plan-review-commitments"
+title = "SL-006 plan review: commitments"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "commitments"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-006"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "minor"
+title = "PHASE-10 and PHASE-14: the guide on sessions with old adapters is either false at the split or stale after PHASE-11"
+detail = """
+PHASE-10/EX-5 puts "what a session with an old adapter does" and `POSTAL_SEND_CAP` into `docs/install.md`. Design §8's table gives the text for it: "Claude and Codex already get notices, and the cap of 3 applies to them." That holds only once the hook of PHASE-11 reports turns. PHASE-10/EX-6 says the opposite of the state at the split: the shipped hook reports no turn, so the host "applies no cap".
+So one of two things goes wrong. Written as the design says, the guide is false at the split, against plan.md ("so the guides are true at the place to split"). Written as true then, it goes stale at PHASE-11, and PHASE-14/EX-2, which lists the later changes to `docs/install.md`, names neither this text nor the cap.
+Fix: in PHASE-10/EX-5 say that both texts describe the state at the split (no shipped adapter reports a turn yet, so no notice, and `POSTAL_SEND_CAP` limits nothing). Add to PHASE-14/EX-2: `docs/install.md` then gives design §8's "Until then" column: Claude and Codex sessions with an old MCP server get notices and the cap; pi's have no cap.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-10/EX-5 now writes what holds at the split; PHASE-14/EX-2 replaces that text with design section 8's table; PHASE-10/VA-2 also reads against EX-6."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-10/EX-5 now writes what holds at the split; PHASE-14/EX-2 replaces that text with design section 8's table; PHASE-10/VA-2 also reads against EX-6."
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "minor"
+title = "PHASE-15/EX-1: 'after a new start of its harness that mail gets its wake' cannot hold for Codex, and the notices of old sessions are not checked"
+detail = """
+PHASE-15/EX-1: "mail to one of them stays `waiting` ... After a new start of its harness that mail gets its wake." The criterion names no harness.
+- Codex: the new adapter needs a conversation (design §2, row 7: "Codex before its first prompt"; DEC-010). The first prompt runs the hook, whose notice marks the mail as seen, so the wake becomes `unneeded` and is never sent.
+- Any Claude or Codex session: the hook is new "At once, also in running sessions" (design §8), so a prompt in the old session before the restart also turns the wake into `unneeded`.
+Ledger row C-74 claims this criterion for the "Until then" column, but its other half ("Claude and Codex already get notices, and the cap of 3 applies to them") is in no criterion of a real run.
+Fix: name the harness (Claude or pi) and say that nobody prompts the old session between the send and the restart. Add: a prompt in a Claude or Codex session with the old MCP server gets the notice, and its mail becomes `unneeded`. VA-1 records both.
+"""
+disposition = "fix-now"
+response = "Fixed in PHASE-15/EX-1: Claude or pi, nobody prompts in between; a prompt in an old session gets the notice and its mail becomes unneeded. VA-1 records both."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed in PHASE-15/EX-1: Claude or pi, nobody prompts in between; a prompt in an old session gets the notice and its mail becomes unneeded. VA-1 records both."
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "minor"
+title = "PHASE-06's named tests have halves that exist only after PHASE-07, and no criterion adds them"
+detail = """
+PHASE-06/VT-3 claims two tests that design §8 defines more widely:
+- `a-lost-answer-and-a-retry-leave-one-wake` "(and one counted send)": the count comes with PHASE-07/EX-3.
+- `mail-that-is-seen-first-is-unneeded` "(inbox, ack, reply and notice)": `report-notice` comes with PHASE-07/EX-2.
+PHASE-07/VT-4 names neither test. PHASE-10/EX-4 looks for "a passing test under the name that the table gives", so both pass with the half missing.
+Fix: in PHASE-07/VT-4 add both names and "extended with the counted send and with the notice". In PHASE-10/EX-4 say that each test covers what the table's parentheses say, not only its name.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-07/VT-4 names both tests and what is added; PHASE-10/EX-4 and VA-1 check each test against its whole row."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-07/VT-4 names both tests and what is added; PHASE-10/EX-4 and VA-1 check each test against its whole row."
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "minor"
+title = "Verification rows name nothing for several cases that their exit criteria demand"
+detail = """
+Each case is in a criterion's text, but the row that proves it neither describes nor names a test for it. The keywords can all be present without the case. PHASE-10/EX-4's list does not catch the first three, because design §8 does not name a test for them.
+- PHASE-08/EX-4: "an adapter that does not read (5 s, then `uncertain`)" and "a result whose transaction fails". VT-2's five names cover the other cases only.
+- PHASE-07/EX-1: `pending` counts all deliveries while `deliveries` holds the oldest 100, and the rest keep their wakes (design §6). No VT of PHASE-07 mentions more than 100.
+- PHASE-08/EX-2: a late, second or unknown result, and one from another connection, changes nothing. VT-1 says only "a result"; its keywords are `:hint-started`, `:hint-ended`, `(:wake`.
+- PHASE-06/EX-6: the broker's log of a refused `send`. VT-3 mentions it in `expects`, with no keyword.
+Fix: give each case a test name in the `expects` and `keywords` of its row.
+"""
+disposition = "fix-now"
+response = "Fixed: named tests in PHASE-06/VT-3, PHASE-07/VT-4 and PHASE-08/VT-2 for each case listed."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: named tests in PHASE-06/VT-3, PHASE-07/VT-4 and PHASE-08/VT-2 for each case listed."
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "minor"
+title = "PHASE-12: no verification shows that postal-mcp.ts picks the waker by --harness"
+detail = """
+PHASE-12/EX-4: "`mcp/postal-mcp.ts` picks the waker by `--harness`, and `mcp/server.ts` passes it on." VT-2 is its proof, with `test_file = "mcp/server.test.ts"`. That file tests `serve` with options that the test gives; it does not run `postal-mcp.ts`. So swapped wakers, or none for one harness, would pass the gate and appear first in PHASE-15. `tests/mcp.test.ts` is the file that tests the MCP server as a program.
+Fix: add a VT row on `tests/mcp.test.ts`: started with `--harness claude` the hello has `wake: "any"` and a wake reaches a fake inbox socket; with `--harness codex` it has `wake: "conversation"` and a wake runs the fake `codex`. Or have the choice as an exported function and test that. Add the matching `[[proof]]` row.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-12/VT-4 runs the program itself in tests/mcp.test.ts, for both harnesses."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-12/VT-4 runs the program itself in tests/mcp.test.ts, for both harnesses."
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "minor"
+title = "PHASE-13/EX-3 leaves out the 1 s limit of pi's report-notice"
+detail = """
+Design §7: "pi's two reports use 1 s. A request that has reached its limit is forgotten, so it is never sent again after a reconnect." DEC-029 says the same: "Each waits at most 1 s for the broker." PHASE-13/EX-2 gives the limit for `report-turn` only. EX-3 says of `report-notice` only that it "goes out once" and that pi does not wait. PHASE-09/EX-2 builds the argument, with today's limit when it is left out, so an extension that omits it for `report-notice` gets 15 s and meets every criterion. Ledger row C-59 cites PHASE-09/EX-2 alone.
+Fix: in PHASE-13/EX-3 add "with a limit of 1 s, and it is not sent again after that"; add PHASE-13/EX-2 and EX-3 to C-59.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-13/EX-3 has the 1 s limit; ledger row for design lines 441-442 cites PHASE-13/EX-2 and EX-3."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-13/EX-3 has the 1 s limit; ledger row for design lines 441-442 cites PHASE-13/EX-2 and EX-3."
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "minor"
+title = "PHASE-15/EX-4 does not show that POSTAL_SEND_CAP arrives through a jail's launcher"
+detail = """
+Ledger row C-72 quotes design §7 on the jail's launcher script ("So the variable arrives without a change there") and claims PHASE-15/EX-4 for it. DEC-031 marks that point "Not checked", and notes.md says "Read, not run." EX-4 says only "a Claude session started with `POSTAL_SEND_CAP=5`". An unjailed session satisfies it and does not use the jail's launcher script at all.
+Fix: in EX-4 say that the Claude session runs in its jail (`jcl`), or add to EX-5 that a jailed launch started with the variable has that `send_cap` in the database.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-15/EX-4 needs a jailed Claude session (jcl)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-15/EX-4 needs a jailed Claude session (jcl)."
+
+[[finding]]
+id = "F-8"
+status = "answered"
+severity = "minor"
+title = "docs/harness-capabilities.md gets only the versions of PHASE-01's checks, not those of the pairings"
+detail = """
+Design §8, "Documents that change": `docs/harness-capabilities.md` gets "the versions of the new checks". PHASE-14/EX-2 narrows this to "the versions of PHASE-01's checks". The pairings of PHASE-15 are the first wakes through the shipped adapters, for Codex and in both confinements, and run after PHASE-14. VH-1, VH-2 and VA-1 record them in `notes.md` only. PHASE-01 has no Codex check, so the table would have no new Codex version.
+Fix: add to PHASE-15/EX-3 that `docs/harness-capabilities.md` gets the versions with which the pairings passed, and PHASE-15/EX-3 to ledger row C-92.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-15/EX-3 puts the pairings' versions in docs/harness-capabilities.md; the ledger row cites it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-15/EX-3 puts the pairings' versions in docs/harness-capabilities.md; the ledger row cites it."
+
+[[finding]]
+id = "F-9"
+status = "answered"
+severity = "nit"
+title = "plan.md promises a /consult for a slow gate in PHASE-05 that plan.toml has only in PHASE-08"
+detail = """
+plan.md, "The four assumptions", gives for PHASE-05/EX-5 and PHASE-08/EX-6 together: "`/consult` before the next phase. No test is dropped to meet it." In plan.toml only PHASE-08/EX-6 says so. PHASE-05/EX-5 asks for the measurement and a gate within 30 s, with no step for a miss. `just gate` does not fail over budget (justfile: "Over budget is reported, not failed").
+Fix: add the same sentence to PHASE-05/EX-5.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-05/EX-5 has the /consult."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-05/EX-5 has the /consult."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

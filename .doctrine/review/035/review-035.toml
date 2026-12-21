@@ -1,0 +1,196 @@
+id    = 35
+slug  = "sl-006-plan-review-sequencing"
+title = "SL-006 plan review: sequencing"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "sequencing"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-006"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "major"
+title = "At the place to split, install.md would describe a cap and notices that no installed part provides"
+detail = """
+Evidence. PHASE-10/EX-5 (plan.toml:243) writes docs/install.md on `POSTAL_SEND_CAP` and "what a session with an old adapter does". The text to be written is design §8's upgrade table (design.md:520): "Claude and Codex already get notices, and the cap of 3 applies to them". That row assumes the new hook. PHASE-10/EX-6 (plan.toml:244) says that at this commit the shipped hook reports no turn, so "a host with this broker and launcher wakes nobody and applies no cap".
+
+Why it matters. If the slice is closed and installed at PHASE-10, a user who follows the guide sets `POSTAL_SEND_CAP` and gets no cap, and reads that notices already arrive. plan.md:112 claims the opposite ("so the guides are true at the place to split"). If the author writes the PHASE-10 truth instead, it becomes false in PHASE-11, and PHASE-14/EX-2 (plan.toml:335) does not list either passage to change back. PHASE-10/VT-4 only looks for keywords, so neither case is caught.
+
+Fix. PHASE-10/EX-5: the guide says what holds at this commit: the launcher writes `send_cap` and the broker stores it, but no cap applies, nothing is woken and no notice appears until the adapters of the next part are installed. PHASE-14/EX-2: add "the cap now applies from the hook's first turn report; what a session with an old adapter does, as design §8's table". PHASE-10/VA-2: read the three documents against EX-6 as well as against design §8.
+"""
+disposition = "fix-now"
+response = "Fixed: see RV-034 F-1. PHASE-10/EX-5 states what holds at that commit, PHASE-14/EX-2 replaces it, and VA-2 reads against EX-6."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: see RV-034 F-1. PHASE-10/EX-5 states what holds at that commit, PHASE-14/EX-2 replaces it, and VA-2 reads against EX-6."
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "major"
+title = "Retirement during an attempt needs the last hint, which PHASE-06 does not read and PHASE-08 excludes"
+detail = """
+Evidence. PHASE-06/EX-4 (plan.toml:145) has the retirement's transaction settle the launch's open wakes with `settle-retired`, which by PHASE-04/EX-2 (plan.toml:96) also "ends an attempt as `uncertain`". That is a `:hint-ended` fact, so it needs the hint's ID: `settle-retired` takes the whole `wake-reads` (design.md:274). But PHASE-06/EX-5 (plan.toml:146) lists what the store reads and names only the open wakes, not the launch's last hint. The last hint comes in PHASE-08/EX-3, and PHASE-08/EX-1 (plan.toml:192) says that "a check of a LIVE launch reads its `wake-reads`" and that a retiring check "does only that". Design §5's input table says "`wake-reads` of a live launch, also when it retires" (design.md:303); the last four words are in no criterion.
+
+Why it matters. In PHASE-06 no attempt can exist yet, so the gap is invisible there: its tests pass with waiting wakes only. PHASE-08 creates attempts, and its fault list (EX-4) has no retirement during one. A `hints` row of a retired launch would keep `outcome` null, and its wake would stay `attempting` or be settled without its hint, with every named test green.
+
+Fix. PHASE-08/EX-1: "a check of a live launch reads its `wake-reads`, also when it retires the launch". PHASE-08/EX-4: add "a launch that retires during an attempt: the hint and its wakes end `uncertain` in the retirement's transaction", with a test in broker/t/wakes-test.lisp. Or move the read of the last hint to PHASE-06/EX-5 and test it there with a stored `:hint-started` fact.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-08/EX-1 reads wake-reads also at retirement; EX-4 has the case; VT-2 names its test."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-08/EX-1 reads wake-reads also at retirement; EX-4 has the case; VT-2 names its test."
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "minor"
+title = "PHASE-10: the e2e tests need more of the stubs than EX-1 names; one check would pass without testing anything"
+detail = """
+Evidence.
+1. "an old conversation's adapter reconnects" (tests/end-to-end.test.ts:262-290) has two adapters: the harness's, and one that `connectHere` makes in the test's process (lines 71-84). `connectHere` passes no waker, and PHASE-10/EX-1 (plan.toml:239) gives one only to tests/harness.ts. From PHASE-04/EX-4 on, `preferred-adapter` passes over an adapter without `wake`. So the check of EX-2 "with its connection checked" holds even if the choice by start time is broken: only one adapter can be woken at all.
+2. "a question and its answer wake both sides" runs "between two stub harnesses". tests/harness.ts knows two commands, `report` and `hook` (line 50), and `Session` in tests/testing.ts has the same two. Sending, reading the inbox and replying from a harness, and printing the wake with its conversation, are not in EX-1.
+
+Fix. EX-1: add "`connectHere` takes a waker too, and records the wakes that it gets", and "the stub harness prints each wake with its conversation, and can send, read its inbox and reply". EX-2: in the reconnect test both adapters can be woken, and the old one gets nothing.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-10/EX-1 gives connectHere a waker and the stub harness mail commands; EX-2 has both adapters wakeable and the old one getting nothing."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-10/EX-1 gives connectHere a waker and the stub harness mail commands; EX-2 has both adapters wakeable and the old one getting nothing."
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "minor"
+title = "PHASE-10 holds too much; the launcher's cap belongs to PHASE-07"
+detail = """
+Evidence. PHASE-10 (plan.toml:231-256) has the stub harness, four end-to-end tests, the launcher's `POSTAL_SEND_CAP` with its tests, an audit of about 25 fault rows by test name, three documents, a trial of the way back from `0003` with an older broker, and the message to the user. The launcher's part (EX-3) needs nothing of PHASE-08 or PHASE-09: launcher/postal-launch.ts writes the file and tests/launcher.test.ts reads it back without a broker.
+
+Why it matters. This phase is also the acceptance of the whole stub part. An agent that is short of room will save on the audit and the documents, which are what make the split clean.
+
+Fix. Move EX-3 and VT-3 to PHASE-07, beside EX-5, where the broker starts to read `send_cap`: the same field, limits and bad values, once in each language. Adjust plan.md:113 and the diagram. The place to split does not change.
+"""
+disposition = "fix-now"
+response = "Fixed: moved to PHASE-07/EX-7 and VT-5. PHASE-10 keeps a gap at EX-3 and VT-3, because ids are immutable."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: moved to PHASE-07/EX-7 and VT-5. PHASE-10 keeps a gap at EX-3 and VT-3, because ids are immutable."
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "minor"
+title = "Two wakes tests are named complete in PHASE-06 but need PHASE-07 for half of what the design asks of them"
+detail = """
+Evidence. PHASE-06/VT-3 (plan.toml:152) names `a-lost-answer-and-a-retry-leave-one-wake` and `mail-that-is-seen-first-is-unneeded`. Design §8's faults table asks of the first also "one counted send" (design.md:549) and of the second also the notice (design.md:560: "inbox, ack, reply and notice"). The count and `report-notice` arrive in PHASE-07 (EX-2, EX-3), whose VT-4 (plan.toml:178) names neither test. PHASE-10/VA-1 only checks that each name exists and passes.
+
+Why it matters. Both rows can be ticked in PHASE-10 with half of their content untested.
+
+Fix. PHASE-07/VT-4: add both names to the keywords and say "extended by the count and by the notice".
+"""
+disposition = "fix-now"
+response = "Fixed: see RV-034 F-3."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: see RV-034 F-3."
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "minor"
+title = "Exact-value tests outside the named test files go red in PHASE-06, PHASE-08 and PHASE-12"
+detail = """
+Evidence. The gate runs these, and no criterion or VT row names them:
+- PHASE-06: tests/mcp.test.ts:41-43 compares the whole answer of `postal_status` with `{recipient, state}`. EX-2 adds `wake`, so `test-e2e` fails.
+- PHASE-06 or PHASE-08, whichever adds an argument to `make-check`: broker/t/check-test.lisp:213-235 compares the arguments of each call with `(:unknown nil nil)`.
+- PHASE-12: tests/blanking.test.ts:267-270 compares `env_vars` with exactly `["POSTAL_SOCKET", "POSTAL_RUN"]`. EX-4 adds `CODEX_HOME`. VT-3 only looks at harness/codex/config.toml.
+
+Why it matters. Each is a small edit inside its phase, so no phase is blocked. But two are in the TypeScript end-to-end part, which someone who works on the broker or on `mcp/` does not run until the gate, and a planned file list for a phase would leave them out.
+
+Fix. Name them in the verification rows: tests/mcp.test.ts in PHASE-06/VT-4's text or a row of its own, check-test.lisp where `check` changes, and tests/blanking.test.ts as the `test_file` of PHASE-12/VT-3 in place of the configuration file itself.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-06/VT-5 (tests/mcp.test.ts), PHASE-08/VT-4 (check-test.lisp), PHASE-12/VT-3 (tests/blanking.test.ts)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-06/VT-5 (tests/mcp.test.ts), PHASE-08/VT-4 (check-test.lisp), PHASE-12/VT-3 (tests/blanking.test.ts)."
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "minor"
+title = "PHASE-01 needs a change to the stub broker for EX-1, and its flake.nix edit does not go well beside PHASE-02 and PHASE-03"
+detail = """
+Evidence.
+1. EX-1 (plan.toml:28) wants a second notice with the same words, told apart by `details` alone, and names only spikes/pi/postal-probe.ts as extended. The notice's text comes from the stub broker, and `mark` in spikes/broker.ts puts a new `[postal:<id>]` before every text, so two notices are never the same. The probe's own `context` handler finds messages by that marker in the text.
+2. EX-2 needs the temporary edit of flake.nix. spikes/README.md says: while it is there, no postal jail starts without `POSTAL_PROBE_SOCKDIR`, and every commit names its files. plan.md:51-52 says that the probes "can run beside 2 and 3", in the same checkout. An agent for PHASE-02 or PHASE-03 that runs in postal's jail could not start then, and a commit of all changes would take the edit along.
+
+Fix. EX-1: "with spikes/pi/postal-probe.ts extended, which gives both notices one fixed text in place of the stub broker's marked one". plan.md: only EX-1 runs beside 2 and 3; EX-2 runs while no other phase is in progress, or the other phase commits by file name and outside the jail.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-01/EX-1 names the fixed text; EN-2 and plan.md keep the Claude probe apart from other phases."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-01/EX-1 names the fixed text; EN-2 and plan.md keep the Claude probe apart from other phases."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
