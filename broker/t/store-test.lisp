@@ -120,6 +120,9 @@ a name and SQL."
            do (write-migration ,directory name sql))
      ,@body))
 
+(defparameter *migration-numbers* '(1 2 3 4)
+  "The numbers of the broker's own migrations.")
+
 (defun recorded-migrations ()
   "The recorded numbers, in order, or NIL when nothing was ever recorded."
   (and (pomo:table-exists-p "schema_migrations")
@@ -458,7 +461,7 @@ database, not by the broker."
 
 (test the-mailbox-migration-creates-its-tables-view-and-index
   (with-test-database (store)
-    (is (equal '(1 2 3) (recorded-migrations)))
+    (is (equal *migration-numbers* (recorded-migrations)))
     (dolist (table *mailbox-tables*)
       (is (pomo:table-exists-p table) "~A is missing" table))
     (is (equal '("pending_deliveries")
@@ -466,6 +469,18 @@ database, not by the broker."
     (is (= 1 (pomo:query "select count(*) from pg_indexes
                           where tablename = 'deliveries' and indexdef like '%(recipient)%'"
                          :single)))))
+
+;; The planner scans a table this small, index or not, so scans are priced out.
+(test deliveries-are-looked-up-by-message-through-an-index
+  (with-test-database (store)
+    (with-store-transaction (store)
+      (pomo:execute "set local enable_seqscan = off")
+      (let ((plan (pomo:query (format nil "explain select recipient from deliveries
+                                           where message = '~A'"
+                                      (test-uuid 1))
+                              :column)))
+        (is (search "deliveries_by_message" (format nil "~{~A~%~}" plan))
+            "the plan is ~{~A~%~}" plan)))))
 
 (test the-pending-view-shows-a-delivery-until-it-is-acknowledged-or-stranded
   (with-test-database (store)
@@ -563,7 +578,7 @@ database, not by the broker."
           (setf before (launch-row-before-0003 *launch-text*))
           (is (not (pomo:table-exists-p "messages"))))
         (with-open-store (store name)
-          (is (equal '(1 2 3) (recorded-migrations)))
+          (is (equal *migration-numbers* (recorded-migrations)))
           (is (equal (append before (list :turn nil :sends 0 :send-cap nil))
                      (row *launch-id*)))
           (dolist (table *mailbox-tables*)
@@ -606,7 +621,7 @@ database, not by the broker."
                 (mapcar #'launch-row-before-0003
                         (list *launch-text* *other-launch-text*))))
         (with-open-store (store name)
-          (is (equal '(1 2 3) (recorded-migrations)))
+          (is (equal *migration-numbers* (recorded-migrations)))
           (is (zerop (pomo:query "select count(*) from wakes" :single)))
           (is (zerop (pomo:query "select count(*) from hints" :single)))
           (is (null (delivery-reply-to (test-uuid 11))))

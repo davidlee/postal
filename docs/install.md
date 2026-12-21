@@ -314,7 +314,7 @@ requires `services.postgresql`.
   is its own journal stream, so the log never waits (RV-025 F-9). Rebuild with `just home-switch`.
 
 The broker applies its migrations when it opens the database. The second one adds the mailbox. From then on the database holds mail that exists
-nowhere else; "Backups" below is about its copies. The third adds wakes and the send cap. It keeps all mail, and mail from before it wakes nobody.
+nowhere else; "Backups" below is about its copies. The third adds wakes and the send cap. It keeps all mail, and mail from before it wakes nobody. The fourth adds an index only.
 
 Check:
 
@@ -479,6 +479,17 @@ back the migrations that the older one does not have, the newest first, and then
 
 ```sh
 systemctl --user stop postal-broker
+```
+
+**Migration `0004`,** an index. This loses nothing:
+
+```sh
+psql -U postal -d postal -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+drop index deliveries_by_message;
+delete from schema_migrations where number = 4;
+commit;
+SQL
 ```
 
 **Migration `0003`,** wakes and the send cap. This keeps all mail. Only what postal knew about wakes, turns and caps is lost, and which mail is a reply;
