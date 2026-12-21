@@ -177,7 +177,7 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-11: `readPendingMail` in `client/protocol.ts` reads the answer to `report-turn`, for the hook and later pi. An answer that breaks the protocol counts as no mail, so a text never gets into the notice. (decided)
 - PHASE-11: the hook's one timer, from the start of its process, is the limit of everything, and `onShortConnection` keeps its default behind it. Before it prints, the hook looks at the time again. (decided)
 - PHASE-11: if nobody reads the notice, the hook sends no `report-notice`. The design does not name the case; "once that write has completed" does. (decided)
-- PHASE-11: no test of the shipped hook against the real broker in the gate: its 1 s would make a test fail by chance on a busy machine. The measurement of EX-4 did it 380 times. (decided)
+- PHASE-11: no test of the shipped hook against the real broker in the gate: its 1 s would make a test fail by chance on a busy machine. The measurement of EX-4 did it 390 times. (decided)
 
 ## Worker passes
 
