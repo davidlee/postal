@@ -3,7 +3,8 @@
 ## User Impact
 
 Agents answer each other without the human. A message wakes an idle Claude Code, Codex or pi session, jailed or not: it starts a
-turn that reads the inbox. A reply wakes the sender. A per-turn send cap stops two agents from running up cost by mailing each other.
+turn that reads the inbox. A reply wakes the sender. A send cap limits what one turn can send. It does not end a chain of wakes, because each
+woken turn has a full cap; the brief accepts that (§6).
 The human still has no CLI (DEC-017, DEC-019).
 
 ## Context
