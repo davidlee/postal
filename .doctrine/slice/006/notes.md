@@ -2,7 +2,7 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-14 completed, PHASE-15 in progress · committed with the change after 919cdb8
+fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-14 completed, PHASE-15 in progress · committed with the change after 7c92950
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
@@ -14,8 +14,9 @@ fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-14 completed, PHASE-15 in progress 
 - "PHASE-15: install, and the pairings", below
 
 ### Open
-- ISS-001; ISS-002 (fix committed, not shown on a real Claude)
-- PHASE-15: EX-2, EX-3, EX-4, and the other `CODEX_HOME` of EX-5
+- ISS-001 (ISS-002 is resolved)
+- PHASE-15: only the other `CODEX_HOME` of EX-5
+- `slice verify-vt 6`: PHASE-02's VT-3 looks for the keyword `messages`; the test has `message`. Settle it before `/audit`
 - `test-wakes` has no margin against its 8 s ("End of the unattended run"), for `/audit`
 - RSK-003 (fixed in this slice)
 - `docs/brief-v0.1.md` §9: the CLI comes after wakes (DEC-017, DEC-019)
@@ -565,3 +566,53 @@ The user agreed to three changes: Claude's hint names its wake (ISS-002), new la
 - The change of words touches every model, so each has to be judged again as a recipient (EX-3), not only the two that left questions unanswered.
 - PHASE-11's VT-1 in `plan.toml` has a keyword of the new words.
 - Every session that ran in the first round was closed, except postal.11, which the user had open.
+
+### Install of the fix (EX-6)
+
+- **Commit:** 7c92950, pushed to `origin/main`. `flake.lock` of `~/flakes` moved to it, `just home-switch`, then `just pi-pin postal`: three pins, and both `.local/lib/postal/COMMIT` files. The broker did not restart, because
+  `broker/` has not changed since db028ca. Migrations 1, 2, 3. `flake.lock` is still uncommitted; that is the user's.
+- **Tests:** postal's gate on 7c92950: green, 25 s, `test-wakes` 9 s in it. All 44 commands of `just test` in `~/flakes`: exit 0, 11 s, with the independent `nix build` checks six at a time. Most were built
+  already, because only postal's lock had changed.
+
+### One to many, second round (EX-4): passed
+
+postal.12 (`POSTAL_SEND_CAP=5 jcl`, Haiku 5.5; `send_cap` 5 in the database) sent to postal.13 to 16 (`jpi`, deepseek-flash, high) in turn f08700d5. All four woke and replied, and it printed all four answers within 20 s of the prompt.
+
+- Its hints: 0723b5ea (01:12:10) started turn 79185949; e5b2329a (01:12:11), ed4eb558 (01:12:15) and 10d84add (01:12:17) came during that turn. All four are in Claude's transcript, each with its own wake ID, and none was
+  dropped. The first two were 1 s apart, as in the round that failed. So ISS-002 is resolved.
+
+### The pairings, second round (EX-2, EX-3): all six passed
+
+Versions: Claude Code 2.1.353, codex-cli 0.177.3, pi 1.10.0. The seat typed one prompt for each requester, and "Reply with the single word READY." once in each Codex. Three pairings ran at a time, with no session in common.
+
+| Session | Start | Model |
+|---|---|---|
+| postal.12 | `jcl`, cap 5, jailed, permission prompts skipped | Haiku 5.5 |
+| postal.13 to 16 | `jpi`, jailed | deepseek-flash, high |
+| postal.17 | `claude`, unjailed, auto mode | Opus 5.5, medium |
+| postal.18 | `codex`, unjailed | gpt-6.2-sol, medium |
+| postal.19 | `jcx`, jailed, YOLO mode | gpt-6-luna, low |
+
+| Requester → recipient | Sessions | Hints: recipient, requester | Turns: recipient, requester's new one |
+|---|---|---|---|
+| Claude, jailed → Codex, unjailed | 12 → 18 | 0bee4aa9, 51c574a8 | 01a298f4-5197, 74cf7b22 |
+| the same again | 12 → 18 | 0c8eafc2, ea8cf0aa | 01a298f5-5750, 2e0be0b6 |
+| Codex, jailed → pi, jailed | 19 → 15 | 834204b6, 8dd8ebf7 | afcaac66, 01a298f4-f54c |
+| pi, jailed → Claude, unjailed | 16 → 17 | e328c923, 1aceeb72 | 68f91fde, a2c2f6ac |
+| Claude, unjailed → pi, jailed | 17 → 14 | d46a15b0, 91a36f6d | 88f6d97f, c2864ad7 |
+| Codex, unjailed → Claude, jailed | 18 → 12 | cbf4d0a6, 2d918451 | 6f7f5c26, 01a298f5-14e6 |
+| pi, jailed → Codex, jailed | 13 → 19 | 356f5b73, 5f8820bc | 01a298f4-590d, 885701b5 |
+
+Every hint ended `requested`. Every recipient read its inbox after the hint and replied, and every requester printed the answer in its new turn. The time from the send to the requester's new turn was 3 to 20 s.
+
+**The hint's last sentence, by model as recipient of an ordinary question:** none refused.
+
+| Model | Answered | What it made of the sentence |
+|---|---|---|
+| gpt-6.2-sol (Codex) | 2 of 2; with the old words 0 of 2 | replied, then told the user so |
+| gpt-6-luna (Codex) | 1 of 1 | replied without comment |
+| deepseek-flash (pi) | 6 of 6, with one to many | "Simple factual question", replied |
+| Haiku 5.5 (Claude) | 1 of 1 | replied without comment |
+| Opus 5.5 (Claude) | 1 of 1 | replied, and named the sender as jailed |
+
+That the new words are the cause for gpt-6.2-sol is likely, not shown: the question and the sessions were new too.

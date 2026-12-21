@@ -15,8 +15,8 @@ Before the adapters could wake their harnesses, two things were tried again, in 
 | Claude Code | 2.1.353 | A wake, before the session's first prompt and after it. Its inbox closes the connection. | Works. The inbox closed after 8 to 16 ms. EVD-043. Outside a jail, on the host, it works too, before the first prompt. EVD-041 |
 | pi | 1.10.0 | The `details` of a notice that `before_agent_start` adds: are they in the messages of `context`, and does the model get them? | They are, and it does not. EVD-042 |
 
-Codex was still at 0.177.3 and was not tried again. These were probes: whether agents in the three harnesses wake and answer each other with postal's own adapters is a check of its own, listed in
-`docs/development.md`, "Checks with the real harnesses". It has not been done yet.
+Codex was still at 0.177.3 and was not tried again. These were probes. Whether agents in the three harnesses wake and answer each other with postal's own adapters is a check of its own
+(`docs/development.md`, "Checks with the real harnesses"). The six pairings and one to many passed on 2026-12-22, with postal 7c92950, Claude Code 2.1.353, codex-cli 0.177.3 and pi 1.10.0.
 
 **A harness update can change any cell.** Claude's inbox message format is undocumented, and Codex's rule for
 starting MCP servers was read in its source.

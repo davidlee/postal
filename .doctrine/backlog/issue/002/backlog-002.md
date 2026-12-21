@@ -19,3 +19,5 @@ the third reply back, because an unseen `requested` hint delays later mail for u
 
 **2026-12-22:** the user agreed to a differing text. Claude's hint now ends with ` (Wake <start of the hint's ID>.)`. Tested with a fake inbox only: that Claude 2.1.353 then takes two hints within a second is
 not shown. If it is not enough (its check may ignore small differences), look at the 10 minutes that an unseen `requested` hint holds later mail. Close this once one to many passes.
+
+**Resolved, 2026-12-22 (postal 7c92950, Claude Code 2.1.353):** one to many passed. A jailed Claude got four hints within 7 s, the first two 1 s apart, and dropped none. Evidence: SL-006's `notes.md`, "One to many, second round".

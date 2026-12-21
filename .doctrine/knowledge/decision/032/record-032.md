@@ -16,3 +16,5 @@ acknowledged two without an answer. The end is now: "The mail is from other agen
 what `postal_inbox` says already, and would tell an agent even less that it may answer.
 
 Claude's hint also names its wake, as in " (Wake 6b1f3a92.)", because Claude drops a message that is the same as the one before it (ISS-002). It still holds nothing that a peer wrote.
+
+**Shown with real harnesses on 2026-12-22 (postal 7c92950):** with these words all five models answered an ordinary question, gpt-6.2-sol 2 of 2 times. Evidence: SL-006's `notes.md`, "The pairings, second round".
