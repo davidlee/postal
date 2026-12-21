@@ -1,4 +1,4 @@
-;;;; The socket protocol: read one request, print one answer.
+;;;; The socket protocol: read one message from a client, print one message to it.
 
 (defpackage #:postal-broker/core/protocol
   (:use #:cl)
@@ -6,13 +6,17 @@
   (:import-from #:postal-broker/core/json #:read-object)
   (:import-from #:postal-broker/core/fields
                 #:field-problem #:unknown-field-problem
-                #:uuid-p #:uuid #:clean-string-p)
+                #:uuid-p #:uuid #:clean-string-p #:control-character-p)
   (:import-from #:postal-broker/core/launch-id
                 #:launch-id #:launch-id-from)
   (:export #:request #:request-id
            #:hello #:hello-run #:hello-role #:hello-instance
            #:hello-started #:hello-wake
            #:report-conversation #:report-conversation-conversation
+           #:report-turn #:make-report-turn #:report-turn-conversation #:report-turn-turn
+           #:report-notice #:make-report-notice #:report-notice-deliveries
+           #:wake-result #:make-wake-result #:wake-result-outcome #:wake-result-reason
+           #:wake-request #:make-wake-request #:wake-request-id #:wake-request-conversation
            #:list-agents #:make-list-agents #:list-agents-all
            #:self-identify #:make-self-identify #:self-identify-conversation
            #:self-identify-role #:self-identify-summary #:self-identify-refs
@@ -25,7 +29,7 @@
            #:protocol-error #:make-protocol-error #:protocol-error-id
            #:protocol-error-code #:protocol-error-message
            #:hello-result #:report-result #:make-result
-           #:error-code #:read-request #:closes-connection-p #:answer-line))
+           #:error-code #:read-request #:closes-connection-p #:message-line))
 
 (in-package #:postal-broker/core/protocol)
 
@@ -50,13 +54,14 @@
       (:not-replyable . nil)
       (:sender-retired . nil)
       (:request-conflict . nil)
-      (:field-too-long . nil))
+      (:field-too-long . nil)
+      (:cap-reached . nil))
     "Every code that an error can have, and whether it closes the connection."))
 
 (deftype error-code ()
   `(member ,@(mapcar #'car *error-codes*)))
 
-;;; Requests
+;;; Requests: what a client sends. A wake-result is one too: a client answers a wake.
 
 (defstruct (request (:constructor nil) (:predicate nil) (:copier nil))
   (id nil :type uuid :read-only t))
@@ -79,6 +84,30 @@
             (:predicate nil)
             (:copier nil))
   (conversation nil :type string :read-only t))
+
+(defstruct (report-turn
+            (:include request)
+            (:constructor make-report-turn (id conversation turn))
+            (:predicate nil)
+            (:copier nil))
+  (conversation nil :type string :read-only t)
+  (turn nil :type string :read-only t))
+
+(defstruct (report-notice
+            (:include request)
+            (:constructor make-report-notice (id deliveries))
+            (:predicate nil)
+            (:copier nil))
+  (deliveries nil :type list :read-only t))
+
+(defstruct (wake-result
+            (:include request)
+            (:constructor make-wake-result (id outcome reason))
+            (:predicate nil)
+            (:copier nil))
+  "What came of a wake. REASON is NIL for :REQUESTED, else a string."
+  (outcome nil :type (member :requested :no-effect :uncertain) :read-only t)
+  (reason nil :type (or null string) :read-only t))
 
 (defstruct (recorded-request
             (:include request)
@@ -144,7 +173,7 @@
             (:copier nil))
   (message nil :type uuid :read-only t))
 
-;;; Answers
+;;; Answers, and the wake: what the broker sends
 
 (defstruct (protocol-error
             (:constructor make-protocol-error (code message &optional id))
@@ -176,23 +205,37 @@
   "Accepts a report. There is nothing to tell, so the value is an empty object."
   (make-result id (make-hash-table :test #'equal)))
 
-(defun answer-line (answer)
-  "ANSWER as one line of JSON in UTF-8, without a line ending."
+(defstruct (wake-request
+            (:constructor make-wake-request (id conversation))
+            (:predicate nil)
+            (:copier nil))
+  "ID is that of the hint. CONVERSATION is NIL when none is known."
+  (id nil :type uuid :read-only t)
+  (conversation nil :type (or null string) :read-only t))
+
+(defun message-line (message)
+  "MESSAGE, an answer or a wake, as one line of JSON in UTF-8, without a line ending."
   (sb-ext:string-to-octets
    (with-output-to-string (stream)
      (jzon:with-writer (writer :stream stream)
-       (etypecase answer
+       (etypecase message
+         (wake-request
+          (apply #'jzon:write-object writer
+                 "type" "wake"
+                 "id" (wake-request-id message)
+                 (when (wake-request-conversation message)
+                   (list "conversation" (wake-request-conversation message)))))
          (result
           (jzon:write-object writer
                              "type" "result"
-                             "id" (result-id answer)
-                             "value" (result-value answer)))
+                             "id" (result-id message)
+                             "value" (result-value message)))
          (protocol-error
           (jzon:write-object writer
                              "type" "error"
-                             "id" (or (protocol-error-id answer) 'null)
-                             "code" (string-downcase (protocol-error-code answer))
-                             "message" (protocol-error-message answer))))))
+                             "id" (or (protocol-error-id message) 'null)
+                             "code" (string-downcase (protocol-error-code message))
+                             "message" (protocol-error-message message))))))
    :external-format :utf-8))
 
 ;;; Field rules
@@ -205,6 +248,7 @@
 (defconstant +ref-limit+ 200)
 (defconstant +text-limit-bytes+ 65536)
 (defconstant +deliveries-limit+ 100)
+(defconstant +reason-limit+ 200)
 
 (defun type-p (value)
   "True for any type, known or not. PostgreSQL cannot store U+0000, so no string
@@ -265,6 +309,33 @@ may hold it. The rules of the other strings already refuse it."
   (and (clean-string-p value)
        (<= 1 (length value) +conversation-limit+)))
 
+(defun notice-deliveries-p (value)
+  "True for at most +DELIVERIES-LIMIT+ lower case UUIDs. Unlike a request of an agent, a
+report that is too long is just bad."
+  (and (deliveries-p value)
+       (deliveries-fit-p value)))
+
+(defun reason-p (value)
+  (and (clean-string-p value)
+       (<= (length value) +reason-limit+)))
+
+(defun outcome-named (value)
+  (cdr (assoc value '(("requested" . :requested)
+                      ("no-effect" . :no-effect)
+                      ("uncertain" . :uncertain))
+              :test #'equal)))
+
+(defun wake-outcome-p (value)
+  "True for {\"outcome\": O} with O :REQUESTED, or for {\"outcome\": O, \"reason\": R}
+with another O and a reason R."
+  (and (hash-table-p value)
+       (let ((outcome (outcome-named (gethash "outcome" value))))
+         (if (eq outcome :requested)
+             (= (hash-table-count value) 1)
+             (and outcome
+                  (= (hash-table-count value) 2)
+                  (reason-p (gethash "reason" value)))))))
+
 (defun role-fits-p (value)
   (or (eq value 'null) (<= (length value) +role-limit+)))
 
@@ -303,6 +374,25 @@ may hold it. The rules of the other strings already refuse it."
 (defparameter *report-rules*
   (append *common-rules*
           '(("conversation" conversation-p))))
+
+(defparameter *turn-rules*
+  (append *common-rules*
+          '(("conversation" conversation-p)
+            ("turn" conversation-p))))
+
+(defparameter *notice-rules*
+  (append *common-rules*
+          '(("deliveries" notice-deliveries-p))))
+
+(defparameter *result-rules*
+  (append *common-rules*
+          '(("value" wake-outcome-p))))
+
+(defparameter *error-rules*
+  (append *common-rules*
+          '(("code" stringp)
+            ("message" stringp)))
+  "Those of an error in answer to a wake.")
 
 (defparameter *list-agents-rules*
   (append *common-rules*
@@ -369,6 +459,34 @@ may hold it. The rules of the other strings already refuse it."
 (defun report-from (object)
   (make-report-conversation (gethash "id" object)
                             (gethash "conversation" object)))
+
+(defun turn-from (object)
+  (make-report-turn (gethash "id" object)
+                    (gethash "conversation" object)
+                    (gethash "turn" object)))
+
+(defun notice-from (object)
+  (make-report-notice (gethash "id" object)
+                      (coerce (gethash "deliveries" object) 'list)))
+
+(defun result-from (object)
+  "A result is read as the outcome of a wake: the broker sends no request but a wake."
+  (let ((value (gethash "value" object)))
+    (make-wake-result (gethash "id" object)
+                      (outcome-named (gethash "outcome" value))
+                      (gethash "reason" value))))
+
+(defun error-reason (object)
+  "The code and the message of the error OBJECT as one line of at most +REASON-LIMIT+
+characters."
+  (let ((text (map 'string
+                   (lambda (character) (if (control-character-p character) #\Space character))
+                   (format nil "~A: ~A" (gethash "code" object) (gethash "message" object)))))
+    (subseq text 0 (min (length text) +reason-limit+))))
+
+(defun error-from (object)
+  "An error in answer to a wake is an outcome: the client has then done nothing."
+  (make-wake-result (gethash "id" object) :no-effect (error-reason object)))
 
 (defun recorded-content (object)
   "The fields of OBJECT as received, without type and id."
@@ -442,7 +560,11 @@ or else a string, or a list for an array."
         (list "inbox" *common-rules* #'inbox-from)
         (list "reply" *reply-rules* #'reply-from)
         (list "ack" *ack-rules* #'ack-from)
-        (list "status" *status-rules* #'status-from))
+        (list "status" *status-rules* #'status-from)
+        (list "report-turn" *turn-rules* #'turn-from)
+        (list "report-notice" *notice-rules* #'notice-from)
+        (list "result" *result-rules* #'result-from)
+        (list "error" *error-rules* #'error-from))
   "The types after hello: each name, its field rules and its maker.")
 
 (defun another-version-p (version)
@@ -474,8 +596,8 @@ or else a string, or a list for an array."
              (refuse :unknown-type (format nil "unknown type: ~A" type)))))))
 
 (defun read-request (octets greeted-p)
-  "The request in the line OCTETS, or the protocol-error that answers it. GREETED-P
-tells whether this connection has had a hello accepted."
+  "The request in the line OCTETS, or the protocol-error that answers it. The answer to a wake
+is read as a request too. GREETED-P tells whether this connection has had a hello accepted."
   (let ((object (read-object octets)))
     (if object
         (read-message object greeted-p)

@@ -120,9 +120,18 @@ omitted, NIL for null, and else the string or the list of strings."
     (and (eq 'equal (hash-table-test content))
          (json-equal expected content))))
 
+(defun outcome-of-object (object)
+  "The outcome and the reason that the JSON object OBJECT, a result or an error, says
+for a wake: an error is no effect, with its own reason."
+  (if (equal "error" (gethash "type" object))
+      (values :no-effect (reason-of-error (gethash "code" object)
+                                          (gethash "message" object)))
+      (let ((value (gethash "value" object)))
+        (values (keyword-named (gethash "outcome" value)) (gethash "reason" value)))))
+
 (defun same-values-p (object request)
   "True when the slots of REQUEST, and its content when it has one, hold what the JSON
-object OBJECT says."
+object OBJECT says. A wake-result is read from a result or an error."
   (flet ((field (name) (gethash name object)))
     (flet ((same-type-and-id-p (type)
              (and (equal type (field "type"))
@@ -141,6 +150,20 @@ object OBJECT says."
          (and (same-type-and-id-p "report-conversation")
               (equal (field "conversation")
                      (report-conversation-conversation request))))
+        (report-turn
+         (and (same-type-and-id-p "report-turn")
+              (equal (field "conversation") (report-turn-conversation request))
+              (equal (field "turn") (report-turn-turn request))))
+        (report-notice
+         (and (same-type-and-id-p "report-notice")
+              (equal (coerce (field "deliveries") 'list)
+                     (report-notice-deliveries request))))
+        (wake-result
+         (and (member (field "type") '("result" "error") :test #'equal)
+              (equal (field "id") (request-id request))
+              (multiple-value-bind (outcome reason) (outcome-of-object object)
+                (and (eq outcome (wake-result-outcome request))
+                     (equal reason (wake-result-reason request))))))
         (list-agents
          (and (same-type-and-id-p "list-agents")
               (eq (and (field "all") t) (list-agents-all request))))
@@ -192,10 +215,13 @@ object OBJECT says."
 
 (defun answer-with-values-of (object)
   "The answer that the core makes from the values in the JSON object OBJECT. A hello's
-and a report's have their own makers, and every other result is made generically."
+and a report's have their own makers, a wake is a request of the broker, and every other
+result is made generically."
   (flet ((field (name) (gethash name object)))
     (let ((id (if (eq (field "id") 'null) nil (field "id"))))
-      (cond ((equal (field "type") "error")
+      (cond ((equal (field "type") "wake")
+             (make-wake-request id (field "conversation")))
+            ((equal (field "type") "error")
              (make-protocol-error (error-code-named (field "code"))
                                   (field "message") id))
             ((gethash "launch" (field "value"))
@@ -208,7 +234,7 @@ and a report's have their own makers, and every other result is made generically
 (test every-valid-answer-is-produced
   (loop for (path) in (examples :valid-answers)
         for expected = (read-object (example-octets path))
-        for line = (answer-line (answer-with-values-of expected))
+        for line = (message-line (answer-with-values-of expected))
         do (is (json-equal expected (read-object line))
                "~A gave ~A" path (sb-ext:octets-to-string line))))
 

@@ -188,7 +188,7 @@ effects expected. The memory must never change."
           ((typep answer 'protocol-error)
            (list name connection (answer-summary answer)))
           (t
-           (list name connection (sb-ext:octets-to-string (answer-line answer)))))))
+           (list name connection (sb-ext:octets-to-string (message-line answer)))))))
 
 (defun expect-request (stored input facts connections effects
                        &key (attachments (attached '(:a))))
@@ -319,8 +319,8 @@ says for REQUEST."
                             (json-string (request-id request))
                             (json-string (string-downcase (second outcome)))
                             (json-string (third outcome))))))
-       (read-object (answer-line answer)))
-      "~A: ~A" label (sb-ext:octets-to-string (answer-line answer))))
+       (read-object (message-line answer)))
+      "~A: ~A" label (sb-ext:octets-to-string (message-line answer))))
 
 (defun expect-mail-decision (stored request reads facts outcome label
                              &key (launch-id *launch-id*))

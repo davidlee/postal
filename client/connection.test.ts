@@ -27,6 +27,7 @@ import {
 
 const RUN = "5f0c6a52-8f0e-4b7e-9a55-0d5b7c1f2f5e";
 const SOME_ID = "91be4d2c-7a8f-4e5b-b1c0-d9e8f7a6b5c4";
+const CONVERSATION = "0199c1f2-4a5b-7c6d-8e9f-0a1b2c3d4e5f";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** With these, a request fails only when something else than its time limit ends it. */
@@ -548,10 +549,15 @@ void test("answers unknown-type to a request of the broker", async (t) => {
   const answer = { type: "error", code: "unknown-type", message: "unknown type: wake" };
   connection.send({ type: "wake", id: SOME_ID });
   assert.deepEqual(await connection.message(), { ...answer, id: SOME_ID });
+  connection.send({ type: "wake", id: SOME_ID, conversation: CONVERSATION });
+  assert.deepEqual(await connection.message(), { ...answer, id: SOME_ID });
   connection.answer(hello);
   connection.send({ type: "wake", id: "1" });
   assert.deepEqual(await connection.message(), { ...answer, id: null });
+  connection.send({ type: "wake", id: SOME_ID, conversation: CONVERSATION });
+  assert.deepEqual(await connection.message(), { ...answer, id: SOME_ID });
   await expectReport(adapter, connection);
+  assert.equal(broker.accepted, 1);
 });
 
 void test("ignores unknown fields in an answer", async (t) => {

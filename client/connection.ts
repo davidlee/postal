@@ -10,7 +10,6 @@ import {
   readMessage,
   unknownTypeAnswer,
   type Answer,
-  type ErrorAnswer,
   type Request,
   type RequestFields,
   type RequestType,
@@ -129,7 +128,7 @@ export function openConnection(
       socket.destroy();
     }
   };
-  const write = (message: Request | ErrorAnswer): void => {
+  const write = (message: Request | Answer): void => {
     socket.write(messageLine(message));
     if (!socket.connecting && socket.writableLength > 0) {
       unread ??= setTimeout(endIfUnread, UNREAD_LIMIT).unref();
@@ -154,6 +153,9 @@ export function openConnection(
       socket.destroy();
     } else if (message.type === "unknown") {
       write(unknownTypeAnswer(message));
+    } else if (message.type === "wake") {
+      // No waker yet.
+      write(unknownTypeAnswer({ type: "unknown", id: message.id, name: "wake" }));
     } else {
       takeAnswer(message);
     }

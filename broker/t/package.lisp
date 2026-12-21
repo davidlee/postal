@@ -10,7 +10,7 @@
   (:import-from #:postal-broker/core/registration
                 #:parse-registration #:registration-run)
   (:import-from #:postal-broker/core/protocol
-                #:make-hello #:make-report-conversation #:hello-result #:answer-line
+                #:make-hello #:make-report-conversation #:hello-result #:message-line
                 #:read-request)
   (:import-from #:postal-broker/core/attachments #:attachment-connection)
   (:import-from #:postal-broker/condition-text #:condition-text)

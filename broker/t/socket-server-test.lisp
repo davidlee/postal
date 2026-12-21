@@ -85,7 +85,7 @@ on. The accept thread, which already waits in one, keeps the real socket until t
 ;;; Served clients
 
 (defun answered-p (client text)
-  (equal (receive client) (text (answer-line (text-result text)))))
+  (equal (receive client) (text (message-line (text-result text)))))
 
 (defun served-p (client text)
   (and (send-line client text)

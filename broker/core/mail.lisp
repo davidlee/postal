@@ -17,7 +17,7 @@
                 #:self-identify #:self-identify-conversation #:self-identify-role
                 #:self-identify-summary #:self-identify-refs
                 #:inbox #:list-agents #:list-agents-all
-                #:make-result #:answer-line)
+                #:make-result #:message-line)
   (:export #:make-caller #:make-request-record #:make-send-reads #:make-stored-delivery
            #:make-reply-reads #:make-original #:make-ack-reads #:make-status-reads
            #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
@@ -390,7 +390,7 @@ answer line without any. Each entry is encoded once, and none after the first th
 
 (defun inbox-answer (request reads)
   (let* ((pending (inbox-reads-pending reads))
-         (empty-line (answer-line (make-result (request-id request) (inbox-value '() nil))))
+         (empty-line (message-line (make-result (request-id request) (inbox-value '() nil))))
          (shown (objects-that-fit pending (length empty-line))))
     (acceptance '() (inbox-value shown (< (length shown) (length pending))))))
 

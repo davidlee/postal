@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a29686-b8f2-7de2-ae57-e5c02bf4064f"
+recorded_at = "2026-12-21T02:55:41.298341575Z"
+kind = "friction"
+summary = "pi gateway budget ran out in the middle of a slice run"
+detail = "SL-006 PHASE-03: quotient implement runs failed with '401 pi-2: budget exhausted'. The first run lost its reading; nothing was written. Remaining work went to Sonnet workers. The preflight could check the gateway's remaining budget."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

@@ -146,7 +146,8 @@ the shipped runner, shim and launcher. `just test-e2e` runs it together with the
 ## Protocol examples
 
 `protocol/examples/` holds one raw message in each file. The directory is its kind: `valid-requests/`, `invalid-requests/<error code>/`,
-`valid-answers/` or `invalid-answers/`. A `hello` is read as the first message of a connection, any other request as a later one. The broker's tests
+`valid-answers/` or `invalid-answers/`. A `hello` is read as the first message of a connection, any other request as a later one. A `wake`
+is a line that the broker writes, so it is a valid answer; its outcomes are requests. The broker's tests
 fail when a kind has no file or a file is in no known place.
 
 ## Dev database

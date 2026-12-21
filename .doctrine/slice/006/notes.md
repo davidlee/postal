@@ -132,3 +132,19 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-01: both probes ran in copies of the real jail scripts, with an empty jail home and the SL-002 mounts, so `flake.nix` was not edited. pi ran jailed too: its
   host login had expired in SL-005, and a host run would write to the user's pi home. (decided)
 - PHASE-01: `spikes/claude/stub.ts` reports the time to the close, and pi's probe also looks for the turn's ID in the payload that pi sends to the provider. (decided)
+- PHASE-02: in facts, `:status` and `:outcome` are string designators (`:no-effect` or `"no-effect"`), so the core can use keywords. A fact that names a delivery without
+  a row in `wakes`, or a hint that is not open, is an error. A new run without a cap clears the old one. (decided)
+- PHASE-03: every broken rule of the reports and of a wake's result is `bad-message`, 101 deliveries and a reason of 201 characters included; `field-too-long` stays for what
+  an agent writes. An error's control characters become spaces before the cut to 200. (decided)
+- PHASE-03: the client answers a malformed wake `unknown-type`, as today, and stays connected. (decided)
+- PHASE-03: pi's gateway refused with `401 pi-2: budget exhausted`, from 02:55Z on, so two Sonnet workers wrote the tests and the code. (decided)
+
+## Worker passes
+
+| Phase | Worker | Cost | Outcome |
+|---|---|---|---|
+| PHASE-02 tests | pi `implement` | $0.13 | Kept. An existing test wrote its row at `0001` through the store, which had to be changed. |
+| PHASE-02 code | pi `implement` | $0.08 | Kept after a cleanup: it had two SQL paths in the store, only for that test. |
+| PHASE-03 tests | pi `implement`, two runs | $0.04 | Failed: the budget. Nothing written. |
+| PHASE-03 tests | Sonnet | | Kept. One type annotation was missing in `client/protocol.test.ts`. |
+| PHASE-03 code | pi `implement`, then Sonnet | $0 | pi: the budget. Sonnet's code kept, with docstrings changed. |

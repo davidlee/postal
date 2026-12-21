@@ -13,12 +13,16 @@ import {
   isJsonObject,
   listAgentsRequest,
   messageLine,
+  noticeReport,
   readMessage,
   replyRequest,
   selfIdentifyRequest,
   sendRequest,
   statusRequest,
+  turnReport,
   unknownTypeAnswer,
+  wakeResult,
+  type Answer,
   type ClaimedConversation,
   type Request,
   type UnknownRequest,
@@ -27,6 +31,8 @@ import {
 const helloId = "0d5c2f1a-6b3e-4d7c-9e8f-1a2b3c4d5e6f";
 const run = "5f0c6a52-8f0e-4b7e-9a55-0d5b7c1f2f5e";
 const reportId = "91be4d2c-7a8f-4e5b-b1c0-d9e8f7a6b5c4";
+const wakeId = "6b1f3a92-0c5d-4e7a-8b26-f4d1c9e07a53";
+const turn = "0199c201-3d4e-7f50-9a6b-1c2d3e4f5a6b";
 const adapter = {
   id: helloId,
   run,
@@ -78,7 +84,7 @@ function report(conversation: string): object {
   return { type: "report-conversation", id: reportId, conversation };
 }
 
-const builders: Record<string, () => Request> = {
+const builders: Record<string, () => Request | Answer> = {
   "hello-adapter-never-woken": () => adapterHello(adapter),
   "hello-adapter-woken-any-time": () => adapterHello({ ...adapter, wake: "any" }),
   "hello-adapter-woken-in-a-conversation": () => adapterHello({ ...adapter, wake: "conversation" }),
@@ -195,6 +201,30 @@ const builders: Record<string, () => Request> = {
   "ack-a-delivery-twice": () => ackRequest({ id: mailId, deliveries: [delivery, delivery] }),
   "ack-100-deliveries": () => ackRequest({ id: mailId, deliveries: uuids(100) }),
   status: () => statusRequest({ id: mailId, message }),
+  "report-turn": () => turnReport({ id: reportId, conversation: claimed.id, turn }),
+  "report-turn-of-one-character": () =>
+    turnReport({ id: reportId, conversation: claimed.id, turn: "x" }),
+  "report-turn-of-200-astral-characters": () =>
+    turnReport({ id: reportId, conversation: claimed.id, turn: emoji.repeat(200) }),
+  "report-turn-with-quotes-and-accents": () =>
+    turnReport({ id: reportId, conversation: claimed.id, turn: 'say "é\\€"' }),
+  "report-notice": () => noticeReport({ id: reportId, deliveries: [delivery, otherDelivery] }),
+  "report-notice-of-none": () => noticeReport({ id: reportId, deliveries: [] }),
+  "report-notice-of-100-deliveries": () => noticeReport({ id: reportId, deliveries: uuids(100) }),
+  "wake-result-requested": () => wakeResult(wakeId, { outcome: "requested" }),
+  "wake-result-no-effect": () =>
+    wakeResult(wakeId, {
+      outcome: "no-effect",
+      reason: "codex queue exited with 1: no such thread",
+    }),
+  "wake-result-uncertain": () =>
+    wakeResult(wakeId, { outcome: "uncertain", reason: "no result from codex queue in 25 s" }),
+  "wake-result-with-reason-of-200-astral-characters": () =>
+    wakeResult(wakeId, { outcome: "no-effect", reason: emoji.repeat(200) }),
+  "wake-result-with-reason-with-quotes-and-accents": () =>
+    wakeResult(wakeId, { outcome: "no-effect", reason: 'say "é\\€"' }),
+  "error-in-answer-to-a-wake": () =>
+    unknownTypeAnswer({ type: "unknown", id: wakeId, name: "wake" }),
 };
 
 void test("produces every valid request", (): void => {
@@ -261,6 +291,46 @@ void test("answers an unknown broker request by its type", (): void => {
     ...answer,
     id: null,
   });
+});
+
+void test("reads a wake with a conversation, or without one, and leaves out what it does not know", (): void => {
+  const conversation = claimed.id;
+  const wake = { type: "wake", id: wakeId, conversation };
+  assert.deepEqual(readMessage(JSON.stringify(wake)), wake);
+  assert.deepEqual(readMessage(JSON.stringify({ ...wake, extra: true })), wake);
+  const bare = { type: "wake", id: wakeId };
+  assert.deepEqual(readMessage(JSON.stringify(bare)), bare);
+  assert.deepEqual(readMessage(JSON.stringify({ ...bare, extra: true })), bare);
+  const read = readMessage(JSON.stringify(bare));
+  assert.ok(read !== undefined && !("conversation" in read), "no key conversation");
+  const long = { ...wake, conversation: emoji.repeat(200) };
+  assert.deepEqual(readMessage(JSON.stringify(long)), long);
+});
+
+void test("leaves a malformed wake unknown, so that it is answered unknown-type", (): void => {
+  const unknown = { type: "unknown", id: wakeId, name: "wake" };
+  const conversations = [
+    "",
+    "x".repeat(201),
+    emoji.repeat(201),
+    "a\nb",
+    "a\u0085b",
+    "a\u0000b",
+    1,
+    true,
+    null,
+    [],
+    {},
+  ];
+  for (const conversation of conversations) {
+    const text = JSON.stringify({ type: "wake", id: wakeId, conversation });
+    assert.deepEqual(readMessage(text), unknown, text);
+  }
+  const nobody = { ...unknown, id: null };
+  for (const id of [undefined, null, 1, "1", wakeId.toUpperCase()]) {
+    const text: string = JSON.stringify({ type: "wake", id, conversation: claimed.id });
+    assert.deepEqual(readMessage(text), nobody, text);
+  }
 });
 
 function conversationLine(text: string): string {

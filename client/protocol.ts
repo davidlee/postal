@@ -17,6 +17,8 @@ export type Request =
       wake?: Wake | undefined;
     }
   | { type: "report-conversation"; id: string; conversation: string }
+  | { type: "report-turn"; id: string; conversation: string; turn: string }
+  | { type: "report-notice"; id: string; deliveries: string[] }
   | { type: "list-agents"; id: string; all?: boolean | undefined }
   | {
       type: "self-identify";
@@ -47,7 +49,19 @@ export interface ErrorAnswer {
 }
 export type Answer = { type: "result"; id: string; value: object } | ErrorAnswer;
 
-/** A request from the broker. This version of the client knows none. */
+/** What came of a wake. A reason says why a wake had no effect or an uncertain one. */
+export type WakeOutcome =
+  | { outcome: "requested" }
+  | { outcome: "no-effect" | "uncertain"; reason: string };
+
+/** A request from the broker to start a turn. It names no conversation when the broker knows none. */
+export interface WakeRequest {
+  type: "wake";
+  id: string;
+  conversation?: string;
+}
+
+/** A request from the broker of a type that this version of the client does not know. */
 export interface UnknownRequest {
   type: "unknown";
   id: string | null;
@@ -80,6 +94,19 @@ export function adapterHello(fields: {
 
 export function conversationReport(fields: { id: string; conversation: string }): Request {
   return { type: "report-conversation", ...fields };
+}
+
+export function turnReport(fields: { id: string; conversation: string; turn: string }): Request {
+  return { type: "report-turn", ...fields };
+}
+
+export function noticeReport(fields: { id: string; deliveries: string[] }): Request {
+  return { type: "report-notice", ...fields };
+}
+
+/** The answer to a wake. */
+export function wakeResult(id: string, outcome: WakeOutcome): Answer {
+  return { type: "result", id, value: outcome };
 }
 
 export function listAgentsRequest(fields: { id: string; all?: boolean | undefined }): Request {
@@ -133,6 +160,8 @@ export type RequestFields<T extends RequestType> = Omit<
 
 const BUILDERS: { [T in RequestType]: (fields: { id: string } & RequestFields<T>) => Request } = {
   "report-conversation": conversationReport,
+  "report-turn": turnReport,
+  "report-notice": noticeReport,
   "list-agents": listAgentsRequest,
   "self-identify": selfIdentifyRequest,
   send: sendRequest,
@@ -165,7 +194,7 @@ export function unknownTypeAnswer(request: UnknownRequest): ErrorAnswer {
 }
 
 /** The message as one line, its ending included. Half surrogate pairs are replaced. */
-export function messageLine(message: Request | ErrorAnswer): string {
+export function messageLine(message: Request | Answer): string {
   const replacer = (_key: string, value: unknown): unknown =>
     typeof value === "string" ? value.toWellFormed() : value;
   return `${JSON.stringify(message, replacer)}\n`;
@@ -193,27 +222,45 @@ function readError(message: Record<string, unknown>): ErrorAnswer | undefined {
   return id === null || isUuid(id) ? { type: "error", id, code, message: text } : undefined;
 }
 
+/** Undefined for a wake that breaks the protocol. */
+function readWake(message: Record<string, unknown>): WakeRequest | undefined {
+  const { id, conversation } = message;
+  if (!isUuid(id)) {
+    return undefined;
+  }
+  if (conversation === undefined) {
+    return { type: "wake", id };
+  }
+  return typeof conversation === "string" && isConversation(conversation)
+    ? { type: "wake", id, conversation }
+    : undefined;
+}
+
+function unknownRequest(id: unknown, name: string): UnknownRequest {
+  return { type: "unknown", id: isUuid(id) ? id : null, name };
+}
+
 /** What the broker sent, without the fields that this client does not know, or undefined if it breaks the protocol. */
-export function readMessage(line: string): Answer | UnknownRequest | undefined {
+export function readMessage(line: string): Answer | WakeRequest | UnknownRequest | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch {
     return undefined;
   }
-  if (!isJsonObject(parsed)) {
+  if (!isJsonObject(parsed) || typeof parsed["type"] !== "string") {
     return undefined;
   }
-  const { type } = parsed;
-  if (typeof type !== "string") {
-    return undefined;
+  const { type, id } = parsed;
+  switch (type) {
+    case "result":
+      return readResult(parsed);
+    case "error":
+      return readError(parsed);
+    case "wake":
+      // One that breaks its rules is answered like a type that is not known.
+      return readWake(parsed) ?? unknownRequest(id, "wake");
+    default:
+      return unknownRequest(id, type);
   }
-  if (type === "result") {
-    return readResult(parsed);
-  }
-  if (type === "error") {
-    return readError(parsed);
-  }
-  const { id } = parsed;
-  return { type: "unknown", id: isUuid(id) ? id : null, name: type };
 }

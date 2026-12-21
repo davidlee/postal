@@ -45,10 +45,42 @@
      ("message" . ,(json-string *message-uuid*))))
   "The valid fields of the smallest request of each new kind.")
 
+(defparameter *wake-id* "6b1f3a92-0c5d-4e7a-8b26-f4d1c9e07a53")
+(defparameter *turn-uuid* "0199c201-3d4e-7f50-9a6b-1c2d3e4f5a6b")
+
+(defparameter *turn-fields*
+  `(("type" . "\"report-turn\"")
+    ("id" . ,(json-string *report-id*))
+    ("conversation" . ,(json-string *conversation*))
+    ("turn" . ,(json-string *turn-uuid*))))
+
+(defparameter *notice-fields*
+  `(("type" . "\"report-notice\"")
+    ("id" . ,(json-string *report-id*))
+    ("deliveries" . ,(format nil "[~A,~A]" (json-string *delivery-uuid*)
+                             (json-string *message-uuid*)))))
+
+(defparameter *outcome-fields*
+  `(("type" . "\"result\"")
+    ("id" . ,(json-string *wake-id*))
+    ("value" . "{\"outcome\":\"requested\"}"))
+  "A result that answers a wake.")
+
+(defparameter *wake-error-fields*
+  `(("type" . "\"error\"")
+    ("id" . ,(json-string *wake-id*))
+    ("code" . "\"unknown-type\"")
+    ("message" . "\"unknown type: wake\""))
+  "An error that answers a wake, as today's client sends it.")
+
 (defun base-fields (kind)
   (ecase kind
     (:hello *hello-fields*)
     (:report *report-fields*)
+    (:report-turn *turn-fields*)
+    (:report-notice *notice-fields*)
+    (:wake-result *outcome-fields*)
+    (:wake-error *wake-error-fields*)
     ((:list-agents :self-identify :send :inbox :reply :ack :status)
      (rest (assoc kind *mail-base-fields*)))))
 
@@ -57,11 +89,14 @@
   (ecase kind
     (:hello *hello-id*)
     (:report *report-id*)
+    ((:report-turn :report-notice) *report-id*)
+    ((:wake-result :wake-error) *wake-id*)
     ((:list-agents :self-identify :send :inbox :reply :ack :status) *mail-id*)))
 
 (defun read-message (kind &key omit set (greeted (not (eq kind :hello))))
-  "Read a message of KIND, :HELLO, :REPORT or one of *MAIL-KINDS*, with changes from
-its base fields."
+  "Read a message of KIND, :HELLO, :REPORT, :REPORT-TURN, :REPORT-NOTICE, :WAKE-RESULT,
+:WAKE-ERROR (an error that answers a wake) or one of *MAIL-KINDS*, with changes from its
+base fields."
   (read-request (utf8-octets (json-object-text (base-fields kind) :omit omit :set set))
                 greeted))
 
@@ -169,7 +204,7 @@ its base fields."
     (destructuring-bind (name answer code) case
       (is (equal (list code nil) (answer-summary answer))
           "~A: expected ~S, got ~S" name (list code nil) (answer-summary answer))
-      (let ((text (sb-ext:octets-to-string (answer-line answer)
+      (let ((text (sb-ext:octets-to-string (message-line answer)
                                            :external-format :utf-8)))
         (is (search "\"id\":null" text) "~A: line is ~S" name text)))))
 
@@ -408,8 +443,9 @@ its base fields."
                  (:not-replyable . nil)
                  (:sender-retired . nil)
                  (:request-conflict . nil)
-                 (:field-too-long . nil))))
-    (is (= 20 (length table)))
+                 (:field-too-long . nil)
+                 (:cap-reached . nil))))
+    (is (= 21 (length table)))
     (is (= (length postal-broker/core/protocol::*error-codes*) (length table))
         "the table lists every code that the protocol has")
     (dolist (entry table)
@@ -448,9 +484,9 @@ its base fields."
                                (chars #xE9) "\\" (chars 10) (chars #x1F600) "\""))
          (problem (make-protocol-error :bad-message message *report-id*))
          (result (hello-result *hello-id* "postal.2@1707857-1797296380")))
-    (dolist (case (list (list "error" (answer-line problem)
+    (dolist (case (list (list "error" (message-line problem)
                               '("\"type\"" "\"id\"" "\"code\"" "\"message\""))
-                        (list "result" (answer-line result)
+                        (list "result" (message-line result)
                               '("\"type\"" "\"id\"" "\"value\""))))
       (destructuring-bind (name line keys) case
         (let ((text (sb-ext:octets-to-string line :external-format :utf-8)))
@@ -487,7 +523,7 @@ its base fields."
                                             *report-id*)
                        *report-id*)))
     (destructuring-bind (name answer id) case
-      (let ((object (read-object (answer-line answer))))
+      (let ((object (read-object (message-line answer))))
         (is (hash-table-p object) "~A: ~S" name object)
         (is (equal id (and (hash-table-p object) (gethash "id" object)))
             "~A" name)))))
@@ -873,3 +909,299 @@ is a launch ID is its text."
     (is (equal (list :hello-required *mail-id*)
                (answer-summary (read-message kind :greeted nil)))
         "~A" kind)))
+
+;;; The reports of a turn and of a notice, and what a wake is answered with
+
+(defparameter *new-kinds* '(:report-turn :report-notice :wake-result :wake-error)
+  "The kinds of the requests that the wakes add, which are all of a greeted connection.")
+
+(defun wake-slots-of (request)
+  "The id and every slot of a request that the wakes add, in constructor order."
+  (etypecase request
+    (report-turn (list (request-id request) (report-turn-conversation request)
+                       (report-turn-turn request)))
+    (report-notice (list (request-id request) (report-notice-deliveries request)))
+    (wake-result (list (request-id request) (wake-result-outcome request)
+                       (wake-result-reason request)))))
+
+(defun outcome-raw (outcome &optional reason-raw)
+  "The JSON text of a value that holds OUTCOME and, if REASON-RAW is not NIL, a reason."
+  (format nil "{\"outcome\":~A~@[,\"reason\":~A~]}" (json-string outcome) reason-raw))
+
+(defun read-outcome (outcome &optional reason-raw)
+  "Read the result of a wake with OUTCOME and the reason that REASON-RAW, JSON text, says."
+  (read-message :wake-result :set (raw-fields "value" (outcome-raw outcome reason-raw))))
+
+(defun reason-of-error (code message)
+  "The reason that the error CODE, MESSAGE gives, by the rules of the design: code, a
+colon and a space, message, each control character replaced by a space, then the first
+200 characters."
+  (let ((text (map 'string
+                   (lambda (character)
+                     (let ((code (char-code character)))
+                       (if (or (< code 32) (<= 127 code 159)) #\Space character)))
+                   (concatenate 'string code ": " message))))
+    (subseq text 0 (min 200 (length text)))))
+
+(defun read-wake-error (code message)
+  (read-message :wake-error
+                :set (raw-fields "code" (json-string code) "message" (json-string message))))
+
+(defun refused-as-bad-message-p (answer id)
+  "True when ANSWER is a bad-message for the ID, and not a field-too-long."
+  (equal (list :bad-message id) (answer-summary answer)))
+
+(test a-valid-turn-report-notice-and-outcome-read-their-slots
+  (let ((astral (filled-string 200 (code-char #x1F600)))
+        (awkward (format nil "say \"~A\\~A\"" (chars #xE9) (chars #x20AC))))
+    (dolist (case
+             `(("turn report" :report-turn report-turn ()
+                (,*report-id* ,*conversation* ,*turn-uuid*))
+               ("turn of one character" :report-turn report-turn
+                ,(raw-fields "turn" "\"x\"")
+                (,*report-id* ,*conversation* "x"))
+               ("turn of 200 astral characters" :report-turn report-turn
+                ,(raw-fields "turn" (json-string astral))
+                (,*report-id* ,*conversation* ,astral))
+               ("turn with quotes and accents" :report-turn report-turn
+                ,(raw-fields "turn" (json-string awkward))
+                (,*report-id* ,*conversation* ,awkward))
+               ("notice" :report-notice report-notice ()
+                (,*report-id* (,*delivery-uuid* ,*message-uuid*)))
+               ("notice of none" :report-notice report-notice
+                ,(raw-fields "deliveries" "[]")
+                (,*report-id* nil))
+               ("notice with a repeat" :report-notice report-notice
+                ,(raw-fields "deliveries" (json-strings (list *delivery-uuid*
+                                                              *delivery-uuid*)))
+                (,*report-id* (,*delivery-uuid* ,*delivery-uuid*)))
+               ("notice of 100" :report-notice report-notice
+                ,(raw-fields "deliveries" (json-strings (distinct-uuids 100)))
+                (,*report-id* ,(distinct-uuids 100)))
+               ("requested" :wake-result wake-result () (,*wake-id* :requested nil))
+               ("no effect" :wake-result wake-result
+                ,(raw-fields "value" (outcome-raw "no-effect"
+                                                  (json-string "no such thread")))
+                (,*wake-id* :no-effect "no such thread"))
+               ("uncertain" :wake-result wake-result
+                ,(raw-fields "value" (outcome-raw "uncertain" (json-string "no result")))
+                (,*wake-id* :uncertain "no result"))
+               ("an empty reason" :wake-result wake-result
+                ,(raw-fields "value" (outcome-raw "no-effect" "\"\""))
+                (,*wake-id* :no-effect ""))
+               ("a reason of 200 characters" :wake-result wake-result
+                ,(raw-fields "value" (outcome-raw "uncertain"
+                                                  (json-string (filled-string 200))))
+                (,*wake-id* :uncertain ,(filled-string 200)))
+               ("a reason of 200 astral characters" :wake-result wake-result
+                ,(raw-fields "value" (outcome-raw "no-effect" (json-string astral)))
+                (,*wake-id* :no-effect ,astral))
+               ("a reason with quotes and accents" :wake-result wake-result
+                ,(raw-fields "value" (outcome-raw "no-effect" (json-string awkward)))
+                (,*wake-id* :no-effect ,awkward))))
+      (destructuring-bind (name kind type set expected) case
+        (let ((answer (read-message kind :set set)))
+          (is (typep answer type) "~A: ~S" name (refusal answer))
+          (when (typep answer type)
+            (is (equal expected (wake-slots-of answer)) "~A: ~S" name
+                (wake-slots-of answer))))))))
+
+(test conversation-and-turn-are-clean-strings-of-one-to-200-characters
+  (let ((astral (code-char #x1F600)))
+    (dolist (field '("conversation" "turn"))
+      (let ((slot (if (string= field "turn") #'report-turn-turn
+                      #'report-turn-conversation)))
+        (dolist (value (list "x" (filled-string 200) (filled-string 200 astral)
+                             (chars #xE9 #x20AC #x1F600) "a b"))
+          (let ((answer (read-message :report-turn
+                                      :set (raw-fields field (json-string value)))))
+            (is (typep answer 'report-turn) "~A ~S" field (refusal answer))
+            (when (typep answer 'report-turn)
+              (is (equal value (funcall slot answer)) "~A ~S" field value))))
+        (dolist (value (append (list "" (filled-string 201) (filled-string 201 astral))
+                               (mapcar (lambda (code) (chars 97 code 98))
+                                       '(0 1 10 31 127 159))))
+          (let ((answer (read-message :report-turn
+                                      :set (raw-fields field (json-string value)))))
+            (is (equal (list :bad-message *report-id*) (answer-summary answer))
+                "~A of length ~D: ~S" field (length value) (refusal answer))
+            (is (search field (or (error-message answer) ""))
+                "~A of length ~D" field (length value))))
+        (dolist (raw '("1" "true" "false" "null" "[]" "{}"))
+          (is (refused-as-bad-message-p
+               (read-message :report-turn :set (raw-fields field raw)) *report-id*)
+              "~A = ~A" field raw))
+        (let ((answer (read-message :report-turn :omit (list field))))
+          (is (refused-as-bad-message-p answer *report-id*))
+          (is (equal (format nil "missing field: ~A" field) (error-message answer))))))))
+
+(test deliveries-of-a-notice-are-at-most-100-lower-case-uuids
+  (flet ((read-deliveries (raw)
+           (read-message :report-notice :set (raw-fields "deliveries" raw))))
+    (is (typep (read-deliveries (json-strings (distinct-uuids 100))) 'report-notice))
+    (is (typep (read-deliveries "[]") 'report-notice))
+    (let ((answer (read-deliveries (json-strings (distinct-uuids 101)))))
+      (is (refused-as-bad-message-p answer *report-id*) "101 deliveries: ~S"
+          (refusal answer))
+      (is (search "deliveries" (or (error-message answer) ""))))
+    (dolist (raw (append '("\"x\"" "1" "true" "false" "null" "{}" "[1]" "[null]" "[[]]"
+                           "[\"x\"]")
+                         (list (json-string *delivery-uuid*)
+                               (json-strings (list *delivery-uuid*
+                                                   (string-upcase *message-uuid*)))
+                               (json-array (append (mapcar #'json-string
+                                                           (distinct-uuids 100))
+                                                   (list "1"))))))
+      (is (refused-as-bad-message-p (read-deliveries raw) *report-id*) "~A" raw))
+    (let ((answer (read-message :report-notice :omit '("deliveries"))))
+      (is (refused-as-bad-message-p answer *report-id*))
+      (is (equal "missing field: deliveries" (error-message answer))))))
+
+(test a-turn-or-a-notice-with-an-unknown-field-is-a-bad-message
+  (dolist (kind '(:report-turn :report-notice))
+    (let ((answer (read-message kind :set (raw-fields "foo" "1"))))
+      (is (refused-as-bad-message-p answer *report-id*) "~A" kind)
+      (is (equal "unknown field: foo" (error-message answer)) "~A" kind))))
+
+(test an-outcome-needs-a-reason-unless-requested-and-refuses-one-then
+  (dolist (outcome '("no-effect" "uncertain"))
+    (dolist (reason '(nil "null" "1" "true" "[]" "{}"))
+      (is (refused-as-bad-message-p (read-outcome outcome reason) *wake-id*)
+          "~A with reason ~A" outcome reason))
+    (dolist (raw (control-strings-raw))
+      (is (refused-as-bad-message-p (read-outcome outcome raw) *wake-id*)
+          "~A with reason ~A" outcome raw))
+    (dolist (length '(201 300))
+      (dolist (character (list #\x (code-char #xE9) (code-char #x1F600)))
+        (is (refused-as-bad-message-p
+             (read-outcome outcome (json-string (filled-string length character)))
+             *wake-id*)
+            "~A with a reason of ~D characters" outcome length))))
+  (dolist (reason '("\"x\"" "null" "\"\"" "1" "[]"))
+    (is (refused-as-bad-message-p (read-outcome "requested" reason) *wake-id*)
+        "requested with reason ~A" reason)))
+
+(test an-outcome-is-one-of-three-words-in-a-value-that-has-nothing-else
+  (dolist (raw '("null" "[]" "\"requested\"" "1" "true" "{}" "{\"reason\":\"x\"}"
+                 "{\"outcome\":null}" "{\"outcome\":1}" "{\"outcome\":true}"
+                 "{\"outcome\":[]}" "{\"outcome\":{}}"
+                 "{\"outcome\":\"done\"}" "{\"outcome\":\"\"}"
+                 "{\"outcome\":\"REQUESTED\"}" "{\"outcome\":\"No-Effect\"}"
+                 "{\"outcome\":\"no_effect\"}" "{\"outcome\":\"requested \"}"
+                 "{\"outcome\":\"requested\",\"foo\":1}"
+                 "{\"outcome\":\"no-effect\",\"reason\":\"x\",\"foo\":1}"))
+    (is (refused-as-bad-message-p
+         (read-message :wake-result :set (raw-fields "value" raw)) *wake-id*)
+        "value ~A" raw))
+  (let ((answer (read-message :wake-result :omit '("value"))))
+    (is (refused-as-bad-message-p answer *wake-id*))
+    (is (equal "missing field: value" (error-message answer))))
+  (let ((answer (read-message :wake-result :set (raw-fields "foo" "1"))))
+    (is (refused-as-bad-message-p answer *wake-id*))
+    (is (equal "unknown field: foo" (error-message answer)))))
+
+(test a-result-or-an-error-without-a-good-id-is-a-bad-message-without-one
+  (dolist (kind '(:wake-result :wake-error))
+    (dolist (raw (list "null" "1" "\"1\"" (json-string (string-upcase *wake-id*))))
+      (is (refused-as-bad-message-p
+           (read-message kind :set (raw-fields "id" raw)) nil)
+          "~A with id ~A" kind raw))
+    (is (refused-as-bad-message-p (read-message kind :omit '("id")) nil)
+        "~A without an id" kind)))
+
+(test an-error-is-an-outcome-of-no-effect-with-its-code-and-message-as-the-reason
+  (let ((answer (read-message :wake-error)))
+    (is (typep answer 'wake-result) "~S" (refusal answer))
+    (when (typep answer 'wake-result)
+      (is (equal (list *wake-id* :no-effect "unknown-type: unknown type: wake")
+                 (wake-slots-of answer)))))
+  (dolist (case '(("code" "message" "code: message")
+                  ("bad-message" "" "bad-message: ")
+                  ("" "m" ": m")))
+    (destructuring-bind (code message reason) case
+      (let ((answer (read-wake-error code message)))
+        (is (typep answer 'wake-result) "~S ~S: ~S" code message (refusal answer))
+        (when (typep answer 'wake-result)
+          (is (eq :no-effect (wake-result-outcome answer)))
+          (is (equal reason (wake-result-reason answer)) "~S ~S" code message))))))
+
+(test an-error-reason-is-cut-to-exactly-200-characters
+  (let ((prefix-length (length "unknown-type: ")))
+    (dolist (character (list #\x (code-char #xE9) (code-char #x1F600)))
+      (dolist (total '(14 15 199 200 201 202 1000))
+        (let* ((message (filled-string (- total prefix-length) character))
+               (answer (read-wake-error "unknown-type" message))
+               (expected (reason-of-error "unknown-type" message)))
+          (is (typep answer 'wake-result) "~D: ~S" total (refusal answer))
+          (when (typep answer 'wake-result)
+            (is (= (min total 200) (length (wake-result-reason answer)))
+                "a reason of ~D characters, ~S" total character)
+            (is (equal expected (wake-result-reason answer))
+                "a reason of ~D characters, ~S" total character)))))))
+
+(test an-error-reason-has-its-control-characters-replaced-by-spaces
+  (dolist (code '(0 1 9 10 13 27 31 127 128 133 159))
+    (let ((answer (read-wake-error (chars 97 code 98) (chars 99 code 100))))
+      (is (typep answer 'wake-result) "control ~D: ~S" code (refusal answer))
+      (when (typep answer 'wake-result)
+        (is (equal "a b: c d" (wake-result-reason answer)) "control ~D" code))))
+  (dolist (code '(32 126 160 #x2028 #x20AC))
+    (is (equal (chars 97 code 98 58 32 99 code 100)
+               (wake-result-reason (read-wake-error (chars 97 code 98)
+                                                    (chars 99 code 100))))
+        "~D is not a control character" code))
+  ;; Replaced first, then cut: a control character at either end of the cut.
+  (dolist (message-length '(185 186 187))
+    (let* ((message (concatenate 'string (filled-string (1- message-length))
+                                 (chars 10) (filled-string 20)))
+           (answer (read-wake-error "unknown-type" message)))
+      (is (equal (reason-of-error "unknown-type" message) (wake-result-reason answer))
+          "a control character at ~D" message-length)
+      (is (= 200 (length (wake-result-reason answer))))
+      (is (notany (lambda (character) (< (char-code character) 32))
+                  (wake-result-reason answer))))))
+
+(test an-error-with-a-field-that-breaks-a-rule-is-a-bad-message
+  (dolist (set (list (raw-fields "code" "null") (raw-fields "code" "1")
+                     (raw-fields "code" "[]") (raw-fields "message" "null")
+                     (raw-fields "message" "1") (raw-fields "message" "{}")
+                     (raw-fields "foo" "1")))
+    (is (refused-as-bad-message-p (read-message :wake-error :set set) *wake-id*)
+        "~S" set))
+  (dolist (field '("code" "message"))
+    (let ((answer (read-message :wake-error :omit (list field))))
+      (is (refused-as-bad-message-p answer *wake-id*) "without ~A" field)))
+  (let ((answer (read-message :wake-error :set (raw-fields "foo" "1"))))
+    (is (equal "unknown field: foo" (error-message answer)))))
+
+(test every-new-request-before-hello-is-hello-required
+  (dolist (kind *new-kinds*)
+    (is (equal (list :hello-required (base-id kind))
+               (answer-summary (read-message kind :greeted nil)))
+        "~A" kind)))
+
+(test the-wake-is-a-line-of-a-fixed-form
+  (let ((astral (filled-string 200 (code-char #x1F600))))
+    (dolist (case `((,*conversation*
+                     ,(format nil "{\"type\":\"wake\",\"id\":\"~A\",\"conversation\":\"~A\"}"
+                              *wake-id* *conversation*))
+                    (,astral
+                     ,(format nil "{\"type\":\"wake\",\"id\":\"~A\",\"conversation\":\"~A\"}"
+                              *wake-id* astral))
+                    (nil
+                     ,(format nil "{\"type\":\"wake\",\"id\":\"~A\"}" *wake-id*))))
+      (destructuring-bind (conversation text) case
+        (is (equalp (utf8-octets text)
+                    (message-line (make-wake-request *wake-id* conversation)))
+            "conversation ~S" conversation)))))
+
+(test a-result-and-an-error-are-lines-as-before
+  (is (equalp (utf8-octets (format nil "{\"type\":\"result\",\"id\":\"~A\",\"value\":{}}"
+                                   *report-id*))
+              (message-line (report-result *report-id*))))
+  (is (equalp (utf8-octets
+               (format nil "{\"type\":\"error\",\"id\":\"~A\",\"code\":\"cap-reached\",\"message\":\"m\"}"
+                       *mail-id*))
+              (message-line (make-protocol-error :cap-reached "m" *mail-id*))))
+  (is (equalp (utf8-octets "{\"type\":\"error\",\"id\":null,\"code\":\"bad-json\",\"message\":\"m\"}")
+              (message-line (make-protocol-error :bad-json "m")))))

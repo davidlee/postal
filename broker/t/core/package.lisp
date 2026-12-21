@@ -22,6 +22,10 @@
                 #:hello #:hello-run #:hello-role #:hello-instance
                 #:hello-started #:hello-wake
                 #:report-conversation #:report-conversation-conversation
+                #:report-turn #:report-turn-conversation #:report-turn-turn
+                #:report-notice #:report-notice-deliveries
+                #:wake-result #:wake-result-outcome #:wake-result-reason
+                #:wake-request #:make-wake-request
                 #:list-agents #:list-agents-all
                 #:self-identify #:self-identify-conversation #:self-identify-role
                 #:self-identify-summary #:self-identify-refs
@@ -32,7 +36,7 @@
                 #:protocol-error #:make-protocol-error #:protocol-error-id
                 #:protocol-error-code #:protocol-error-message
                 #:hello-result #:report-result #:error-code
-                #:read-request #:closes-connection-p #:answer-line)
+                #:read-request #:closes-connection-p #:message-line)
   (:import-from #:postal-broker/core/attachments
                 #:attachment-connection #:attachment-hello
                 #:attach #:detach #:connected-p #:preferred-adapter)

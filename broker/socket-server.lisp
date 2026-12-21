@@ -17,7 +17,7 @@
   (:import-from #:postal-broker/core/launch-id
                 #:launch-id-text #:launch-directory #:*socket-name*)
   (:import-from #:postal-broker/core/protocol
-                #:answer-line #:protocol-error #:make-protocol-error #:closes-connection-p)
+                #:message-line #:protocol-error #:make-protocol-error #:closes-connection-p)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:sb-bsd-sockets
                 #:local-socket #:socket-file-descriptor #:socket-bind #:socket-listen
@@ -126,7 +126,7 @@ if it can. Without a deadline there is no limit."
 ;;; Answers
 
 (defun octets-of (answer)
-  (let ((line (answer-line answer)))
+  (let ((line (message-line answer)))
     (replace (make-array (1+ (length line)) :element-type '(unsigned-byte 8)
                                             :initial-element (char-code #\Newline))
              line)))

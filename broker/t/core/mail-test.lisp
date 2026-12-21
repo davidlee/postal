@@ -614,7 +614,7 @@ refuse the request if it had no record."
 
 (defun inbox-line-bytes (entries)
   "The bytes of the line that answers an inbox of ENTRIES, none left out."
-  (length (answer-line (make-result *mail-id* (json-value (inbox-value-text entries nil))))))
+  (length (message-line (make-result *mail-id* (json-value (inbox-value-text entries nil))))))
 
 (defun entries-of-size (entries number kind size)
   "ENTRIES and one more letter, whose text is of KIND, so that the whole answer line is SIZE bytes."
@@ -629,7 +629,7 @@ refuse the request if it had no record."
                                                  (make-string remainder
                                                               :initial-element #\x)))))))))
 
-(test an-inbox-keeps-the-whole-answer-line-within-960-KiB
+(test an-inbox-keeps-the-whole-message-line-within-960-KiB
   ;; Text of every kind has the same bytes in the line only if each byte is counted as the line
   ;; has it, so a count of characters or of raw bytes fails for the last two kinds.
   (let ((small (letter 1 :text "hi"))
