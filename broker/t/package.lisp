@@ -11,12 +11,12 @@
                 #:parse-registration #:registration-run)
   (:import-from #:postal-broker/core/protocol
                 #:make-hello #:make-report-conversation #:hello-result #:message-line
-                #:read-request)
+                #:read-request #:make-wake-request)
   (:import-from #:postal-broker/core/attachments #:attachment-connection)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:open-launch-socket #:close-launch-socket
-                #:socket-open-p #:open-launches #:next-line #:answer)
+                #:socket-open-p #:open-launches #:next-line #:answer #:post)
   (:import-from #:postal-broker/runtime-files
                 #:runtime-directory #:create-runtime-directories
                 #:take-directory-lock #:directory-in-use
@@ -49,8 +49,9 @@
 (def-suite :broker :description "Tests inside this Lisp.")
 (def-suite :mail :description "Tests of the mailbox inside this Lisp.")
 (def-suite :program :description "Tests that start the broker as a program.")
+(def-suite :wakes :description "Tests of wakes over a database and sockets, the outbox included.")
 
-(defun run-suites (&optional (suites '(:broker :mail :program)))
+(defun run-suites (&optional (suites '(:broker :mail :program :wakes)))
   "Run the tests of SUITES. Signal an error when a check fails, so scripts exit non-zero."
   (mapc #'run-suite-or-fail suites))
 

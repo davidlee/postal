@@ -3,14 +3,22 @@
 ;;;; Who may do what with a descriptor:
 ;;;;
 ;;;; - The accept thread owns its launch's listener, and each connection until that has a
-;;;;   thread of its own, which then owns it. Only the owner reads, writes and closes it, once.
+;;;;   thread of its own, which then owns it. Only the owner reads, writes and closes the socket,
+;;;;   once.
 ;;;; - Another thread may only shut it down, while it holds the lock and the socket is still
 ;;;;   registered. The owner forgets and closes it in one hold of the lock. So nobody shuts
 ;;;;   down a number that has come to mean another file.
-;;;; - The one lock guards the table of open sockets and the connections of each. Nothing under it
-;;;;   can wait for a client or another thread: no read, no write, and no function of the caller.
+;;;; - To have something written, another thread leaves it in the connection's outbox (POST), and
+;;;;   wakes the owner with a byte in the connection's pipe. Both only under the lock, and while
+;;;;   the connection is registered. The owner takes the whole outbox and the byte in one hold of
+;;;;   the lock, and closes both ends of the pipe together with the socket. So the pipe has one
+;;;;   byte while the outbox has a message, and else none.
+;;;; - The one lock guards the table of open sockets, the connections of each, and the outbox and
+;;;;   pipe of each connection. Nothing under it can wait for a client or another thread: no read
+;;;;   or write of a socket, and no function of the caller. The pipe's one byte always has room
+;;;;   when it is written, and is there when it is read.
 ;;;; - Nobody waits for a thread. One that is busy in the handler finds out when it next asks
-;;;;   for a line or answers, and its descriptor stays its own until then.
+;;;;   for a line or answers, and its descriptors stay its own until then.
 
 (defpackage #:postal-broker/socket-server
   (:use #:cl)
@@ -23,7 +31,7 @@
                 #:local-socket #:socket-file-descriptor #:socket-bind #:socket-listen
                 #:socket-accept #:socket-send #:socket-shutdown #:socket-close)
   (:export #:make-socket-server #:open-launch-socket #:close-launch-socket
-           #:socket-open-p #:open-launches #:next-line #:answer #:end-connection
+           #:socket-open-p #:open-launches #:next-line #:answer #:post #:end-connection
            #:socket-server-answer-limit))
 
 (in-package #:postal-broker/socket-server)
@@ -54,9 +62,14 @@
 
 (defstruct (connection (:predicate nil) (:copier nil))
   "The octets of BUFFER from START to FILL have arrived and are not read yet. HELLO-DEADLINE is
-NIL once the first line has arrived. Closing the launch sets ENDED from another thread."
+NIL once the first line has arrived. Closing the launch sets ENDED from another thread.
+OUTBOX has the posted messages, the newest first, and WAKE-INPUT and WAKE-OUTPUT are the ends of
+the pipe that announces them."
+  (server nil :type socket-server :read-only t)
   (socket nil :type local-socket :read-only t)
-  (answer-limit nil :type real :read-only t)
+  (wake-input nil :type fixnum :read-only t)
+  (wake-output nil :type fixnum :read-only t)
+  (outbox '() :type list)
   (hello-deadline nil :type (or null real))
   (ended nil :type boolean)
   (buffer (make-octets 0) :type octets)
@@ -103,14 +116,53 @@ again."
 (defun deadline (seconds)
   (+ (get-internal-real-time) (* seconds internal-time-units-per-second)))
 
+(sb-alien:define-alien-type pollfd
+  (sb-alien:struct pollfd
+    (descriptor sb-alien:int)
+    (events sb-alien:short)
+    (returned-events sb-alien:short)))
+
+(defconstant +poll-in+ 1)
+(defconstant +poll-out+ 4)
+
+(defun poll-once (socket events pipe milliseconds)
+  "Wait for EVENTS of the descriptor SOCKET and for a byte in PIPE, which -1 leaves out. Return
+:PIPE, :SOCKET, or NIL when the time is over or a signal came, as from the garbage collector. A
+hangup or a failure of the socket also counts as ready."
+  (sb-alien:with-alien ((polled (sb-alien:array pollfd 2)))
+    (flet ((watch (index descriptor events)
+             (let ((entry (sb-alien:deref polled index)))
+               (setf (sb-alien:slot entry 'descriptor) descriptor
+                     (sb-alien:slot entry 'events) events
+                     (sb-alien:slot entry 'returned-events) 0)))
+           (ready-p (index)
+             (/= 0 (sb-alien:slot (sb-alien:deref polled index) 'returned-events))))
+      (watch 0 socket events)
+      (watch 1 pipe +poll-in+)
+      (let* ((count (sb-alien:alien-funcall
+                     (sb-alien:extern-alien "poll" (function sb-alien:int (sb-alien:* pollfd)
+                                                             sb-alien:unsigned-long
+                                                             sb-alien:int))
+                     (sb-alien:cast polled (sb-alien:* pollfd)) 2 milliseconds))
+             (errno (sb-alien:get-errno)))
+        (cond ((plusp count) (if (ready-p 1) :pipe :socket))
+              ((and (minusp count) (/= errno sb-posix:eintr))
+               (error "poll failed: ~A" (sb-int:strerror errno))))))))
+
 (defun wait-until-usable (connection direction deadline)
-  "True when the socket can be read or written, or has been shut down. NIL after DEADLINE, even
-if it can. Without a deadline there is no limit."
-  (let ((seconds (and deadline
-                      (/ (- deadline (get-internal-real-time)) internal-time-units-per-second))))
-    (and (or (null seconds) (plusp seconds))
-         (sb-sys:wait-until-fd-usable (socket-file-descriptor (connection-socket connection))
-                                      direction seconds nil))))
+  "Return :SOCKET when the socket can be read or written, or has been shut down. For :INPUT, a
+message in the outbox also ends the wait, and comes first: :PIPE. NIL after DEADLINE, even if
+there is something. Without a deadline there is no limit."
+  (loop with socket = (socket-file-descriptor (connection-socket connection))
+        for left = (and deadline (- deadline (get-internal-real-time)))
+        while (or (null left) (plusp left))
+        thereis (let ((milliseconds (if left
+                                        (ceiling (* 1000 left) internal-time-units-per-second)
+                                        -1)))
+                  (ecase direction
+                    (:input (poll-once socket +poll-in+ (connection-wake-input connection)
+                                       milliseconds))
+                    (:output (poll-once socket +poll-out+ -1 milliseconds))))))
 
 (defmacro unless-client-left (&body body)
   "The value of BODY, or NIL when a system call in it fails because the client has gone."
@@ -133,7 +185,7 @@ if it can. Without a deadline there is no limit."
 
 (defun write-octets (connection octets)
   "True when the client took all OCTETS in time. One deadline covers every part."
-  (loop with deadline = (deadline (connection-answer-limit connection))
+  (loop with deadline = (deadline (socket-server-answer-limit (connection-server connection)))
         with sent = 0
         do (incf sent (or (socket-send (connection-socket connection)
                                        (subseq octets sent (min (length octets) (+ sent 65536)))
@@ -147,10 +199,10 @@ if it can. Without a deadline there is no limit."
   (setf (connection-ended connection) t))
 
 (defun answer (connection answer)
-  "Send ANSWER, a result or error of the protocol, and return true while the connection goes on.
-It ends with an error that closes connections, and when the client has left or takes too long.
-True means that the system has the whole answer, not that the client has read it. Only the
-connection's own thread may call this."
+  "Send ANSWER, a result or error of the protocol or a posted message, and return true while the
+connection goes on. It ends with an error that closes connections, and when the client has left
+or takes too long. True means that the system has the whole line, not that the client has read
+it. Only the connection's own thread may call this."
   (let ((goes-on (and (not (connection-ended connection))
                       (unless-client-left (write-octets connection (octets-of answer)))
                       (not (and (typep answer 'protocol-error) (closes-connection-p answer))))))
@@ -193,12 +245,36 @@ arrives. But it never has room for more than the longest line and its newline."
     (setf (connection-start connection) (1+ newline)
           (connection-hello-deadline connection) nil)))
 
+;;; The outbox
+
+(defun move-wake-byte (system-call descriptor)
+  "Read or write the one byte that means that the outbox has a message. The caller holds the lock."
+  (let ((byte (make-octets 1)))
+    (sb-sys:with-pinned-objects (byte)
+      (funcall system-call descriptor (sb-sys:vector-sap byte) 1))))
+
+(defun take-outbox (connection)
+  "Empty the outbox, and return its messages, the oldest first."
+  (with-lock ((connection-server connection))
+    (when (connection-outbox connection)
+      (move-wake-byte #'sb-posix:read (connection-wake-input connection))
+      (reverse (shiftf (connection-outbox connection) '())))))
+
+(defun write-outbox (connection)
+  "Send the posted messages, until the connection ends."
+  (loop for message in (take-outbox connection)
+        while (answer connection message)))
+
+;;; The next line
+
 (defun next-line (connection)
   "The octets of the client's next line, or NIL when the connection has ended: the client has
-left, the launch was closed, or the client broke a limit, which this answers. After the first
-line it waits without limit. A line that was found just before the close may still come back
-after it. Only the connection's own thread may call this."
+left, the launch was closed, or the client broke a limit, which this answers. Until it has a line
+it also sends what was posted, and does so before it returns one that has already arrived. After
+the first line it waits without limit. A line that was found just before the close may still come
+back after it. Only the connection's own thread may call this."
   (loop with searched = 0               ; of the unread octets
+        do (write-outbox connection)
         until (connection-ended connection)
         do (let ((newline (position (char-code #\Newline) (connection-buffer connection)
                                     :start (+ (connection-start connection) searched)
@@ -206,16 +282,18 @@ after it. Only the connection's own thread may call this."
              (when newline
                (return (take-line connection newline)))
              (setf searched (- (connection-fill connection) (connection-start connection)))
-             (cond ((> searched +line-limit+)
-                    (answer connection (make-protocol-error
-                                        :too-long (format nil "a line may have ~D octets"
-                                                          +line-limit+))))
-                   ((not (wait-until-usable connection :input
-                                            (connection-hello-deadline connection)))
-                    (answer connection (make-protocol-error
-                                        :hello-required "no message arrived in time")))
-                   ((not (receive connection))
-                    (end-connection connection))))))
+             (if (> searched +line-limit+)
+                 (answer connection (make-protocol-error
+                                     :too-long (format nil "a line may have ~D octets"
+                                                       +line-limit+)))
+                 (ecase (wait-until-usable connection :input
+                                           (connection-hello-deadline connection))
+                   (:pipe)              ; the next round sends the outbox
+                   (:socket (unless (receive connection)
+                              (end-connection connection)))
+                   ((nil) (answer connection
+                                  (make-protocol-error
+                                   :hello-required "no message arrived in time"))))))))
 
 ;;; Which sockets are open
 
@@ -240,12 +318,14 @@ after it. Only the connection's own thread may call this."
 ;;; Connections
 
 (defun release-connection (server launch-socket connection)
-  "Free the connection's place and close it, so that the place is free when the client sees the
-end."
+  "Free the connection's place, if it has one, and close it, so that the place is free when the
+client sees the end."
   (with-lock (server)
     (setf (launch-socket-connections launch-socket)
           (remove connection (launch-socket-connections launch-socket)))
-    (close-descriptor (connection-socket connection))))
+    (close-descriptor (connection-socket connection))
+    (dolist (end (list (connection-wake-input connection) (connection-wake-output connection)))
+      (ignore-errors (sb-posix:close end)))))
 
 (defun serve-connection (server launch-socket connection)
   "What the connection's thread does."
@@ -273,12 +353,16 @@ end."
                                                         +connection-limit+)))
                 nil :nosignal t :dontwait t)))
 
-(defun take-connection (server launch-socket socket)
-  "Give SOCKET, just accepted, a place and a thread, or close it. True while the launch is open."
-  (let* ((connection (make-connection
-                      :socket socket :answer-limit (socket-server-answer-limit server)
-                      :hello-deadline (deadline (socket-server-hello-limit server))))
-         (place (register-connection server launch-socket connection)))
+(defun connection-for (server socket)
+  "A connection for SOCKET, just accepted, with a pipe of its own."
+  (multiple-value-bind (wake-input wake-output) (sb-posix:pipe)
+    (make-connection :server server :socket socket
+                     :wake-input wake-input :wake-output wake-output
+                     :hello-deadline (deadline (socket-server-hello-limit server)))))
+
+(defun place-connection (server launch-socket connection)
+  "Give CONNECTION a place and a thread, or close it. True while the launch is open."
+  (let ((place (register-connection server launch-socket connection)))
     (if (eq place t)
         (handler-case (start-thread "connection" launch-socket
                                     (lambda ()
@@ -288,8 +372,33 @@ end."
             (report server launch-socket "a connection got no thread" condition)))
         (unwind-protect (when (eq place :full)
                           (refuse-connection connection))
-          (close-descriptor socket)))
+          (release-connection server launch-socket connection)))
     (not (eq place :closed))))
+
+(defun take-connection (server launch-socket socket)
+  "Serve SOCKET, just accepted, or close it. True while the launch is open, as far as is known."
+  (let ((connection (handler-case (connection-for server socket)
+                      (serious-condition (condition)
+                        (close-descriptor socket)
+                        (report server launch-socket "a connection got no pipe" condition)
+                        nil))))
+    (or (null connection)
+        (place-connection server launch-socket connection))))
+
+(defun post (server launch-id connection message)
+  "Leave MESSAGE, a wake for example, for CONNECTION's own thread to send as soon as it is not busy.
+Return NIL, or the reason when CONNECTION is no longer one of the launch's. NIL does not mean that
+the client gets it: the connection may end first. Any thread may call this, and it never waits for
+a client."
+  (with-lock (server)
+    (let ((launch-socket (find-launch-socket server launch-id)))
+      (cond ((not (and launch-socket
+                       (member connection (launch-socket-connections launch-socket))))
+             "the connection has gone")
+            (t (unless (connection-outbox connection)
+                 (move-wake-byte #'sb-posix:write (connection-wake-output connection)))
+               (push message (connection-outbox connection))
+               nil)))))
 
 ;;; Launches
 

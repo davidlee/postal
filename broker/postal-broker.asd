@@ -68,6 +68,7 @@
                (:file "test-clients")
                (:file "socket-server-test")
                (:file "test-broker")
+               (:file "outbox-test")
                (:file "check-test")
                (:file "requests-test")
                (:file "mail-test")

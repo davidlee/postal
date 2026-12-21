@@ -146,6 +146,10 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-04: beside the design's four functions, `attachments` has `carry-hint`, `forget-hint` and `hint-carrier`. A result counts when its connection is `eql` to the
   `hint-carrier` of its ID; the hint may be carried by an adapter of an earlier run. (decided)
 - PHASE-04: `wakes` and `attachments` type IDs as strings, because EX-1 lets `wakes` use only `attachments` and `protocol`; `make-wake-request` checks that a new hint's ID is a UUID. (decided)
+- PHASE-05: `next-line` takes the outbox in every round of its loop, not only at its start and after a byte. The promise is the same and there is one place for it. (decided)
+- PHASE-05: a connection for which no pipe can be made is closed and reported, and the launch goes on accepting. (decided)
+- PHASE-05: `wait-until-usable` keeps its name and arguments and now calls `poll` for both directions, so there is one wait and no test of today changed. (decided)
+- PHASE-05: no Opus review: 20 of 24 mutants were killed, the other four are equivalent, and 54 runs of the suite were clean. (decided)
 
 ## Worker passes
 
@@ -158,3 +162,17 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-03 code | pi `implement`, then Sonnet | $0 | pi: the budget. Sonnet's code kept, with docstrings changed. |
 | PHASE-04 tests | pi `implement` | $0.13 | Kept after three repairs: helpers read a body's plist one place off, one assertion contradicted the contract, and hint IDs were no UUIDs. |
 | PHASE-04 code | pi `implement` | $0.08 | Rules right, code tidied. To please the short hint IDs of the tests it built a struct past its type check with SBCL internals, and said so. Removed; the tests now use UUIDs. |
+| PHASE-05 tests | Sonnet: race tests that must follow a contract closely | | Kept. It tried them on a throwaway implementation and on mutants. One test asked for a `notinline` in the code only for its sake; it now wraps `connection-for`. |
+| PHASE-05 code | pi `implement` | $0.05 | Green at once, then tidied by hand: a return value of `answer` could leave `next-line` as a line, one failed close skipped the next, and the header had lost a rule. |
+
+## For the next phases (from PHASE-05)
+
+- **`post (server launch-id connection message)`** is exported by `broker/socket-server.lisp`. It returns NIL or a reason (a string), as the other effects' functions do. NIL means "left in the
+  outbox", not "sent": the connection can still end first, and then nothing says so but its detachment (row 1 of the check's table).
+- **A message that is posted before the first line** would go out before the hello's answer. The broker cannot do that, because it knows a connection only once its hello is stored. Keep it so.
+- **A post is written by the connection's thread,** so a thread that waits for the state lock or the database holds its own wakes back, and nobody else's.
+- **`broker/t/outbox-test.lisp`** has helpers for the tests of `:wakes`: `next-received` (a line, `:END`, or `:NOTHING` after a limit), `receive-lines`, `a-wake`, `wake-text`, `with-busy-connection`.
+  It is loaded after `test-broker` and before `check-test`; `wakes-test.lisp` belongs after `mail-test` if it uses that file's helpers.
+- **The gate's time:** 22 to 23 s with `:wakes` (22 to 24 before). `:wakes` takes 5 to 6 s of its 8 s target, of which about 3.5 s are the outbox tests and the rest is loading. So PHASE-06 to
+  PHASE-08 have about 2 s for their tests before the target is reached, and more before the gate is slower: `test-broker` needs 19 s.
+- **Two test recipes at once** on a stopped dev database fail, because both start it. Run `just db-up` first.

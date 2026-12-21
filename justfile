@@ -44,7 +44,7 @@ gate-parts: static-parts (part "test-core") (part "test-client") (part "test-e2e
 static-parts: (part "fmt-check") (part "typecheck") (part "lint-ts") (part "lint-sh")
 
 [parallel, private]
-test-parts: (part "test-broker") (part "test-mail") (part "test-program")
+test-parts: (part "test-broker") (part "test-mail") (part "test-program") (part "test-wakes")
 
 # Run one recipe and then show its output, so that those of several do not mix: all of it after a failure, else the end.
 [private]
@@ -77,6 +77,10 @@ test-broker: (test-suite "broker")
 # the mailbox tests, which also stay inside one Lisp
 [group('check')]
 test-mail: (test-suite "mail")
+
+# the tests of wakes over a database and sockets, the outbox included
+[group('check')]
+test-wakes: (test-suite "wakes")
 
 # the tests that start the broker as a program
 [group('check')]
