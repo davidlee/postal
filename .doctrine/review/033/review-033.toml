@@ -8,6 +8,14 @@ title = "design review of SL-006"
 facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
 raiser    = "raiser"
 responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """The user waived the formal pass on this ledger (SL-006 notes.md, "Review (2026-12-21)"), so nothing was examined on it. The design had informal passes by pi and GPT, each ruled on by an Opus agent, and was locked with the user's acceptance. Concluded at the audit of SL-006 (RV-036 F-4)."""
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-006"

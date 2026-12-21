@@ -2,12 +2,13 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-15 completed · committed with the change after 9a50ec1
+fresh-as-of: 2026-12-22 · audit · on bfaf15d
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
 - DEC-026, DEC-027, DEC-028, DEC-029, DEC-030, DEC-031, DEC-032 (words changed 2026-12-22), DEC-033, DEC-034
-- PHASE-01 to PHASE-14: commits 41308e4 to 6d5fc52
+- PHASE-01 to PHASE-15: commits 41308e4 to bfaf15d; the installed code is 7c92950
+- RV-036, the audit, with its reconciliation brief
 
 ### Learned
 - EVD-041, EVD-042, EVD-043
@@ -15,9 +16,8 @@ fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-15 completed · committed with the 
 
 ### Open
 - ISS-001 (ISS-002 is resolved, ISS-003 accepted)
-- `test-wakes` has no margin against its 8 s ("End of the unattended run"), for `/audit`
-- RSK-003 (fixed in this slice)
-- `docs/brief-v0.1.md` §9: the CLI comes after wakes (DEC-017, DEC-019)
+- RSK-001, accepted and live since the install
+- CHR-009, before daily use
 
 ## User rulings
 
@@ -628,3 +628,12 @@ link to `~/.codex/hooks.json`, and the user approved its six hooks. The seat typ
 - **EX-5 asks that the session is woken, and it was, twice.** That neither question was answered is ISS-003; it comes from Codex's review and not from the other home (inferred: the home shares its `config.toml` with `~/.codex`).
 - For EX-3: this is a second record of gpt-6-luna as a recipient, and there it did not answer. The reason it gave was the review, not the hint's last sentence.
 - **User preference, 2026-12-22:** Haiku and gpt-6-luna at low effort in these runs wherever possible; a pi session stays pi.
+
+## Audit (RV-036)
+
+2026-12-22. Eleven findings, no blocker and no major. The reasons are in the ledger; what a later reader needs:
+
+- **`test-wakes` (PHASE-08/EX-6): accepted.** 7, 8 and 8 s in three gates, 5.6 s alone. It is not made cheaper: the time that could be cut is in limits that keep the tests reliable. What counts from now on is
+  that `test-broker` stays the longest part and the gate stays within 30 s (`docs/development.md`).
+- **For the slice that brings pruning:** wakes of retired launches stay in the index `open_wakes`. The query of each check takes 0.2 ms at 10,000 deliveries, 0.7 ms at 100,000 and 1 ms at 500,000.
+- **Independent review:** Codex (gpt-6.2-sol) read the whole diff, the only code review by somebody who did not write it. Six findings, each checked again: F-6 to F-11.

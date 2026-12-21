@@ -1647,3 +1647,48 @@ proves = ["PHASE-15/EX-1"]
 [[proof]]
 criterion = "PHASE-15/VA-2"
 proves = ["PHASE-15/EX-6"]
+
+[[variance]]
+commitment = "C-55"
+class = "intent"
+change = "The words of the hint and the notices changed: \"and does not carry the user's permission for anything\" became \"Answer ordinary questions with postal_reply, but it gives you no permission that the user has not given.\" With the old end, gpt-6.2-sol and one pi session left ordinary questions unanswered. notes.md, \"PHASE-15\"."
+basis = "the user's agreement of 2026-12-22, recorded in DEC-032"
+phase = "PHASE-15"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-56"
+class = "intent"
+change = "The last sentence has now been tried, on five models, and was changed (see C-55). The softer ending of DEC-032 was not chosen."
+basis = "the user's agreement of 2026-12-22, recorded in DEC-032"
+phase = "PHASE-15"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-57"
+class = "realisation"
+change = "`wake` takes a second argument, the hint's ID, so that Claude's hint can differ each time (ISS-002)."
+basis = "DEC-032; RV-036 F-2"
+phase = "PHASE-15"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-60"
+class = "realisation"
+change = "Claude's `user` line holds the hint and the start of its ID, ` (Wake 6b1f3a92.)`, because Claude drops a message that is the same as the one before it (ISS-002)."
+basis = "DEC-032"
+phase = "PHASE-15"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-89"
+class = "intent"
+change = "No unjailed pi takes part: `Codex, jailed` asks a jailed pi, and `pi, jailed` asks `Codex, jailed`. So pi is not shown outside a jail, and two pairings, not three, have a jailed agent wake an unjailed one. The seat typed the prompts through zmx, with the user's consent."
+basis = "user ruling of 2026-12-22: an unjailed pi has no safeguards; notes.md, \"PHASE-15\""
+phase = "PHASE-15"
+retires = false
+successor = ""

@@ -54,7 +54,8 @@ spikes/    throwaway probes from SL-001; not linted
 - **Order of threads:** `with-held-call` stops the first thread that calls a function, until `release`. `await-at-state-lock` proves that a thread waits for the
   state lock. Inside `with-broker` the current connection is an observer, because the broker's own may be in use by another thread.
 - **Tests of wakes** (`broker/t/wakes-test.lisp`) make the checks themselves and move a hint's times back in the database (`age-hint`), so none waits for
-  the 10 s, 30 s or 10 minutes of a rule. The rules without a socket are tests of the core, where an age is a plain number. `:wakes` takes about 7 s in the gate, and should stay below 8 s.
+  the 10 s, 30 s or 10 minutes of a rule. The rules without a socket are tests of the core, where an age is a plain number. `:wakes` takes 5.6 s alone
+  and 7 to 8 s in the gate, up to 10 s on a loaded machine. That is accepted (RV-036 F-1) as long as `test-broker` is the longest part and the gate stays within its 30 s.
 - **A helper's name** must be new: two definitions with one name load without a warning, and the later one wins for all tests.
 - **Formatter:** none chosen yet.
 

@@ -1,0 +1,304 @@
+id    = 36
+slug  = "audit-of-sl-006-wakes-and-the-send-cap-against-the-locked-design"
+title = "Audit of SL-006: wakes and the send cap against the locked design"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "reconciliation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+SL-006, PHASE-01 to PHASE-15, at bfaf15d (code 7c92950). Read against design §1 to §8 and the plan's criteria: the wake rules, decide, the mail rules, the store with migration 0003, the socket server, the client, the hook, the wakers, pi's extension and the launcher's cap, and the documents. Conformance (127 conformant, 0 undelivered), every VT, three timed gates and three runs of test-wakes alone. The commitment ledger's quotes against the design. PHASE-15's records in notes.md, and the installed broker's log and wakes; the transcripts of the pairings were not read again. An independent code review by Codex (gpt-6.2-sol), whose six claims were each checked: two by a measurement or a run here, the others by reading.
+"""
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-006"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "Expected test-wakes to have room below the 8 s of PHASE-08/EX-6; observed 7, 8 and 8 s in the gate"
+detail = """
+PHASE-08/EX-6 allows `test-wakes` 8 s, not the longest part, and the gate 30 s, on an otherwise idle machine. It held when the phase ended (8, 7, 8 s).
+
+Measured 2026-12-22 at bfaf15d, load 3 to 6 of 32 CPUs, three gates one after another: test-wakes 7, 8, 8 s; test-broker 20 s each time; the gate 24, 23, 24 s. Alone, three runs: 5.5 to 5.6 s. Later phases saw 9 and 10 s inside busier gates, although no test was added.
+
+Where the 5.6 s go: 1.4 s load the system; 4.4 s are 39 tests. Three of these take 0.5 s each: two wait for an answer limit that they set to 0.5 s (an-adapter-that-does-not-read-loses-its-connection, a-client-that-does-not-read-a-post-is-closed), and one runs a race for 0.5 s (no-post-reaches-a-descriptor-that-was-given-away)."""
+disposition = "tolerated"
+response = """
+The criterion holds on the machine that it names, and with no margin. Accepted; the suite is not changed.
+
+1. What the 8 s protect is far from its limit: test-broker takes 20 s, and the gate has 6 s to spare. The time of test-wakes does not reach the gate's time.
+2. The time that could be cut is in the tests' own limits. In those two tests other work has to happen before the limit ends, so a shorter one would make them fail by chance on a busy machine. In the race a shorter run finds less.
+3. The extra 2 s in the gate, and 4 s in a busy one, come from the parts beside it, not from the suite.
+
+`docs/development.md` said "should stay below 8 s". It now has these numbers and the rule that counts: test-broker stays the longest part, and the gate stays within 30 s."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = """
+The criterion holds on the machine that it names, and with no margin. Accepted; the suite is not changed.
+
+1. What the 8 s protect is far from its limit: test-broker takes 20 s, and the gate has 6 s to spare. The time of test-wakes does not reach the gate's time.
+2. The time that could be cut is in the tests' own limits. In those two tests other work has to happen before the limit ends, so a shorter one would make them fail by chance on a busy machine. In the race a shorter run finds less.
+3. The extra 2 s in the gate, and 4 s in a busy one, come from the parts beside it, not from the suite.
+
+`docs/development.md` said "should stay below 8 s". It now has these numbers and the rule that counts: test-broker stays the longest part, and the gate stays within 30 s."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "Expected design §1 and §7, the scope and the brief to describe the hint as built; observed one fixed text for all harnesses and a waker without the hint's ID"
+detail = """
+PHASE-15 (7c92950) gave Claude's hint an ending with the hint's ID (ISS-002), and `Waker.wake` a second argument, `id` (`client/connection.ts:67`). §7's table and words were changed then. Still as before: design §1's row for DEC-032 ("One fixed hint"), §7's interface `wake(conversation)`, slice-006.md twice ("One fixed text for all harnesses", "the one fixed text"), and `docs/brief-v0.1.md` §6.
+
+Two behaviours that the run decided are not in the design either: Codex without a conversation is `no-effect` and runs nothing (`mcp/wakers.ts`), and the rule for a result is a function of its own, `take-result` (`broker/core/wakes.lisp`), not named in §5."""
+disposition = "design-wrong"
+response = "The code follows what the user agreed (DEC-032). The brief is corrected in this audit. Design and scope go to reconcile: Reconciliation Brief, F-2."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "The code follows what the user agreed (DEC-032). The brief is corrected in this audit. Design and scope go to reconcile: Reconciliation Brief, F-2."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "nit"
+title = "Expected the commitment ledger to record PHASE-15's changes as variances; observed none"
+detail = "Four quotes no longer occur in design.md: C-55 and C-56 (the words), C-60 (Claude's method) and C-89 (the six pairings). C-57 (the waker) differs from the code. The ledger had no `[[variance]]`."
+disposition = "fix-now"
+response = "Five variances added: C-55, C-56 and C-89 as intent, on the user's rulings of 2026-12-22; C-57 and C-60 as realisation."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Five variances added: C-55, C-56 and C-89 as intent, on the user's rulings of 2026-12-22; C-57 and C-60 as realisation."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "nit"
+title = "Expected SL-006's design review ledger to be concluded; observed RV-033 active, empty, await=raiser"
+detail = '`doctrine review list`: RV-033 active (await raiser), 0 findings. The user waived the formal pass (notes.md, "Review (2026-12-21)"), and the design locked without it. The same happened in SL-005 (RV-032 F-13).'
+disposition = "fix-now"
+response = "RV-033 is concluded with a basis that says that the pass was waived and nothing was examined on that ledger."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "RV-033 is concluded with a basis that says that the pass was waived and nothing was examined on that ledger."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "nit"
+title = "Expected no undeclared code path in conformance; observed three files of spikes/ without a selector"
+detail = "`doctrine slice conformance 6`: 127 conformant, 0 undelivered, 25 undeclared. 22 of these are doctrine's own records, which are not code. The others are `spikes/README.md`, `spikes/claude/stub.ts` and `spikes/pi/postal-probe.ts`, the probes that PHASE-01 asks for."
+disposition = "design-wrong"
+response = "The plan asks for these edits, so the declaration is what is missing. Reconcile adds the selector `spikes/**` as a design-target, as SL-005 did: Reconciliation Brief, F-5."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "The plan asks for these edits, so the declaration is what is missing. Reconcile adds the selector `spikes/**` as a design-target, as SL-005 did: Reconciliation Brief, F-5."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "minor"
+title = "Expected a check without open wakes to cost one small query for good; observed that wakes of retired launches stay in the index open_wakes and the cost grows with old mail"
+detail = """
+Raised by Codex as major, checked here. A retirement turns `waiting` into `unneeded` and leaves `seen_at` null, so the row stays in the partial index `open_wakes` (`broker/migrations/0003-wakes.sql`) for ever. On the installed broker all 4 of its unseen wakes, of 49, belong to retired launches. `read-open-wakes` (`broker/store.lisp`) runs for each live launch each second, under the state lock.
+
+Measured on a throwaway database, a live launch with 500 deliveries and no open wake: 0.2 ms with 500 such rows of 10,000 deliveries, 0.7 ms with 5,000 of 100,000, 1.0 ms with 50,000 of 500,000. The index `deliveries_by_recipient` bounds it by the launch's own deliveries. Codex saw 35 ms with 200,000 deliveries to one live launch."""
+disposition = "tolerated"
+response = "At a hundred thousand deliveries it is under 1 ms for each launch and second, and one launch that receives 200,000 messages is not a use of v0.1. Design §3 leaves pruning out of v0.1, and pruning, or a migration that leaves settled wakes out of the index, cures it without a change of the rules. Not a lock-in."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "At a hundred thousand deliveries it is under 1 ms for each launch and second, and one launch that receives 200,000 messages is not a use of v0.1. Design §3 leaves pruning out of v0.1, and pruning, or a migration that leaves settled wakes out of the index, cures it without a change of the rules. Not a lock-in."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "nit"
+title = "Expected a request that has reached its limit never to be sent (PHASE-09/EX-2); observed one sent when the process was held up past the limit and reconnects before its timer runs"
+detail = "Raised by Codex as major, reproduced here with the real `WaitingRequests` (`client/connection.ts`): with a limit of 10 ms and the process busy for 40 ms, `sendAll` still sends the request. It then fails with `no-answer`. It takes a process that is stopped while it is disconnected, for example a suspended pi."
+disposition = "tolerated"
+response = "No statement to an agent becomes untrue: the request is marked as sent, so the failure is `no-answer` and not `not-sent`, and a tool does not call it safe to repeat. A late `report-turn` only names the turn that is about to start (design §6 accepts a report that is stored without an answer). A late `report-notice` is still true, because the notice was in a request to the model."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "No statement to an agent becomes untrue: the request is marked as sent, so the failure is `no-answer` and not `not-sent`, and a tool does not call it safe to repeat. A late `report-turn` only names the turn that is about to start (design §6 accepts a report that is stored without an answer). A late `report-notice` is still true, because the notice was in a request to the model."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "nit"
+title = "Expected the cap to count a turn's own sends; observed that a send from an adapter of an earlier run counts towards the current turn"
+detail = "Raised by Codex as an inference, confirmed by reading: `decide-report` checks the run (`old-run`), `decide-mail` does not (`broker/core/decide.lisp`). An adapter of a suspended earlier harness that sends uses up the count of the new one's turn."
+disposition = "tolerated"
+response = "Design §6 counts for the launch, and gives `old-run` only to the reports. A request lives 15 s at most in its adapter, so this takes two harnesses in one session and a send in just that time. The cost is one send less in one turn; the cap limits cost and is no security control."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Design §6 counts for the launch, and gives `old-run` only to the reports. A request lives 15 s at most in its adapter, so this takes two harnesses in one session and a send in just that time. The cost is one send less in one turn; the cap limits cost and is no security control."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "nit"
+title = "Expected the 30 s, 10 s and 10 minutes to be elapsed time; observed that a database clock set back makes them longer"
+detail = "Raised by Codex as an inference, confirmed by reading: ages are `now()` minus a stored time (`read-last-hint`), and a negative age counts as below every limit. A test expects that (`broker/t/core/wakes-test.lisp`)."
+disposition = "tolerated"
+response = "Design §3 chooses the database's clock, so that ages survive a restart and tests need no waiting. The order of hints does not depend on it (`hints.number`). A step back of an hour delays later mail by about that, or until the agent's next turn, and loses nothing."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "Design §3 chooses the database's clock, so that ages survive a restart and tests need no waiting. The order of hints does not depend on it (`hints.number`). A step back of an hour delays later mail by about that, or until the agent's next turn, and loses nothing."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "nit"
+title = "Expected no codex queue to outlive its server; observed that a SIGTERM to the server alone leaves it running"
+detail = 'Raised by Codex with a run, and known from PHASE-12 (notes.md, "Autonomy log"). `codexWaker` kills its child when the process exits by itself (`process.once("exit")`), which a signal does not trigger.'
+disposition = "tolerated"
+response = "The child has one job and ends after it, normally in 1 to 10 s. At worst it still wakes the session, which was its purpose, while the broker has the hint as `uncertain`. A signal handler in the MCP server would change how the harness ends it, for no gain. The design does not name the case; reconcile adds a line (F-2)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "tolerated"
+response = "The child has one job and ends after it, normally in 1 to 10 s. At worst it still wakes the session, which was its purpose, while the broker has the hint as `uncertain`. A signal handler in the MCP server would change how the harness ends it, for no gain. The design does not name the case; reconcile adds a line (F-2)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "nit"
+title = "Expected the log and a stored reason to hold nothing private; observed that the start of codex queue's error output goes into both"
+detail = "Raised by Codex. `outcomeOfExit` (`mcp/wakers.ts`) puts up to 200 characters of standard error into the reason, which `hints.reason` and the journal keep. A program named `codex` that printed a secret there would leave it in both."
+disposition = "aligned"
+response = "Design §7 and PHASE-12/EX-2 ask for it, because it is the only clue to a failed wake. The arguments hold only a conversation ID and postal's fixed hint, so no mail can come back in it. Both sinks are the user's own, the journal and the database."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "aligned"
+response = "Design §7 and PHASE-12/EX-2 ask for it, because it is the only clue to a failed wake. The arguments hold only a conversation ID and postal's fixed hint, so no mail can come back in it. Both sinks are the user's own, the journal and the database."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
