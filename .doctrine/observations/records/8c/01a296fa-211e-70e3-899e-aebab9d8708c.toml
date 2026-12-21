@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a296fa-211e-70e3-899e-aebab9d8708c"
+recorded_at = "2026-12-21T05:01:44.606057298Z"
+kind = "friction"
+summary = "A pi run that hits its context limit loses the edit it had just written"
+detail = "SL-006 PHASE-08: the socket-test run ended at 280k context tokens with its last edit unapplied. The text was recovered from events.jsonl. Large test files should be split over two runs, or written early in the run."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

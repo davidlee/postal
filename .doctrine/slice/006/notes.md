@@ -157,6 +157,12 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-07: the count also rises while the turn is unknown, as design §6's table has no exception; the next `report-turn` sets it to 0. (decided)
 - PHASE-07: for a cap of 1 the refusal says "its 1 message", in the singular; every other cap has design §6's words. (decided)
 - PHASE-07: `POSTAL_SEND_CAP` takes plain decimal digits only: no sign, space, leading zero or exponent. (decided)
+- PHASE-08: the rule for a result is `take-result` in `core/wakes.lisp`; the design names no function for it. It asks for the running hint, its ID and its carrier. (decided)
+- PHASE-08: each check of a live launch reads `read-wake-reads`, also one that finds a new run, which then takes no step. One rule for what is read is simpler, and the query is small. (decided)
+- PHASE-08: the fourth row of design §5's failure table (a wake that goes out late) is not in EX-4's list and has a test too, `a-wake-that-goes-out-late-changes-nothing`. (decided)
+- PHASE-08: cheaper waits, no test dropped: two outbox tests use the order of lines in place of 0.3 s of silence, the garbage collector's test has a limit of 0.2 s, and `wait-until`
+  looks every 2 ms, not 10. The negative controls of the changed outbox tests were run again. (decided)
+- PHASE-08: no Opus review: 29 mutants of the rules, the reads and the order of commit and post were all killed, and the new tests ran 135 times each, three at once. (decided)
 
 ## Worker passes
 
@@ -177,6 +183,9 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-07 launcher tests | pi `implement` | $0.06 | Kept. The table of bad values repeated the whole line 18 times; shortened. The launcher's code (20 lines) by hand. |
 | PHASE-07 socket tests | pi `implement` | $0.22 | Kept. The race tests alone missed one wrong broker (see "from PHASE-07"); a check was added by hand. |
 | PHASE-07 code | pi `implement` | $0.14 | Kept, then simplified: an order shared through `format` made `read-inbox` harder to read. It reported a log test that was out of date and did not touch it. |
+| PHASE-08 pure and store tests | pi `implement` | $0.21 | Kept as written. |
+| PHASE-08 socket tests | pi `implement` | $0.23 | Stopped at its context limit before the last edit landed; the text was taken from its `events.jsonl`. The cases were right. Rewritten by hand to a third of the length, with stricter reasons and two wrong brackets and one wrong parameter repaired. |
+| PHASE-08 code | pi `implement` | $0.10 | Kept, then tidied: the retirement looked for the ended hint among the facts, and `decide-check` had grown too long. It stopped at the wrong brackets and reported them. |
 
 ## For the next phases (from PHASE-05)
 
@@ -227,3 +236,16 @@ Reported by PHASE-04's sub-orchestrator; check against `broker/core/wakes.lisp`.
 - **Helpers:** `turn-line`, `notice-line` and `register ... :send-cap` in `broker/t/test-broker.lisp`; `launch-sends`, `launch-snapshot` and `race-two-requests` in `broker/t/wakes-test.lisp`.
 - **Negative controls:** 18 mutants of the rules and reads, all killed. The races: 2,000 rounds of sends and 2,000 of replies without a fault; with the decision outside the lock, almost every round fails.
 - **Time:** the gate 24 s (`test-broker` 20). `test-wakes` 7 s inside the gate and 5.7 s alone; PHASE-08/EX-6 allows 8, so new socket tests there have to be few.
+
+## For the next phases (from PHASE-08)
+
+- **PHASE-09, what the broker answers to a result:** nothing. An accepted result, a late one and one with an unknown ID look the same to the client. Only a bad line (`bad-message`), a retired launch
+  (`retired`, and the connection ends) and a failed transaction (`internal`, and the connection goes on) give an error with the wake's ID.
+- **PHASE-09, two wakes at once:** after a hint has ended by the 30 s, a late line and a newer one can reach the same adapter together, each with its own ID.
+- **PHASE-10, a check's order** is that of the registration files, not of the names. So in one check a launch may get its hint before or after another one retires; a test must not count on either.
+- **After an `uncertain` hint** the next mail is hinted at once: only `requested` (600 s) and `no-effect` (10 s) hold a hint back. This is design §2's table.
+- **Helpers in `broker/t/wakes-test.lisp`:** `with-adapters`, `delivered`, `hint-of`, `read-wake`, `no-wake-came`, `finish-hint`, `age-hint`, `check-ended-uncertain` (its word tells which row of the table ended the
+  hint), `check-changes-nothing`, `check-nothing-is-held`, `fill-socket`. `hello-line` has a key `:wake`.
+- **One variable, two files:** `*requests*` was defined in `test-broker.lisp` and in `outbox-test.lisp`, so an outbox test failed whenever it ran after enough other tests. Renamed in the second.
+- **EX-6, three gate runs in a row** on 2026-12-21, load average 7 of 32 CPUs (the desktop, no other work of the run): 23, 22 and 23 s. `test-broker` 20, 19, 20; `test-program` 15; `test-e2e` 8; `test-wakes` 8, 7, 8;
+  `test-client` and `test-mail` 7; `lint-ts` 5. The recipe counts whole seconds; measured apart in three more gates, `test-wakes` took 6.9, 7.0 and 7.2 s. Alone it takes about 6.
