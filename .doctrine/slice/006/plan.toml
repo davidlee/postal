@@ -54,7 +54,7 @@ exit_criteria = [
 verification = [
   { id = "VT-1", expects = "The migration on a database at 0002 that holds mail, its constraints, and the refusal by an older broker", test_file = "broker/t/store-test.lisp", keywords = ["reply_to", "one_attempt_per_launch", "pending_deliveries", "newer-database"], waived = false },
   { id = "VT-2", expects = "Each new fact and each new key is written and read back; a new run clears the turn and the count", test_file = "broker/t/store-test.lisp", keywords = [":hint-started", ":hint-ended", ":wakes-changed", ":mail-seen", ":turn-started", ":send-counted", ":send-cap", ":reply-to"], waived = false },
-  { id = "VT-3", expects = "The text of two real database errors holds the code and the message, and none of the refused row", test_file = "broker/t/condition-text-test.lisp", keywords = ["database-error", "messages", "json"], waived = false },
+  { id = "VT-3", expects = "The text of two real database errors holds the code and the message, and none of the refused row", test_file = "broker/t/condition-text-test.lisp", keywords = ["database-error", "message", "json"], waived = false },
   { id = "VA-1", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
 ]
 specs        = []

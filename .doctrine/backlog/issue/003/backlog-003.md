@@ -15,3 +15,5 @@ The review is not consistent: about 40 minutes earlier an unjailed Codex (gpt-6.
 
 **Ideas, for the user to decide:** an approval setting for `postal_reply` in Codex's entry for postal, which would loosen a check on what the host tells a jailed agent (RSK-001); words in the tool's description that ask for
 a short reply such as "I cannot answer that"; or accept it and document it.
+
+**Accepted by the user, 2026-12-22:** a jailed Codex has no such review, and in an unjailed one the user is present and can approve the reply. No change of the approvals; documented in `docs/install.md`, "Wakes and the send cap".

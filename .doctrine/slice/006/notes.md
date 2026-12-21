@@ -14,8 +14,7 @@ fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-15 completed · committed with the 
 - "PHASE-15: install, and the pairings", below
 
 ### Open
-- ISS-001, ISS-003 (ISS-002 is resolved)
-- `slice verify-vt 6`: PHASE-02's VT-3 looks for the keyword `messages`; the test has `message`. Settle it before `/audit`
+- ISS-001 (ISS-002 is resolved, ISS-003 accepted)
 - `test-wakes` has no margin against its 8 s ("End of the unattended run"), for `/audit`
 - RSK-003 (fixed in this slice)
 - `docs/brief-v0.1.md` §9: the CLI comes after wakes (DEC-017, DEC-019)

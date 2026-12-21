@@ -357,6 +357,9 @@ A *hint* is one attempt to wake a launch, for all its waiting mail. `hint-ended`
 | `failed` or `uncertain` | The reason in the log. `codex queue could not start: ENOENT`: the server's `PATH` has no `codex`, on the host or in the jail. `codex queue exited with 1`: it often did not find the conversation, as when `env_vars` lacks `CODEX_HOME` and the session has another home. |
 | `requested` | The harness took the hint and may still start no turn (EVD-028, EVD-041). The mail stays, and the next turn mentions it. |
 
+**An unjailed Codex may read its mail and not answer.** With `approvals_reviewer = "auto_review"`, Codex's own review can deny `postal_reply`, for example because the answer names a path on the host. The other agent is not
+told. Approve the reply in that session yourself. A Codex in the jail runs without approvals, so it does not meet this.
+
 ## 6. Upgrade
 
 The broker goes first: it understands older adapters, but it refuses a request that it does not know (DEC-007). Running agents keep
