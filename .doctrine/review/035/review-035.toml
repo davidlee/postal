@@ -10,13 +10,19 @@ raiser    = "sequencing"
 responder = "responder"
 rounds_base = 0
 contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "First pass: plan, design and notes against the broker, client, hook, launcher, tests and spikes, for order, green gates, entry criteria, phase size, reach of the test files, and the split. Second pass: the diff of 60a2c8c against each finding, the new criteria for new contradictions, and a script over plan.toml and commitment-ledger.toml: both parse, no reference dangles, each exit criterion has a proof and each verification row proves one. By reading only: no gate and no test was run."
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-006"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "At the place to split, install.md would describe a cap and notices that no installed part provides"
 detail = """
@@ -39,9 +45,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: see RV-034 F-1. PHASE-10/EX-5 states what holds at that commit, PHASE-14/EX-2 replaces it, and VA-2 reads against EX-6."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-10/EX-5 now says what holds at that commit, VA-2 reads against EX-6, and PHASE-14/EX-2 replaces the text."
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Retirement during an attempt needs the last hint, which PHASE-06 does not read and PHASE-08 excludes"
 detail = """
@@ -64,9 +75,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-08/EX-1 reads wake-reads also at retirement; EX-4 has the case; VT-2 names its test."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-08/EX-1 reads wake-reads also at retirement; EX-4 and VT-2 have the case and a named test."
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-10: the e2e tests need more of the stubs than EX-1 names; one check would pass without testing anything"
 detail = """
@@ -89,9 +105,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-10/EX-1 gives connectHere a waker and the stub harness mail commands; EX-2 has both adapters wakeable and the old one getting nothing."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "EX-1 gives connectHere a waker and the stub the mailbox commands; EX-2 says that both can be woken and the old one gets nothing."
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-10 holds too much; the launcher's cap belongs to PHASE-07"
 detail = """
@@ -114,9 +135,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: moved to PHASE-07/EX-7 and VT-5. PHASE-10 keeps a gap at EX-3 and VT-3, because ids are immutable."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Moved to PHASE-07/EX-7 and VT-5; no reference to the old ids is left in the plan or the commitment ledger."
+
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Two wakes tests are named complete in PHASE-06 but need PHASE-07 for half of what the design asks of them"
 detail = """
@@ -139,9 +165,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: see RV-034 F-3."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-07/VT-4 names both tests and their other half; PHASE-10/VA-1 reads each test against its row. Wording slip in PHASE-06/VT-3: 'the first two tests' now counts the new log test, which was put first in the keywords. Name the two tests, or move the new keyword to the end."
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Exact-value tests outside the named test files go red in PHASE-06, PHASE-08 and PHASE-12"
 detail = """
@@ -167,9 +198,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-06/VT-5 (tests/mcp.test.ts), PHASE-08/VT-4 (check-test.lisp), PHASE-12/VT-3 (tests/blanking.test.ts)."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "All three files are now the test_file of a verification row: PHASE-06/VT-5, PHASE-08/VT-4, PHASE-12/VT-3."
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-01 needs a change to the stub broker for EX-1, and its flake.nix edit does not go well beside PHASE-02 and PHASE-03"
 detail = """
@@ -191,6 +227,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-01/EX-1 names the fixed text; EN-2 and plan.md keep the Claude probe apart from other phases."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "EX-1 names the fixed text; EN-2 and plan.md keep the flake.nix edit apart from other phases."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

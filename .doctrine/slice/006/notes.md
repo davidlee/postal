@@ -2,12 +2,13 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-21 · design run, locked; next is the plan · committed on top of 1baa2e2
+fresh-as-of: 2026-12-21 · plan reviewed (RV-034, RV-035), 15 phases; next is PHASE-01 or PHASE-02 · committed on top of 60a2c8c
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); EVD-041 (f557367)
 - research round: `research/research.md` (gitignored; `raw/` beside it)
 - DEC-026, DEC-027, DEC-028, DEC-029, DEC-030, DEC-031, DEC-032, DEC-033, DEC-034
+- plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
 
 ### Learned
 - EVD-041
@@ -85,3 +86,12 @@ Assumptions of the design (§8) to test early, before code rests on them:
 - **The words of the hint**, above all the last sentence, on each model: in the checks with real harnesses.
 
 Order: broker and stub harnesses, then the real adapters, then the six pairings. The end of the stub phases is the clean point for a split, if the plan gets too big.
+
+## Planning (2026-12-21)
+
+- **Baseline of the gate:** 23 s. test-broker 20, test-program 15, test-e2e, test-client and test-mail 7 each, lint-ts 4.
+- **Installed that day:** Claude Code 2.1.353, codex-cli 0.177.3, pi 1.10.0.
+- **The research advisory** reports drift in `slice-006.md` and `design.md` only. The design's paths and names were checked against the tree; all exist.
+- **A gap in the design's text:** §8 says that two end-to-end tests are new and names one. The plan names the other (`plan.md`, "Choices made here").
+- **Reviews:** two fresh Opus agents, 17 findings, no blocker, all fixed and verified.
+- **For PHASE-12:** `startMcpServer` in `tests/testing.ts` passes only two variables to the server. VT-4 needs the inbox variables and a `PATH` with a fake `codex`.

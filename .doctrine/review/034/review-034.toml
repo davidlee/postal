@@ -10,13 +10,24 @@ raiser    = "commitments"
 responder = "responder"
 rounds_base = 0
 contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Compared design sections 2, 4, 5, 6, 7 and the lists of section 8, DEC-026 to DEC-034 and the scope with plan.toml, plan.md and the commitment ledger. Second pass: read the whole diff of 60a2c8c against F-1 to F-9 and the current files; checked by script that every ledger reference resolves, every exit criterion has a commitment and a proof, and every quote is verbatim. F-1 to F-9 verified; F-10, a nit from the revision, is open. No tests were run."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Second pass of the commitments reviewer over 60a2c8c, plus the one-line fix of F-10, checked by the plan's author."
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-006"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-10 and PHASE-14: the guide on sessions with old adapters is either false at the split or stale after PHASE-11"
 detail = """
@@ -37,9 +48,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-10/EX-5 now writes what holds at the split; PHASE-14/EX-2 replaces that text with design section 8's table; PHASE-10/VA-2 also reads against EX-6."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-10/EX-5 states what holds at the split and VA-2 checks it against EX-6; PHASE-14/EX-2 replaces the text with design section 8's table."
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-15/EX-1: 'after a new start of its harness that mail gets its wake' cannot hold for Codex, and the notices of old sessions are not checked"
 detail = """
@@ -62,9 +78,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed in PHASE-15/EX-1: Claude or pi, nobody prompts in between; a prompt in an old session gets the notice and its mail becomes unneeded. VA-1 records both."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "EX-1 names Claude or pi, rules out a prompt in between, and adds the notice in an old session; VA-1 records both."
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-06's named tests have halves that exist only after PHASE-07, and no criterion adds them"
 detail = """
@@ -87,9 +108,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-07/VT-4 names both tests and what is added; PHASE-10/EX-4 and VA-1 check each test against its whole row."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-07/VT-4 names both tests and the added halves; PHASE-10/EX-4 and VA-1 check the whole row."
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Verification rows name nothing for several cases that their exit criteria demand"
 detail = """
@@ -113,9 +139,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: named tests in PHASE-06/VT-3, PHASE-07/VT-4 and PHASE-08/VT-2 for each case listed."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Each case has a named test, except late, second and unknown results, which PHASE-10/EX-4 covers through 'Beyond the brief'. The finding was wrong to say that EX-4 misses those; it does cover them."
+
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-12: no verification shows that postal-mcp.ts picks the waker by --harness"
 detail = """
@@ -135,9 +166,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-12/VT-4 runs the program itself in tests/mcp.test.ts, for both harnesses."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-12/VT-4 runs the program for both harnesses in tests/mcp.test.ts, with its proof row."
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-13/EX-3 leaves out the 1 s limit of pi's report-notice"
 detail = """
@@ -157,9 +193,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-13/EX-3 has the 1 s limit; ledger row for design lines 441-442 cites PHASE-13/EX-2 and EX-3."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-13/EX-3 has the limit and no second report; C-59 cites both criteria."
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-15/EX-4 does not show that POSTAL_SEND_CAP arrives through a jail's launcher"
 detail = """
@@ -179,9 +220,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-15/EX-4 needs a jailed Claude session (jcl)."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "EX-4 requires jcl; C-72 says so."
+
 [[finding]]
 id = "F-8"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "docs/harness-capabilities.md gets only the versions of PHASE-01's checks, not those of the pairings"
 detail = """
@@ -201,9 +247,14 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-15/EX-3 puts the pairings' versions in docs/harness-capabilities.md; the ledger row cites it."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-15/EX-3 updates the document; C-92 cites it."
+
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "plan.md promises a /consult for a slow gate in PHASE-05 that plan.toml has only in PHASE-08"
 detail = """
@@ -222,6 +273,38 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Fixed: PHASE-05/EX-5 has the /consult."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-05/EX-5 has the consult, in the words of PHASE-08/EX-6."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "nit"
+title = "PHASE-06/VT-3: 'the first two tests' now points at the wrong tests"
+detail = """
+The revision (60a2c8c) added to PHASE-06/VT-3: "The first two tests get their other half in PHASE-07 (VT-4)". It also put a new name at the head of the keywords, so the first two are now `the-log-of-a-refused-send-has-no-text` and `a-lost-answer-and-a-retry-leave-one-wake`. The tests that PHASE-07/VT-4 extends are `a-lost-answer-and-a-retry-leave-one-wake` and `mail-that-is-seen-first-is-unneeded`. PHASE-07/VT-4 names them correctly, so only the pointer is wrong.
+Fix: move the new name to the end of the list, or name the two tests in `expects`.
+"""
+disposition = "fix-now"
+response = "Fixed: PHASE-06/VT-3 names the two tests."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed: PHASE-06/VT-3 names the two tests."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Checked by the plan's author: the row names the two tests that PHASE-07/VT-4 extends, as both reviewers proposed."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
