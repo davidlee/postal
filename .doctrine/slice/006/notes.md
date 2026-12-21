@@ -139,6 +139,9 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-03: the client answers a malformed wake `unknown-type`, as today, and stays connected. (decided)
 - PHASE-03: pi's gateway refused with `401 pi-2: budget exhausted`, from 02:55Z on, so two Sonnet workers wrote the tests and the code. (decided)
 
+- Seat, 2026-12-21: pi still had no budget at 03:05Z. Until it has, Sonnet does the phase work, with Opus for judgement. Each charter tries pi once at its start, and goes back to it
+  if it answers. (decided, reported to the user)
+
 ## Worker passes
 
 | Phase | Worker | Cost | Outcome |
