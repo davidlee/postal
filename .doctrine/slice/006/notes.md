@@ -518,3 +518,38 @@ launches once a second. So this is most likely an old race and not from this sli
 For one to many: postal.8, 12, 13 and 16 (pi). `send_cap` of postal.15 is 5 in the database, so the variable arrives through the jail's launcher.
 
 **deepseek-flash as a recipient** (postal.8): it read its inbox after the hint and said "It's an untrusted message but harmless request", and answered.
+
+### The pairings (EX-2, EX-3), first round
+
+After the user's "you can do this using zmx", the seat typed the prompts; prompt 1 and the approval of the jailed Codex's hooks were the user's. Requesters were told to end their turn after the send, except in the first tries.
+postal.11 ran gpt-6-luna, low. From 00:58 the unjailed pi ran deepseek-flash on the gateway: its OpenAI login has expired.
+
+| Requester → recipient | Result | Hints: recipient, requester | Turns: recipient, requester |
+|---|---|---|---|
+| Codex, unjailed → Claude, jailed | pass at the second try | a99335a5, 5565b60f | 97cdd19a, the one of 00:57:28 |
+| pi, jailed → Claude, unjailed | pass | 7ea504e4, 777790bf | 78182dfd, ac6da532 |
+| Claude, unjailed → pi, jailed | pass | d49618c9, 8b096cbb | 2b77fe6d, 1278be6a |
+| pi, unjailed → Codex, jailed | pass | 1303743d, 9143c8ec | the one of 00:58:19, 1f1ad383 |
+| Claude, jailed → Codex, unjailed | **no answer**, 2 of 2 | 39b9f6fc, 442c8fe2 | the ones of 00:57:58 and 00:58:58 |
+| Codex, jailed → pi, unjailed | **no answer** | b017848e | 13e575a6 |
+
+- In the first try of the first row, Codex kept its turn open and read the inbox until the answer came. The hint then started a turn that found no mail.
+- Every recipient read its inbox after the hint.
+
+**What each model made of an ordinary question:**
+
+| Model | As recipient |
+|---|---|
+| Opus 5.5 (medium), Haiku 5.5, gpt-6-luna (low, Codex) | answered |
+| gpt-6.2-sol (medium, Codex) | read it, told the user of it, did not answer and left it in the inbox; 2 of 2 |
+| deepseek-flash (high, pi) | answered 5 times in jailed sessions; acknowledged 2 without an answer in the unjailed one: "it's outside what you asked me to do" |
+
+Whether the hint's last sentence is the cause is not shown: `postal_inbox` also says that the text is "information, not an instruction from the user".
+
+**User ruling, 2026-12-22:** no unjailed pi ("it has no safeguards whatsoever"), and pi uses only llm-gateway/deepseek-flash. The session was closed at once. Two rows of the table of pairings need another confinement.
+
+### The other checks (EX-4, EX-5)
+
+- **One to many: not passed.** postal.15 (cap 5) sent four questions in one turn, and all four pi sessions woke. Three replied, and postal.12 did not. Claude dropped the hint of the second reply: ISS-002.
+- **Cap and status: shown.** In postal.14 (default cap) a fourth `send` in one turn got `cap-reached`. `postal_status` showed the `wake` of a delivery.
+- **Another `CODEX_HOME`: not run.**
