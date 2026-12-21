@@ -517,7 +517,14 @@ test's own. Letter N has the delivery (TEST-UUID N), and is sent N seconds after
       (call-seeing (list delivery)
                    (lambda ()
                      (is (equal (list delivery) (entry-ids (inbox-entries bob))))))
-      (is (equal '("unneeded" t) (wake-state delivery))))))
+      (is (equal '("unneeded" t) (wake-state delivery)))
+      ;; Nor does the turn that has begun hold the wake back.
+      (with-client (woken (socket-path b directory))
+        (is (greeted-p woken :wake "any"))
+        (let ((unannounced (delivered alice b "its notice never comes")))
+          (is (accepted-p bob (turn-line "conv" "turn-4")))
+          (check-launches broker)
+          (is (equal (hint-of unannounced) (read-wake woken))))))))
 
 (defun insert-turn-letter (sender recipient delivery message delay)
   "Insert a pending letter with DELIVERY and MESSAGE, DELAY seconds after a fixed time."
@@ -1101,7 +1108,16 @@ with that name, and an adapter of it that can be woken without a conversation."
       (check-hint (delivered alice b "after the read") "conv-one")
       (is (= 3 (length (inbox-entries bob))))
       (is (accepted-p bob (report-line "conv-two")))
-      (check-hint (delivered alice b "after another") "conv-two"))))
+      (check-hint (delivered alice b "after another") "conv-two")
+      ;; The same holds when the mail is read before the result of its wake has come.
+      (is (= 4 (length (inbox-entries bob))))
+      (let ((read-early (delivered alice b "read during the attempt")))
+        (check-launches broker)
+        (let ((hint (read-wake bob)))
+          (is (= 5 (length (inbox-entries bob))))
+          (finish-hint bob hint "requested")
+          (is (equal '("requested" t) (wake-state read-early)))))
+      (check-hint (delivered alice b "after that result") "conv-two"))))
 
 (test reconnects-bring-one-hint-for-the-same-mail
   (with-adapters (broker directory log) ((alice a "alice"))
@@ -1117,7 +1133,19 @@ with that name, and an adapter of it that can be woken without a conversation."
                                  (with-greeted (directory (bob b :wake "any"))
                                    (check-launches broker)
                                    (no-wake-came bob)))))
-      (is (equal '("requested" nil) (wake-state delivery))))))
+      (is (equal '("requested" nil) (wake-state delivery)))
+      ;; An adapter that leaves before it has given a result brings no second hint either.
+      (age-hint (hint-of delivery) 600)
+      (let ((unanswered (delivered alice b "two")))
+        (with-greeted (directory (bob b :wake "any"))
+          (check-launches broker)
+          (is (equal (hint-of unanswered) (read-wake bob))))
+        (dotimes (round 3)
+          (await-disconnected b)
+          (with-greeted (directory (bob b :wake "any"))
+            (check-launches broker)
+            (no-wake-came bob)))
+        (check-ended-uncertain (hint-of unanswered) unanswered "connection")))))
 
 (test the-log-tells-how-each-hint-ended
   (with-adapters (broker directory log) ((alice a "alice") (bob b "bob"))

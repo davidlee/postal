@@ -17,8 +17,13 @@ import {
 import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { describe, test, type TestContext } from "node:test";
-import { connectAdapter, type Adapter } from "../client/connection.ts";
-import { conversationReport, hookHello, messageLine } from "../client/protocol.ts";
+import { connectAdapter, type Adapter, type Waker } from "../client/connection.ts";
+import {
+  conversationReport,
+  hookHello,
+  messageLine,
+  type WakeOutcome,
+} from "../client/protocol.ts";
 import { reportConversation } from "../client/report.ts";
 import { Arrivals } from "../client/testing.ts";
 import { Relay } from "./relay.ts";
@@ -37,6 +42,11 @@ import {
 /** Reports as a hook does, but with time enough for a busy machine. */
 function hookReports(place: Place, conversation: string): Promise<boolean> {
   return reportConversation({ ...place, conversation }, 8000);
+}
+
+/** Waits until the wake that SENDER's message has caused is STATUS. */
+function wakeBecomes(sender: Session, message: unknown, status: string): Promise<void> {
+  return until(async () => (await sender.wakeStatus(message)) === status, `the wake is ${status}`);
 }
 
 /** A directory that the test holds open, as a jail has it mounted. */
@@ -68,12 +78,22 @@ class HeldDirectory {
   }
 }
 
-/** An adapter in the test's own process, and all of its states. */
-function connectHere(t: TestContext, place: Place): { adapter: Adapter; states: string[] } {
+/** An adapter in the test's own process, all of its states, and the conversations of the wakes that it gets. */
+function connectHere(
+  t: TestContext,
+  place: Place,
+  waker?: { needs: Waker["needs"]; outcome: WakeOutcome },
+): { adapter: Adapter; states: string[]; wakes: (string | undefined)[] } {
   const states: string[] = [];
+  const wakes: (string | undefined)[] = [];
+  const wake: Waker["wake"] = (conversation) => {
+    wakes.push(conversation);
+    return Promise.resolve(waker?.outcome ?? { outcome: "requested" });
+  };
   const adapter = connectAdapter(
     {
       ...place,
+      ...(waker === undefined ? {} : { waker: { needs: waker.needs, wake } }),
       onState: (state) => {
         states.push(state);
       },
@@ -81,7 +101,7 @@ function connectHere(t: TestContext, place: Place): { adapter: Adapter; states: 
     { retry: 50, answer: 10_000 },
   );
   t.after(() => adapter.close());
-  return { adapter, states };
+  return { adapter, states, wakes };
 }
 
 /** Waits until the launch has COUNT attachments, and gives their instances, newest first. */
@@ -172,9 +192,73 @@ void describe("end to end", { concurrency: 8 }, () => {
     assert.equal(host.row(b.id)["retired_at"], null);
   });
 
+  void test("a waiting wake is sent after a restart", async (t) => {
+    const host = new TestHost(t);
+    const asker = await startLaunch(host, { name: "asker" });
+    const recipient = await startLaunch(host, { name: "recipient", needs: "any" });
+    // Its first check registers both, and there is no other. So it stops before the attempt.
+    const broker = await host.startBroker({ checkInterval: 3_600_000 });
+    await asker.session.connected();
+    await recipient.session.connected();
+    assert.equal(await recipient.session.report("before-the-stop"), null);
+    const { message, delivery, wake } = await asker.session.send(recipient.id, "a question");
+    assert.equal(wake, "waiting");
+    assert.equal(await asker.session.wakeStatus(message), "waiting");
+    assert.equal(await broker.stop(), 0);
+
+    await host.startBroker();
+    assert.equal(await recipient.session.wake(), "before-the-stop");
+    await wakeBecomes(asker.session, message, "requested");
+    const turn = await recipient.session.turn("before-the-stop", "first");
+    assert.deepEqual(turn, { pending: 1, deliveries: [delivery] });
+  });
+
+  void test("a question and its answer wake both sides", async (t) => {
+    const host = new TestHost(t);
+    await host.startBroker();
+    const environment = { POSTAL_SEND_CAP: "1" };
+    const a = await startLaunch(host, { name: "a", needs: "any", environment });
+    const c = await startLaunch(host, { name: "c", needs: "any" });
+    await a.session.connected();
+    await c.session.connected();
+    // Its harness cannot tell what came of a wake. The agent is woken all the same.
+    await a.session.outcome("uncertain", "no result from the harness");
+
+    assert.deepEqual(await a.session.turn("of-a", "1"), { pending: 0, deliveries: [] });
+    const question = await a.session.send(c.id, "what is new?");
+    assert.equal(question["wake"], "waiting");
+    await assert.rejects(a.session.send(c.id, "one too many"), /cap-reached/);
+
+    assert.equal(await c.session.wake(), null); // It has reported nothing yet.
+    await wakeBecomes(a.session, question["message"], "requested");
+    assert.deepEqual(await c.session.turn("of-c", "1"), {
+      pending: 1,
+      deliveries: [question["delivery"]],
+    });
+    const [asked] = await c.session.inbox();
+    assert.deepEqual(
+      [asked?.["delivery"], asked?.["from"], asked?.["text"]],
+      [question["delivery"], a.id, "what is new?"],
+    );
+    const answer = await c.session.reply(String(question["delivery"]), "wakes are");
+    assert.equal(answer["wake"], "waiting");
+
+    assert.equal(await a.session.wake(), "of-a");
+    await wakeBecomes(c.session, answer["message"], "uncertain");
+    const { pending, deliveries } = await a.session.turn("of-a", "2");
+    const [answered] = await a.session.inbox();
+    assert.deepEqual([answered?.["from"], answered?.["text"]], [c.id, "wakes are"]);
+    const delivery = String(answered?.["delivery"]);
+    assert.deepEqual([pending, deliveries], [1, [delivery]]);
+    assert.equal((await a.session.reply(delivery, "thanks"))["wake"], "quiet");
+    await a.session.send(c.id, "and what else?"); // The new turn has its own count.
+    assert.equal(await c.session.wake(), "of-c");
+  });
+
   void test("a broker starts after the harness", async (t) => {
     const host = new TestHost(t);
-    const { session, id, run: firstRun } = await startLaunch(host, { shell: true });
+    const launched = await startLaunch(host, { shell: true, needs: "conversation" });
+    const { session, id, run: firstRun } = launched;
     const directory = new HeldDirectory(t, host.launchDirectory(id));
     await session.endHarness();
     const { run } = placeOf(await session.launch()); // Its jail would have the same directory.
@@ -190,6 +274,11 @@ void describe("end to end", { concurrency: 8 }, () => {
     assert.ok(directory.sameDirectory(host.launchDirectory(id)));
     assert.ok(await hookReports({ socketPath: directory.socketPath, run }, "in the jail"));
     assert.equal(host.row(id)["conversation"], "in the jail");
+
+    const sender = await startLaunch(host, { name: "sender" });
+    await sender.session.connected();
+    await sender.session.send(id, "to the jail");
+    assert.equal(await session.wake(), "in the jail");
   });
 
   void test("an adapter starts with the broker down, or with no socket", async (t) => {
@@ -262,11 +351,15 @@ void describe("end to end", { concurrency: 8 }, () => {
   void test("an old conversation's adapter reconnects", async (t) => {
     const host = new TestHost(t);
     let broker = await host.startBroker();
-    const { session, id, socketPath, run } = await startLaunch(host);
+    const { session, id, socketPath, run } = await startLaunch(host, { needs: "any" });
     await session.connected();
     const [current] = await attached(broker, id, 1);
     const relay = new Relay(t, host, socketPath);
-    const { adapter, states } = connectHere(t, { socketPath: relay.socketPath, run });
+    const { adapter, states, wakes } = connectHere(
+      t,
+      { socketPath: relay.socketPath, run },
+      { needs: "any", outcome: { outcome: "requested" } },
+    );
     await adapter.reportConversation("old");
     assert.equal(await session.report("new"), null);
     const row = host.row(id);
@@ -278,15 +371,24 @@ void describe("end to end", { concurrency: 8 }, () => {
     assert.deepEqual(await attached(broker, id, 2), [old, current]);
     assert.deepEqual(host.row(id), row);
 
+    const sender = await startLaunch(host, { name: "sender" });
+    await sender.session.connected();
     await broker.kill();
     broker = await host.startBroker();
     await until(() => states.length === 6, "the old adapter reconnects after the restart");
     await session.connected();
+    await sender.session.connected();
     assert.deepEqual(new Set(await attached(broker, id, 2)), new Set([old, current]));
     assert.deepEqual(host.row(id), row);
-    // On the same connection, so after anything that the adapter might have sent by itself. It changes nothing.
+    // Both can be woken now. The wake goes to the harness's, with the conversation from before the restart.
+    const { message } = await sender.session.send(id, "after the restart");
+    assert.equal(await session.wake(), "new");
+    await wakeBecomes(sender.session, message, "requested");
+    // On the same connection, so after anything that the adapter might have sent by itself, and after any wake that the broker
+    // might have sent it. It changes nothing.
     await adapter.reportConversation("new");
     assert.deepEqual(host.row(id), row);
+    assert.deepEqual(wakes, []);
   });
 
   void test("a new run starts without the old conversation", async (t) => {

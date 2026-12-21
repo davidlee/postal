@@ -312,7 +312,7 @@ requires `services.postgresql`.
   is its own journal stream, so the log never waits (RV-025 F-9). Rebuild with `just home-switch`.
 
 The broker applies its migrations when it opens the database. The second one adds the mailbox. From then on the database holds mail that exists
-nowhere else, and it has no backup yet (CHR-009).
+nowhere else, and it has no backup yet (CHR-009). The third adds wakes and the send cap. It keeps all mail, and mail from before it wakes nobody.
 
 Check:
 
@@ -322,6 +322,18 @@ psql -U postal -d postal -tAc 'select rolsuper from pg_roles where rolname = cur
 psql -d "$USER" -tAc 'select 1'                           # the user's own role still connects
 systemctl --user restart postal-broker                    # running agents keep messaging, without a restart of their own
 ```
+
+### Wakes and the send cap
+
+The broker can wake an idle agent when mail arrives, and refuse the sends of a turn above a cap. **No adapter in this package uses that yet.** Neither the MCP
+server nor pi's extension tells the broker that its harness can be woken, and neither they nor the hook report turns. Until such adapters are installed:
+
+- **Nobody is woken.** `wake` in the answer of `postal_send` can be `waiting`, and stays so in `postal_status` until the recipient sees the mail or its launch
+  retires. The human still prompts an agent to look at its inbox.
+- **No notice** tells an agent at the start of a turn that mail is waiting.
+- **No cap applies**, because the broker does not know the turn. It only stores the cap of a launch: `POSTAL_SEND_CAP` in the environment in which a harness is started, a whole
+  number from 1 to 1000. Unset or empty means the default, 3. When the launch is registered, any other value gets a line on standard error, and the default applies. Each start of a harness in the
+  session reads it again.
 
 ## 6. Upgrade
 
@@ -370,15 +382,34 @@ entries out of the homes, or Codex does not start:
 The `.pre-postal-…` files show what was there, but the harnesses have written to theirs since, so do not copy them back.
 Then, in `~/flakes`: `just pi-pin postal <older commit>`.
 
-**The broker too.** Take the harnesses back first. Once the migration `0002` has been applied, an older broker does not start: "The database
-has a newer migration than this broker" (the condition `newer-database`). The table `schema_migrations` holds the number. **Both ways
-below delete all mail, and there is no backup (CHR-009).** Stop the broker first:
+**The broker too.** Take the harnesses back first. A broker does not start on a database with a migration that it does not have: "The database
+has a newer migration than this broker" (the condition `newer-database`). The table `schema_migrations` holds the numbers. So stop the broker, take
+back the migrations that the older one does not have, the newest first, and then start the older broker:
 
 ```sh
 systemctl --user stop postal-broker
 ```
 
-Either remove the mailbox and keep the launches:
+**Migration `0003`,** wakes and the send cap. This keeps all mail. Only what postal knew about wakes, turns and caps is lost, and which mail is a reply;
+a later upgrade finds that out again. After it, the mail from before it wakes nobody.
+
+```sh
+psql -U postal -d postal -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+drop view pending_deliveries;
+drop table wakes, hints;
+alter table launches drop column turn, drop column sends, drop column send_cap;
+alter table deliveries drop column reply_to;
+create view pending_deliveries as
+  select d.* from deliveries d
+  where not exists (select 1 from acknowledgements a where a.delivery = d.id)
+    and not exists (select 1 from strandings s where s.delivery = d.id);
+delete from schema_migrations where number = 3;
+commit;
+SQL
+```
+
+**Migration `0002`,** the mailbox. **Both ways below delete all mail, and there is no backup (CHR-009).** Either remove the mailbox and keep the launches, once `0003` has been taken back:
 
 ```sh
 psql -U postal -d postal -v ON_ERROR_STOP=1 <<'SQL'

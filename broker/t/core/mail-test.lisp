@@ -283,15 +283,6 @@ after it."
 (test each-send-rule-refuses-and-the-first-in-order-answers
   (expect-refusal-rows (send-refusal-rows)))
 
-(test what-wakes-a-send-is-every-message-that-is-not-quiet
-  (loop for (label fields wake word)
-          in '(("not quiet" () t "waiting")
-               ("quiet false" ("quiet" "false") t "waiting")
-               ("quiet" ("quiet" "true") nil "quiet"))
-        do (expect-accepted (mail-caller) (apply #'mail-request :send fields) (send-reads)
-                            (sent-bodies :quiet (not wake) :wake wake) (sent-value word)
-                            label)))
-
 ;;; reply
 
 (defun reply-value (&optional (wake "waiting"))
@@ -320,20 +311,6 @@ after it."
   "Rows (reply-p replied-p wake word): whether a reply wakes, by whether the delivery replied to
 is a reply and has been replied to. WAKE is the :wake of the fact and WORD the \"wake\" of the
 value.")
-
-(test what-wakes-a-reply-is-the-first-one-to-a-delivery-that-is-not-a-reply
-  (loop for (reply-p replied-p wake word) in *reply-wake-table*
-        do (dolist (state '(:pending :acknowledged :stranded))
-             (expect-accepted
-              (mail-caller) (mail-request :reply)
-              (reply-reads :original (mail-original :state state :reply-p reply-p
-                                                    :replied-p replied-p))
-              (append (list (replied-body :wake wake))
-                      (and (eq state :pending)
-                           `((:delivery-acknowledged :delivery ,*delivery-uuid*)))
-                      (and replied-p '((:send-counted :sends 1))))
-              (reply-value word)
-              (format nil "reply-p ~S, replied-p ~S, ~A" reply-p replied-p state)))))
 
 (test the-fact-of-a-reply-names-the-delivery-and-not-the-message
   (expect-accepted
@@ -1049,7 +1026,31 @@ With the caller's OPEN-WAKES it also gives BODIES."
                  ,(stranded-body 5) ,(noticed-body 5 *other-launch*))))
         do (is (equal bodies (strand launch undelivered)) "~A" label)))
 
-(test strand-wakes-the-notice-of-a-delivery-that-is-not-a-reply
+(test what-wakes
+  "Every row of the table \"What wakes\" in SL-006's design, section 2. That a quiet original makes no
+difference shows only over a socket, because no rule here is told of it."
+  ;; A message from send.
+  (loop for (label fields wake word)
+          in '(("not quiet" () t "waiting")
+               ("quiet false" ("quiet" "false") t "waiting")
+               ("quiet" ("quiet" "true") nil "quiet"))
+        do (expect-accepted (mail-caller) (apply #'mail-request :send fields) (send-reads)
+                            (sent-bodies :quiet (not wake) :wake wake) (sent-value word)
+                            label))
+  ;; The first reply to one, a second reply, and a reply to a reply.
+  (loop for (reply-p replied-p wake word) in *reply-wake-table*
+        do (dolist (state '(:pending :acknowledged :stranded))
+             (expect-accepted
+              (mail-caller) (mail-request :reply)
+              (reply-reads :original (mail-original :state state :reply-p reply-p
+                                                    :replied-p replied-p))
+              (append (list (replied-body :wake wake))
+                      (and (eq state :pending)
+                           `((:delivery-acknowledged :delivery ,*delivery-uuid*)))
+                      (and replied-p '((:send-counted :sends 1))))
+              (reply-value word)
+              (format nil "reply-p ~S, replied-p ~S, ~A" reply-p replied-p state))))
+  ;; A stranded notice.
   (loop for (label undelivered bodies)
           in `(("a message that is not a reply" (,(undelivered-example 1))
                 (,(stranded-body 1) ,(noticed-body 1 *peer-launch* t)))
@@ -1218,12 +1219,13 @@ With the caller's OPEN-WAKES it also gives BODIES."
 (test an-unknown-turn-has-no-cap
   (loop for (sends next) in '((3 4) (1000 1001) (100000 100001))
         do (dolist (cap (list nil 1 1000))
-             (let ((caller (mail-caller :sends sends :send-cap cap)))
-               (expect-accepted
-                caller (mail-request :send) (send-reads)
-                (list (sent-body) (send-counted-body next))
-                (sent-value)
-                (format nil "sends ~D, cap ~S, turn unknown" sends cap))))))
+             (loop for (label kind request plist bodies value-text) in (cap-actions)
+                   do (expect-accepted
+                       (mail-caller :sends sends :send-cap cap)
+                       request (apply #'mail-reads kind plist)
+                       (append bodies (list (send-counted-body next)))
+                       value-text
+                       (format nil "~A, sends ~D, cap ~S, turn unknown" label sends cap))))))
 
 (test cap-reached-is-the-last-rule
   (flet ((expect-own-code (rows label)

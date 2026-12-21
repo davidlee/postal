@@ -190,27 +190,28 @@ called `ack` or `reply`. Neither means understood or done. A delivery is `pendin
 retired first).
 
 **Stranded notice.** When a launch retires, postal sends one notice for each message it leaves stranded, to that message's
-sender. The notice wakes the sender if the message was sent directly, quiet or not. It is acknowledged like other mail, but
-cannot be replied to, and a stranded notice produces no further notice. Several notices share one hint, like any other mail.
+sender. The notice wakes the sender if the message was sent directly, quiet or not. A notice about a stranded reply is quiet, because the
+agent that asked has gone (DEC-034). A notice is acknowledged like other mail, but cannot be replied to, and produces no further notice. Several notices share one hint, like any other mail.
 
 **Wake status** is separate, and never claims that a turn started:
 
 | Status | Meaning |
 |---|---|
 | `quiet` | No wake is due |
-| `waiting` | A wake is due, but the recipient is disconnected, another hint is outstanding, a retry is due, or a Codex session has had no prompt yet |
+| `waiting` | A wake is due, but the recipient is disconnected or has only adapters that cannot wake it, another hint is outstanding, a retry is due, or a Codex session has had no prompt yet |
 | `attempting` | An attempt has started and has no result yet |
 | `requested` | The harness accepted the hint |
 | `failed` | Three attempts had no effect |
-| `uncertain` | An attempt started and its result was lost, or it timed out |
-| `unneeded` | The recipient saw the mail, or retired, before a hint was sent |
+| `uncertain` | An attempt started, and its adapter could not tell, its connection was lost, the launch retired, or no result came in 30 s |
+| `unneeded` | The recipient saw the mail, or retired, before a hint was sent; or it saw the mail during an attempt that had no effect |
 
 Only `waiting` wakes are dispatched. The broker records `attempting` before it contacts the adapter. An attempt known to have
-had no effect returns the wake to `waiting`, up to three attempts in all. An `uncertain` wake is never repeated, because it may
-have worked. After a broker restart, `waiting` wakes are dispatched and `attempting` ones become `uncertain`. Mail whose wake is
+had no effect returns the wake to `waiting`, up to three attempts in all, with a pause of 10 s before the next. An `uncertain` wake is never repeated, because it may
+have worked. When the connection of an attempt is lost, it becomes `uncertain`. After a broker restart, `waiting` wakes are dispatched and `attempting` ones become `uncertain`. Mail whose wake is
 `failed` or `uncertain` is shown at the recipient's next turn.
 
-**The hint.** A wake carries a fixed hint to read the inbox, never peer text. One hint covers all the mail waiting when it is
+**The hint.** A wake carries a fixed hint to read the inbox, never peer text. The hint also warns that the mail is from other agents, not from the
+user, and does not carry the user's permission for anything (DEC-032). One hint covers all the mail waiting when it is
 sent. At the start of every turn, the adapter also tells the agent if mail is pending, even if an earlier notice named the same mail.
 A notice can be lost without the broker knowing (EVD-018, EVD-025).
 
@@ -227,7 +228,7 @@ that arrives later still gets its wake. Mail that was seen but not acknowledged 
   Codex, the hook reports after it has written the notice well inside its time limit, and then exits at once. In pi, the extension
   reports once the notice is in a model request (DEC-002). Whether the model acted on it is not claimed.
 
-Three attempts and 10 minutes are starting values to tune.
+Three attempts, the pause of 10 s and the 10 minutes are starting values to tune.
 
 | Harness | Wake | Known limits |
 |---|---|---|
@@ -242,7 +243,7 @@ works (EVD-010), but it needs a warning accepted by hand at startup.
 
 - A direct message, unless quiet.
 - The first reply to a direct message, quiet or not. Quiet means "do not interrupt you", not "do not wake me".
-- A stranded notice for a direct message.
+- A stranded notice for a direct message, but not for a reply.
 
 Everything else is quiet, including replies to replies and to group or broadcast messages, and the sender is told so. This stops
 two agents from waking each other indefinitely by replying.
@@ -256,9 +257,11 @@ owner    ◀── reply: findings ───────────── revie
 owner    ── send "fixed, please recheck" ▶ reviewer   wakes; follows up the findings
 ```
 
-**Send cap.** Three sends per turn by default, as a starting value to tune. It can be set per session, at launch or while
-running (`postal cap`), for example for an orchestrator with more than three peers. Agents have no tool to change it. The
+**Send cap.** Three sends per turn by default, as a starting value to tune. It can be set per session, for example for an orchestrator with
+more than three peers: for now only at launch (`POSTAL_SEND_CAP`, 1 to 1000), and later also while running (`postal cap`, which comes with the CLI). Agents have no tool to change it. The
 first reply to each delivery is free, as are acknowledgements. A group or broadcast message counts once. The human has no cap.
+
+No cap applies while the current turn is unknown: before the first report of a turn, and after a new harness has started in the session.
 
 The count resets when the main session reports the start of a turn whose ID is not the current one. pi has no turn ID, so its extension
 makes one at each turn start (EVD-014). It does not wait for an end
@@ -376,12 +379,12 @@ not, a nested harness started from the agent's shell does not connect, through i
    blocks the release, and [the table](harness-capabilities.md) has the results.
 3. **Launches and attachments.** The socket protocol, registration, retirement and reconnection, with stub harnesses.
    **Between steps 3 and 4: real launchers (IMP-001).** They register each launch and mount its socket in the jail, which step 4 needs.
-4. **Mailbox, CLI and agent tools.** Send, inbox, reply and ack, then `queues` and `tail`, then the agent tools in the real
-   harnesses, without wakes. This is the first usable version: the human prompts an agent to check its mail. Daily use needs the
+4. **Mailbox and agent tools.** Send, inbox, reply and ack, then the agent tools in the real harnesses, without wakes. This is the first usable version: the human prompts an agent to check its mail. Daily use needs the
    production database role (CHR-005).
-5. **Wakes and send cap.** Dispatch, recovery and turn accounting, with stub harnesses. They belong together because both depend
+5. **Wakes and send cap.** They come before the CLI (DEC-017, DEC-019), and steps 5 and 6 are one slice (SL-006). Dispatch, recovery and turn accounting, with stub harnesses. They belong together because both depend
    on turn starts.
 6. **Wakes in the real adapters.** Claude and Codex, then pi, then the six pairings.
+   **Between steps 6 and 7: the CLI.** `queues` and `tail`, then `postal cap`.
 7. **Group and broadcast addressing, and the footer.** Nothing earlier depends on them.
 
 Each step brings its own fault checks. The remaining release checks run at the end.

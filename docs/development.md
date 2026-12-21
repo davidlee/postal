@@ -53,8 +53,21 @@ spikes/    throwaway probes from SL-001; not linted
   on the same database and directory, for what follows a lost connection.
 - **Order of threads:** `with-held-call` stops the first thread that calls a function, until `release`. `await-at-state-lock` proves that a thread waits for the
   state lock. Inside `with-broker` the current connection is an observer, because the broker's own may be in use by another thread.
+- **Tests of wakes** (`broker/t/wakes-test.lisp`) make the checks themselves and move a hint's times back in the database (`age-hint`), so none waits for
+  the 10 s, 30 s or 10 minutes of a rule. The rules without a socket are tests of the core, where an age is a plain number. `:wakes` takes about 7 s in the gate, and should stay below 8 s.
 - **A helper's name** must be new: two definitions with one name load without a warning, and the later one wins for all tests.
 - **Formatter:** none chosen yet.
+
+### Wakes and the outbox
+
+- **Who decides:** the check, for each live launch, with `next-step` in `broker/core/wakes.lisp`. It is a pure function on the launch's open wakes, its last hint
+  and that hint's age. The check stores the attempt, commits, and only then posts the wake.
+- **Who writes:** only a connection's own thread writes to its socket. Another thread leaves a message in the connection's outbox with `post`
+  (`broker/socket-server.lisp`), which never waits, and a byte in the connection's pipe ends the owner's `poll`. The owner writes the outbox before it reads the next line. So
+  once a client has the answer to a request, it also has every wake that was posted before that request arrived.
+- **What came of it** is a line from the adapter that carries the hint. The broker answers it only with an error. An attempt without a result ends with its
+  connection, with the launch, or after 30 s.
+- **Tests of the outbox** are in `broker/t/outbox-test.lisp`, in the suite `:wakes`.
 
 ### The broker as a program
 
@@ -92,6 +105,11 @@ spikes/    throwaway probes from SL-001; not linted
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
 
+- **A waker** is what an adapter gives to `connectAdapter` so that its harness can be woken (`Waker` in `client/connection.ts`): `needs`, which goes into the hello, and `wake`,
+  which gives the outcome. The client answers the broker, and makes `uncertain` of a waker that throws. A waker needs a time limit of its own. Two wakes at once call it twice.
+  Only the tests have one so far, so the broker sends no wake to a shipped adapter.
+- **A turn's start** is two requests: `report-turn`, and `report-notice` for the deliveries that the agent was told about. A program that ends makes them with `onShortConnection`
+  (`client/report.ts`). Only the tests do so far.
 - **The agent tools** are one table, `client/tools.ts`, for the MCP server and the pi extension. Each tool checks its input against the schema that
   the harness sees, makes one request and gives the text for the agent; an error's message is that text. Connect with `TOOL_TIMES`, and in a test with
   short `times`. `client/inbox-text.ts` words the inbox.
@@ -135,7 +153,12 @@ the shipped runner, shim and launcher. `just test-e2e` runs it together with the
   only in the broker's memory, so `tests/broker.lisp` runs inside the broker and reads them there.
 - **The same directory** is the same device and inode as a handle that the test has held open since before the start or the stop in question (`HeldDirectory`). A jail has that very directory
   mounted, so a new one with the same path would be of no use to it. Never compare paths.
-- **The stub harness** also reports a conversation, by its adapter or as a hook (`session.report`, `session.hook`).
+- **The stub harness** also reports a conversation, by its adapter or as a hook (`session.report`, `session.hook`). It uses the mailbox (`send`, `inbox`, `reply`, `wakeStatus`), and
+  `session.turn` does what a hook does when a turn starts, the notice's report included.
+- **Waking it:** with `needs` in the options of `startLaunch` it has a waker, and without it nobody can wake it. `session.wake()` gives the conversation of the next wake, and
+  `session.outcome` chooses what the waker answers from then on. `connectHere` takes a waker too, and records its wakes.
+- **No wake came:** make a request on the connection that must not get one, and look after its answer. Never sleep.
+- **A broker that makes no check** after its first one, so that a wake stays `waiting`: `startBroker` with a long `checkInterval`.
 - **`Relay`** stands between an adapter and the socket, and breaks their connection. `broker.hang()` gives
   a broker that accepts and does not answer. Do not stop one with SIGSTOP: when the test run is killed, it would stay.
 - **The MCP server's tests** are in `tests/mcp.test.ts`: `host.startMcpServer(harness, place)` starts it as a child process, with the test as its client.

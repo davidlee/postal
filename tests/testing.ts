@@ -19,7 +19,7 @@ import {
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
-import { isJsonObject } from "../client/protocol.ts";
+import { isJsonArray, isJsonObject, type Wake, type WakeOutcome } from "../client/protocol.ts";
 import { Arrivals, sleep, within, type Message } from "../client/testing.ts";
 import type { Settings } from "../launcher/postal-launch.ts";
 
@@ -215,6 +215,54 @@ export class Session extends TestProcess {
     this.write(`hook ${conversation}`);
     return this.message("hook");
   }
+
+  /** The conversation of the next wake that the harness gets, or null for a wake without one. */
+  async wake(): Promise<unknown> {
+    return (await this.message("wake"))["wake"];
+  }
+
+  /** Chooses what the harness answers to a wake from now on. */
+  async outcome(name: WakeOutcome["outcome"], reason = ""): Promise<void> {
+    this.write(`outcome ${name} ${reason}`);
+    await this.message("outcome");
+  }
+
+  /** The value that the command NAME gives. Rejects with its failure. */
+  async #ask(name: string, ...words: string[]): Promise<Message> {
+    this.write([name, ...words].join(" "));
+    const { [name]: value, failure } = await this.message(name);
+    if (!isJsonObject(value)) {
+      throw new Error(String(failure));
+    }
+    return value;
+  }
+
+  /** Starts a turn as a hook does, the notice's report included, and gives the answer to the turn's report. */
+  turn(conversation: string, turn: string): Promise<Message> {
+    return this.#ask("turn", conversation, turn);
+  }
+
+  send(to: string, text: string): Promise<Message> {
+    return this.#ask("send", to, text);
+  }
+
+  reply(delivery: string, text: string): Promise<Message> {
+    return this.#ask("reply", delivery, text);
+  }
+
+  /** The deliveries that the harness's inbox shows. */
+  async inbox(): Promise<Message[]> {
+    const { deliveries } = await this.#ask("inbox");
+    assert.ok(isJsonArray(deliveries) && deliveries.every(isJsonObject));
+    return deliveries;
+  }
+
+  /** The state of the wake that a message of the harness has caused. The message has one recipient. */
+  async wakeStatus(message: unknown): Promise<unknown> {
+    const { deliveries } = await this.#ask("status", String(message));
+    assert.ok(isJsonArray(deliveries) && deliveries.length === 1 && isJsonObject(deliveries[0]));
+    return deliveries[0]["wake"];
+  }
 }
 
 /** Starts a session that is the only one in the list of `zmx`, and its launcher. */
@@ -327,6 +375,8 @@ export interface SessionOptions {
   /** Changes to the host's environment. An undefined variable is removed. */
   environment?: Record<string, string | undefined>;
   harness?: string;
+  /** With it, the harness can be woken. */
+  needs?: Wake;
   command?: readonly string[];
   arguments?: string[];
   /** For this host's `postal-launch` from now on. */
@@ -339,9 +389,10 @@ export interface SessionOptions {
 function launcherCommand({
   harness = "claude",
   command = HARNESS,
+  needs,
   arguments: rest = [],
 }: SessionOptions): string[] {
-  return [RUNNER, harness, ...command, ...rest];
+  return [RUNNER, harness, ...command, ...(needs === undefined ? [] : ["--needs", needs]), ...rest];
 }
 
 /**
@@ -547,9 +598,9 @@ export class TestHost {
 
   /**
    * Starts the real broker on this host's runtime directory and a scratch database. After another one has ended, this is
-   * a restart.
+   * a restart. The interval, in milliseconds, is the time between two checks.
    */
-  async startBroker(): Promise<Broker> {
+  async startBroker({ checkInterval = 50 } = {}): Promise<Broker> {
     this.#ensureDatabase();
     // PostgreSQL may hold the lock of a killed broker for a moment.
     const connections = `select count(*) from pg_stat_activity where datname = '${this.#database}'`;
@@ -568,7 +619,7 @@ export class TestHost {
       ...ourVariables("PATH", "HOME", "CL_SOURCE_REGISTRY"),
       PGDATABASE: this.#database,
       POSTAL_RUNTIME_DIR: this.runtime,
-      POSTAL_CHECK_INTERVAL_MS: "50",
+      POSTAL_CHECK_INTERVAL_MS: String(checkInterval),
     });
     this.#cleanups.push(() => broker.kill());
     await until(() => broker.errors.includes("the broker has started"), "the broker starts");

@@ -104,7 +104,16 @@ CALL-WITH-BUSY-CONNECTION."
             (await-blocked "connection" :poll)
             (is (null (post-wake server id connection round)))
             (is (equal (list (wake-text round)) (receive-lines client 1))))
-          (is (served-p client "after")))))))
+          ;; A client that stalls in the middle of a line gets its wake too.
+          (send client "in two")
+          (wait-until (lambda ()
+                        (/= (postal-broker/socket-server::connection-start connection)
+                            (postal-broker/socket-server::connection-fill connection))))
+          (await-blocked "connection" :poll)
+          (is (null (post-wake server id connection "stalled")))
+          (is (equal (list (wake-text "stalled")) (receive-lines client 1)))
+          (send-line client " parts")
+          (is (answered-p client "in two parts")))))))
 
 (test a-post-reaches-a-thread-that-is-busy
   (with-busy-connection (server id connection client hold)
