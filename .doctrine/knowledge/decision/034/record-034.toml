@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 34
+slug = "stranded-reply-notice-is-quiet"
+title = "A stranded notice about a reply is quiet; only one about a message from send wakes"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief v0.1 section 6 wakes for a stranded notice when the message was sent directly. It does not say whether a reply counts."
+choice = "A notice about a stranded reply is quiet. One about a message from send wakes"
+alternatives = ["Wake for every stranded notice: one rule fewer but it starts a turn in an agent that has usually finished its part"]
+rationale = "The asker is gone so the agent that answered rarely has anything to do."
+consequences = ["An agent whose reply was never read finds out at its next turn"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

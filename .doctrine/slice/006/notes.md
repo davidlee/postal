@@ -2,29 +2,28 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-21 · design run, stage inquiring, revision 20 · committed on top of 99ae399
+fresh-as-of: 2026-12-21 · design run, locked; next is the plan · committed on top of 1baa2e2
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); EVD-041 (f557367)
 - research round: `research/research.md` (gitignored; `raw/` beside it)
-- DEC-026, DEC-027, DEC-028, DEC-029, DEC-030, DEC-031
+- DEC-026, DEC-027, DEC-028, DEC-029, DEC-030, DEC-031, DEC-032, DEC-033, DEC-034
 
 ### Learned
 - EVD-041
 
 ### Open
-- inq-11 (RSK-001, the user rules), inq-12 (real adapters), inq-13 (split): `doctrine design tree SL-006`
 - RSK-003 (fixed in this slice)
-- the scope in `slice-006.md` against DEC-026 to DEC-031, before drafting
+- "For the plan", below
 - `docs/brief-v0.1.md` §9: the CLI comes after wakes (DEC-017, DEC-019)
 
 ## User rulings
 
-- 2026-12-21: go to wakes in the real harnesses before the CLI. Steps 5 and 6 are one slice; split it if the design gets unwieldy.
+- 2026-12-21: go to wakes in the real harnesses before the CLI. Steps 5 and 6 are one slice; split it if the design gets unwieldy. Confirmed at inq-13: the slice stays whole.
 
 ## Questions that the research adds
 
-Answered: 1 by DEC-026, 2 and 4 by DEC-028, 3 by DEC-027. Open: 5 (inq-12) and 6.
+Answered: 1 by DEC-026, 2 and 4 by DEC-028, 3 by DEC-027. 5 and 6 by DEC-033.
 
 1. **Who writes a wake to a connection.** Only the connection's own thread may write (`broker/socket-server.lisp:3-13`), and it waits in a read between
    requests. Effects run on the thread that made the change (`broker/broker.lisp:164-188`), so an effect that waits delays a sender's answer or the check of every launch.
@@ -50,25 +49,39 @@ Adapters that run today leave `wake` out of their hello. If dispatch respects th
 descriptor, 15 µs on average, 1 ms at worst. The garbage collector interrupts the call with `EINTR` (20 times), so it must be repeated. SBCL's own
 `wait-until-fd-usable` takes only one descriptor.
 
-## Leanings, not yet put to the user (2026-12-21)
-
-For the open questions:
-
-- **inq-11, RSK-001.** `postal_inbox` already shows whether a sender was jailed, the hint carries no peer text, and Claude adds a warning of its own (EVD-041). Codex and pi add
-  none on record. Options are in the risk.
-- **inq-12.** Name `CODEX_HOME` in Codex's `env_vars`; not checked what Codex does when it is unset. Not checked either: which exit code goes with "message was queued, but could
-  not resume thread" (EVD-001). An adapter should report an error only when it knows that nothing happened. If it is not sure, the wake must end `uncertain`.
-- **inq-13.** Keep the slice whole: broker and stubs first, then the real adapters. DEC-026 leaves no structural reason to split.
-
-For the draft:
-
-- "None of the mail it covered has been seen" (DEC-028) means that seeing any of it ends the outstanding hint.
-- An attempt that fails after its mail was seen gives `unneeded`, with no retry. A result that arrives after `uncertain` changes nothing.
-- When a launch retires, no check visits it again: its `waiting` wakes become `unneeded` and its `attempting` one `uncertain`, in that transaction.
-- The broker must read `result` and `error` lines from an adapter. Today it reads only requests.
-- `client/connection.ts` has one time limit for all requests (15 s for tools). pi's turn report needs 1 s, and must not be sent again later.
-- Upgrade order: the broker first. The hook is read from disk at each event, so running Claude and Codex sessions report turns as soon as the install changes. Their MCP servers and
-  pi's extension stay old until a restart.
+## Working notes
 
 **`doctrine design apply`.** Nodes in one payload are applied in text order, so `inq-10` comes before `inq-9`: declare parents and needs in an earlier payload. `provenance` is an
 object: `{"provenance": "agent-proposed"}`.
+
+## Drafting (2026-12-21)
+
+`design.md` is drafted. Trials behind it, all on the throwaway dev cluster or in a scratch script:
+
+- **Migration `0003`** applies through the store's own reader (`pomo:read-queries`) to a database at `0002` with 50,000 messages, and can be taken back without losing a delivery.
+  The query for open wakes used the partial index.
+- **RSK-003.** For a failed check, cl-postgres prints the row in `DETAIL`. For bad JSON it prints parts of the text in `DETAIL` and `CONTEXT`. The error's message had no mail text either time.
+- **`poll` on two descriptors:** a hangup on the first (`POLLHUP`, 16) is reported together with a byte on the second.
+- **Gate, 22 s:** test-broker 19, test-program 14, test-e2e 7, test-client 7, test-mail 6, lint-ts 4, the others at most 1. A new part that runs beside them has room.
+- **`~/flakes`:** the jail's launcher script calls `postal-launch` in its own environment (`agents/postal-launch.nix`), so `POSTAL_SEND_CAP` arrives without a change. Read, not run.
+
+The user settled both questions of the draft on 2026-12-21: a stranded notice about a reply is quiet (DEC-034), and the words of the hint and the notice stand (DEC-032).
+
+## Review (2026-12-21)
+
+Informal passes: pi, then GPT (`gpt-6.2-sol`), each ruled on by an Opus agent that did not write the design, and a last pi pass that found every correction in place.
+The formal pass was waived by the user.
+
+**A further pass** would probe what only running code can show: the outbox and pipe under load, the adapters' time limits against fake peers, and the gate's time with
+the suite `:wakes`. Red/green tests show those sooner than another reading. The next full review is better spent on the plan.
+
+## For the plan
+
+Assumptions of the design (§8) to test early, before code rests on them:
+
+- **pi keeps `details`** on a message that `before_agent_start` returns. The design names no check for it. Try it before the notice in pi's extension is built.
+- **A wake in a jail on Claude 2.1.353.** Try it before the Claude adapter is built (design §8, "First").
+- **The gate's 30 s.** Measure when the suite `:wakes` is added.
+- **The words of the hint**, above all the last sentence, on each model: in the checks with real harnesses.
+
+Order: broker and stub harnesses, then the real adapters, then the six pairings. The end of the stub phases is the clean point for a split, if the plan gets too big.

@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 32
+slug = "jailed-senders-wake-one-warning-hint"
+title = "Jailed senders wake unjailed agents; every harness gets the same fixed hint, which warns that mail is not from the user"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "RSK-001 was accepted before wakes existed. With the first wake, a jailed agent can start a turn in a session with host tools. Claude adds its own warning to a wake (EVD-041); none is on record for Codex or pi."
+choice = "Accept the risk again, and put a warning in the fixed hint."
+alternatives = ["Let a jailed agent wake an unjailed one only with its first reply: a jailed worker cannot wake its orchestrator with a question or a late result, and a reply can still carry an injection", "Depend on the recipient's permission mode: postal does not know it, and it blocks the unattended sessions that need wakes most"]
+rationale = "Both main uses in the brief need agents to wake each other across the jail boundary."
+consequences = ["RSK-001 stays an accepted risk", "Nothing enforces the warning"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

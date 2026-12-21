@@ -10,6 +10,8 @@ text. zmux jails exist because agents are not fully trusted (zmux DEC-021). So a
 injection across the jail boundary.
 
 **Status.** Accepted for now by the user, 2026-12-15. Tracked, not mitigated.
+Accepted again by the user, 2026-12-21, now that SL-006 builds wakes: jailed senders wake unjailed agents, and the hint warns
+that mail is not from the user (DEC-032). Nothing enforces the warning.
 
 **Mitigations to weigh later:**
 - Mark the jail origin in the wake hint and inbox framing. rhizome wraps peer text and marks it

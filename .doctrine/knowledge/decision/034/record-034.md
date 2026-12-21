@@ -1,0 +1,1 @@
+The user agreed on 2026-12-21, while SL-006 was being drafted. It settles how to read brief v0.1 §6. A notice about a message from `send`, quiet or not, still wakes its sender.

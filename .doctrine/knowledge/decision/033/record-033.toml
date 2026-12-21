@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 33
+slug = "adapter-wake-answers-and-codex-home"
+title = "An adapter answers a wake with requested, no effect or uncertain; Codex's server also gets CODEX_HOME"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "DEC-027 covers success, an error and no result, but not an adapter that cannot tell. Codex passes its MCP server only the variables that its configuration names."
+choice = "A third answer, uncertain, with a reason; and CODEX_HOME in env_vars."
+alternatives = ["Send nothing and let the broker's 30 s limit end the attempt: holds back other wakes meanwhile, and loses the reason", "Report an error: the broker can then repeat a wake that worked"]
+rationale = "The attempt ends at once, and the reason is stored for diagnosis."
+consequences = ["One more value in the protocol", "A wrong CODEX_HOME fails visibly"]
+decided_by = "user"
+decided_on = "2026-12-21"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-006"

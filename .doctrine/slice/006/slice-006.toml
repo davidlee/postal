@@ -1,7 +1,7 @@
 id = 6
 slug = "wakes"
 title = "Wakes and send cap"
-status = "design"
+status = "plan"
 created = "2026-12-21"
 updated = "2026-12-21"
 tags = []
@@ -36,7 +36,7 @@ intent = "scope-relevant"
 
 [[selector]]
 selector = "tests/**"
-intent = "scope-relevant"
+intent = "design-target"
 
 [[selector]]
 selector = "docs/**"
@@ -56,7 +56,151 @@ intent = "scope-relevant"
 
 [[selector]]
 selector = "justfile"
-intent = "scope-relevant"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/migrations/0003-wakes.sql"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/core/wakes.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/core/attachments.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/core/protocol.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/core/mail.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/core/decide.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/core/registration.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/socket-server.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/store.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/broker.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/condition-text.lisp"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/postal-broker.asd"
+intent = "design-target"
+
+[[selector]]
+selector = "broker/t/**"
+intent = "design-target"
+
+[[selector]]
+selector = "protocol/examples/**"
+intent = "design-target"
+
+[[selector]]
+selector = "client/protocol.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/connection.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/main-session.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/report.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/notice-text.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/tools.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/*.test.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "client/testing.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "mcp/wakers.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "mcp/server.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "mcp/postal-mcp.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "mcp/*.test.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "hook/postal-hook.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "hook/*.test.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "harness/pi/postal.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "harness/pi/*.test.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "harness/codex/config.toml"
+intent = "design-target"
+
+[[selector]]
+selector = "launcher/postal-launch.ts"
+intent = "design-target"
+
+[[selector]]
+selector = "docs/brief-v0.1.md"
+intent = "design-target"
+
+[[selector]]
+selector = "docs/harness-capabilities.md"
+intent = "design-target"
+
+[[selector]]
+selector = "docs/development.md"
+intent = "design-target"
+
+[[selector]]
+selector = "docs/install.md"
+intent = "design-target"
 
 [[relation]]
 label = "governed_by"
