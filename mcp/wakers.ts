@@ -8,7 +8,7 @@ import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { Socket } from "node:net";
 import type { Readable } from "node:stream";
 import { isSet, type Waker } from "../client/connection.ts";
-import { HINT } from "../client/notice-text.ts";
+import { HINT, hintWithId } from "../client/notice-text.ts";
 import type { WakeOutcome } from "../client/protocol.ts";
 import type { McpHarness } from "./server.ts";
 
@@ -51,13 +51,15 @@ function noEffect(reason: string): WakeOutcome {
 /** Posts the hint to the session's own inbox. The inbox closes the connection and answers nothing, whatever it made of it. */
 export function claudeWaker(environment: NodeJS.ProcessEnv, limit = 5_000): Waker {
   const { CLAUDE_CODE_MESSAGING_SOCKET: path, CLAUDE_CODE_MESSAGING_TOKEN: token } = environment;
-  const lines = [
-    ...(isSet(token) ? [{ type: "auth", token }] : []),
-    { type: "user", message: { role: "user", content: HINT } },
-  ];
-  const post = lines.map((line) => `${JSON.stringify(line)}\n`).join("");
+  const postOf = (id: string): string => {
+    const lines = [
+      ...(isSet(token) ? [{ type: "auth", token }] : []),
+      { type: "user", message: { role: "user", content: hintWithId(id) } },
+    ];
+    return lines.map((line) => `${JSON.stringify(line)}\n`).join("");
+  };
 
-  const wake = (): Promise<WakeOutcome> => {
+  const wake = (_conversation: string | undefined, id: string): Promise<WakeOutcome> => {
     if (!isSet(path)) {
       return Promise.resolve(noEffect("CLAUDE_CODE_MESSAGING_SOCKET is not set"));
     }
@@ -66,7 +68,7 @@ export function claudeWaker(environment: NodeJS.ProcessEnv, limit = 5_000): Wake
       let begun = false;
       socket.on("connect", () => {
         begun = true;
-        socket.end(post);
+        socket.end(postOf(id));
       });
       socket.on("error", (error) => {
         settle(

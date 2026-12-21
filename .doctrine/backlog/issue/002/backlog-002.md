@@ -16,3 +16,6 @@ the third reply back, because an unseen `requested` hint delays later mail for u
 **Effect:** a Claude that gets two answers close together may sleep on the second. That is the normal case for one agent that asks several others.
 
 **Likely fix, not tried:** something in Claude's hint that differs each time, such as the hint's ID. DEC-032 calls the hint one fixed text, so this needs the user's decision.
+
+**2026-12-22:** the user agreed to a differing text. Claude's hint now ends with ` (Wake <start of the hint's ID>.)`. Tested with a fake inbox only: that Claude 2.1.353 then takes two hints within a second is
+not shown. If it is not enough (its check may ignore small differences), look at the 10 minutes that an unseen `requested` hint holds later mail. Close this once one to many passes.

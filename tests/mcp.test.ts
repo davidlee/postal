@@ -94,13 +94,13 @@ void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
     const answer = parsed(await codex.call("postal_reply", input));
     await wakeRequested(codex, answer["message"]);
     const post = await inbox.connection();
-    assert.deepEqual(
-      [await post.message(), await post.message()],
-      [
-        { type: "auth", token: "the token" },
-        { type: "user", message: { role: "user", content: HINT } },
-      ],
-    );
+    assert.deepEqual(await post.message(), { type: "auth", token: "the token" });
+    const { type, message } = await post.message();
+    assert.equal(type, "user");
+    assert.ok(isJsonObject(message));
+    const content = String(message["content"]);
+    assert.match(content, / \(Wake [0-9a-f]{8}\.\)$/);
+    assert.ok(content.startsWith(HINT));
     assert.deepEqual([await claude.finish(), await codex.finish()], [0, 0]);
     assert.deepEqual([claude.errors, codex.errors, inbox.accepted], ["", "", 1]);
   });

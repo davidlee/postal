@@ -52,6 +52,7 @@ interface Client {
 
 interface WakeCall {
   conversation: string | undefined;
+  id: string;
   settle: (outcome: WakeOutcome) => void;
 }
 
@@ -59,9 +60,9 @@ function controlledWaker(needs: Wake): { waker: Waker; calls: Arrivals<WakeCall>
   const calls = new Arrivals<WakeCall>();
   const waker: Waker = {
     needs,
-    wake: (conversation) =>
+    wake: (conversation, id) =>
       new Promise<WakeOutcome>((resolve) => {
-        calls.put({ conversation, settle: resolve });
+        calls.put({ conversation, id, settle: resolve });
       }),
   };
   return { waker, calls };
@@ -777,8 +778,8 @@ void test("answers two wakes at once in the order they end", async (t) => {
   connection.send({ type: "wake", id: secondId, conversation: CONVERSATION });
   const firstCall = await calls.next("the first wake's call");
   const secondCall = await calls.next("the second wake's call");
-  assert.equal(firstCall.conversation, undefined);
-  assert.equal(secondCall.conversation, CONVERSATION);
+  assert.deepEqual([firstCall.conversation, firstCall.id], [undefined, firstId]);
+  assert.deepEqual([secondCall.conversation, secondCall.id], [CONVERSATION, secondId]);
 
   secondCall.settle({ outcome: "no-effect", reason: "second ended first" });
   assert.deepEqual(await connection.message(), {

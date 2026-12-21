@@ -12,7 +12,7 @@ import {
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { HINT } from "../client/notice-text.ts";
+import { HINT, hintWithId } from "../client/notice-text.ts";
 import type { WakeOutcome } from "../client/protocol.ts";
 import {
   Arrivals,
@@ -30,6 +30,7 @@ const THREAD = "0199c1f2-4a5b-7c6d-8e9f-0a1b2c3d4e5f";
 const FAR = 30_000;
 /** Long enough for a fake `codex` to start on a busy machine. */
 const SOON = 400;
+const WAKE_ID = "6b1f3a92-0c5d-4e7a-8b26-f4d1c9e07a53";
 
 const REQUESTED: WakeOutcome = { outcome: "requested" };
 const noEffect = (reason: string): WakeOutcome => ({ outcome: "no-effect", reason });
@@ -86,7 +87,10 @@ async function expectClosed({ connections }: Inbox): Promise<void> {
 }
 
 function wakeClaude(environment: NodeJS.ProcessEnv, limit = FAR): Promise<WakeOutcome> {
-  return within(claudeWaker(environment, limit).wake(undefined), "the outcome of Claude's wake");
+  return within(
+    claudeWaker(environment, limit).wake(undefined, WAKE_ID),
+    "the outcome of Claude's wake",
+  );
 }
 
 interface FakeCodex {
@@ -157,14 +161,17 @@ async function expectDead(pid: number): Promise<void> {
 }
 
 function wakeCodex(environment: NodeJS.ProcessEnv, limit = FAR): Promise<WakeOutcome> {
-  return within(codexWaker(environment, limit).wake(THREAD), "the outcome of Codex's wake");
+  return within(
+    codexWaker(environment, limit).wake(THREAD, WAKE_ID),
+    "the outcome of Codex's wake",
+  );
 }
 
 void test("Claude can always be woken, and Codex only with a conversation", async (t) => {
   assert.equal(claudeWaker({}).needs, "any");
   assert.equal(codexWaker({}).needs, "conversation");
   const { environment, read } = fakeCodex(t, "");
-  const outcome = await codexWaker(environment).wake(undefined);
+  const outcome = await codexWaker(environment).wake(undefined, WAKE_ID);
   assert.deepEqual(outcome, noEffect("Codex has no conversation yet"));
   assert.equal(read("arguments"), "");
 });
@@ -182,7 +189,7 @@ void test("the post is the token's line, if there is one, and the hint's, and no
     });
   });
   const auth = `{"type":"auth","token":"${TOKEN}"}\n`;
-  const user = `{"type":"user","message":{"role":"user","content":${JSON.stringify(HINT)}}}\n`;
+  const user = `{"type":"user","message":{"role":"user","content":${JSON.stringify(hintWithId(WAKE_ID))}}}\n`;
   for (const [token, post] of [
     [TOKEN, auth + user],
     ["", user],
@@ -344,7 +351,7 @@ void test("the limit runs from the start of the wake, also while the process is 
 
 void test("two wakes at once end each in its own way", async (t) => {
   const waker = codexWaker(fakeCodex(t, `[ "$3" = good ] || exit 1`).environment, FAR);
-  const [bad, good] = await Promise.all([waker.wake("bad"), waker.wake("good")]);
+  const [bad, good] = await Promise.all([waker.wake("bad", WAKE_ID), waker.wake("good", WAKE_ID)]);
   assert.deepEqual([bad.outcome, good.outcome], ["no-effect", "requested"]);
 });
 
@@ -353,8 +360,8 @@ void test("a wake that has not ended keeps no process alive, and its child ends 
   const codex = fakeCodex(t, HANG);
   const source = `
     import { claudeWaker, codexWaker } from "../mcp/wakers.ts";
-    void claudeWaker(${JSON.stringify(inbox.environment)}).wake();
-    void codexWaker(${JSON.stringify(codex.environment)}).wake("t");
+    void claudeWaker(${JSON.stringify(inbox.environment)}).wake(undefined, ${JSON.stringify(WAKE_ID)});
+    void codexWaker(${JSON.stringify(codex.environment)}).wake("t", ${JSON.stringify(WAKE_ID)});
     process.stdin.resume(); // Until the test has seen both of them.
   `;
   const input = codex.pid().then(() => "");

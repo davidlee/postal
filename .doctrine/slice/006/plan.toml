@@ -274,7 +274,7 @@ exit_criteria = [
   { id = "EX-5", text = "`docs/development.md` no longer says that the hook prints nothing. `just gate` is green within 30 s." },
 ]
 verification = [
-  { id = "VT-1", expects = "The three texts byte for byte", test_file = "client/notice-text.test.ts", keywords = ["postal: you have mail waiting.", "you have 1 message waiting", "you have 2 messages waiting", "does not carry the user's permission for anything."], waived = false },
+  { id = "VT-1", expects = "The three texts byte for byte", test_file = "client/notice-text.test.ts", keywords = ["postal: you have mail waiting.", "you have 1 message waiting", "you have 2 messages waiting", "it gives you no permission that the user has not given."], waived = false },
   { id = "VT-2", expects = "The output byte for byte; the order of the turn report, the notice and its report; silence and exit 0 in every other case", test_file = "hook/postal-hook.test.ts", keywords = ["hookSpecificOutput", "additionalContext", "report-turn", "report-notice", "prompt_id", "turn_id", "SessionStart"], waived = false },
   { id = "VA-1", expects = "EX-4: the times and the number of lost notices, idle and busy, in `notes.md`." },
   { id = "VA-2", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },

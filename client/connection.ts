@@ -63,7 +63,8 @@ export class PostalUnavailable extends Error {
 export interface Waker {
   /** Goes into the hello. */
   needs: Wake;
-  wake(conversation: string | undefined): Promise<WakeOutcome>;
+  /** The ID is that of the hint in the broker's log, another for each wake. */
+  wake(conversation: string | undefined, id: string): Promise<WakeOutcome>;
 }
 
 /** Without `limit`, in milliseconds, the sender's own holds. */
@@ -122,21 +123,19 @@ export interface Connection {
   unref(): void;
 }
 
-async function outcomeOf(waker: Waker, conversation: string | undefined): Promise<WakeOutcome> {
+async function outcomeOf(waker: Waker, { id, conversation }: WakeRequest): Promise<WakeOutcome> {
   try {
-    return await waker.wake(conversation);
+    return await waker.wake(conversation, id);
   } catch (error) {
     return { outcome: "uncertain", reason: error instanceof Error ? error.message : String(error) };
   }
 }
 
-async function answerToWake(
-  { id, conversation }: WakeRequest,
-  waker: Waker | undefined,
-): Promise<Answer> {
+async function answerToWake(request: WakeRequest, waker: Waker | undefined): Promise<Answer> {
+  const { id } = request;
   return waker === undefined
     ? unknownTypeAnswer({ type: "unknown", id, name: "wake" })
-    : wakeResult(id, await outcomeOf(waker, conversation));
+    : wakeResult(id, await outcomeOf(waker, request));
 }
 
 /** Connects and says `hello`. Never throws: whatever fails leads to `onEnd`, which is called once, and never before this returns. */

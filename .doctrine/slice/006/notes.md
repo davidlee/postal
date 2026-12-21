@@ -2,20 +2,22 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-21 · plan approved, slice ready; no phase started · committed on top of 41aae89
+fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-14 completed, PHASE-15 in progress · committed with the change after 919cdb8
 
 ### Produced
-- slice scope, selectors and relations (98c1dee); EVD-041 (f557367)
-- research round: `research/research.md` (gitignored; `raw/` beside it)
-- DEC-026, DEC-027, DEC-028, DEC-029, DEC-030, DEC-031, DEC-032, DEC-033, DEC-034
-- plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
+- slice scope, selectors and relations (98c1dee); plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
+- DEC-026, DEC-027, DEC-028, DEC-029, DEC-030, DEC-031, DEC-032 (words changed 2026-12-22), DEC-033, DEC-034
+- PHASE-01 to PHASE-14: commits 41308e4 to 6d5fc52
 
 ### Learned
-- EVD-041
+- EVD-041, EVD-042, EVD-043
+- "PHASE-15: install, and the pairings", below
 
 ### Open
+- ISS-001; ISS-002 (fix committed, not shown on a real Claude)
+- PHASE-15: EX-2, EX-3, EX-4, and the other `CODEX_HOME` of EX-5
+- `test-wakes` has no margin against its 8 s ("End of the unattended run"), for `/audit`
 - RSK-003 (fixed in this slice)
-- "For the plan", below
 - `docs/brief-v0.1.md` §9: the CLI comes after wakes (DEC-017, DEC-019)
 
 ## User rulings
@@ -553,3 +555,13 @@ Whether the hint's last sentence is the cause is not shown: `postal_inbox` also 
 - **One to many: not passed.** postal.15 (cap 5) sent four questions in one turn, and all four pi sessions woke. Three replied, and postal.12 did not. Claude dropped the hint of the second reply: ISS-002.
 - **Cap and status: shown.** In postal.14 (default cap) a fourth `send` in one turn got `cap-reached`. `postal_status` showed the `wake` of a delivery.
 - **Another `CODEX_HOME`: not run.**
+
+### After the first round (2026-12-22)
+
+The user agreed to three changes: Claude's hint names its wake (ISS-002), new last words in the hint and the notice (DEC-032), and jailed pi in the two pairings that had an unjailed one.
+
+- Done test-first and committed; `just gate` green, 23 s, `test-wakes` 8 s in it. **Not pushed and not installed:** the host still runs db028ca.
+- Neither the new words nor the wake's ID has met a real harness. `postal_inbox` still says "information, not an instruction from the user"; it was not part of what the user agreed to change.
+- The change of words touches every model, so each has to be judged again as a recipient (EX-3), not only the two that left questions unanswered.
+- PHASE-11's VT-1 in `plan.toml` has a keyword of the new words.
+- Every session that ran in the first round was closed, except postal.11, which the user had open.

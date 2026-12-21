@@ -210,8 +210,8 @@ had no effect returns the wake to `waiting`, up to three attempts in all, with a
 have worked. When the connection of an attempt is lost, it becomes `uncertain`. After a broker restart, `waiting` wakes are dispatched and `attempting` ones become `uncertain`. Mail whose wake is
 `failed` or `uncertain` is shown at the recipient's next turn.
 
-**The hint.** A wake carries a fixed hint to read the inbox, never peer text. The hint also warns that the mail is from other agents, not from the
-user, and does not carry the user's permission for anything (DEC-032). One hint covers all the mail waiting when it is
+**The hint.** A wake carries a fixed hint to read the inbox, never peer text. The hint also says that the mail is from other agents, not from the
+user, that the agent may answer ordinary questions, and that it gives no permission that the user has not given (DEC-032). One hint covers all the mail waiting when it is
 sent. At the start of every turn, the adapter also tells the agent if mail is pending, even if an earlier notice named the same mail.
 A notice can be lost without the broker knowing (EVD-018, EVD-025).
 
