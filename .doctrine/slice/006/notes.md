@@ -169,6 +169,11 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
   `reportConversation` goes through it. (decided)
 - PHASE-09: a pi run that changed when a request counts as sent, to pass a test with a race in it, was stopped. The test was at fault and is repaired; the rule is unchanged. (decided)
 - PHASE-09: no Opus or Sonnet worker: 27 faults put into the code by hand; 26 were found, and the other changes nothing that can be seen. (decided)
+- PHASE-10: design §8 names one core test, `what-wakes`, for every row of §2, and PHASE-06 had split it into three. They are one test of that name now, with every check of the three
+  (`test-core` still makes 8,370). (decided)
+- PHASE-10: the stub harness has a waker only with `--needs`; `startBroker` takes the time between checks, so that a broker can stop before an attempt. (decided)
+- PHASE-10: "a question and its answer" also has a cap of 1 from `POSTAL_SEND_CAP`, and a's waker answers `uncertain`, so the cap and an outcome go through the real launcher and client once. (decided)
+- PHASE-10: Opus read the tests against the table, because that is judgement about tests that somebody else wrote. It added five checks. (decided)
 
 ## Worker passes
 
@@ -194,6 +199,9 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-08 code | pi `implement` | $0.10 | Kept, then tidied: the retirement looked for the ended hint among the facts, and `decide-check` had grown too long. It stopped at the wrong brackets and reported them. |
 | PHASE-09 tests | pi `implement` | $0.15 | Kept, then shortened. Two of its tests could pass or fail by chance: a request made before the client had seen the end of its connection, and an old wake that ended before the new connection was in use. |
 | PHASE-09 code | pi `implement` | $0.11 | Stopped after 30 requests. To pass the first of those tests it counted a request as sent only once its write had succeeded, which would call an unsafe retry safe. It should have reported the test. Its waker and its turn were kept; the rest was rewritten by hand at half the length. |
+| PHASE-10 stub harness and e2e tests | pi `implement` | $0.10 | Right at once, then shortened by a third: checks of a value's type were in the tests in place of the helpers. |
+| PHASE-10 reading of the tests, EX-4 | Opus | | Kept. Every row and test read, five checks added, each red against a fault first. |
+| PHASE-10 reading of the documents, VA-2 | pi `judgement` | $0.13 | Ten remarks, nine led to a more exact sentence. The tenth (a migration writes to rows that are called immutable) needs no change. |
 
 ## For the next phases (from PHASE-05)
 
@@ -270,3 +278,81 @@ Reported by PHASE-04's sub-orchestrator; check against `broker/core/wakes.lisp`.
 - **PHASE-13, pi:** `adapter.request("report-turn", { conversation, turn }, 1000)`. A request does not check its fields, unlike `reportConversation`. After the limit it is never sent; one that was written may still
   have reached the broker.
 - **Time:** the gate 23 s; `test-client` 8 s.
+
+## Acceptance of the stub harnesses (PHASE-10/EX-4)
+
+Design §8's faults table, row by row, on 2026-12-21. Each test was found under the table's name, read against the whole row by an agent that did not write it (the end-to-end ones by the sub-orchestrator), and passed in the gate.
+Files: `cw`, `cd`, `cm`, `ca` are `broker/t/core/` `wakes-`, `decide-`, `mail-` and `attachments-test.lisp`; `w`, `o`, `m`, `s` are `broker/t/` `wakes-`, `outbox-`, `mail-` and
+`store-test.lisp`; `e2e` is `tests/end-to-end.test.ts`. **Bold**: the row needed a check that was missing.
+
+| Row | Test |
+|---|---|
+| Response lost after commit, then retry | w `a-lost-answer-and-a-retry-leave-one-wake` |
+| Response lost, the recipient retires, then retry | m `a-send-retried-after-its-recipient-retired-returns-the-first-result` |
+| Restart with mail pending; stop before the attempt | e2e "a waiting wake is sent after a restart" (new) |
+| Broker stops after the attempt starts | w `an-attempt-that-a-restart-cuts-off-is-uncertain-and-not-repeated` |
+| Restart or reconnect mid-turn | w `the-count-of-a-turn-survives-a-reconnect-and-a-restart` |
+| The current turn is reported again | cd `the-same-turn-keeps-the-count` |
+| A background thread reports a turn | `client/main-session.test.ts` "a sub-agent's, a review's and a background thread's prompt report nothing" |
+| Rewind or fork, then a new turn; interrupted turn | cd `another-turn-starts-a-new-count` |
+| Mail arrives during an attempt | cw `one-hint-at-a-time` |
+| Mail is read, then `requested` or no effect | cw `a-result-after-the-read`; w `later-mail-is-hinted-at-once-after-a-read`, **the read before the result** |
+| Failure between the turn start and its notice | w `a-turn-report-alone-covers-nothing`, **the wake still goes out during the turn** |
+| Mail is read while its wake is `waiting` | w `mail-that-is-seen-first-is-unneeded` |
+| An attempt has no effect | cw `three-attempts-without-effect-fail-with-a-pause-between` |
+| A hint is accepted but no turn starts | cw `an-unseen-hint-holds-later-mail-for-ten-minutes-and-no-longer` |
+| Mail arrives while the inbox is read | w `mail-that-an-inbox-did-not-show-keeps-its-wake` |
+| Sender stops reading its socket | w `a-sender-that-does-not-read-delays-no-wake` |
+| An old conversation's adapter reconnects | ca `the-last-adapter-to-start-that-can-be-woken-is-chosen`; e2e "an old conversation's adapter reconnects", **with a wake** |
+| Repeated reconnects | w `reconnects-bring-one-hint-for-the-same-mail`, **the adapter leaves before its result** |
+| Two sends race for the last one | w `two-sends-race-for-the-last-one` |
+| Two replies to one delivery race | w `two-replies-race-and-one-is-free` |
+| Recipient retires with mail pending | w `a-stranded-notice-wakes-the-sender` |
+| A client stalls, or a wake hangs | w `a-wake-without-a-result-holds-up-nobody` |
+| Reply to a reply; first reply to a quiet message | cm `what-wakes`, **now under this name**; that a quiet original makes no difference shows in w `each-delivery-over-a-socket-has-its-wake` |
+| Broker starts after a jailed harness | e2e "a broker starts after the harness", **with a wake** |
+| Adapter starts with the broker down | e2e "an adapter starts with the broker down, or with no socket" |
+
+Beyond the brief:
+
+| Item | Test |
+|---|---|
+| Codex without a conversation waits and uses no attempt | cw `without-an-adapter-that-can-be-woken-no-attempt-is-used` |
+| An adapter without `wake` is passed over | ca `the-last-adapter-to-start-that-can-be-woken-is-chosen` |
+| Late, repeated and unknown results | cw `take-result-changes-nothing-when-it-does-not-count`; cd `a-wake-result-counts-only-from-its-carrier`; w `only-the-connection-that-carries-a-hint-can-end-it` |
+| `cap-reached` comes last | cm `cap-reached-is-the-last-rule`, `a-retry-at-the-cap-is-answered-first` |
+| No cap while the turn is unknown | cm `an-unknown-turn-has-no-cap`, **quiet sends and second replies too** |
+| A post reaches a thread that waits | o `a-post-reaches-a-thread-that-waits`, **also in the middle of a line** |
+| A busy one; none that has gone | o `a-post-reaches-a-thread-that-is-busy`; `a-post-to-a-connection-that-has-gone-gives-a-reason`, `no-post-reaches-a-descriptor-that-was-given-away` |
+| Before a line that has arrived | o `a-post-goes-out-before-a-line-that-has-arrived` |
+| A stop with a full outbox | o `a-stop-with-a-full-outbox-leaves-nothing` |
+| No descriptor is left over | o `no-descriptor-is-left-however-a-connection-ends`, `a-connection-uses-three-descriptors` |
+| The log of a failed check in `messages` | w `the-log-of-a-refused-send-has-no-text` |
+| Mail from before `0003`; an old reply's `reply_to` | s `a-database-at-0002-gains-wakes-and-keeps-its-mail` (suite `:broker`) |
+| Launcher: a cap of 1, of 1000, each kind of bad value | `tests/launcher.test.ts`, the tests that begin with `POSTAL_SEND_CAP` |
+
+- **Negative controls, end to end:** six faults in a copy of the broker, all found, among them the older adapter chosen, and every adapter woken: then only "the old one gets nothing" fails.
+  18 more runs of the end-to-end file, three at once, without a failure.
+- **Going back from `0003`** (EX-5), with the text of `docs/install.md` itself, on a scratch database after real exchanges: 7 deliveries, 5 of them pending, one acknowledged, one stranded, two hints. The broker of 41308e4
+  (at `0002`) first refused the database, then started. Every message, delivery, acknowledgement, stranding and recorded request was the same, and the schema was equal to that of a new database at
+  `0002`. It served the old mail and a new send. The upgrade after that applied `0003` again, with no wake for old mail and the reply's `reply_to` back.
+- **The gate:** 24 and 23 s. `test-wakes` 7, `test-e2e` 8.
+
+## The slice can be split here: what is left for the adapters
+
+A host with this broker and launcher wakes nobody and applies no cap, and the tools' descriptions are still true. No shipped adapter has a waker, and the hook and pi's extension report no turn. Left for PHASE-11 to PHASE-15:
+
+- **The words** of the hint and the notice (`client/notice-text.ts`), and the hook's turn report with its notice (PHASE-11).
+- **The wakers** of Claude (its inbox socket) and Codex (`codex queue`, with `CODEX_HOME`), in `mcp/wakers.ts` (PHASE-12).
+- **pi's extension:** its waker, turn report and notice (PHASE-13).
+- **The tools' descriptions,** `docs/harness-capabilities.md`, the guides for real adapters and the list of checks with real harnesses (PHASE-14).
+- **The host:** installing it, the six pairings and one to many. This needs the user (PHASE-15).
+
+If the slice is split, the second one takes the probes' records too (EVD-042, EVD-043).
+
+## For the next phases (from PHASE-10)
+
+- **Statements that a later phase makes untrue:** `docs/install.md`, "Wakes and the send cap"; `docs/development.md`, "Only the tests have one so far" (the waker), "Only the tests do so far" (a turn's start) and
+  "prints nothing" (the hook). The phase that changes the behaviour changes the sentence.
+- **Stub harness:** `startLaunch(host, { needs })`, then `session.wake()`, `turn`, `send`, `reply`, `inbox`, `wakeStatus`, `outcome`. `connectHere(t, place, { needs, outcome })` gives `wakes`.
+- **`startLaunch` with several launches:** the fake `zmx` lists only the last one, so a session that starts its harness again does so before the next `startLaunch`.

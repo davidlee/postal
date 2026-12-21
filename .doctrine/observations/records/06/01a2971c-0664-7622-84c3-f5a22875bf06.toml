@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a2971c-0664-7622-84c3-f5a22875bf06"
+recorded_at = "2026-12-21T05:38:45.98825463Z"
+kind = "friction"
+summary = "Subagents and earlier phases share one scratchpad"
+detail = "SL-006 PHASE-10: an Opus child copied the repository into a directory name that the sub-orchestrator already used, and overwrote a file there (restored). A brief should give each worker a subdirectory of its own."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
