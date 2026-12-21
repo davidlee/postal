@@ -174,6 +174,10 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-10: the stub harness has a waker only with `--needs`; `startBroker` takes the time between checks, so that a broker can stop before an attempt. (decided)
 - PHASE-10: "a question and its answer" also has a cap of 1 from `POSTAL_SEND_CAP`, and a's waker answers `uncertain`, so the cap and an outcome go through the real launcher and client once. (decided)
 - PHASE-10: Opus read the tests against the table, because that is judgement about tests that somebody else wrote. It added five checks. (decided)
+- PHASE-11: `readPendingMail` in `client/protocol.ts` reads the answer to `report-turn`, for the hook and later pi. An answer that breaks the protocol counts as no mail, so a text never gets into the notice. (decided)
+- PHASE-11: the hook's one timer, from the start of its process, is the limit of everything, and `onShortConnection` keeps its default behind it. Before it prints, the hook looks at the time again. (decided)
+- PHASE-11: if nobody reads the notice, the hook sends no `report-notice`. The design does not name the case; "once that write has completed" does. (decided)
+- PHASE-11: no test of the shipped hook against the real broker in the gate: its 1 s would make a test fail by chance on a busy machine. The measurement of EX-4 did it 380 times. (decided)
 
 ## Worker passes
 
@@ -202,6 +206,8 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-10 stub harness and e2e tests | pi `implement` | $0.10 | Right at once, then shortened by a third: checks of a value's type were in the tests in place of the helpers. |
 | PHASE-10 reading of the tests, EX-4 | Opus | | Kept. Every row and test read, five checks added, each red against a fault first. |
 | PHASE-10 reading of the documents, VA-2 | pi `judgement` | $0.13 | Ten remarks, nine led to a more exact sentence. The tenth (a migration writes to rows that are called immutable) needs no change. |
+| PHASE-11 tests | pi `implement` | $0.15 | The cases were right; rewritten by hand to half the length. Its test of a late answer could not fail: it waited for a `data` event that the client never gets. It said so. Its `rm` also deleted a script of the sub-orchestrator in the shared scratch directory. |
+| PHASE-11 code | by hand | | About 40 lines, less than a brief. The tests found one fault: a failed write counted as completed. |
 
 ## For the next phases (from PHASE-05)
 
@@ -356,3 +362,36 @@ If the slice is split, the second one takes the probes' records too (EVD-042, EV
   "prints nothing" (the hook). The phase that changes the behaviour changes the sentence.
 - **Stub harness:** `startLaunch(host, { needs })`, then `session.wake()`, `turn`, `send`, `reply`, `inbox`, `wakeStatus`, `outcome`. `connectHere(t, place, { needs, outcome })` gives `wakes`.
 - **`startLaunch` with several launches:** the fake `zmx` lists only the last one, so a session that starts its harness again does so before the next `startLaunch`.
+
+## The hook's 1 s, measured (PHASE-11/EX-4)
+
+2026-12-21, 32 CPUs. The hook as a process against a real broker of the test helpers, on the throwaway database. Before each run a sender sent one new message, so mail was pending and
+the right notice differed from run to run. The time is from the start of the shell that starts the hook to the end of its output. The two exchanges are `report-turn` and `report-notice`.
+
+| Machine | Started as by | Runs | Median | Slowest | Lost notices | `report-notice` not stored |
+|---|---|---|---|---|---|---|
+| idle (CPU 17 to 22 %, load 4.8, the desktop) | Claude: `sh -c` | 40 | 61 ms | 66 ms | 0 | 0 |
+| idle (CPU 26 %) | Codex: login shell, `zsh -lc` | 30 | 66 ms | 73 ms | 0 | 0 |
+| idle, Node and the hook's files dropped from the file cache before each run | `sh -c` | 20 | 116 ms | 119 ms | 0 | 0 |
+| busy: the whole gate beside the runs (CPU 50 to 57 %, load 9.5 to 12.3) | `sh -c`, two gates | 200 | 69 ms | 224 ms | 0 | 0 |
+| busy, the same | `zsh -lc`, one gate | 100 | 72 ms | 223 ms | 0 | 0 |
+
+- **A lost notice** is a run whose standard output was not, byte for byte, the JSON with the notice for the number of messages sent so far. **Not stored** is a run after which the new message's wake
+  was still `waiting`. Every run ended with exit code 0 and an empty standard error.
+- **The assumption holds**, with at least 0.7 s to spare. There is no rate of lost notices to tell the user before PHASE-15.
+- Not measured: a disk that has to be read for the system's libraries too, and the harness's own delay before it starts the hook.
+- **For who repeats it:** at most 100 messages, because the answer lists the oldest 100 and a newer one keeps its wake. And take `NODE_TEST_CONTEXT` out of the environment of a gate that a
+  `node --test` starts, or its TypeScript tests run nothing and still pass.
+
+## For the next phases (from PHASE-11)
+
+- **PHASE-12 and PHASE-13, the words:** `HINT` and `notice(count)` from `client/notice-text.ts`.
+- **PHASE-13, pi:** `readPendingMail(answer)` from `client/protocol.ts` gives `{ count, deliveries }`, or undefined when there is nothing to tell. Then `report-notice` with those deliveries.
+- **PHASE-14, the tools' descriptions:** from now on Claude and Codex have a cap and a notice, and `client/tools.ts` does not say so yet. The first refusal is where an agent hears of the cap.
+- **Statements that a later phase makes untrue:** `docs/install.md`, "Wakes and the send cap" (nobody is woken; pi has no notice and no cap); `docs/development.md`, "Only the tests have one so far"
+  (the waker) and "pi's extension does not yet" (the turn's start).
+- **PHASE-15, Codex's login shell:** what a shell's start files print goes before the notice, and then the output is no longer one JSON object. The user's `~/.config/zsh` prints a line when
+  `XDG_RUNTIME_DIR` is not set. Look at that in a jail before the pairings with Codex.
+- **Tests of the hook:** `startTurn` in `hook/postal-hook.test.ts` gives a hook that waits for the answer to its turn. `runNode` takes a descriptor for standard output.
+- **Time:** the gate 26 and 27 s on a machine with load 6 to 7 from the desktop; `test-client` still 8 s, `test-broker` 22 (18 to 20 before), so the extra seconds are not from the new tests.
+- **Negative controls:** 15 faults put into the hook and `readPendingMail`, all found. 24 runs of the hook's tests, three at once, without a failure.
