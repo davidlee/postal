@@ -2,7 +2,7 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · reconcile · on 2ad3821
+fresh-as-of: 2026-12-22 · close · on c576d83
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
@@ -642,3 +642,8 @@ link to `~/.codex/hooks.json`, and the user approved its six hooks. The seat typ
 
 2026-12-22. The eight edits for the brief of RV-036 are applied as proposed: five in `design.md`, two in `slice-006.md`, and the selector `spikes/**`. The user's first "no" was about the full
 context of that session, not about the edits. What was written is in RV-036, "Reconciliation Outcome". No code changed. Next: `/close`.
+
+## Close
+
+2026-12-22, at c576d83. 15 of 15 phases, every VT passes, `doctrine check gate` green in 25 s, RV-033 to RV-036 concluded. No new memory: what the slice learned is in EVD-041 to EVD-043,
+the backlog and `docs/`. No backlog item started this slice. Open after it: ISS-001, RSK-001 (accepted), CHR-009.
