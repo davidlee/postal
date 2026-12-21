@@ -1,0 +1,134 @@
+id = 6
+slug = "wakes"
+title = "Wakes and send cap"
+status = "design"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[relationships]
+needs = []                      # slice→work hard prerequisite
+after = []                      # slice→work soft sequence: { to, rank }
+
+[[selector]]
+selector = "broker/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "client/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "mcp/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "hook/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "harness/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "protocol/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "tests/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "docs/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "spikes/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "launcher/**"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "flake.nix"
+intent = "scope-relevant"
+
+[[selector]]
+selector = "justfile"
+intent = "scope-relevant"
+
+[[relation]]
+label = "governed_by"
+target = "ADR-001"
+
+[[relation]]
+label = "governed_by"
+target = "ADR-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+descriptor = "wake design input"
+target = "DEC-002"
+
+[[relation]]
+label = "references"
+role = "concerns"
+descriptor = "wake design input"
+target = "DEC-004"
+
+[[relation]]
+label = "references"
+role = "concerns"
+descriptor = "wake design input"
+target = "DEC-010"
+
+[[relation]]
+label = "references"
+role = "concerns"
+descriptor = "wake design input"
+target = "DEC-011"
+
+[[relation]]
+label = "references"
+role = "concerns"
+descriptor = "wake design input"
+target = "DEC-012"
+
+[[relation]]
+label = "references"
+role = "concerns"
+descriptor = "wake design input"
+target = "DEC-019"
+
+[[relation]]
+label = "references"
+role = "concerns"
+descriptor = "wake design input"
+target = "DEC-020"
+
+[[relation]]
+label = "related"
+target = "SL-005"
+
+[[relation]]
+label = "related"
+target = "RSK-001"
+
+[[relation]]
+label = "related"
+target = "RSK-003"
+
+[[relation]]
+label = "related"
+target = "RFC-001"
+
+# STRUCTURAL relations are uniform `[[relation]]` rows, never a typed
+# `[relationships]` axis. Slices carry no typed STRUCTURAL
+# relation axes — the `[relationships]` table above holds only the dep/seq payload
+# (`needs`/`after`). Author a structural edge with the `doctrine link` verb
+# — it validates the (source, label) pair and resolves the target:
+#   doctrine link SL-NNN specs SPEC-NNN
+#   doctrine link SL-NNN governed_by ADR-NNN
+# `doctrine inspect SL-NNN` renders the inbound + outbound edges.
