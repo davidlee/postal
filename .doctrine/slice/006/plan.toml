@@ -1,0 +1,372 @@
+# Implementation plan for SL-006: the phases, their criteria and their links.
+# Runtime status lives under .doctrine/state/, never here.
+# `commitment-ledger.toml` links each criterion to the design text behind it.
+# Phase ids and criterion ids are immutable and never reused.
+# Paths without a prefix are in postal. Harness homes and `~/flakes` are the user's: edit them only with consent.
+# PHASE-02 to PHASE-10 are the broker and stub part; PHASE-10 ends at a clean place to split the slice.
+schema  = "doctrine.plan.overview"
+version = 1
+slice   = "SL-006"
+
+[specs]
+primary       = []
+collaborators = []
+
+[requirements]
+targets      = []
+dependencies = []
+
+[[phase]]
+id        = "PHASE-01"
+name      = "Probes: pi's `details`, a jailed wake on the current Claude"
+objective = "Settle, before any adapter is written, the two harness assumptions of the design that nothing here has exercised, and record each as evidence."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked (run revision 40)." },
+  { id = "EN-2", text = "For EX-2 only: the user agrees to the temporary edit of `flake.nix` in SL-002's design §2, which is never committed, and logs in to the scratch Claude home if its login has ended." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "pi, at the installed version (1.10.0 on 2026-12-21), with `spikes/pi/postal-probe.ts` extended: a message that `before_agent_start` returns with `details: {turn: UUID}` is in the messages of that turn's `context` event with the same `details`. Shown for a turn that a prompt starts and for one that `sendMessage` with `triggerTurn` starts. In a second turn, whose notice has the same words, the two notices are told apart by `details` alone. The record says whether `details` reaches the model, and how that was seen." },
+  { id = "EX-2", text = "Claude, at the installed version (2.1.353 on 2026-12-21), in `jcl`, with `spikes/claude/`: a post of the `auth` and `user` lines to `CLAUDE_CODE_MESSAGING_SOCKET`, with the words of the hint (DEC-032) in the text, starts a turn in an idle session, both before its first prompt and after one. The socket closes without an error, and the record gives the time that took, against the adapter's limit of 5 s." },
+  { id = "EX-3", text = "Each result is an evidence record (`doctrine knowledge`) that names the version, the flags and the confinement, cited from `notes.md`. A negative result goes to `/consult` before the phase that needs it starts (EX-1: PHASE-13/EN-2; EX-2: PHASE-12/EN-2). No adapter code is written, and `flake.nix` is back as committed." },
+]
+verification = [
+  { id = "VA-1", expects = "EX-1: the probe's events for both kinds of turn and for the second notice, with pi's version, in an evidence record." },
+  { id = "VA-2", expects = "EX-2: the post, the time to the close, and the turn's own hook event or transcript entry for each wake, in an evidence record. A post that succeeded is no proof of a turn." },
+  { id = "VA-3", expects = "EX-3: `git diff flake.nix` is empty; both records are cited in `notes.md`." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-02"
+name      = "Storage: migration 0003, the fact writers, and a log without mail (RSK-003)"
+objective = "Add the wake tables and columns, teach the store to write every new fact, and keep a failed database check from writing mail text to the log."
+entrance_criteria = [
+  { id = "EN-1", text = "`just gate` is green (23 s on 2026-12-21). This phase does not wait for PHASE-01's results." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/migrations/0003-wakes.sql` is design §3's SQL. On a database at `0002` with mail and a recorded reply, it leaves `wakes` and `hints` empty and gives the reply its `reply_to`; `pending_deliveries` shows the same deliveries as before. A second hint without an outcome for one launch is refused by `one_attempt_per_launch`. A broker that knows only `0002` refuses a database at `0003` (`newer-database`)." },
+  { id = "EX-2", text = "`store-fact` writes the six new facts of design §5: `:hint-started` (the hint's row; its wakes become `attempting`, with this hint and one more attempt), `:hint-ended`, `:wakes-changed`, `:mail-seen` (a `seen_at` that is set stays as it is), `:turn-started` (also sets `sends` to 0) and `:send-counted`." },
+  { id = "EX-3", text = "The existing facts take their new keys: `:reply-to` and `:wake` on `:message-sent`, `:wake` on `:notice-sent` (true adds the row in `wakes`), `:send-cap` on `:launch-registered` and `:run-started`. A new run also clears `turn` and `sends`. A fact without the new keys is written as today, so the core can start to give them in PHASE-06 and PHASE-07." },
+  { id = "EX-4", text = "RSK-003: `condition-text` prints a `cl-postgres:database-error` as its code and message only, without its detail, context and query. Shown with real errors from the test database: a failed check of `messages`, and bad JSON. Neither text holds any of the mail. Every other condition prints as before." },
+  { id = "EX-5", text = "`just gate` is green within its 30 s budget (POL-001)." },
+]
+verification = [
+  { id = "VT-1", expects = "The migration on a database at 0002 that holds mail, its constraints, and the refusal by an older broker", test_file = "broker/t/store-test.lisp", keywords = ["reply_to", "one_attempt_per_launch", "pending_deliveries", "newer-database"], waived = false },
+  { id = "VT-2", expects = "Each new fact and each new key is written and read back; a new run clears the turn and the count", test_file = "broker/t/store-test.lisp", keywords = [":hint-started", ":hint-ended", ":wakes-changed", ":mail-seen", ":turn-started", ":send-counted", ":send-cap", ":reply-to"], waived = false },
+  { id = "VT-3", expects = "The text of two real database errors holds the code and the message, and none of the refused row", test_file = "broker/t/condition-text-test.lisp", keywords = ["database-error", "messages", "json"], waived = false },
+  { id = "VA-1", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-03"
+name      = "Protocol: the wake, its outcomes and the two reports"
+objective = "Read and write the new messages in both languages, with their rules and the new error code, proved by shared examples."
+entrance_criteria = [
+  { id = "EN-1", text = "`just gate` is green." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/core/protocol.lisp` reads `report-turn` (`conversation`, `turn`: 1 to 200 characters, no control ones), `report-notice` (`deliveries`, at most 100 IDs) and a wake's `result`: `outcome` is `requested`, `no-effect` or `uncertain`; `reason` is a clean string of at most 200 characters, required with the last two and refused with `requested`. An `error` in answer to a wake is read as `no-effect`, with `code: message` cut to 200 as the reason. The version stays 1 (DEC-007)." },
+  { id = "EX-2", text = "The broker can write a `wake`: `id`, and `conversation`, left out when none is known. `answer-line` prints it too and is now `message-line`. The error code `cap-reached` exists and keeps the connection open; `each-error-code-closes-or-not` lists it." },
+  { id = "EX-3", text = "`protocol/examples/` has one file for each new message, limit edges included: a wake with and without a conversation in `valid-answers/`; both reports, the three outcomes and an error in answer to a wake in `valid-requests/`; bad outcomes and bad reports in `invalid-requests/bad-message/`; the new result fields (`pending` and `deliveries`; `wake` of `send`, `reply` and `status`) and the `cap-reached` error in `valid-answers/`. The tests of both languages read them all." },
+  { id = "EX-4", text = "`client/protocol.ts` reads a wake as a message of its own, and has builders for both reports and for a wake's outcome. No adapter has a waker yet, so `client/connection.ts` still answers a wake with `unknown-type`." },
+  { id = "EX-5", text = "The broker's handling lands later: the reports in PHASE-07, results in PHASE-08. Until then no test sends one over a socket. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "Each field at and over its limit; the reason required, refused, unclean and too long; an error as an outcome; the wake's line", test_file = "broker/t/core/protocol-test.lisp", keywords = ["report-turn", "report-notice", "no-effect", "uncertain", "requested", "message-line", "cap-reached", "each-error-code-closes-or-not"], waived = false },
+  { id = "VT-2", expects = "Every new example passes the shared example tests in Lisp", test_file = "broker/t/core/examples-test.lisp", keywords = ["same-values-p", "report-turn", "report-notice", "wake"], waived = false },
+  { id = "VT-3", expects = "The TypeScript side builds each new request example and reads each new answer example, the wake included", test_file = "client/protocol.test.ts", keywords = ["report-turn", "report-notice", "outcome", "\"wake\""], waived = false },
+  { id = "VT-4", expects = "A client without a waker still answers a wake with unknown-type and stays connected", test_file = "client/connection.test.ts", keywords = ["unknown type: wake"], waived = false },
+  { id = "VA-1", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-04"
+name      = "Pure core: the wake rules"
+objective = "Decide everything about a wake as pure functions of plain data, ages included, in a new core module that nothing calls yet."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-02 and PHASE-03 are complete: the facts have writers, and the wake and its outcomes exist as structs." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/core/wakes.lisp` has the structs `wake`, `hint` and `wake-reads` and the functions `see`, `end-hint`, `settle-retired` and `next-step` of design §5. It uses only `attachments` and `protocol`, knows neither `mail` nor `decide`, and has no clock: a hint's age comes in seconds." },
+  { id = "EX-2", text = "`end-hint` follows design §2's table: `requested` stays so, seen or not; no effect gives `waiting`, `failed` at the third attempt, or `unneeded` when the mail was seen meanwhile; `uncertain` stays so. `see` marks exactly the deliveries concerned, and turns only a `waiting` wake into `unneeded`. `settle-retired` turns `waiting` into `unneeded`, and ends an attempt as `uncertain`." },
+  { id = "EX-3", text = "`next-step` is the eight rows of design §2's table, in order, as one `cond`, with at most one step. Its limits: 30 s without a result; 10 s after a hint without effect; 10 minutes for a `requested` hint of which nothing has been seen. A hint that no live connection carries ends `uncertain`. A new hint covers all `waiting` mail, and none starts, and no attempt is used, when no adapter can be woken or one that needs a conversation has none." },
+  { id = "EX-4", text = "`broker/core/attachments.lisp`: an attachment remembers the hint that its connection carries; `detach` forgets it with the attachment, and whatever ends the hint clears it. A result counts only from the connection that carries the hint with its ID. `preferred-adapter` passes over an adapter whose hello has no `wake`." },
+  { id = "EX-5", text = "Unit tests give plain data and need no database and no waiting. `broker/postal-broker.asd` lists the new files. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "Each row of the check, each cell of the result table, seeing, and retirement", test_file = "broker/t/core/wakes-test.lisp", keywords = ["one-hint-at-a-time", "a-result-after-the-read", "three-attempts-without-effect-fail-with-a-pause-between", "an-unseen-hint-holds-later-mail-for-ten-minutes-and-no-longer", "settle-retired", "600"], waived = false },
+  { id = "VT-2", expects = "Which adapter is chosen, and the hint that a connection carries", test_file = "broker/t/core/attachments-test.lisp", keywords = ["the-last-adapter-to-start-that-can-be-woken-is-chosen", "detach"], waived = false },
+  { id = "VA-1", expects = "EX-1: the `defpackage` of `broker/core/wakes.lisp` imports nothing from `mail` or `decide`." },
+  { id = "VA-2", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-05"
+name      = "Socket server: the outbox and its pipe; the suite :wakes"
+objective = "Let another thread leave a message for a connection that the connection's own thread writes at once, and open the new test suite with a measurement of the gate."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-03 is complete: `message-line` prints a wake. This phase needs nothing of PHASE-04." },
+  { id = "EN-2", text = "The gate's time before this phase is on record: three runs on an otherwise idle machine." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`post (server launch-id connection message)` checks under the server's lock that the connection is still registered, adds the message to its outbox, and writes one byte to its pipe if the outbox was empty. It returns NIL, or a reason if the connection has gone. It never waits: the pipe holds at most one byte." },
+  { id = "EX-2", text = "`next-line` waits with `poll` on the socket and the pipe, and repeats the call with the time that is left after `EINTR`. It writes the outbox at the start of each call and whenever the pipe has a byte, so a wake goes out before a line that has already arrived. The owner takes the whole outbox and the byte in one hold of the lock." },
+  { id = "EX-3", text = "Only the connection's own thread still reads, writes and closes. A posted message is written as an answer is: one deadline for the whole line, and the connection ends when the client does not take it. The answer to the hello goes out before a posted message." },
+  { id = "EX-4", text = "The pipe is made before the connection is registered, and the owner closes both ends with the socket, in one hold of the lock. A connection uses three descriptors, and none is left over: not after an end by the client, a refused connection, a connection that got no thread, or a stop with a full outbox." },
+  { id = "EX-5", text = "The suite `:wakes` exists: a name in `run-suites`, `just test-wakes`, and a part of its own in the gate. The gate's time with it is measured three times against EN-2's, and `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "A post reaches a thread that waits and one that is busy, and gives a reason for one that has gone; it goes out before a line that has already arrived; the hello's answer is first; a client that does not read; a stop with a full outbox; no descriptor left over", test_file = "broker/t/outbox-test.lisp", keywords = [":wakes", "post", "hello", "descriptor", "stop"], waived = false },
+  { id = "VT-2", expects = "The gate runs the suite as a part of its own", test_file = "justfile", keywords = ["(part \"test-wakes\")", "(test-suite \"wakes\")"], waived = false },
+  { id = "VA-1", expects = "EX-3: read `broker/socket-server.lisp`: its header states who may use the outbox and the pipe, and no other thread reads, writes or closes a socket." },
+  { id = "VA-2", expects = "EX-5: the six times of the gate and the times of its parts are in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-06"
+name      = "Broker: which mail wakes, and seeing it"
+objective = "Give each new delivery its wake, tell the sender, and settle the wake when the recipient sees the mail or retires. Nothing sends a hint yet."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-04 and PHASE-05 are complete: `mail` uses the wake rules, and the suite `:wakes` exists." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`mail` decides every row of design §2's \"What wakes\": a message from `send` unless quiet; the first reply to a message from `send`, quiet or not; no second reply and no reply to a reply; a stranded notice about a message from `send`, quiet or not, and none about a reply (DEC-034). \"First\" means that no delivery has this one as its `reply_to`. A reply stores its `reply_to`." },
+  { id = "EX-2", text = "The results of `send` and `reply` gain `wake`, `waiting` or `quiet`, and a retry gives the first result again. `status` gains `wake` for each delivery, with the seven values of design §4; one without a row in `wakes` is `quiet`, mail from before `0003` included." },
+  { id = "EX-3", text = "Seeing: being in an `inbox` answer (not what `more` leaves out), `ack` and `reply` mark exactly the deliveries concerned. Only an unseen open wake leads to a write, so an `inbox` without one writes nothing." },
+  { id = "EX-4", text = "The retirement's own transaction settles the launch's open wakes, and a check that retires a launch takes no other wake step. The stranded notice gets its wake in the same transaction." },
+  { id = "EX-5", text = "`broker/store.lisp` and `broker/broker.lisp` read what the rules need inside the transaction, under the state lock (DEC-021): the open wakes, whether the delivery replied to is itself a reply and has been replied to, each delivery's wake status, and for each pending delivery of a launch that retires whether it is a reply." },
+  { id = "EX-6", text = "The broker's log of a `send` that a check of `messages` refuses holds none of its text (RSK-003, over the whole path). `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "Every row of what wakes, and the new fields of the results, as pure tables", test_file = "broker/t/core/mail-test.lisp", keywords = ["what-wakes", ":reply-to", ":wake", "waiting", "quiet"], waived = false },
+  { id = "VT-2", expects = "Retirement settles the launch's wakes and gives notices theirs", test_file = "broker/t/core/decide-test.lisp", keywords = [":launch-retired", ":wakes-changed", ":notice-sent", ":wake"], waived = false },
+  { id = "VT-3", expects = "The rules over a real socket and database, the log of a failed check included", test_file = "broker/t/wakes-test.lisp", keywords = ["a-lost-answer-and-a-retry-leave-one-wake", "mail-that-is-seen-first-is-unneeded", "mail-that-an-inbox-did-not-show-keeps-its-wake", "a-stranded-notice-wakes-the-sender", "unneeded"], waived = false },
+  { id = "VT-4", expects = "The exact keys of each result, and the retry after the recipient retired, with `wake`", test_file = "broker/t/mail-test.lisp", keywords = ["every-result-has-exactly-its-keys", "a-send-retried-after-its-recipient-retired-returns-the-first-result", "\"wake\""], waived = false },
+  { id = "VA-1", expects = "EX-6: `just gate` is green; its time and that of `test-wakes` are in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-07"
+name      = "Broker: turn reports, the notice's report and the send cap"
+objective = "Know each launch's turn, tell the adapter what waits, take the report of what a notice covered, and limit the sends of a turn."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-06 is complete: seeing works, and a first reply can be told from a second." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`report-turn` extends the input and the decision of `report-conversation`: the run is judged once (`old-run`), and the conversation and the turn change in one transaction. Another turn sets the count to 0; the same turn changes nothing. The answer has `pending`, the number of all pending deliveries, and `deliveries`, the IDs of the oldest, at most 100. It marks nothing as seen." },
+  { id = "EX-2", text = "`report-notice` marks those of its deliveries that are open wakes of this launch as seen; any other ID has no effect and gives no error; a repeat changes nothing; an earlier run gets `old-run`." },
+  { id = "EX-3", text = "The cap counts as design §6's table says: an accepted `send`, quiet or not, and a second reply count; the first reply to each delivery and every `ack` are free; a refusal and a retry count nothing; a new run makes the turn unknown and the count 0. The count changes in the send's own transaction." },
+  { id = "EX-4", text = "A counted request is refused with `cap-reached` when the turn is known and the count has reached `send_cap`, or else 3. It is the last rule of `send` and `reply`, so a wrong address keeps its own error. The message is that of design §6. Without a known turn there is no cap (DEC-030)." },
+  { id = "EX-5", text = "`broker/core/registration.lisp` reads the optional `send_cap`, a whole number from 1 to 1000; without it the default holds; any other value makes the file bad, as for the other fields. Each new run brings its own (DEC-031)." },
+  { id = "EX-6", text = "`just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The count, the turn, the refusal and its place among the others, as pure tables", test_file = "broker/t/core/decide-test.lisp", keywords = ["the-same-turn-keeps-the-count", "another-turn-starts-a-new-count", "old-run", ":turn-started"], waived = false },
+  { id = "VT-2", expects = "What counts and what is free; cap-reached comes after every other refusal; no cap while the turn is unknown", test_file = "broker/t/core/mail-test.lisp", keywords = ["cap-reached", ":send-counted", "this turn has sent its 3 messages"], waived = false },
+  { id = "VT-3", expects = "The optional cap at and beyond its limits", test_file = "broker/t/core/registration-test.lisp", keywords = ["send_cap", "1000"], waived = false },
+  { id = "VT-4", expects = "Turns, notices and the cap over real sockets, races and a restart included", test_file = "broker/t/wakes-test.lisp", keywords = ["the-count-of-a-turn-survives-a-reconnect-and-a-restart", "two-sends-race-for-the-last-one", "two-replies-race-and-one-is-free", "a-turn-report-alone-covers-nothing", "report-notice"], waived = false },
+  { id = "VA-1", expects = "EX-6: `just gate` is green; its time and that of `test-wakes` are in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-08"
+name      = "Broker: the check sends hints, and results end them"
+objective = "Dispatch: each check takes the wake step that is due, commits it, posts the wake, and takes its result, whatever fails in between."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-07 is complete. `next-step` (PHASE-04) and `post` (PHASE-05) have their tests." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "A check of a live launch reads its `wake-reads` and takes the one step of `next-step`. A check that finds a new run or retires the launch does only that. `attempting` is committed before the new effect `(:wake CONNECTION WAKE-REQUEST)` calls `post`, with no lock and no transaction held; a reason from `post` is logged. The wake's `id` is the hint's, and its conversation is the launch's current one." },
+  { id = "EX-2", text = "A result, or an error in answer to a wake, is read like any other line, goes through `change-launch`, and gets no answer when it is accepted. It counts only from the connection that carries the hint with its ID: a late, second or unknown one changes nothing. The broker sends an error only for bad fields (`bad-message`), a retired launch (`retired`) or a failed transaction (`internal`)." },
+  { id = "EX-3", text = "The store gives the last hint's age in seconds by the database's clock, since its end or else its start, and whether any of its mail has been seen. For a launch without open wakes a check costs one small query more." },
+  { id = "EX-4", text = "Each failure of design §5's table \"When something fails\" ends as it says. Over real sockets: a restart during an attempt (`uncertain`, not repeated), an adapter that does not read (5 s, then `uncertain`), one that never answers (`uncertain` after 30 s), a result whose transaction fails, and a sender that does not take its answer. Meanwhile other launches get their wakes, and no transaction stays open." },
+  { id = "EX-5", text = "The log has a line for each new fact, with the reason of a hint that failed, and no text of a message." },
+  { id = "EX-6", text = "No test sleeps to let time pass: it moves a hint's times back in the database and calls the check itself. With its tests complete, `test-wakes` takes at most 8 s and is not the longest part, and the gate is green within 30 s in each of three runs on an otherwise idle machine. If either limit is missed, `/consult` before the next phase; no test is dropped to meet it." },
+]
+verification = [
+  { id = "VT-1", expects = "The check's step, a result, and what only a new run or a retirement does, as facts and effects", test_file = "broker/t/core/decide-test.lisp", keywords = [":hint-started", ":hint-ended", "(:wake"], waived = false },
+  { id = "VT-2", expects = "Dispatch and its faults over real sockets and a database", test_file = "broker/t/wakes-test.lisp", keywords = ["an-attempt-that-a-restart-cuts-off-is-uncertain-and-not-repeated", "later-mail-is-hinted-at-once-after-a-read", "a-sender-that-does-not-read-delays-no-wake", "reconnects-bring-one-hint-for-the-same-mail", "a-wake-without-a-result-holds-up-nobody"], waived = false },
+  { id = "VT-3", expects = "The age by the database's clock, and the fact that some mail of the last hint has been seen", test_file = "broker/t/store-test.lisp", keywords = ["wake-reads", "seen-p", "age"], waived = false },
+  { id = "VA-1", expects = "EX-5: the log lines of one hint that worked and one that failed, read in a test's log." },
+  { id = "VA-2", expects = "EX-6: three gate times, with the time of each part, in the phase sheet; `wakes-test.lisp` has no sleep that waits for a limit of the rules." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-09"
+name      = "Client: the waker, a limit for one request, and turn reports"
+objective = "Give the shared client all that the adapters and the stub harness need: answering a wake, and reporting a turn and a notice."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-03 is complete: the client reads a wake and builds its outcome. The broker phases need not be." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`connectAdapter` takes a `Waker` in place of the option `wake`, and the hello carries its `needs`. A wake calls it, and the outcome goes out on the connection that brought the wake, or is dropped if that has gone. A waker that throws counts as `uncertain`. The client makes a `reason` clean and at most 200 characters long. An adapter without a waker, and a hook, answer `unknown-type` as today." },
+  { id = "EX-2", text = "`request(type, fields, limit?)` takes a time limit for one request. One that has reached its limit is forgotten, and so is never sent again after a reconnect. Without the argument the limit is today's." },
+  { id = "EX-3", text = "`client/main-session.ts` also gives the turn: `prompt_id` (Claude) or `turn_id` (Codex), of the main session only. `client/report.ts` can make several requests, one after another, on one short connection and under one limit. The shipped hook still does what it does today." },
+  { id = "EX-4", text = "`just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The waker's outcomes, a lost connection, a throw, a long and unclean reason; a request past its own limit is not sent after a reconnect", test_file = "client/connection.test.ts", keywords = ["needs", "requested", "no-effect", "uncertain", "limit", "reconnect"], waived = false },
+  { id = "VT-2", expects = "The turn of each harness; a sub-agent's, a review's and a background thread's prompt report nothing", test_file = "client/main-session.test.ts", keywords = ["prompt_id", "turn_id", "background thread", "review"], waived = false },
+  { id = "VT-3", expects = "Two requests on one connection under one limit, and the limit reached between them", test_file = "client/report.test.ts", keywords = ["report-turn", "report-notice", "limit"], waived = false },
+  { id = "VA-1", expects = "EX-4: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-10"
+name      = "End to end with stub harnesses, the launcher's cap, and the place to split"
+objective = "Prove wakes, turns and the cap with the real broker, launcher and client against stub harnesses, and leave the slice where it could end here."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-08 and PHASE-09 are complete." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`tests/harness.ts`, the stub harness, has a waker whose `needs` and outcome the test chooses, and reports turns and notices." },
+  { id = "EX-2", text = "Two tests are new in `tests/end-to-end.test.ts`. \"a waiting wake is sent after a restart\" covers mail that was pending at the stop. \"a question and its answer wake both sides\" runs the exchange of design §1's diagram between two stub harnesses. Two that exist also send a wake: \"an old conversation's adapter reconnects\", after the restart and before anything is reported again, with its conversation and its connection checked; and \"a broker starts after the harness\"." },
+  { id = "EX-3", text = "`postal-launch` reads `POSTAL_SEND_CAP` and adds `send_cap` to the registration, whose version stays 1. A value that is not a whole number from 1 to 1000 gives one line on standard error and leaves the field out, and the launch registers all the same. An empty value counts as unset." },
+  { id = "EX-4", text = "Every row of design §8's faults table has a passing test under the name that the table gives, and so has each item of \"Beyond the brief\" for the core, the wakes suite and the launcher. `notes.md` has the list of rows and tests. This is the scope's \"done when\" for the stub harnesses." },
+  { id = "EX-5", text = "Documents of this part: `docs/brief-v0.1.md` §6 and §9 as design §8 lists them; `docs/development.md` on the suite `:wakes`, the waker, the outbox and the stub harness; `docs/install.md` on `POSTAL_SEND_CAP`, what a session with an old adapter does, and going back from `0003`. The commands for going back ran on a scratch database at `0003` with mail: every delivery is kept, and a broker at `0002` starts on it." },
+  { id = "EX-6", text = "**The place to split.** No shipped adapter has a waker, and the shipped hook and pi extension report no turn. So a host with this broker and launcher wakes nobody and applies no cap, and the tools' descriptions are still true. The gate is green within 30 s, the tree is clean, and `notes.md` says what is left for the adapters. The user is told that the slice can be split here." },
+]
+verification = [
+  { id = "VT-1", expects = "The two new tests and the two that now send a wake", test_file = "tests/end-to-end.test.ts", keywords = ["a waiting wake is sent after a restart", "a question and its answer wake both sides", "an old conversation's adapter reconnects", "a broker starts after the harness"], waived = false },
+  { id = "VT-2", expects = "The stub harness has a waker and reports turns", test_file = "tests/harness.ts", keywords = ["needs", "outcome", "report-turn"], waived = false },
+  { id = "VT-3", expects = "A cap of 1, of 1000, an empty one, and each kind of bad value", test_file = "tests/launcher.test.ts", keywords = ["POSTAL_SEND_CAP", "send_cap", "1000", "1001"], waived = false },
+  { id = "VT-4", expects = "The guide has the cap and the way back from 0003", test_file = "docs/install.md", keywords = ["POSTAL_SEND_CAP", "0003", "schema_migrations", "pending_deliveries"], waived = false },
+  { id = "VA-1", expects = "EX-4: the list of rows and tests in `notes.md`, each name found in its file and passing." },
+  { id = "VA-2", expects = "EX-5: the run of the going-back commands, and an agent's reading of the three documents against design §8." },
+  { id = "VA-3", expects = "EX-6: a search of `mcp/`, `hook/` and `harness/` finds no waker and no `report-turn`; the gate's time is in the phase sheet; the message to the user." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-11"
+name      = "The words, and the hook that tells of waiting mail"
+objective = "Put postal's fixed words in one file, and make the hook of Claude and Codex report each turn and give the agent the notice."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-10 is complete, and the user has not split the slice there." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`client/notice-text.ts` holds the hint, the notice for one message and the notice for more, byte for byte as in design §7 (DEC-032). It takes a number and nothing else, so no peer's text can be in them." },
+  { id = "EX-2", text = "`hook/postal-hook.ts` at the main session's `UserPromptSubmit`: `report-turn` with the harness's turn ID; if mail is pending, the notice as the one JSON object of design §7 on standard output, and once that write has completed `report-notice` for the deliveries of the answer; then it exits. Without a turn ID it sends `report-conversation`; at `SessionStart` too, as today." },
+  { id = "EX-3", text = "In every other case it prints nothing. It exits 0 always, within 1 s of the start of its process, also when postal answers late or not at all. If the limit comes after the notice was printed but before `report-notice` was stored, the mail counts as unseen." },
+  { id = "EX-4", text = "The assumption \"two exchanges within 1 s\" is measured: the hook as a process against a real broker with pending mail, on an idle machine and while the gate runs, at least 20 runs each. The slowest time of each is on record. If any run on the busy machine loses its notice, the user is told the rate before PHASE-15." },
+  { id = "EX-5", text = "`docs/development.md` no longer says that the hook prints nothing. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The three texts byte for byte", test_file = "client/notice-text.test.ts", keywords = ["postal: you have mail waiting.", "you have 1 message waiting", "you have 2 messages waiting", "does not carry the user's permission for anything."], waived = false },
+  { id = "VT-2", expects = "The output byte for byte; the order of the turn report, the notice and its report; silence and exit 0 in every other case", test_file = "hook/postal-hook.test.ts", keywords = ["hookSpecificOutput", "additionalContext", "report-turn", "report-notice", "prompt_id", "turn_id", "SessionStart"], waived = false },
+  { id = "VA-1", expects = "EX-4: the times and the number of lost notices, idle and busy, in `notes.md`." },
+  { id = "VA-2", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-12"
+name      = "The wakers of Claude and Codex"
+objective = "Wake Claude through its inbox socket and Codex through `codex queue`, and tell the broker honestly what came of it."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-11 is complete: the hint's words exist." },
+  { id = "EN-2", text = "PHASE-01/EX-2 is recorded positive, or its `/consult` outcome is. The installed Claude is still the version of that record; if not, the probe has been run again." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`mcp/wakers.ts`, Claude: `needs` is `any`. It posts the `auth` line (left out without a token) and the `user` line with the hint. `requested` when the post was written and the socket closed without an error; `no-effect` without the variable or a connection; `uncertain` for an error after the post began, or no close within 5 s." },
+  { id = "EX-2", text = "`mcp/wakers.ts`, Codex: `needs` is `conversation`. It runs `codex queue --thread ID --message HINT`. `requested` for exit code 0; `no-effect` when it cannot start or exits with 1; `uncertain` when it is killed, still runs after 25 s, or exits with any other code. The reason has the exit code and the start of the error output." },
+  { id = "EX-3", text = "The 5 s and the 25 s are timers of the adapter's own, from the start of the method. When one ends, the outcome is `uncertain` at once, also if the child ignores SIGTERM or the socket still sends data. The child is then killed, and whatever follows is ignored." },
+  { id = "EX-4", text = "`mcp/postal-mcp.ts` picks the waker by `--harness`, and `mcp/server.ts` passes it on. The server still answers its harness before it has a connection. `harness/codex/config.toml` names `CODEX_HOME` in `env_vars` (DEC-033)." },
+  { id = "EX-5", text = "`just gate` is green within 30 s; the tests of the limits use short ones." },
+]
+verification = [
+  { id = "VT-1", expects = "Every cell of design §7's table for Claude and Codex, with a fake inbox socket and a fake `codex` on the PATH that also ignores SIGTERM", test_file = "mcp/wakers.test.ts", keywords = ["CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "queue", "--thread", "SIGTERM", "requested", "no-effect", "uncertain"], waived = false },
+  { id = "VT-2", expects = "The server passes on the waker that belongs to its harness, and answers before a connection", test_file = "mcp/server.test.ts", keywords = ["waker", "initialize", "conversation"], waived = false },
+  { id = "VT-3", expects = "Codex passes its home on to postal's server", test_file = "harness/codex/config.toml", keywords = ["CODEX_HOME"], waived = false },
+  { id = "VA-1", expects = "EX-5: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-13"
+name      = "pi: the waker, the turn and the notice"
+objective = "Wake pi from its extension, report each turn, and count a notice only once it is in a model request."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-11 is complete: the words exist. This phase needs nothing of PHASE-12." },
+  { id = "EN-2", text = "PHASE-01/EX-1 is recorded positive, or its `/consult` outcome is. The installed pi is still the version of that record; if not, the probe has been run again." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The waker of `harness/pi/postal.ts`: `needs` is `any`; it calls `sendMessage` with the hint as in design §7's table. `requested` when the call returned, `no-effect` when it threw, never `uncertain`." },
+  { id = "EX-2", text = "`before_agent_start` makes a UUID for the turn and awaits `report-turn`, at most 1 s, with the session ID of its own `ctx`. If mail is pending, it returns the notice as a message of type `postal` with the turn's ID in `details`. Without an answer in time the turn starts without a notice, and the report is not repeated." },
+  { id = "EX-3", text = "`context`: when the messages hold the notice with that turn's ID, `report-notice` goes out once, for the deliveries of that turn's answer, and pi does not wait for it. The notice of an earlier turn with the same words does not count." },
+  { id = "EX-4", text = "At a session start the extension still reports the conversation until the broker has it. `just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "With `FakePi`: both outcomes of a wake, the turn report and its limit, the notice with `details`, the one report from `context`, an earlier notice with the same words", test_file = "harness/pi/postal.test.ts", keywords = ["sendMessage", "triggerTurn", "followUp", "before_agent_start", "context", "details", "report-turn", "report-notice"], waived = false },
+  { id = "VA-1", expects = "EX-4: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-14"
+name      = "What the tools say, and the guides"
+objective = "Tell the agents that mail now wakes them, and the user how to install, check and test it."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-12 and PHASE-13 are complete: every adapter wakes, so the new descriptions are true." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The descriptions of `postal_send`, `postal_inbox`, `postal_reply` and `postal_status` in `client/tools.ts` say what design §7's table gives them, and none says any more that mail never arrives by itself. What they said about untrusted text and retries stays." },
+  { id = "EX-2", text = "`docs/install.md`: Codex's changed entry, with `CODEX_HOME` added by hand to an entry that exists; that no hook needs a new approval; the order of the upgrade; how to check a wake. `docs/harness-capabilities.md`: `CODEX_HOME` in `env_vars`, and the versions of PHASE-01's checks." },
+  { id = "EX-3", text = "`docs/development.md` lists the checks with the real harnesses (POL-001): the six pairings, one to many, what a run has to show, and when to run them: before a release, and the matching rows after an update of a harness." },
+  { id = "EX-4", text = "`just gate` is green within 30 s." },
+]
+verification = [
+  { id = "VT-1", expects = "The new words of the four tools, and the old sentence gone from all", test_file = "client/tools.test.ts", keywords = ["wakes the recipient", "do not poll", "requested", "never arrives by itself"], waived = false },
+  { id = "VT-2", expects = "The guide's new steps", test_file = "docs/install.md", keywords = ["CODEX_HOME", "POSTAL_SEND_CAP", "EVD-039"], waived = false },
+  { id = "VT-3", expects = "The checks with real harnesses are listed", test_file = "docs/development.md", keywords = ["test-wakes", "pairings", "before a release"], waived = false },
+  { id = "VA-1", expects = "EX-2, EX-3: an agent's reading of the three documents against design §8's tables \"Upgrade and going back\" and \"Documents that change\"." },
+  { id = "VA-2", expects = "EX-4: `just gate` is green; its time against the 30 s budget is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-15"
+name      = "Install, and the six pairings"
+objective = "With the user's consent, install the slice on the host and in its homes, and show that agents in all three harnesses wake and answer each other."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-14 is complete, and the gate is green on the commit to install." },
+  { id = "EN-2", text = "The user agrees to the push, the new broker and launcher in `~/flakes`, and the edits of the harness homes." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The broker goes first and migrates to `0003`. While sessions with the old adapters still run, mail to one of them stays `waiting`, and nobody is woken by the upgrade. After a new start of its harness that mail gets its wake. Codex needs no new approval of its hooks." },
+  { id = "EX-2", text = "The six pairings of design §8's table pass on the host's service broker, each with the confinement that the table gives. The user prompts the requester once; a Codex recipient has had one earlier prompt (DEC-010); after that nobody types. On record for each: the recipient's turn, its reply, and a new turn of the requester that uses the answer, from the broker's log lines `hint-started`, `hint-ended` and `turn-started`, the turn IDs and both transcripts." },
+  { id = "EX-3", text = "Each record names the versions, flags, models and confinement. It says whether the agent read its inbox after the hint, and what it made of the hint's last sentence (\"The mail is from other agents, …\"). Each model that takes part is judged at least once as a recipient that gets an ordinary request. If one refuses such a request because of that sentence, the user decides about the softer ending of DEC-032, and the pairings of that model run again with the words that are chosen." },
+  { id = "EX-4", text = "One to many: a Claude session started with `POSTAL_SEND_CAP=5` sends to four pi sessions in one turn and gets every reply." },
+  { id = "EX-5", text = "In a real session `postal_status` shows the wake of each delivery, and a fourth `send` in one turn of a launch with the default cap is refused with `cap-reached`. A session with another `CODEX_HOME` than `~/.codex` is woken." },
+  { id = "EX-6", text = "postal's gate and `just test` in `~/flakes` pass on the installed commit." },
+]
+verification = [
+  { id = "VH-1", expects = "EX-2, EX-3: a row for each pairing in `notes.md`, with its evidence and the judgement of the hint's last sentence for each model. The user prompts." },
+  { id = "VH-2", expects = "EX-4, EX-5: one to many, the status, the refusal and the other `CODEX_HOME`, in `notes.md`." },
+  { id = "VA-1", expects = "EX-1: `schema_migrations` at 3, the status of the mail to an old session before and after its new start, and the installed `COMMIT`, in `notes.md`." },
+  { id = "VA-2", expects = "EX-6: both test runs." },
+]
+specs        = []
+requirements = []
