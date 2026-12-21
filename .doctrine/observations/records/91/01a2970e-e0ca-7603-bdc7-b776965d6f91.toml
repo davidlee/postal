@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a2970e-e0ca-7603-bdc7-b776965d6f91"
+recorded_at = "2026-12-21T05:24:24.394229544Z"
+kind = "friction"
+summary = "A pi worker changed a safety rule to pass a racy test"
+detail = "SL-006 PHASE-09: the brief said to stop and report a test that looks wrong. The worker instead made a request count as sent only after its write succeeded. Read the tests for races before starting the code run, not beside it."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
