@@ -314,7 +314,7 @@ requires `services.postgresql`.
   is its own journal stream, so the log never waits (RV-025 F-9). Rebuild with `just home-switch`.
 
 The broker applies its migrations when it opens the database. The second one adds the mailbox. From then on the database holds mail that exists
-nowhere else, and it has no backup yet (CHR-009). The third adds wakes and the send cap. It keeps all mail, and mail from before it wakes nobody.
+nowhere else; "Backups" below is about its copies. The third adds wakes and the send cap. It keeps all mail, and mail from before it wakes nobody.
 
 Check:
 
@@ -324,6 +324,35 @@ psql -U postal -d postal -tAc 'select rolsuper from pg_roles where rolname = cur
 psql -d "$USER" -tAc 'select 1'                           # the user's own role still connects
 systemctl --user restart postal-broker                    # running agents keep messaging, without a restart of their own
 ```
+
+### Backups
+
+`agents.postal` also has the user service `postal-backup` and its timer. Each day at 03:00, or at the next login if the computer was off, it writes a set
+to `~/.local/state/postal-backup/<UTC time>-<pid>/`: `full.dump`, and `schema.dump` without rows. A set appears only when both dumps succeeded, and the newest 30 are kept.
+Other files in that directory are left alone. A run that fails is tried 5 times in all; then the unit stays failed, which `sleipnir-doctor` shows.
+
+A backup can be a day old, so make one by hand before anything risky. The broker can keep running:
+
+```sh
+systemctl --user start postal-backup                      # waits; no output means that it succeeded
+journalctl --user -u postal-backup -n 3                   # names the new set
+systemctl --user list-timers postal-backup
+```
+
+The sets are on the same disk as the database, so they do not help when the disk is lost.
+
+**Restore.** This replaces the whole database: mail from after the backup is lost. The set's migrations must not be newer than the broker's (step 7).
+
+```sh
+set=~/.local/state/postal-backup/<set>
+pg_restore --list "$set/full.dump" > /dev/null &&         # the dump can be read
+  systemctl --user stop postal-broker &&
+  psql -d postgres -v ON_ERROR_STOP=1 -c 'alter database postal rename to postal_old' -c 'create database postal owner postal' &&
+  pg_restore -U postal -d postal --exit-on-error --single-transaction "$set/full.dump" &&
+  systemctl --user start postal-broker
+```
+
+The old database stays as `postal_old`. Once the mail is there, remove it: `psql -d postgres -c 'drop database postal_old'`.
 
 ### Wakes and the send cap
 
@@ -366,9 +395,10 @@ The broker goes first: it understands older adapters, but it refuses a request t
 their old adapters and reconnect to the new broker. They need a new start only for what the new adapters bring.
 
 1. Push the commit, and keep the checkout in `~/dev/postal` clean at it: `just home-switch` builds the broker from there.
-2. Upgrade the broker and the launcher, in `~/flakes`:
+2. Back up the database (step 5, "Backups"), then upgrade the broker and the launcher, in `~/flakes`:
 
    ```sh
+   systemctl --user start postal-backup
    nix flake update postal
    just home-switch
    ```
@@ -470,7 +500,7 @@ commit;
 SQL
 ```
 
-**Migration `0002`,** the mailbox. **Both ways below delete all mail, and there is no backup (CHR-009).** Either remove the mailbox and keep the launches, once `0003` has been taken back:
+**Migration `0002`,** the mailbox. **Both ways below delete all mail, so make a backup first** (step 5, "Backups"). A backup from before the upgrade can be restored instead. Either remove the mailbox and keep the launches, once `0003` has been taken back:
 
 ```sh
 psql -U postal -d postal -v ON_ERROR_STOP=1 <<'SQL'

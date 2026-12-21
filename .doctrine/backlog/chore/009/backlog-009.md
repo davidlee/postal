@@ -27,3 +27,16 @@ code would copy its failure.
 and row counts. A failure publishes nothing and fails the unit.
 
 **Related:** CHR-005 (the role), CHR-007 (the service), `agents.postal` in `~/flakes`.
+
+**Done 2026-12-22.** In `~/flakes`: the shared script is `features/services/pg-dump-set`, which takes a destination and libpq's variables.
+`satan-postgres-backup` keeps only the room's tunnel and calls it. `agents.postal` has its own service and timer, `postal-backup`, so that a failure of
+the room does not touch it. The sets are in `~/.local/state/postal-backup/`. A failed run is tried 5 times, 30 s apart, because a run caught up at login can
+come before PostgreSQL is up. How to back up and restore: `docs/install.md`, "Backups".
+
+Verified: the installed service wrote a set as `postal` with the broker running. Restored into a disposable cluster with the commands of
+`docs/install.md`, all 10 tables have the same rows and contents as the live database, and the schemas are equal (compare with the same `TimeZone`). With a
+missing database the unit fails, stops after 5 tries and publishes nothing. `checks.<system>.pg-dump-set` in `~/flakes` covers publication, restore,
+failure and retention.
+
+**Not verified:** a room backup that succeeds. The room is not up, which is also why that backup has failed since 2026-11-09. With the room down it still
+fails as before and leaves nothing behind.

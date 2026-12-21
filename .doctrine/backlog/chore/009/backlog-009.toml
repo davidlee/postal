@@ -5,10 +5,10 @@ id = 9
 slug = "back-up-the-brokers-database-with-the-hosts-postgresql-backups"
 title = "Back up the broker's database with the host's PostgreSQL backups"
 kind = "chore"
-status = "open"
-resolution = ""                 # seeded empty so `backlog edit` sets it in place
+status = "resolved"
+resolution = "done"
 created = "2026-12-18"
-updated = "2026-12-18"
+updated = "2026-12-21"
 tags = []
 
 # outbound-only. Cross-kind structural edges (e.g. references with a role
