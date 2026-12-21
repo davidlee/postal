@@ -615,17 +615,53 @@ void test("TOOL_TIMES gives an answer 15 s and keeps the rest of the default", (
   assert.equal(DEFAULT_TIMES.retry, 500);
 });
 
-void test("the descriptions tell that mail never arrives by itself", () => {
-  for (const name of ["postal_send", "postal_inbox"]) {
-    assert.match(allWords(toolNamed(name)), /never/i, name);
+void test("no description says that mail never arrives by itself", () => {
+  for (const tool of TOOLS) {
+    assert.doesNotMatch(allWords(tool), /never arrives by itself/iu, tool.name);
   }
 });
 
-void test("the descriptions tell the agent to call postal_inbox when the user asks to check mail", () => {
-  const inbox = allWords(toolNamed("postal_inbox"));
-  assert.match(inbox, /user/i);
-  assert.match(inbox, /check/i);
-  assert.match(TOOLS.map((tool) => tool.description).join("\n"), /postal_inbox/);
+/** What an agent must know of wakes and of the cap. */
+const WAKE_WORDS: Record<string, string[]> = {
+  postal_send: [
+    "It wakes the recipient unless `quiet`.",
+    "The first reply wakes you, so do not wait or poll for an answer.",
+    "`wake` in the result is `waiting` when a wake is due, and `quiet` when none is.",
+    "A turn can send only a few messages, 3 unless the launch was started with another cap.",
+  ],
+  postal_inbox: [
+    "postal tells you when mail is waiting, so do not poll",
+    "when the user asks you to check mail",
+  ],
+  postal_reply: [
+    "The first reply to a message that was sent to you wakes its sender.",
+    "Any other reply is quiet",
+    "To continue, send a new message with `follows`.",
+  ],
+  postal_status: ["`requested` does not prove that a turn started"],
+};
+
+for (const [name, sentences] of Object.entries(WAKE_WORDS)) {
+  void test(`${name} tells what wakes whom`, () => {
+    const { description } = toolNamed(name);
+    for (const sentence of sentences) {
+      assert.ok(description.includes(sentence), sentence);
+    }
+  });
+}
+
+void test("postal_status tells what each wake status means", () => {
+  const { description } = toolNamed("postal_status");
+  const explained = [...description.matchAll(/`(\w+)`: /gu)].map(([, status]) => status);
+  assert.deepEqual(explained, [
+    "quiet",
+    "waiting",
+    "attempting",
+    "requested",
+    "failed",
+    "uncertain",
+    "unneeded",
+  ]);
 });
 
 void test("the descriptions tell that the text and the claims of other agents are untrusted", () => {

@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a29756-ebbf-7af2-aa0b-50df8cb32c34"
+recorded_at = "2026-12-21T06:43:05.791464568Z"
+kind = "friction"
+summary = "pi_agent: transcript.md is written only when the run ends"
+detail = "A wait that greps transcript.md for '## Result' works, but progress cannot be read there. A brief that gives a length for a test file made pi compress readable tests into one (SL-006 PHASE-13)."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

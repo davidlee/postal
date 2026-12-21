@@ -190,6 +190,10 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-13: a turn whose `ctx` gives no conversation (a stale one, or an ID that the broker would refuse) is not reported, and starts without a notice. The design does not name the case. (decided)
 - PHASE-13: if another extension takes the notice out of one request, a later request of the same turn that has it still counts. (decided)
 - PHASE-13: no Opus review: 27 faults put into the extension, all found. (decided)
+- PHASE-14: the descriptions say more than design §7's table in three places: `wake` "in the result", because "answer" is the peer's reply in the sentence before it; a reply to a reply is quiet; and `postal_inbox` keeps
+  "when the user asks you to check mail". (decided)
+- PHASE-14: `docs/install.md` also says to start each harness again after going back to a commit from before wakes. Its hook reports no turn, so the count of a known turn would never start again. Read in the code, not tried. (decided)
+- PHASE-14: the reading found old sentences that were wrong or unclear too (the blank variable, `applied: false`, approval of hooks, what the hook reports). Corrected with the rest. (decided)
 
 ## Worker passes
 
@@ -224,6 +228,8 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-12 code and the other tests | by hand | | About 165 lines, written beside pi from the same contract. pi's tests passed on it at once. |
 | PHASE-13 tests | pi `implement` | $0.22 | Stopped at its request limit. The cases were right, and its first version was readable; to stay within the brief's length it then packed several behaviours into one test. Rewritten by hand. Do not give a length in a brief. |
 | PHASE-13 code | by hand | | About 85 lines, written beside pi from the same contract. |
+| PHASE-14 text and tests | by hand | | Less than a brief: the words are in the design, the facts in these notes. |
+| PHASE-14 reading of the documents, VA-1 | pi `judgement` | $0.22 | Twelve remarks, each checked in the code or the records and each right. All led to a change. |
 
 ## For the next phases (from PHASE-05)
 
@@ -429,6 +435,43 @@ the right notice differed from run to run. The time is from the start of the she
 
 - **PHASE-15, pi:** the probe's turns were run on pi 1.10.0 with a throwaway extension (EVD-042); the shipped extension has only met a fake pi. Look for the notice in a turn that a prompt starts, and for
   `requested` after a wake.
-- **PHASE-15, a hint during a turn:** pi takes it as a follow-up of the running work, without a new `before_agent_start`. So it starts no new turn, and the count of sends goes on.
+- **PHASE-15, a hint during a turn (inferred, not run):** pi takes it as a follow-up of the running work (EVD-012), and `before_agent_start` fires once for each run (EVD-014). So it should start no new turn, and
+  the count of sends should go on. The log's `turn-started` shows which it is.
 - **Time:** the gate 26 s, load 4 to 6. `test-client` 8 s: the tests of the extension take 3.6 s, of which 3 s are limits that have to pass, beside the other files.
 - **Repeats:** the extension's tests 21 times, three at once, without a failure.
+
+## For PHASE-15, collected from all phases
+
+**State.** Nothing is installed or pushed, and no pairing has been run. `docs/install.md`, step 6 with "To wakes", is the procedure, and `docs/development.md`, "Checks with the real harnesses", the list of checks.
+
+**Before the install**
+
+- The user's consent (EN-2): the push, the broker and launcher in `~/flakes`, and the edits of the harness homes.
+- The installed versions against those that were probed: Claude 2.1.353 (EVD-041, EVD-043), Codex 0.177.3 (DEC-033), pi 1.10.0 (EVD-042).
+- `codex` on the `PATH` of Codex's MCP server, on the host and in the jail. Otherwise the reason is `codex queue could not start: ENOENT`, and the wake is `failed` after three attempts.
+- What the shell's start files print before Codex's hook in the jail: the user's `~/.config/zsh` prints a line when `XDG_RUNTIME_DIR` is not set, and then the notice is no longer one JSON object.
+
+**During the install (EX-1)**
+
+- `CODEX_HOME` by hand in the existing Codex entry of the host and the jail home. No hook should need a new approval (EVD-039).
+- The broker first, then the homes. The hook is new at once, also in running Claude and Codex sessions: from the next prompt they have a cap of 3 and get notices, while their tools still say that mail never arrives by itself.
+- Mail to an old session stays `waiting` only if nobody prompts it; a prompt in Claude or Codex makes it `unneeded`. A check retires, or starts a hint, in the order of the registration files.
+
+**In the pairings (EX-2, EX-3)**
+
+- Never tried on a model: the third sentence of the hint. Never run with its harness: the three shipped wakers and pi's shipped notice (fakes and probes only), and Codex's notice from the shipped hook.
+- `requested` proves nothing alone. Claude's inbox closes the same way after a post that it drops (EVD-041), and `codex queue` can exit 0 without a turn (EVD-028).
+- If wakes of Claude end `uncertain` although they work, its inbox no longer closes after a post (design §8, "Assumptions").
+- A hint that arrives twice in Codex would mean that exit code 1 can have queued something (DEC-033).
+- After a `requested` hint whose mail nobody has seen, later mail waits up to 10 minutes. A run that is repeated too soon can look like a failure.
+- For pi, see "from PHASE-13".
+
+**In the other checks (EX-4 to EX-6)**
+
+- `POSTAL_SEND_CAP=5` for `jcl` should arrive through the jail's launcher without a change in `~/flakes`: read, not run. No cap applies until the first turn report of a run.
+- postal's gate takes 24 to 27 s here. Start it from a shell without `NODE_TEST_CONTEXT`, or its TypeScript tests run nothing and pass.
+
+**For the audit**
+
+- `test-wakes` takes 5.9 s alone, but 9 and 10 s inside the last gates (8 in PHASE-12), above the 8 s that PHASE-08/EX-6 allows. No test was added to it since; the other parts were slower in the same runs. The gate is within 30 s.
+- PHASE-14's gates: 25 and 27 s, load 5 to 6.

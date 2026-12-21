@@ -110,7 +110,7 @@ one that ends in `.$old`; a second run leaves that copy alone.
 
 Claude and Codex run two programs from `~/.local/lib/postal`: the MCP server `mcp/postal-mcp.ts`, which has the agent's tools, and the
 hook `hook/postal-hook.ts`, which tells the broker the current conversation and turn. Both import from `client/`, so the install is the whole
-package. It has no `dependencies`, so nothing else is installed with it.
+package. The MCP server, and in pi the extension, is the harness's *adapter*: it keeps the connection to the broker. It has no `dependencies`, so nothing else is installed with it.
 
 ```sh
 for home in ~ "$jail"; do
@@ -197,7 +197,7 @@ done
 ```
 
 The diff has only added lines. If the file already had a `[shell_environment_policy]` table of your own, its `set` needs
-`POSTAL_SOCKET = ""`.
+`POSTAL_SOCKET = ""`. An entry for postal's server that was there already is not changed: if its `env_vars` has no `CODEX_HOME`, add it by hand (step 6, "To wakes").
 
 Merge `harness/codex/hooks.json` into `.codex/hooks.json` with the command of Claude's hooks. It creates the file when there is none, adds each
 entry that is not there yet, and keeps your own hooks; a second run adds nothing.
@@ -237,14 +237,14 @@ and `[hooks.state."<home>/.codex/config.toml:user_prompt_submit:0:0"]`, are then
 
 **Approve the hooks.** Codex runs a hook only when its user has approved it, and `codex exec` does not mention one that it skips (EVD-039). So
 start Codex once in each home: `codex` on the host and `jcx` in a project with jails. It shows "Hooks need review". Choose "Review
-hooks", check that both commands are `node ~/.local/lib/postal/hook/postal-hook.ts`, and trust them. Do this again whenever the command or
-the file of a hook changes: hooks moved from `config.toml` to `hooks.json` need approval again. An update of postal's files does not need it.
+hooks", check that both commands are `node ~/.local/lib/postal/hook/postal-hook.ts`, and trust them. Do this again whenever a hook's command or
+the configuration file that declares it changes: hooks moved from `config.toml` to `hooks.json` need approval again. An update of postal's files does not need it.
 
 If Codex warns that it loads hooks from both `hooks.json` and `config.toml`, a hook table is left in `config.toml`: take it out as above.
 
 ### pi
 
-pi needs its pin only: the package holds postal's extension, which has the tools and reports the conversation. Add
+pi needs its pin only: the package holds postal's extension, which has the tools, wakes the session, and reports its conversation and turns. Add
 `git:github.com/davidlee/postal@<commit>` to the `packages` list of `.pi/agent/settings.json`. Do one home at a time, with no
 other pi running or starting in it, and start pi there at once: that start fetches the package.
 
@@ -278,20 +278,22 @@ Do these on the first start of each harness after step 3, with the broker runnin
 
    - In the three unjailed starts, `ZMX_SESSION` is set too. Then `postal-run claude env` prints no `POSTAL_` variable, and the
      launch's registration file still holds the outer harness's `run`.
-   - In the four jails nothing can register; the blank variable is what postal's tools will read.
+   - In the four jails nothing can register; a harness started from the agent's shell finds the blank variable, and so no messaging.
 
    pi blanks the variable only if its postal extension loads. pi starts even when a pinned package fails to install, so check
    every pi home.
 2. In Claude and in Codex, on the host and in the jail, `/mcp` lists the server `postal` as connected, with 7 tools.
 3. In each of the seven starts, tell the agent: "Call postal_self_identify with the role test." The result must say `"applied":true`. That
-   shows the tools, the broker and the report of the conversation together. `false` means that the broker does not know the conversation, so the hook
-   did not run or failed:
+   shows the tools, the broker and the report of the conversation together. `false` means that the broker does not know this conversation as the launch's
+   current one, so the hook, or in pi the extension, did not run or failed:
 
    | harness | look at |
    |---|---|
    | Codex | `/hooks` shows whether both hooks are approved. "hook exited with code 127" means that a login shell finds no `node`; 1, that postal's files are missing. |
    | Claude | `/hooks` lists both hooks. `claude --debug` shows how each run ended. |
    | all | The broker's log has a line `conversation-changed` for each new conversation: `journalctl --user -u postal-broker`. |
+
+4. Check a wake, as in step 5, "Wakes and the send cap".
 
 The other checks by hand are in SL-004's `notes.md`, "Verification by hand".
 
@@ -335,10 +337,30 @@ The broker wakes an idle agent when mail arrives, and refuses the sends of a tur
   The cap of a launch is `POSTAL_SEND_CAP` in the environment in which a harness is started, a whole number from 1 to 1000. Unset or empty means the
   default, 3. When the launch is registered, any other value gets a line on standard error, and the default applies. Each start of a harness in the session reads it again.
 
+**Check a wake** with two sessions in one project, A and B. If B is a Codex session, give it one prompt first. Leave B idle, and tell A: "Ask the agent in B what its working directory is, with
+postal, and tell me its answer." Then type nothing more. B starts a turn, reads its inbox and replies, and A starts a new turn with the answer.
+
+In A, `postal_status` with the message's ID shows the recipient's `wake`. The broker's log shows each step, with the launch it concerns:
+
+```sh
+journalctl --user -u postal-broker | grep -E ' (hint-started|hint-ended|turn-started) '
+```
+
+A *hint* is one attempt to wake a launch, for all its waiting mail. `hint-ended` has its outcome, and the reason if it was not `requested`. If B does not start a turn:
+
+| `wake` | Look at |
+|---|---|
+| `quiet` | The message was sent with `quiet`, or it is a second reply or a reply to a reply. Nothing is wrong. |
+| `waiting` | If the log has a `hint-ended` for B with `no-effect`, another attempt follows after 10 s. If an earlier hint was `requested` and B has not seen its mail, later mail waits up to 10 minutes. Otherwise B is not connected, still has the adapter of an older postal (step 6, "To wakes"), or is a Codex session without a prompt. |
+| `attempting` | A hint is on its way. It ends after 30 s at most, so look again. |
+| `unneeded` | B saw the mail or has retired, so no wake is due any more. |
+| `failed` or `uncertain` | The reason in the log. `codex queue could not start: ENOENT`: the server's `PATH` has no `codex`, on the host or in the jail. `codex queue exited with 1`: it often did not find the conversation, as when `env_vars` lacks `CODEX_HOME` and the session has another home. |
+| `requested` | The harness took the hint and may still start no turn (EVD-028, EVD-041). The mail stays, and the next turn mentions it. |
+
 ## 6. Upgrade
 
 The broker goes first: it understands older adapters, but it refuses a request that it does not know (DEC-007). Running agents keep
-their old adapters, reconnect to the new broker, and need no restart.
+their old adapters and reconnect to the new broker. They need a new start only for what the new adapters bring.
 
 1. Push the commit, and keep the checkout in `~/dev/postal` clean at it: `just home-switch` builds the broker from there.
 2. Upgrade the broker and the launcher, in `~/flakes`:
@@ -368,6 +390,39 @@ their old adapters, reconnect to the new broker, and need no restart.
    `HOME=<home> command claude mcp remove --scope user postal`. Approve new or changed Codex hooks.
 6. Start each harness again when it suits, and do step 4's checks.
 
+### To wakes
+
+For an installed postal whose last migration is `0002`. The points above hold, in their order, and this comes with them. An install of 094478f or earlier also has to move its Codex hooks and approve them again, as in
+step 3, "Codex"; what is said here of hooks is for those that are in `hooks.json` already.
+
+- **Codex's entry has changed.** `codex queue`, which wakes a session, looks for it in `CODEX_HOME`, or else in `~/.codex`. Codex passes on only the variables that the entry names, and the
+  commands of step 3 do not change an entry that exists. So in `.codex/config.toml` of the host and of the jail home, change the line in `[mcp_servers.postal]` by hand:
+
+  ```toml
+  env_vars = ["POSTAL_SOCKET", "POSTAL_RUN", "CODEX_HOME"]
+  ```
+
+  Without it, only sessions with another home than `~/.codex` cannot be woken. Nothing else in `harness/` that the homes hold has changed, so there is nothing to merge.
+- **No hook needs a new approval.** The hooks' commands are the same, and a change of the file that a command runs needs none (EVD-039).
+- **`codex` must be on the `PATH`** of Codex's MCP server, on the host and in the jail, because the server runs it.
+
+Sessions that run during the upgrade go on. What is new takes effect at different times:
+
+| Part | Takes effect | Until then |
+|---|---|---|
+| Broker, with migration `0003` | When it restarts | |
+| `postal-launch` | With `just home-switch`, for each harness started after it | `POSTAL_SEND_CAP` does nothing |
+| Hook of Claude and Codex | At once, also in sessions that run: each event reads it from the disk | |
+| Codex's `CODEX_HOME` | When Codex is started again | Only sessions with another home cannot be woken |
+| MCP server of Claude and Codex, pi's extension | When the harness is started again | The session has an old adapter, as below |
+
+**A session with an old adapter** can still send, read and answer mail. But nobody can wake it: mail to it stays `waiting` until the agent sees it, by a notice
+or by reading its inbox, and then becomes `unneeded`. If the harness is started again before that, the mail gets its wake then.
+
+- **Claude and Codex** already tell their agent of waiting mail at each prompt, because the hook is new. The hook also reports the turn, so the cap of 3 applies from the first
+  such report on, that is, from the next prompt. The tools' old descriptions say nothing of it: the agent learns of the cap from the refusal, `cap-reached`.
+- **pi** gives no notice and reports no turn, so no cap applies. Prompt it to look at its inbox.
+
 ## 7. Go back
 
 **Harnesses only.** This needs no change of the broker or the database, and is usually enough. For a commit that has no `mcp/` or `hook/`, first take postal's
@@ -381,6 +436,9 @@ entries out of the homes, or Codex does not start:
 
 The `.pre-postal-…` files show what was there, but the harnesses have written to theirs since, so do not copy them back.
 Then, in `~/flakes`: `just pi-pin postal <older commit>`.
+
+If the older commit is from before wakes, start each harness again too. Its hook, and pi's extension, report no turn, so in a session that has reported one the count of sends would never start again, and the cap
+would soon refuse every send. After a new start the turn is unknown, and no cap applies. `CODEX_HOME` in Codex's entry can stay.
 
 **The broker too.** Take the harnesses back first. A broker does not start on a database with a migration that it does not have: "The database
 has a newer migration than this broker" (the condition `newer-database`). The table `schema_migrations` holds the numbers. So stop the broker, take
