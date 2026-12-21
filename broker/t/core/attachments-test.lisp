@@ -3,9 +3,15 @@
 
 (defparameter *earlier-run-uuid* "11111111-1111-4111-8111-111111111111")
 
-(defun adapter-hello (&key (run *run-uuid*) (started 100))
-  (read-message :hello :set `(("run" . ,(json-string run))
-                              ("started" . ,(princ-to-string started)))))
+(defun adapter-hello (&key (run *run-uuid*) (started 100) (wake :conversation))
+  (read-message :hello
+                :omit (unless wake '("wake"))
+                :set `(("run" . ,(json-string run))
+                       ("started" . ,(princ-to-string started))
+                       ,@(when wake
+                           (list (cons "wake"
+                                       (json-string
+                                        (string-downcase (symbol-name wake)))))))))
 
 (defun hook-hello (&key (run *run-uuid*))
   (read-message :hello :omit '("instance" "started" "wake")
@@ -86,3 +92,87 @@ ADAPTER-HELLO, what its hello says."
     (attach attachments :d (adapter-hello))
     (mapc (lambda (connection) (detach attachments connection)) '(:a :b :c))
     (is (equal copy attachments))))
+
+(test the-last-adapter-to-start-that-can-be-woken-is-chosen
+  (is (eq :a (preferred-connection
+              (attached '(:a :started 100 :wake :any)
+                        '(:b :started 200 :wake nil)))))
+  (is (null (preferred-connection
+             (attached '(:a :started 100 :wake nil)
+                       '(:b :started 200 :wake nil)))))
+  (is (eq :a (preferred-connection
+              (attached '(:a :started 100 :wake :conversation)
+                        '(:b :started 50 :wake :any)))))
+  (is (eq :b (preferred-connection
+              (attached '(:a :started 100 :wake :conversation)
+                        '(:b :started 200 :wake :any)))))
+  (is (null (preferred-connection
+             (attached (list :a :run *earlier-run-uuid* :started 200 :wake :any)))))
+  (is (eq :b (preferred-connection
+              (attached (list :a :run *earlier-run-uuid* :started 200 :wake :any)
+                        '(:b :started 100 :wake :conversation))))))
+
+(test a-connection-carries-one-hint
+  (let* ((attachments (attached '(:a :started 100 :wake :any)
+                                '(:b :started 200 :wake :conversation)
+                                '(:c :started 50 :wake :any)))
+         (original (copy-list attachments))
+         (b (find :b attachments :key #'attachment-connection))
+         (c (find :c attachments :key #'attachment-connection))
+         (with-a (carry-hint attachments :a "hint-1")))
+    (is (equal '(:c :b :a) (mapcar #'attachment-connection with-a)))
+    (is (eq :a (hint-carrier with-a "hint-1")))
+    (is (null (hint-carrier with-a "other")))
+    (is (eq b (find :b with-a :key #'attachment-connection)))
+    (is (eq c (find :c with-a :key #'attachment-connection)))
+    (is (null (hint-carrier attachments "hint-1")))
+    (is (equal original attachments))
+    (let* ((with-b (carry-hint with-a :b "hint-b"))
+           (with-a2 (carry-hint with-b :a "hint-2"))
+           (forgot-unknown (forget-hint with-a2 "unknown"))
+           (forgot-b (forget-hint with-a2 "hint-b"))
+           (forgot-a (forget-hint with-a2 "hint-2")))
+      (is (eq :a (hint-carrier with-a2 "hint-2")))
+      (is (null (hint-carrier with-a2 "hint-1")))
+      (is (eq :b (hint-carrier with-a2 "hint-b")))
+      (is (equal '(:c :b :a) (mapcar #'attachment-connection with-a2)))
+      (is (eq c (find :c with-a2 :key #'attachment-connection)))
+      (is (eq (find :b with-b :key #'attachment-connection)
+              (find :b with-a2 :key #'attachment-connection)))
+      (is (eq :a (hint-carrier forgot-unknown "hint-2")))
+      (is (eq :b (hint-carrier forgot-unknown "hint-b")))
+      (is (eq c (find :c forgot-unknown :key #'attachment-connection)))
+      (is (null (hint-carrier forgot-b "hint-b")))
+      (is (eq :a (hint-carrier forgot-b "hint-2")))
+      (is (equal '(:c :b :a) (mapcar #'attachment-connection forgot-b)))
+      (is (eq (find :a with-a2 :key #'attachment-connection)
+              (find :a forgot-b :key #'attachment-connection)))
+      (is (eq c (find :c forgot-b :key #'attachment-connection)))
+      (is (null (hint-carrier forgot-a "hint-2")))
+      (is (eq :b (hint-carrier forgot-a "hint-b")))
+      (is (equal '(:c :b :a) (mapcar #'attachment-connection forgot-a)))
+      (is (eq (find :b with-a2 :key #'attachment-connection)
+              (find :b forgot-a :key #'attachment-connection)))
+      (is (eq c (find :c forgot-a :key #'attachment-connection)))))
+  (let* ((attachments (attached '(:a :started 100 :wake :any)))
+         (with-hint (carry-hint attachments :a "hint-1"))
+         (unknown (carry-hint with-hint :ghost "hint-2")))
+    (is (equal '(:a) (mapcar #'attachment-connection unknown)))
+    (is (eq :a (hint-carrier unknown "hint-1")))
+    (is (null (hint-carrier unknown "hint-2")))
+    (is (eq (first with-hint) (first unknown)))
+    (is (null (hint-carrier '() "hint-1")))))
+
+(test detach-forgets-the-hint
+  (let* ((attachments (carry-hint
+                       (carry-hint (attached '(:a :wake :any) '(:b :wake :any))
+                                   :a "hint-a")
+                       :b "hint-b"))
+         (after (detach attachments :a))
+         (reattached (attach after :a (adapter-hello))))
+    (is (eq :a (hint-carrier attachments "hint-a")))
+    (is (null (hint-carrier after "hint-a")))
+    (is (eq :b (hint-carrier after "hint-b")))
+    (is (null (hint-carrier reattached "hint-a")))
+    (is (eq :b (hint-carrier reattached "hint-b")))
+    (is (equal '(:a :b) (mapcar #'attachment-connection reattached)))))

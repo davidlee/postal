@@ -141,6 +141,11 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 
 - Seat, 2026-12-21: pi still had no budget at 03:05Z. Until it has, Sonnet does the phase work, with Opus for judgement. Each charter tries pi once at its start, and goes back to it
   if it answers. (decided, reported to the user)
+- Seat, 2026-12-21: the user reset pi's budget at 03:05Z; pi is the default again. (user)
+- PHASE-04: a limit counts as reached at its exact age: 30 s ends the attempt, and at 10 s and 600 s the next hint may go. (decided)
+- PHASE-04: beside the design's four functions, `attachments` has `carry-hint`, `forget-hint` and `hint-carrier`. A result counts when its connection is `eql` to the
+  `hint-carrier` of its ID; the hint may be carried by an adapter of an earlier run. (decided)
+- PHASE-04: `wakes` and `attachments` type IDs as strings, because EX-1 lets `wakes` use only `attachments` and `protocol`; `make-wake-request` checks that a new hint's ID is a UUID. (decided)
 
 ## Worker passes
 
@@ -151,3 +156,5 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-03 tests | pi `implement`, two runs | $0.04 | Failed: the budget. Nothing written. |
 | PHASE-03 tests | Sonnet | | Kept. One type annotation was missing in `client/protocol.test.ts`. |
 | PHASE-03 code | pi `implement`, then Sonnet | $0 | pi: the budget. Sonnet's code kept, with docstrings changed. |
+| PHASE-04 tests | pi `implement` | $0.13 | Kept after three repairs: helpers read a body's plist one place off, one assertion contradicted the contract, and hint IDs were no UUIDs. |
+| PHASE-04 code | pi `implement` | $0.08 | Rules right, code tidied. To please the short hint IDs of the tests it built a struct past its type check with SBCL internals, and said so. Removed; the tests now use UUIDs. |

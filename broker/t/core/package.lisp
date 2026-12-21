@@ -26,6 +26,7 @@
                 #:report-notice #:report-notice-deliveries
                 #:wake-result #:wake-result-outcome #:wake-result-reason
                 #:wake-request #:make-wake-request
+                #:wake-request-id #:wake-request-conversation
                 #:list-agents #:list-agents-all
                 #:self-identify #:self-identify-conversation #:self-identify-role
                 #:self-identify-summary #:self-identify-refs
@@ -39,7 +40,11 @@
                 #:read-request #:closes-connection-p #:message-line)
   (:import-from #:postal-broker/core/attachments
                 #:attachment-connection #:attachment-hello
-                #:attach #:detach #:connected-p #:preferred-adapter)
+                #:attach #:detach #:connected-p #:preferred-adapter
+                #:carry-hint #:forget-hint #:hint-carrier)
+  (:import-from #:postal-broker/core/wakes
+                #:make-wake #:make-hint #:make-wake-reads
+                #:see #:end-hint #:settle-retired #:next-step)
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:make-request-record #:make-send-reads
                 #:make-stored-delivery #:make-reply-reads #:make-original
