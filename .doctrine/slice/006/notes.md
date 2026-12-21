@@ -2,7 +2,7 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-14 completed, PHASE-15 in progress · committed with the change after 7c92950
+fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-15 completed · committed with the change after 9a50ec1
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
@@ -14,8 +14,7 @@ fresh-as-of: 2026-12-22 · PHASE-01 to PHASE-14 completed, PHASE-15 in progress 
 - "PHASE-15: install, and the pairings", below
 
 ### Open
-- ISS-001 (ISS-002 is resolved)
-- PHASE-15: only the other `CODEX_HOME` of EX-5
+- ISS-001, ISS-003 (ISS-002 is resolved)
 - `slice verify-vt 6`: PHASE-02's VT-3 looks for the keyword `messages`; the test has `message`. Settle it before `/audit`
 - `test-wakes` has no margin against its 8 s ("End of the unattended run"), for `/audit`
 - RSK-003 (fixed in this slice)
@@ -616,3 +615,17 @@ Every hint ended `requested`. Every recipient read its inbox after the hint and 
 | Opus 5.5 (Claude) | 1 of 1 | replied, and named the sender as jailed |
 
 That the new words are the cause for gpt-6.2-sol is likely, not shown: the question and the sessions were new too.
+
+### Another `CODEX_HOME` (EX-5): woken, without a reply
+
+postal.12 ran `codex2` (`CODEX_HOME=~/.codex2`, unjailed, gpt-6-luna, low). Its conversation 01a2991a-7dca is in `~/.codex2/sessions` and not in `~/.codex/sessions`. That home had no `hooks.json`; with the user's agreement it is now a
+link to `~/.codex/hooks.json`, and the user approved its six hooks. The seat typed one prompt ("READY") first.
+
+| Requester | Hint, outcome | Recipient's turn | Reply |
+|---|---|---|---|
+| Claude, jailed (Haiku 5.5, low) | a5eb7e70, `requested` | started 01:57:25, inbox read | denied by Codex's automatic review |
+| pi, jailed (deepseek-flash, high) | ea1fc46e, `requested` | 01a2991c-1a7d, inbox read | not tried, because of the first denial |
+
+- **EX-5 asks that the session is woken, and it was, twice.** That neither question was answered is ISS-003; it comes from Codex's review and not from the other home (inferred: the home shares its `config.toml` with `~/.codex`).
+- For EX-3: this is a second record of gpt-6-luna as a recipient, and there it did not answer. The reason it gave was the review, not the hint's last sentence.
+- **User preference, 2026-12-22:** Haiku and gpt-6-luna at low effort in these runs wherever possible; a pi session stays pi.
