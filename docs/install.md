@@ -109,7 +109,7 @@ one that ends in `.$old`; a second run leaves that copy alone.
 ### postal's files
 
 Claude and Codex run two programs from `~/.local/lib/postal`: the MCP server `mcp/postal-mcp.ts`, which has the agent's tools, and the
-hook `hook/postal-hook.ts`, which tells the broker the current conversation. Both import from `client/`, so the install is the whole
+hook `hook/postal-hook.ts`, which tells the broker the current conversation and turn. Both import from `client/`, so the install is the whole
 package. It has no `dependencies`, so nothing else is installed with it.
 
 ```sh
@@ -325,15 +325,15 @@ systemctl --user restart postal-broker                    # running agents keep 
 
 ### Wakes and the send cap
 
-The broker can wake an idle agent when mail arrives, and refuse the sends of a turn above a cap. **No adapter in this package uses that yet.** Neither the MCP
-server nor pi's extension tells the broker that its harness can be woken, and neither they nor the hook report turns. Until such adapters are installed:
+The broker can wake an idle agent when mail arrives, and refuse the sends of a turn above a cap. **This package uses only a part of that yet:**
 
-- **Nobody is woken.** `wake` in the answer of `postal_send` can be `waiting`, and stays so in `postal_status` until the recipient sees the mail or its launch
-  retires. The human still prompts an agent to look at its inbox.
-- **No notice** tells an agent at the start of a turn that mail is waiting.
-- **No cap applies**, because the broker does not know the turn. It only stores the cap of a launch: `POSTAL_SEND_CAP` in the environment in which a harness is started, a whole
-  number from 1 to 1000. Unset or empty means the default, 3. When the launch is registered, any other value gets a line on standard error, and the default applies. Each start of a harness in the
-  session reads it again.
+- **Nobody is woken.** Neither the MCP server nor pi's extension tells the broker that its harness can be woken. `wake` in the answer of `postal_send` can be
+  `waiting`, and stays so in `postal_status` until the recipient sees the mail, is told of it at the start of a turn, or its launch retires. The human still prompts an agent to look at its inbox.
+- **A notice** at the start of a turn tells Claude and Codex how many messages are waiting. Their hook gives it, together with the user's prompt. If postal does not answer within 1 s, the turn
+  starts without it. pi gets no notice yet.
+- **The cap** limits how many messages Claude and Codex can send in one turn. The first reply to a message is free. For pi no cap applies yet, because the broker does not know its turns.
+  The cap of a launch is `POSTAL_SEND_CAP` in the environment in which a harness is started, a whole number from 1 to 1000. Unset or empty means the
+  default, 3. When the launch is registered, any other value gets a line on standard error, and the default applies. Each start of a harness in the session reads it again.
 
 ## 6. Upgrade
 

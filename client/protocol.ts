@@ -252,6 +252,26 @@ function unknownRequest(id: unknown, name: string): UnknownRequest {
   return { type: "unknown", id: isUuid(id) ? id : null, name };
 }
 
+/** The mail that waits when a turn starts. */
+export interface PendingMail {
+  /** Of all of it. */
+  count: number;
+  /** The oldest ones, at most 100. */
+  deliveries: string[];
+}
+
+/** The mail that the answer to `report-turn` tells of, or undefined for none and for an answer that breaks the protocol. */
+export function readPendingMail(value: unknown): PendingMail | undefined {
+  if (!isJsonObject(value)) {
+    return undefined;
+  }
+  const { pending: count, deliveries } = value;
+  const isCount = typeof count === "number" && Number.isSafeInteger(count) && count > 0;
+  return isCount && isJsonArray(deliveries) && deliveries.every((id) => typeof id === "string")
+    ? { count, deliveries }
+    : undefined;
+}
+
 /** What the broker sent, without the fields that this client does not know, or undefined if it breaks the protocol. */
 export function readMessage(line: string): Answer | WakeRequest | UnknownRequest | undefined {
   let parsed: unknown;

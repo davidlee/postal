@@ -15,6 +15,7 @@ import {
   messageLine,
   noticeReport,
   readMessage,
+  readPendingMail,
   replyRequest,
   selfIdentifyRequest,
   sendRequest,
@@ -24,6 +25,7 @@ import {
   wakeResult,
   type Answer,
   type ClaimedConversation,
+  type PendingMail,
   type Request,
   type UnknownRequest,
 } from "./protocol.ts";
@@ -259,6 +261,36 @@ void test("rejects an id in upper case, and a value that is no object", (): void
   ]) {
     const text = JSON.stringify(message);
     assert.equal(readMessage(text), undefined, text);
+  }
+});
+
+void test("reads pending mail from a turn report, and nothing else", (): void => {
+  const cases: [unknown, PendingMail | undefined][] = [
+    [
+      { pending: 3, deliveries: ["a", "b"] },
+      { count: 3, deliveries: ["a", "b"] },
+    ],
+    [
+      { pending: 250, deliveries: ["a", "b"] },
+      { count: 250, deliveries: ["a", "b"] },
+    ],
+    [{ pending: 0, deliveries: [] }, undefined],
+    [{ deliveries: [] }, undefined],
+    [{ pending: "3", deliveries: [] }, undefined],
+    [{ pending: -1, deliveries: [] }, undefined],
+    [{ pending: 1.5, deliveries: [] }, undefined],
+    [{ pending: 3 }, undefined],
+    [{ pending: 3, deliveries: null }, undefined],
+    [{ pending: 3, deliveries: "a" }, undefined],
+    [{ pending: 3, deliveries: {} }, undefined],
+    [{ pending: 3, deliveries: [1] }, undefined],
+    [{ pending: 3, deliveries: ["a", null] }, undefined],
+    [null, undefined],
+    [[], undefined],
+    [undefined, undefined],
+  ];
+  for (const [value, expected] of cases) {
+    assert.deepEqual(readPendingMail(value), expected, JSON.stringify(value));
   }
 });
 

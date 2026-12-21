@@ -15,7 +15,7 @@ To run both halves of the broker's tests, use `just test`: it compiles first. Tw
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
 client/    TypeScript: the adapters and the CLI
 mcp/       TypeScript: the MCP server of Claude and Codex
-hook/      TypeScript: the hook with which Claude and Codex report their conversation
+hook/      TypeScript: the hook with which Claude and Codex report their conversation and turns
 harness/   what each harness is given: pi's extension (TypeScript), and fragments of Claude's and Codex's settings
 launcher/  the launch: postal-launch (TypeScript, with an sh shim) and postal-run (sh)
 protocol/  examples of every message, read by the tests of both languages
@@ -109,15 +109,18 @@ spikes/    throwaway probes from SL-001; not linted
   which gives the outcome. The client answers the broker, and makes `uncertain` of a waker that throws. A waker needs a time limit of its own. Two wakes at once call it twice.
   Only the tests have one so far, so the broker sends no wake to a shipped adapter.
 - **A turn's start** is two requests: `report-turn`, and `report-notice` for the deliveries that the agent was told about. A program that ends makes them with `onShortConnection`
-  (`client/report.ts`). Only the tests do so far.
+  (`client/report.ts`). `readPendingMail` (`client/protocol.ts`) reads the first answer. The hook does this for Claude and Codex; pi's extension does not yet.
+- **The words** that postal says to an agent by itself are in `client/notice-text.ts`: the hint of a wake and the notice of waiting mail. The user agreed to them (DEC-032).
+  They take a number and nothing else, so that no text of a peer can get into them. Keep it so.
 - **The agent tools** are one table, `client/tools.ts`, for the MCP server and the pi extension. Each tool checks its input against the schema that
   the harness sees, makes one request and gives the text for the agent; an error's message is that text. Connect with `TOOL_TIMES`, and in a test with
   short `times`. `client/inbox-text.ts` words the inbox.
 - **The MCP server** is `mcp/postal-mcp.ts --harness claude|codex`, a process on standard input and output. `mcp/server.ts` serves any two streams, so its
   tests need no process. Standard output is for the protocol alone. A failed call is a result with `isError`, which the agent reads; only a message that is
   no request, or an unknown method, gets a JSON-RPC error. It ends when its input closes.
-- **The hook** is `hook/postal-hook.ts`, for `SessionStart` and `UserPromptSubmit` of both harnesses. It ends within 1 s, exits 0 and prints nothing, whatever
-  happens: the harness waits for it, and would give its output to the agent.
+- **The hook** is `hook/postal-hook.ts`, for `SessionStart` and `UserPromptSubmit` of both harnesses. It ends within 1 s of the start of its process and exits 0, whatever
+  happens: the harness waits for it, and gives its output to the agent. At a prompt with a turn's ID it reports the turn. If mail waits, it prints the notice as one JSON object, and only when that is
+  written does it send `report-notice`. Otherwise it reports the conversation. In every other case it prints nothing, also on standard error.
 - **The fragments** of Claude's and Codex's settings in `harness/` name both programs by their place in the installed home. `tests/blanking.test.ts` runs each command of them.
 - **The pi extension** is `harness/pi/postal.ts`. pi runs it again for each session, in the same process, so it connects at `session_start` and closes the
   connection at `session_shutdown`. It repeats the conversation report until the broker has it.

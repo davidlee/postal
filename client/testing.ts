@@ -216,28 +216,35 @@ interface Start {
   environment?: Record<string, string>;
   /** Written to standard input, which then closes. Until a promise gives it, the input stays open. */
   input?: string | Promise<string>;
+  /** A descriptor for standard output, in place of a pipe. `output` then holds standard error only. */
+  stdout?: number;
 }
 
 /** Runs Node in a process of its own, which is killed if it does not end by itself. */
 export function runNode(
   t: TestContext,
   args: readonly string[],
-  { environment = {}, input = "" }: Start = {},
+  { environment = {}, input = "", stdout }: Start = {},
 ): Promise<Ended> {
   const child = spawn(process.execPath, args, {
     cwd: import.meta.dirname, // For imports such as "./report.ts".
     env: environment,
+    stdio: ["pipe", stdout ?? "pipe", "pipe"],
     timeout: LIMIT,
     killSignal: "SIGKILL",
   });
   t.after(() => child.kill("SIGKILL"));
-  child.stdin.on("error", () => undefined); // It may end without reading.
-  void Promise.resolve(input).then((text) => child.stdin.end(text));
+  const stdin = child.stdin;
+  assert.ok(stdin !== null, "standard input is a pipe");
+  stdin.on("error", () => undefined); // It may end without reading.
+  void Promise.resolve(input).then((text) => stdin.end(text));
   let output = "";
   for (const stream of [child.stdout, child.stderr]) {
-    stream.setEncoding("utf8").on("data", (part: string) => {
-      output += part;
-    });
+    if (stream !== null) {
+      stream.setEncoding("utf8").on("data", (part: string) => {
+        output += part;
+      });
+    }
   }
   return new Promise((resolve, reject) => {
     child.on("error", reject);
