@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 41
+slug = "claude-inbox-wake-2-1-353"
+title = "Claude Code 2.1.353 still wakes from a post to its inbox socket, also before the first prompt; the socket gives no answer, and a wrong token is accepted"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum = "On Claude Code 2.1.353, unjailed, a post of an auth line and a user-message line to CLAUDE_CODE_MESSAGING_SOCKET starts a turn in an idle session, also before its first prompt. The socket closes within 20 ms with an empty reply for a good post, a post with a wrong token and a malformed line alike; the post with the wrong token also reached the model."
+provenance = "experiment"
+confidence = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-006"
