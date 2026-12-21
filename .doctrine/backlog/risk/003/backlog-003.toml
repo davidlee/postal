@@ -5,10 +5,10 @@ id = 3
 slug = "a-failed-check-in-the-database-writes-mail-text-to-the-log"
 title = "A failed check in the database writes mail text to the log"
 kind = "risk"
-status = "open"
-resolution = ""                 # seeded empty so `backlog edit` sets it in place
+status = "resolved"
+resolution = "fixed"
 created = "2026-12-20"
-updated = "2026-12-20"
+updated = "2026-12-21"
 tags = []
 
 [facet]                         # risk only — every field typed; seeded empty

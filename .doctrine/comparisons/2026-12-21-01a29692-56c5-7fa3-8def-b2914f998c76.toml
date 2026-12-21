@@ -1,0 +1,21 @@
+schema = "doctrine.comparison-session"
+version = 3
+tombstone = []
+
+[session]
+uid = "01a29692-56c5-7fa3-8def-b2914f998c76"
+date = "2026-12-21"
+
+[[judgement]]
+uid = "01a29692-56c5-7fa3-8def-b2ab82f65c6f"
+seq = 0
+a = "RSK-002"
+domain = "estimate"
+frame = "cost-anchor"
+form = "anchor"
+est_lower = 2.0
+est_upper = 6.0
+rater = "agent"
+by = "pi:deepseek-flash"
+note = "Rough effort in hours: authority key change across launcher and broker; accepted risk, fix when needed."
+date = "2026-12-21"

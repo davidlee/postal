@@ -26,3 +26,7 @@ The log's output is the unit's own journal stream, so `write-log` is unchanged. 
 existing launches from their files; `systemctl --user restart` stops it with exit 0 and its launches remain; after SIGKILL it starts
 again in 5 s (`NRestarts=1`). **Open:** "agents have messaging after a restart" cannot be checked until step 4 gives them mail. Check
 it then, and close this.
+
+**Closed 2026-12-21, resolved done.** The last check passed in SL-005 PHASE-11 (check 12): the broker stopped 08:05:17 and started
+08:05:25; an agent that was running sent while it was down, got one result, and the pending message was kept (messages and deliveries
+1 to 2). The tool-call-across-a-broker-restart case is also automated in the cross-process test.

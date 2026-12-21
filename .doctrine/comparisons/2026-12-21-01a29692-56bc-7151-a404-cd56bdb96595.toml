@@ -1,0 +1,21 @@
+schema = "doctrine.comparison-session"
+version = 3
+tombstone = []
+
+[session]
+uid = "01a29692-56bc-7151-a404-cd56bdb96595"
+date = "2026-12-21"
+
+[[judgement]]
+uid = "01a29692-56bc-7151-a404-cd616945f977"
+seq = 0
+a = "CHR-006"
+domain = "estimate"
+frame = "cost-anchor"
+form = "anchor"
+est_lower = 0.1
+est_upper = 0.25
+rater = "agent"
+by = "pi:deepseek-flash"
+note = "Rough effort in hours: two shell commands in the two scratch homes; user-only."
+date = "2026-12-21"

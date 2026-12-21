@@ -1,0 +1,21 @@
+schema = "doctrine.comparison-session"
+version = 3
+tombstone = []
+
+[session]
+uid = "01a29692-1502-7d23-9197-51031a033d8b"
+date = "2026-12-21"
+
+[[judgement]]
+uid = "01a29692-1502-7d23-9197-511dfb719f8d"
+seq = 0
+a = "IMP-003"
+domain = "estimate"
+frame = "cost-anchor"
+form = "anchor"
+est_lower = 1.0
+est_upper = 1.0
+rater = "agent"
+by = "pi:deepseek-flash"
+note = "One migration plus a test; under an hour."
+date = "2026-12-21"

@@ -1,0 +1,21 @@
+schema = "doctrine.comparison-session"
+version = 3
+tombstone = []
+
+[session]
+uid = "01a29692-56c3-78d2-b886-09227dd78238"
+date = "2026-12-21"
+
+[[judgement]]
+uid = "01a29692-56c3-78d2-b886-09342064e520"
+seq = 0
+a = "RSK-001"
+domain = "estimate"
+frame = "cost-anchor"
+form = "anchor"
+est_lower = 4.0
+est_upper = 12.0
+rater = "agent"
+by = "pi:deepseek-flash"
+note = "Rough effort in hours: mitigation needs a design decision, then adapter/framing work; accepted for now."
+date = "2026-12-21"

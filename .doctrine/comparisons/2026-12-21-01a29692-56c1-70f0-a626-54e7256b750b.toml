@@ -1,0 +1,21 @@
+schema = "doctrine.comparison-session"
+version = 3
+tombstone = []
+
+[session]
+uid = "01a29692-56c1-70f0-a626-54e7256b750b"
+date = "2026-12-21"
+
+[[judgement]]
+uid = "01a29692-56c1-70f0-a626-54fcc7bc2153"
+seq = 0
+a = "IMP-004"
+domain = "estimate"
+frame = "cost-anchor"
+form = "anchor"
+est_lower = 2.0
+est_upper = 4.0
+rater = "agent"
+by = "pi:deepseek-flash"
+note = "Rough effort in hours: protocol/tool change and tests; needs a small design choice (sent-mail list vs retry key)."
+date = "2026-12-21"

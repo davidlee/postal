@@ -1,0 +1,21 @@
+schema = "doctrine.comparison-session"
+version = 3
+tombstone = []
+
+[session]
+uid = "01a29692-56be-74b3-a81e-5ccf7eb8cf5c"
+date = "2026-12-21"
+
+[[judgement]]
+uid = "01a29692-56be-74b3-a81e-5cd938b5e787"
+seq = 0
+a = "CHR-009"
+domain = "estimate"
+frame = "cost-anchor"
+form = "anchor"
+est_lower = 3.0
+est_upper = 6.0
+rater = "agent"
+by = "pi:deepseek-flash"
+note = "Rough effort in hours: split the ~/flakes backup script, add the postal target and timer, verify a restore."
+date = "2026-12-21"

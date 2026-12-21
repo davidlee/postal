@@ -12,3 +12,6 @@ Seen on 2026-12-20 by making `insert-message` write a wrong row. No request that
 before it writes, and a half surrogate pair or U+0000 is refused earlier. It takes a fault in the broker.
 
 A fix: log a database error without its detail, or only the detail of errors that name no row.
+
+**Closed 2026-12-21, resolved fixed.** SL-006 PHASE-02 (`bc67eff`): `condition-text` now prints only a database error's code and
+message, never its detail, context or query. `broker/t/condition-text-test.lisp` covers that no mail text reaches the log.
