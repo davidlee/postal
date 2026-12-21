@@ -97,3 +97,25 @@ Order: broker and stub harnesses, then the real adapters, then the six pairings.
 - **A gap in the design's text:** §8 says that two end-to-end tests are new and names one. The plan names the other (`plan.md`, "Choices made here").
 - **Reviews:** two fresh Opus agents, 17 findings, no blocker, all fixed and verified.
 - **For PHASE-12:** `startMcpServer` in `tests/testing.ts` passes only two variables to the server. VT-4 needs the inbox variables and a `PATH` with a fake `codex`.
+
+## Implementation run
+
+Started 2026-12-21 with `/super-orchestrator`, in the main worktree, on `main`. PHASE-01 to PHASE-14; the run halts before PHASE-15. Each charter points here.
+
+- **Host gate:** `just gate`, from the repository root. Baseline at a622fad: green in 22 s of the 30 s budget. It runs its own parts side by side. It reports a time
+  over budget and does not fail for it, so read the time.
+- **quotient forms:** `read` cannot write to the checkout. `implement` can, and passes every gate recipe except `lint-sh` (`shellcheck` is missing there). There are no
+  sandbox-only test failures. `pi`, `codex`, `claude` and `python3` are missing in both, so a probe of a real harness runs on the host.
+- **Workers:** pi by default; Sonnet or Opus where the task earns it. The ruling of SL-005 (choose by the task) was not repeated for this slice.
+- **Slow commands (session instruction, 2026-12-21):** still run every check, just as often. Run independent slow commands side by side in one tool call; a script written to
+  check or measure something should finish in about a minute, unless a reliable answer needs longer. Do not overload the machine, and do not run anything beside a
+  measurement of the gate's time.
+- **PHASE-01 runs beside PHASE-02 and PHASE-03.** For that, its Claude probe uses a copy of the real jail script, as SL-005's PHASE-01 did, and does not edit `flake.nix`.
+  The user's approval of that edit holds only while no other phase is in progress.
+- **Scratch Claude home:** logged in; a one-line prompt was answered on 2026-12-21.
+- **Installed:** Claude Code 2.1.353, codex-cli 0.177.3, pi 1.10.0, the versions that the plan names.
+- **PHASE-15 needs the user** (its EN-2). No push, and no edit of `~/flakes` or a harness home, has been agreed.
+
+## Autonomy log
+
+One line per decision: phase, what, why, tier (decided / deferred / escalated).
