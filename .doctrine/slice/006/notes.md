@@ -163,6 +163,12 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-08: cheaper waits, no test dropped: two outbox tests use the order of lines in place of 0.3 s of silence, the garbage collector's test has a limit of 0.2 s, and `wait-until`
   looks every 2 ms, not 10. The negative controls of the changed outbox tests were run again. (decided)
 - PHASE-08: no Opus review: 29 mutants of the rules, the reads and the order of commit and post were all killed, and the new tests ran 135 times each, three at once. (decided)
+- PHASE-09: the turn comes from the hook's event alone, at `UserPromptSubmit` only: Claude's `SessionStart` can carry a `prompt_id` that belongs to no turn. A turn ID that the broker would
+  refuse counts as none, and the conversation is still given. (decided)
+- PHASE-09: several requests on one short connection are a function, `onShortConnection(place, work, limit)`, that gives `work` a `request`. The next request can so depend on the last answer, and
+  `reportConversation` goes through it. (decided)
+- PHASE-09: a pi run that changed when a request counts as sent, to pass a test with a race in it, was stopped. The test was at fault and is repaired; the rule is unchanged. (decided)
+- PHASE-09: no Opus or Sonnet worker: 27 faults put into the code by hand; 26 were found, and the other changes nothing that can be seen. (decided)
 
 ## Worker passes
 
@@ -186,6 +192,8 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-08 pure and store tests | pi `implement` | $0.21 | Kept as written. |
 | PHASE-08 socket tests | pi `implement` | $0.23 | Stopped at its context limit before the last edit landed; the text was taken from its `events.jsonl`. The cases were right. Rewritten by hand to a third of the length, with stricter reasons and two wrong brackets and one wrong parameter repaired. |
 | PHASE-08 code | pi `implement` | $0.10 | Kept, then tidied: the retirement looked for the ended hint among the facts, and `decide-check` had grown too long. It stopped at the wrong brackets and reported them. |
+| PHASE-09 tests | pi `implement` | $0.15 | Kept, then shortened. Two of its tests could pass or fail by chance: a request made before the client had seen the end of its connection, and an old wake that ended before the new connection was in use. |
+| PHASE-09 code | pi `implement` | $0.11 | Stopped after 30 requests. To pass the first of those tests it counted a request as sent only once its write had succeeded, which would call an unsafe retry safe. It should have reported the test. Its waker and its turn were kept; the rest was rewritten by hand at half the length. |
 
 ## For the next phases (from PHASE-05)
 
@@ -249,3 +257,16 @@ Reported by PHASE-04's sub-orchestrator; check against `broker/core/wakes.lisp`.
 - **One variable, two files:** `*requests*` was defined in `test-broker.lisp` and in `outbox-test.lisp`, so an outbox test failed whenever it ran after enough other tests. Renamed in the second.
 - **EX-6, three gate runs in a row** on 2026-12-21, load average 7 of 32 CPUs (the desktop, no other work of the run): 23, 22 and 23 s. `test-broker` 20, 19, 20; `test-program` 15; `test-e2e` 8; `test-wakes` 8, 7, 8;
   `test-client` and `test-mail` 7; `lint-ts` 5. The recipe counts whole seconds; measured apart in three more gates, `test-wakes` took 6.9, 7.0 and 7.2 s. Alone it takes about 6.
+
+## For the next phases (from PHASE-09)
+
+- **PHASE-10 and PHASE-12, a waker:** `connectAdapter({ socketPath, run, waker })`, with `Waker` from `client/connection.ts` and `WakeOutcome` from `client/protocol.ts`. The client makes the reason clean and short
+  (`wakeResult`), so a waker gives the text as it is. It has no time limit of its own for a waker: one that never ends sends nothing, and the broker ends the hint after 30 s.
+- **Two wakes** at once call the waker twice, side by side.
+- **PHASE-11, the hook:** `readMainEvent(event)` gives `{ conversation, turn }`, or undefined for an event that is not the main session's. The shipped hook uses only the conversation today.
+  `onShortConnection(place, work, limit)` (`client/report.ts`) gives `work` a `request`; its limit starts at the call, so the hook has to take off the time since its process started. What the hook prints
+  belongs inside `work`, between the two requests. The limit does not stop `work` itself: only its requests fail, so look at that before anything is printed late.
+- **PHASE-11, errors:** an error of the broker (`old-run`) fails that request inside `work`. If `work` does not catch it, the result is undefined.
+- **PHASE-13, pi:** `adapter.request("report-turn", { conversation, turn }, 1000)`. A request does not check its fields, unlike `reportConversation`. After the limit it is never sent; one that was written may still
+  have reached the broker.
+- **Time:** the gate 23 s; `test-client` 8 s.
