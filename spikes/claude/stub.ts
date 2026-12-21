@@ -9,6 +9,7 @@ async function postToInbox({ body }: Wake): Promise<string> {
   if (!path) throw new Error("CLAUDE_CODE_MESSAGING_SOCKET is not set");
   const auth = token ? encode({ type: "auth", token }) : "";
   const message = encode({ type: "user", message: { role: "user", content: body } });
+  const started = performance.now();
   return new Promise((resolve, reject) => {
     const socket = createConnection(path);
     let reply = "";
@@ -16,7 +17,10 @@ async function postToInbox({ body }: Wake): Promise<string> {
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => (reply += chunk));
     socket.on("error", reject);
-    socket.on("close", () => resolve(`posted, auth=${token ? "sent" : "none"}${kept}, reply=${JSON.stringify(reply)}`));
+    socket.on("close", () => {
+      const ms = Math.round(performance.now() - started);
+      resolve(`posted, auth=${token ? "sent" : "none"}${kept}, closed after ${ms} ms, reply=${JSON.stringify(reply)}`);
+    });
     socket.setTimeout(5000, () => {
       kept = ", peer kept the connection open";
       socket.destroy();

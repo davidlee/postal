@@ -1,0 +1,30 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 42
+slug = "pi-notice-details-1-10-0"
+title = "pi 1.10.0 keeps details on a message that before_agent_start returns, in turns started by a prompt and by sendMessage; details do not reach the model"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum        = "On pi 1.10.0, jailed, a message that before_agent_start returns with details {turn: UUID} is in event.messages of that turn's context event with the same details, in a turn that a prompt starts and in one that sendMessage with triggerTurn starts. Earlier notices with the same words stay in the messages with their own details, so details tells them apart. The provider payload holds the words but none of the UUIDs."
+provenance   = "experiment"
+confidence   = "high"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "references"
+role = "concerns"
+target = "SL-006"

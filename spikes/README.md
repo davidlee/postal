@@ -16,7 +16,7 @@ to it. The SL-001 instructions and its other Claude variants are in git history,
 | `isolate.sh`, `reach.ts` | the socket isolation check, and one bounded connection attempt |
 | `testing.ts` | helpers for the tests |
 
-Tests: `node --test spikes/`
+Tests: `node --test spikes/*.test.ts`
 
 ## Setup, once
 
@@ -49,6 +49,7 @@ Broker commands:
 open <launch>                               also after a broker restart, on the same directory
 wake <launch> <role|#conn> <text>           role: mcp or extension
 notice <launch> <none|before|after> <text>  one pending-mail notice, with an optional 5 s stall
+                                            (pi gives its own fixed words instead of <text>)
 close <launch>                              removes the launch directory
 ls                                          live connections
 ```

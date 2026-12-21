@@ -116,6 +116,19 @@ Started 2026-12-21 with `/super-orchestrator`, in the main worktree, on `main`. 
 - **Installed:** Claude Code 2.1.353, codex-cli 0.177.3, pi 1.10.0, the versions that the plan names.
 - **PHASE-15 needs the user** (its EN-2). No push, and no edit of `~/flakes` or a harness home, has been agreed.
 
+## Probes (PHASE-01)
+
+2026-12-21: pi 1.10.0 and Claude Code 2.1.353, each in a copy of its real jail script. Both of the design's assumptions hold, so no `/consult` is needed for PHASE-12/EN-2 or
+PHASE-13/EN-2.
+
+| criterion | result | record |
+|---|---|---|
+| EX-1 pi keeps `details` on the notice; they do not reach the model | positive | EVD-042 |
+| EX-2 a jailed Claude wakes from a post, before and after its first prompt; close after 8 to 16 ms | positive | EVD-043 |
+
 ## Autonomy log
 
 One line per decision: phase, what, why, tier (decided / deferred / escalated).
+- PHASE-01: both probes ran in copies of the real jail scripts, with an empty jail home and the SL-002 mounts, so `flake.nix` was not edited. pi ran jailed too: its
+  host login had expired in SL-005, and a host run would write to the user's pi home. (decided)
+- PHASE-01: `spikes/claude/stub.ts` reports the time to the close, and pi's probe also looks for the turn's ID in the payload that pi sends to the provider. (decided)
