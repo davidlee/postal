@@ -104,9 +104,21 @@ export function noticeReport(fields: { id: string; deliveries: string[] }): Requ
   return { type: "report-notice", ...fields };
 }
 
-/** The answer to a wake. */
-export function wakeResult(id: string, outcome: WakeOutcome): Answer {
-  return { type: "result", id, value: outcome };
+const REASON_LIMIT = 200;
+
+/** No control characters and not too long. Characters are code points, as the broker counts them. */
+function cleanReason(text: string): string {
+  return Array.from(text.replace(/\p{Cc}/gu, " "))
+    .slice(0, REASON_LIMIT)
+    .join("");
+}
+
+/** The answer to a wake, with a reason that the broker accepts. */
+export function wakeResult(id: string, result: WakeOutcome): Answer {
+  const { outcome } = result;
+  const value =
+    outcome === "requested" ? { outcome } : { outcome, reason: cleanReason(result.reason) };
+  return { type: "result", id, value };
 }
 
 export function listAgentsRequest(fields: { id: string; all?: boolean | undefined }): Request {

@@ -4,16 +4,16 @@
  * nothing, because the harnesses give a hook's output to the agent.
  */
 import { text } from "node:stream/consumers";
-import { mainConversation } from "../client/main-session.ts";
+import { readMainEvent } from "../client/main-session.ts";
 import { DEFAULT_LIMIT, reportConversation } from "../client/report.ts";
 
 async function report(): Promise<void> {
-  const conversation = mainConversation(JSON.parse(await text(process.stdin)));
-  if (conversation !== undefined) {
+  const event = readMainEvent(JSON.parse(await text(process.stdin)));
+  if (event !== undefined) {
     await reportConversation({
       socketPath: process.env["POSTAL_SOCKET"],
       run: process.env["POSTAL_RUN"],
-      conversation,
+      conversation: event.conversation,
     });
   }
 }

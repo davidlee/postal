@@ -1,6 +1,6 @@
 /** The main-session rule (brief section 4). Pure. */
 
-import { isJsonObject } from "./protocol.ts";
+import { isConversation, isJsonObject } from "./protocol.ts";
 
 /** What a hook reads from its harness, as parsed JSON. Nothing about it is certain. */
 export type HookEvent = unknown;
@@ -17,8 +17,21 @@ function isPartOf(path: unknown, session: unknown): session is string {
   );
 }
 
-/** The conversation that a Claude or Codex hook event reports, or undefined if it is not the main session's. */
-export function mainConversation(event: HookEvent): string | undefined {
+/** What a hook event of the main session tells. */
+export interface MainEvent {
+  conversation: string;
+  /** The turn that a prompt has started or joined. Undefined at a session's start, whose `prompt_id` belongs to no turn. */
+  turn: string | undefined;
+}
+
+/** Claude's or Codex's ID of the turn. The broker takes it under the same rule as a conversation. */
+function turnOf(event: Record<string, unknown>): string | undefined {
+  const turn = event["prompt_id"] ?? event["turn_id"];
+  return typeof turn === "string" && isConversation(turn) ? turn : undefined;
+}
+
+/** What a Claude or Codex hook event tells, or undefined if it is not the main session's. */
+export function readMainEvent(event: HookEvent): MainEvent | undefined {
   if (!isJsonObject(event)) {
     return undefined;
   }
@@ -27,5 +40,5 @@ export function mainConversation(event: HookEvent): string | undefined {
   if (!PROMPT_EVENTS.has(name) || !ofMainAgent || !isPartOf(event["transcript_path"], session)) {
     return undefined;
   }
-  return session;
+  return { conversation: session, turn: name === "UserPromptSubmit" ? turnOf(event) : undefined };
 }

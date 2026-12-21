@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
@@ -10,9 +11,18 @@ import {
   type State,
   type Times,
   type Unavailable,
+  type Waker,
 } from "./connection.ts";
 import { LINE_LIMIT } from "./lines.ts";
-import { buildRequest, messageLine, type RequestFields, type RequestType } from "./protocol.ts";
+import {
+  buildRequest,
+  isJsonObject,
+  messageLine,
+  type RequestFields,
+  type RequestType,
+  type Wake,
+  type WakeOutcome,
+} from "./protocol.ts";
 import {
   Arrivals,
   freeSocketPath,
@@ -40,16 +50,39 @@ interface Client {
   states: Arrivals<State>;
 }
 
+interface WakeCall {
+  conversation: string | undefined;
+  settle: (outcome: WakeOutcome) => void;
+}
+
+function controlledWaker(needs: Wake): { waker: Waker; calls: Arrivals<WakeCall> } {
+  const calls = new Arrivals<WakeCall>();
+  const waker: Waker = {
+    needs,
+    wake: (conversation) =>
+      new Promise<WakeOutcome>((resolve) => {
+        calls.put({ conversation, settle: resolve });
+      }),
+  };
+  return { waker, calls };
+}
+
 function startAdapter(
   t: TestContext,
-  options: { socketPath: string | undefined; run?: string | undefined; wake?: "any" },
+  options: {
+    socketPath: string | undefined;
+    run?: string | undefined;
+    waker?: Waker | undefined;
+  },
   times: Times = PATIENT,
 ): Client {
   const states = new Arrivals<State>();
+  const { waker, ...rest } = options;
   const adapter = connectAdapter(
     {
       run: RUN,
-      ...options,
+      ...rest,
+      ...(waker === undefined ? {} : { waker }),
       onState: (state) => {
         states.put(state);
       },
@@ -66,9 +99,9 @@ interface Connected extends Client {
   hello: Message;
 }
 
-async function startConnected(t: TestContext, times?: Times): Promise<Connected> {
+async function startConnected(t: TestContext, times?: Times, waker?: Waker): Promise<Connected> {
   const broker = await startBroker(t);
-  const client = startAdapter(t, { socketPath: broker.socketPath }, times);
+  const client = startAdapter(t, { socketPath: broker.socketPath, waker }, times);
   const connection = await broker.connection();
   const hello = await connection.accept();
   await expectStates(client, "connecting", "connected");
@@ -369,10 +402,22 @@ void test("keeps its instance across reconnects", async (t) => {
   assert.deepEqual({ ...again, id }, hello);
   assert.notEqual(again["id"], id);
 
-  startAdapter(t, { socketPath: broker.socketPath, wake: "any" });
+  const anyWaker: Waker = {
+    needs: "any",
+    wake: () => Promise.resolve({ outcome: "requested" }),
+  };
+  startAdapter(t, { socketPath: broker.socketPath, waker: anyWaker });
   const other = await (await broker.connection()).accept();
   assert.notEqual(other["instance"], instance);
-  assert.equal(other["wake"], "any");
+  assert.equal(other["wake"], "any", "the hello carries the waker's needs");
+
+  const conversationWaker: Waker = {
+    needs: "conversation",
+    wake: () => Promise.resolve({ outcome: "requested" }),
+  };
+  startAdapter(t, { socketPath: broker.socketPath, waker: conversationWaker });
+  const third = await (await broker.connection()).accept();
+  assert.equal(third["wake"], "conversation", "the hello carries the waker's needs");
 });
 
 void test("fails after the time limit", async (t) => {
@@ -681,6 +726,302 @@ void test("a text that is no conversation fails and is not sent", async (t) => {
   assert.equal(request["conversation"], `�${"😀".repeat(199)}`);
   connection.answer(request);
   await within(report, "the answer");
+});
+
+void test("sends requested, no-effect and uncertain outcomes, with and without a conversation", async (t) => {
+  const seen: (string | undefined)[] = [];
+  let outcome: WakeOutcome = { outcome: "requested" };
+  const waker: Waker = {
+    needs: "any",
+    wake: (conversation) => {
+      seen.push(conversation);
+      return Promise.resolve(outcome);
+    },
+  };
+  const { adapter, connection } = await startConnected(t, PATIENT, waker);
+  const cases: { conversation?: string; outcome: WakeOutcome }[] = [
+    { outcome: { outcome: "requested" } },
+    { conversation: CONVERSATION, outcome: { outcome: "requested" } },
+    { outcome: { outcome: "no-effect", reason: "no such thread" } },
+    { conversation: CONVERSATION, outcome: { outcome: "no-effect", reason: "no such thread" } },
+    { outcome: { outcome: "uncertain", reason: "no answer in time" } },
+    { conversation: CONVERSATION, outcome: { outcome: "uncertain", reason: "no answer in time" } },
+  ];
+  for (const entry of cases) {
+    outcome = entry.outcome;
+    const id = randomUUID();
+    const wake: Message = { type: "wake", id };
+    if (entry.conversation !== undefined) {
+      wake["conversation"] = entry.conversation;
+    }
+    connection.send(wake);
+    const answer = await connection.message();
+    assert.deepEqual(answer, { type: "result", id, value: entry.outcome });
+    assert.equal(seen.at(-1), entry.conversation);
+  }
+  assert.equal(seen.length, cases.length);
+  // Its type does not show the reason, but the broker would refuse it.
+  const withReason = { outcome: "requested", reason: "none" } as const;
+  outcome = withReason;
+  connection.send({ type: "wake", id: SOME_ID });
+  assert.deepEqual((await connection.message())["value"], { outcome: "requested" });
+  await expectReport(adapter, connection);
+});
+
+void test("answers two wakes at once in the order they end", async (t) => {
+  const { calls, waker } = controlledWaker("any");
+  const { adapter, connection } = await startConnected(t, PATIENT, waker);
+  const firstId = randomUUID();
+  const secondId = randomUUID();
+  connection.send({ type: "wake", id: firstId });
+  connection.send({ type: "wake", id: secondId, conversation: CONVERSATION });
+  const firstCall = await calls.next("the first wake's call");
+  const secondCall = await calls.next("the second wake's call");
+  assert.equal(firstCall.conversation, undefined);
+  assert.equal(secondCall.conversation, CONVERSATION);
+
+  secondCall.settle({ outcome: "no-effect", reason: "second ended first" });
+  assert.deepEqual(await connection.message(), {
+    type: "result",
+    id: secondId,
+    value: { outcome: "no-effect", reason: "second ended first" },
+  });
+  firstCall.settle({ outcome: "requested" });
+  assert.deepEqual(await connection.message(), {
+    type: "result",
+    id: firstId,
+    value: { outcome: "requested" },
+  });
+  await expectReport(adapter, connection);
+});
+
+void test("a wake's outcome is dropped once its connection has gone, and never goes to a new one", async (t) => {
+  const { calls, waker } = controlledWaker("any");
+  const client = await startConnected(t, PATIENT, waker);
+  const { adapter, broker, connection } = client;
+  connection.send({ type: "wake", id: SOME_ID });
+  connection.send({ type: "wake", id: SOME_ID });
+  const early = await calls.next("a wake");
+  const late = await calls.next("a wake");
+  connection.end();
+  await expectStates(client, "connecting");
+  early.settle({ outcome: "requested" }); // While there is no connection.
+  const next = await accepted(broker);
+  await expectReport(adapter, next);
+  late.settle({ outcome: "requested" }); // While there is a new one, which works.
+  await expectReport(adapter, next);
+  assert.equal(next.received, 3); // The hello and two reports.
+
+  const id = randomUUID();
+  next.send({ type: "wake", id });
+  (await calls.next("a wake on the new connection")).settle({ outcome: "requested" });
+  assert.deepEqual(await next.message(), { type: "result", id, value: { outcome: "requested" } });
+});
+
+void test("a wake's outcome after close is dropped", async (t) => {
+  const { calls, waker } = controlledWaker("any");
+  const { adapter, broker, connection } = await startConnected(t, PATIENT, waker);
+  connection.send({ type: "wake", id: SOME_ID });
+  const call = await calls.next("a wake");
+  await adapter.close();
+  call.settle({ outcome: "requested" });
+  await within(connection.ended, "the end of the connection");
+  await sleep(30);
+  assert.deepEqual([connection.received, broker.accepted], [1, 1]);
+});
+
+void test("a waker that throws or rejects gives uncertain, and the connection stays", async (t) => {
+  const nonError: Error = {
+    name: "NotAnError",
+    message: "plain failure",
+  };
+  Object.defineProperty(nonError, "toString", { value: () => "plain failure" });
+  assert.equal(nonError instanceof Error, false);
+  const waker: Waker = {
+    needs: "conversation",
+    wake: (conversation) => {
+      if (conversation === "sync-throw") {
+        throw new Error("sync failure");
+      }
+      if (conversation === "rejects") {
+        return Promise.reject(new Error("async failure"));
+      }
+      if (conversation === "non-error") {
+        throw nonError;
+      }
+      return Promise.resolve({ outcome: "requested" });
+    },
+  };
+  const { adapter, broker, connection } = await startConnected(t, PATIENT, waker);
+  const cases = [
+    { conversation: "sync-throw", text: "sync failure" },
+    { conversation: "rejects", text: "async failure" },
+    { conversation: "non-error", text: "plain failure" },
+  ];
+  for (const { conversation, text } of cases) {
+    const id = randomUUID();
+    connection.send({ type: "wake", id, conversation });
+    const answer = await connection.message();
+    assert.equal(answer["type"], "result");
+    assert.equal(answer["id"], id);
+    const value = answer["value"];
+    assert.ok(isJsonObject(value));
+    assert.equal(value["outcome"], "uncertain");
+    const reason = value["reason"];
+    assert.ok(typeof reason === "string");
+    assert.ok(reason.includes(text), reason);
+  }
+  await expectReport(adapter, connection);
+  assert.equal(broker.accepted, 1);
+});
+
+void test("a reason is clean and at most 200 code points, returned or thrown", async (t) => {
+  const table: [string, string][] = [
+    ["a".repeat(201), "a".repeat(200)],
+    ["😀".repeat(200), "😀".repeat(200)],
+    ["😀".repeat(201), "😀".repeat(200)],
+    [`${"a".repeat(199)}😀😀`, `${"a".repeat(199)}😀`],
+    ["x\ny", "x y"],
+    ["x\ty", "x y"],
+    ["x\u0000y", "x y"],
+    ["x\u007fy", "x y"],
+    ["x\u0085y", "x y"],
+    [`${"a".repeat(198)}\nbc`, `${"a".repeat(198)} b`],
+  ];
+  let reason = "";
+  let throwing = false;
+  const waker: Waker = {
+    needs: "any",
+    wake: () => {
+      if (throwing) {
+        throw new Error(reason);
+      }
+      return Promise.resolve({ outcome: "no-effect", reason });
+    },
+  };
+  const { adapter, connection } = await startConnected(t, PATIENT, waker);
+  for (const [input, expected] of table) {
+    reason = input;
+    throwing = false;
+    const returnedId = randomUUID();
+    connection.send({ type: "wake", id: returnedId });
+    assert.deepEqual(await connection.message(), {
+      type: "result",
+      id: returnedId,
+      value: { outcome: "no-effect", reason: expected },
+    });
+
+    reason = input;
+    throwing = true;
+    const thrownId = randomUUID();
+    connection.send({ type: "wake", id: thrownId });
+    assert.deepEqual(await connection.message(), {
+      type: "result",
+      id: thrownId,
+      value: { outcome: "uncertain", reason: expected },
+    });
+  }
+  await expectReport(adapter, connection);
+});
+
+void test("a bad wake is answered unknown-type and calls no waker", async (t) => {
+  let calls = 0;
+  const waker: Waker = {
+    needs: "any",
+    wake: () => {
+      calls += 1;
+      return Promise.resolve({ outcome: "requested" });
+    },
+  };
+  const { adapter, broker, connection } = await startConnected(t, PATIENT, waker);
+  const unknown = { type: "error", code: "unknown-type", message: "unknown type: wake" };
+  connection.send({ type: "wake", id: "1" });
+  assert.deepEqual(await connection.message(), { ...unknown, id: null });
+  connection.send({ type: "wake", id: SOME_ID, conversation: "bad\n" });
+  assert.deepEqual(await connection.message(), { ...unknown, id: SOME_ID });
+  assert.equal(calls, 0);
+
+  const id = randomUUID();
+  connection.send({ type: "wake", id, conversation: CONVERSATION });
+  assert.deepEqual(await connection.message(), {
+    type: "result",
+    id,
+    value: { outcome: "requested" },
+  });
+  assert.equal(calls, 1);
+  await expectReport(adapter, connection);
+  assert.equal(broker.accepted, 1);
+});
+
+void test("an error with the wake's id after its outcome changes nothing", async (t) => {
+  const waker: Waker = {
+    needs: "any",
+    wake: () => Promise.resolve({ outcome: "requested" }),
+  };
+  const { adapter, broker, connection } = await startConnected(t, PATIENT, waker);
+  const id = randomUUID();
+  connection.send({ type: "wake", id, conversation: CONVERSATION });
+  assert.deepEqual(await connection.message(), {
+    type: "result",
+    id,
+    value: { outcome: "requested" },
+  });
+  for (const code of ["bad-message", "retired", "internal"]) {
+    connection.send({ type: "error", id, code, message: "late" });
+  }
+  await expectReport(adapter, connection);
+  assert.equal(broker.accepted, 1);
+});
+
+void test("one request's limit applies to it alone", async (t) => {
+  const { adapter, broker, connection } = await startConnected(t, { retry: 5, answer: 400 });
+  const limited = adapter.request("inbox", {}, 50);
+  const patient = adapter.request("status", { message: SOME_ID });
+  const limitedMessage = await connection.message();
+  const patientMessage = await connection.message();
+  assert.equal(limitedMessage["type"], "inbox");
+  assert.equal(patientMessage["type"], "status");
+  await expectUnavailable(limited, "no-answer");
+  connection.answer(patientMessage);
+  assert.deepEqual(await within(patient, "the patient request"), {});
+  await expectReport(adapter, connection);
+  assert.equal(broker.accepted, 1);
+});
+
+void test("a limit may be longer than the time for answers", async (t) => {
+  const { adapter, connection } = await startConnected(t, { retry: 5, answer: 100 });
+  const patient = adapter.request("inbox", {}, 1000);
+  const request = await connection.message();
+  await sleep(200);
+  connection.answer(request, { ok: true });
+  assert.deepEqual(await within(patient, "the answer after its longer limit"), { ok: true });
+  await expectReport(adapter, connection);
+});
+
+void test("a request past its own limit is never sent again on reconnect", async (t) => {
+  const client = await startConnected(t, { retry: 400, answer: 60_000 });
+  const { adapter, broker, connection } = client;
+  const patient = adapter.request("inbox", {});
+  const written = adapter.request("status", { message: "written" }, 100);
+  const patientMessage = await connection.message();
+  const writtenMessage = await connection.message();
+  assert.notEqual(writtenMessage["id"], patientMessage["id"]);
+  connection.end();
+  await expectStates(client, "connecting");
+  const notSent = adapter.request("list-agents", {}, 100);
+  await Promise.all([
+    expectUnavailable(written, "no-answer"),
+    expectUnavailable(notSent, "not-sent"),
+  ]);
+
+  const next = await accepted(broker);
+  const again = await next.message();
+  assert.deepEqual(again, patientMessage);
+  next.answer(again, { ok: true });
+  assert.deepEqual(await within(patient, "the patient request"), { ok: true });
+  await expectReport(adapter, next);
+  assert.equal(next.received, 3, "only the patient request and the report follow hello");
+  assert.equal(broker.accepted, 2);
 });
 
 /** A broker in a thread of its own. It accepts the hello, answers one report, and is gone. */

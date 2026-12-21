@@ -9,11 +9,14 @@ import {
   messageLine,
   readMessage,
   unknownTypeAnswer,
+  wakeResult,
   type Answer,
   type Request,
   type RequestFields,
   type RequestType,
   type Wake,
+  type WakeOutcome,
+  type WakeRequest,
 } from "./protocol.ts";
 
 /** In milliseconds. */
@@ -56,13 +59,27 @@ export class PostalUnavailable extends Error {
   }
 }
 
+/** How a harness is woken. */
+export interface Waker {
+  /** Goes into the hello. */
+  needs: Wake;
+  wake(conversation: string | undefined): Promise<WakeOutcome>;
+}
+
+/** Without `limit`, in milliseconds, the sender's own holds. */
+export type SendRequest = <T extends RequestType>(
+  type: T,
+  fields: RequestFields<T>,
+  limit?: number,
+) => Promise<object>;
+
 export interface Adapter {
   /**
    * Sends one request, with one ID for the whole wait, also after a reconnect, and gives the value of its result. Fails
    * with `code: message` for an error of the broker, with `PostalUnavailable` after the time limit, and at once without
-   * a socket, after `close`, and for a request too long for a line.
+   * a socket, after `close`, and for a request too long for a line. One that has failed is never sent again.
    */
-  request<T extends RequestType>(type: T, fields: RequestFields<T>): Promise<object>;
+  request: SendRequest;
   reportConversation(conversation: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -105,6 +122,23 @@ export interface Connection {
   unref(): void;
 }
 
+async function outcomeOf(waker: Waker, conversation: string | undefined): Promise<WakeOutcome> {
+  try {
+    return await waker.wake(conversation);
+  } catch (error) {
+    return { outcome: "uncertain", reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function answerToWake(
+  { id, conversation }: WakeRequest,
+  waker: Waker | undefined,
+): Promise<Answer> {
+  return waker === undefined
+    ? unknownTypeAnswer({ type: "unknown", id, name: "wake" })
+    : wakeResult(id, await outcomeOf(waker, conversation));
+}
+
 /** Connects and says `hello`. Never throws: whatever fails leads to `onEnd`, which is called once, and never before this returns. */
 export function openConnection(
   socketPath: string,
@@ -115,6 +149,8 @@ export function openConnection(
     /** An answer after that. */
     onAnswer: (answer: Answer) => void;
     onEnd: () => void;
+    /** Without one, the answer to a wake is `unknown-type`. */
+    waker?: Waker | undefined;
   },
 ): Connection {
   let accepted = false;
@@ -144,6 +180,13 @@ export function openConnection(
       socket.destroy();
     }
   };
+  const answerWake = async (wake: WakeRequest): Promise<void> => {
+    const answer = await answerToWake(wake, events.waker);
+    // The broker has given up a wake whose connection has gone.
+    if (!socket.destroyed) {
+      write(answer);
+    }
+  };
   const takeLine = (line: string): void => {
     if (socket.destroyed) {
       return; // The rest of a part whose beginning ended the connection.
@@ -154,8 +197,7 @@ export function openConnection(
     } else if (message.type === "unknown") {
       write(unknownTypeAnswer(message));
     } else if (message.type === "wake") {
-      // No waker yet.
-      write(unknownTypeAnswer({ type: "unknown", id: message.id, name: "wake" }));
+      void answerWake(message);
     } else {
       takeAnswer(message);
     }
@@ -207,15 +249,10 @@ interface Waiting {
 }
 
 /** Requests without an answer, in the order in which they were made. */
-class WaitingRequests {
-  readonly #limit: number;
+export class WaitingRequests {
   readonly #waiting = new Map<string, Waiting>();
 
-  constructor(limit: number) {
-    this.#limit = limit;
-  }
-
-  add(request: Request, connection: Connection | undefined): Promise<object> {
+  add(request: Request, connection: Connection | undefined, limit: number): Promise<object> {
     return new Promise((resolve, reject) => {
       const settle = (outcome: Outcome): void => {
         clearTimeout(timer);
@@ -230,7 +267,7 @@ class WaitingRequests {
       const timer = setTimeout(() => {
         const reason: Unavailable = entry.sent ? "no-answer" : "not-sent";
         settle({ ok: false, error: new PostalUnavailable(reason) });
-      }, this.#limit).unref();
+      }, limit).unref();
       this.#waiting.set(request.id, entry);
       if (connection !== undefined) {
         this.#write(entry, connection);
@@ -266,8 +303,6 @@ class WaitingRequests {
   }
 }
 
-type SendRequest = <T extends RequestType>(type: T, fields: RequestFields<T>) => Promise<object>;
-
 function reportThrough(send: SendRequest, conversation: string): Promise<void> {
   if (!isConversation(conversation)) {
     // The broker would refuse it, and one that is too long for a line would cost the connection.
@@ -299,17 +334,26 @@ function withoutSocket(reason: string, onState?: (state: State) => void): Adapte
   };
 }
 
+/** What each hello of one adapter says. */
+function newIdentity(
+  run: string,
+  waker: Waker | undefined,
+): Omit<Parameters<typeof adapterHello>[0], "id"> {
+  const started = Math.round(performance.timeOrigin);
+  return { run, instance: randomUUID(), started, wake: waker?.needs };
+}
+
 /** Connects in the background. Never throws because postal is missing. */
 export function connectAdapter(
   options: {
     socketPath: string | undefined; // POSTAL_SOCKET; undefined or blank means no socket (DEC-003)
     run: string | undefined; // POSTAL_RUN; without it there is no connection either
-    wake?: Wake;
+    waker?: Waker;
     onState?: (state: State) => void;
   },
   times: Times = DEFAULT_TIMES,
 ): Adapter {
-  const { socketPath, run, wake, onState } = options;
+  const { socketPath, run, waker, onState } = options;
   if (!isSet(socketPath)) {
     return withoutSocket("no socket for postal", onState);
   }
@@ -317,9 +361,8 @@ export function connectAdapter(
     return withoutSocket("postal: POSTAL_RUN is missing; no messaging", onState);
   }
 
-  const started = Math.round(performance.timeOrigin);
-  const identity = { run, instance: randomUUID(), started, wake };
-  const waiting = new WaitingRequests(times.answer);
+  const identity = newIdentity(run, waker);
+  const waiting = new WaitingRequests();
   let state: State = "connecting";
   let closed = false;
   let connection: Connection;
@@ -349,6 +392,7 @@ export function connectAdapter(
           enter("connecting");
         }
       },
+      waker,
     });
     connection.unref();
     timer = setTimeout(() => {
@@ -363,7 +407,7 @@ export function connectAdapter(
     }
   });
 
-  const request = <T extends RequestType>(type: T, fields: RequestFields<T>): Promise<object> => {
+  const request: SendRequest = (type, fields, limit = times.answer) => {
     if (closed) {
       return rejected(CLOSED);
     }
@@ -371,7 +415,7 @@ export function connectAdapter(
     if (tooLong(message)) {
       return rejected(TOO_LONG);
     }
-    return harmless(waiting.add(message, state === "connected" ? connection : undefined));
+    return harmless(waiting.add(message, state === "connected" ? connection : undefined, limit));
   };
   return {
     request,
