@@ -153,6 +153,10 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-06: pi answered `402 Insufficient Balance` (the provider's account) at 03:51Z and again at 04:03Z, so Sonnet wrote the tests and the code. (decided)
 - PHASE-06: a delivery's `wake` is NIL in the core when it has no row in `wakes`; the word `quiet` is made only for the result. (decided)
 - PHASE-06: only a check that retires a launch reads wakes, and its `wake-reads` has no hint, because nothing can start one before PHASE-08. (decided)
+- PHASE-07: pi answered again at 04:08Z and did all worker runs; no Claude subagent was needed. (decided)
+- PHASE-07: the count also rises while the turn is unknown, as design §6's table has no exception; the next `report-turn` sets it to 0. (decided)
+- PHASE-07: for a cap of 1 the refusal says "its 1 message", in the singular; every other cap has design §6's words. (decided)
+- PHASE-07: `POSTAL_SEND_CAP` takes plain decimal digits only: no sign, space, leading zero or exponent. (decided)
 
 ## Worker passes
 
@@ -169,6 +173,10 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-05 code | pi `implement` | $0.05 | Green at once, then tidied by hand: a return value of `answer` could leave `next-line` as a line, one failed close skipped the next, and the header had lost a rule. |
 | PHASE-06 tests | pi `implement`, then Sonnet twice (sockets; pure core) | $0 | pi: no balance. Sonnet's tests kept. Two expectations were out of date with the contract and were corrected by hand. |
 | PHASE-06 code | pi `implement`, then Sonnet | $0 | pi: no balance. Sonnet's code kept. It reported the two wrong expectations and did not touch them. |
+| PHASE-07 pure tests | pi `implement` | $0.21 | Kept. Four copies of one message became one helper, and two acks that acknowledged nothing now do. |
+| PHASE-07 launcher tests | pi `implement` | $0.06 | Kept. The table of bad values repeated the whole line 18 times; shortened. The launcher's code (20 lines) by hand. |
+| PHASE-07 socket tests | pi `implement` | $0.22 | Kept. The race tests alone missed one wrong broker (see "from PHASE-07"); a check was added by hand. |
+| PHASE-07 code | pi `implement` | $0.14 | Kept, then simplified: an order shared through `format` made `read-inbox` harder to read. It reported a log test that was out of date and did not touch it. |
 
 ## For the next phases (from PHASE-05)
 
@@ -205,3 +213,17 @@ Reported by PHASE-04's sub-orchestrator; check against `broker/core/wakes.lisp`.
 - **Helpers in `broker/t/wakes-test.lisp`:** `wake-versions` (rows with `xmin`, so any write shows), `call-seeing`, `check-inbox-writes-nothing`, `wake-state`, `insert-pending-letters`.
 - **Negative controls:** 15 mutants of the rules, the reads and the log, all killed.
 - **Time:** the gate 23 s. `test-wakes` 6 s inside the gate and 5.1 s alone; PHASE-08/EX-6 allows 8.
+
+## For the next phases (from PHASE-07)
+
+- **A `report-turn`** is a `report-conversation` with a turn: the struct includes it. So in a `typecase`, `report-turn` comes first.
+- **PHASE-08, results:** `report-received` (`core/decide.lisp`) holds the connection's run and a read set by the type of the report. A wake's result needs its own input, because it has no answer and is not
+  judged by the run.
+- **PHASE-08, one transaction:** `the-count-changes-in-the-transaction-of-the-send` shows how to prove it: it notes `now()` and the state lock at `read-launch`, `decide` and `store-fact`. A race test alone did not
+  find a broker that decides in one transaction and stores in the next, because the same thread gets the lock again at once.
+- **PHASE-09 and later, the launch's row:** `turn` is null until the first `report-turn` of a run; `sends` counts then too, but no cap applies.
+- **Launcher, words:** `postal: POSTAL_SEND_CAP is "1001", not a whole number from 1 to 1000, so the default cap applies`. `010`, ` 3` and `1e2` are bad values. A launch that is declined says nothing.
+  `docs/install.md` does not have the variable yet (a later phase's criterion).
+- **Helpers:** `turn-line`, `notice-line` and `register ... :send-cap` in `broker/t/test-broker.lisp`; `launch-sends`, `launch-snapshot` and `race-two-requests` in `broker/t/wakes-test.lisp`.
+- **Negative controls:** 18 mutants of the rules and reads, all killed. The races: 2,000 rounds of sends and 2,000 of replies without a fault; with the decision outside the lock, almost every round fails.
+- **Time:** the gate 24 s (`test-broker` 20). `test-wakes` 7 s inside the gate and 5.7 s alone; PHASE-08/EX-6 allows 8, so new socket tests there have to be few.
