@@ -10,21 +10,27 @@
                 #:registration #:registration-run #:registration-boot
                 #:registration-pid-namespace #:registration-start-ticks
                 #:registration-project #:registration-worktree
-                #:registration-harness #:registration-confinement)
+                #:registration-harness #:registration-confinement
+                #:registration-send-cap)
   (:import-from #:postal-broker/core/protocol
                 #:request #:request-id #:hello
                 #:report-conversation #:report-conversation-conversation
+                #:report-turn #:report-turn-turn #:report-notice #:report-notice-deliveries
                 #:make-protocol-error #:closes-connection-p
-                #:hello-result #:report-result #:make-result)
+                #:hello-result #:report-result #:turn-result #:make-result)
   (:import-from #:postal-broker/core/attachments #:attach #:detach)
-  (:import-from #:postal-broker/core/wakes #:wake-reads #:settle-retired)
+  (:import-from #:postal-broker/core/wakes #:wake-reads #:settle-retired #:see)
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:answer-mail #:strand #:*old-run-message*)
   (:export #:stored-launch #:make-stored-launch
            #:stored-launch-boot #:stored-launch-pid-namespace
            #:stored-launch-start-ticks #:stored-launch-run
-           #:stored-launch-conversation #:stored-launch-retired-p
+           #:stored-launch-conversation #:stored-launch-turn
+           #:stored-launch-sends #:stored-launch-send-cap
+           #:stored-launch-retired-p
            #:state #:make-state #:state-stored
+           #:turn-reads #:make-turn-reads
+           #:turn-reads-pending #:turn-reads-oldest
            #:make-check #:make-hello-received #:make-report-received
            #:make-mail-received #:make-connection-closed
            #:process-to-check #:names-another-process-p
@@ -42,6 +48,9 @@ no pid: that is always the launch ID's."
   (start-ticks (error "START-TICKS is required.") :type (integer 0) :read-only t)
   (run (error "RUN is required.") :type uuid :read-only t)
   (conversation nil :type (or null string) :read-only t)
+  (turn nil :type (or null string) :read-only t)
+  (sends 0 :type (integer 0) :read-only t)
+  (send-cap nil :type (or null (integer 1 1000)) :read-only t)
   (retired-p nil :type boolean :read-only t))
 
 (defstruct (state (:predicate nil) (:copier nil))
@@ -85,13 +94,25 @@ matter with :GONE."
             (:copier nil))
   (registration nil :type (or null registration) :read-only t))
 
-(defstruct (report-received
-            (:include request-received (request nil :type report-conversation :read-only t))
-            (:constructor make-report-received (connection run request))
+(defstruct (turn-reads
+            (:constructor make-turn-reads (pending oldest))
             (:predicate nil)
             (:copier nil))
-  "RUN is the one that this connection's hello named."
-  (run nil :type uuid :read-only t))
+  "PENDING is the number of all pending deliveries; OLDEST are the IDs of the oldest ones."
+  (pending (error "PENDING is required.") :type (integer 0) :read-only t)
+  (oldest (error "OLDEST is required.") :type list :read-only t))
+
+(defstruct (report-received
+            (:include request-received
+                      (request nil :type (or report-conversation report-notice) :read-only t))
+            (:constructor make-report-received (connection run request &optional reads))
+            (:predicate nil)
+            (:copier nil))
+  "RUN is the one that this connection's hello named. READS is the read set for REQUEST:
+NIL for a report-conversation, a TURN-READS for a report-turn, or the open wakes for a
+report-notice."
+  (run nil :type uuid :read-only t)
+  (reads nil :type t :read-only t))
 
 (defstruct (mail-received
             (:include request-received)
@@ -158,7 +179,8 @@ launch share its process, so this makes the file a bad one."
         :project (registration-project registration)
         :worktree (registration-worktree registration)
         :harness (registration-harness registration)
-        :confinement (registration-confinement registration)))
+        :confinement (registration-confinement registration)
+        :send-cap (registration-send-cap registration)))
 
 (defun launch-registered (state registration)
   (apply #'fact :launch-registered state
@@ -230,7 +252,10 @@ launch share its process, so this makes the file a bad one."
          (request (request-received-request input))
          (caller (make-caller (launch-id-text (state-launch-id state))
                               (stored-launch-run stored)
-                              (stored-launch-conversation stored)))
+                              (stored-launch-conversation stored)
+                              (stored-launch-turn stored)
+                              (stored-launch-sends stored)
+                              (stored-launch-send-cap stored)))
          (outcome (answer-mail caller request (mail-received-reads input))))
     (ecase (first outcome)
       (:refused
@@ -241,27 +266,47 @@ launch share its process, so this makes the file a bad one."
          (values (stamped state bodies)
                  (answer-effects input (make-result (request-id request) value))))))))
 
+(defun conversation-facts (state report)
+  "The fact that REPORT names another conversation than the stored one, or NIL."
+  (let ((conversation (report-conversation-conversation report)))
+    (unless (equal conversation (stored-launch-conversation (state-stored state)))
+      (list (fact :conversation-changed state :conversation conversation)))))
+
+(defun report-outcome (state report reads)
+  "The facts and the value of an accepted REPORT, whose READS are its read set."
+  (etypecase report
+    (report-turn
+     (let ((turn (report-turn-turn report)))
+       (values (append (conversation-facts state report)
+                       (unless (equal turn (stored-launch-turn (state-stored state)))
+                         (list (fact :turn-started state :turn turn))))
+               (turn-result (request-id report)
+                            (turn-reads-pending reads)
+                            (turn-reads-oldest reads)))))
+    (report-conversation
+     (values (conversation-facts state report)
+             (report-result (request-id report))))
+    (report-notice
+     (values (stamped state (see reads (report-notice-deliveries report)))
+             (report-result (request-id report))))))
+
 (defun decide-report (state input)
   "The facts and the effects."
-  (let* ((stored (state-stored state))
-         (report (request-received-request input))
-         (conversation (report-conversation-conversation report))
-         (accepted (answer-effects input (report-result (request-id report)))))
-    (cond ((string/= (report-received-run input) (stored-launch-run stored))
-           (values '() (refusal-effects input :old-run *old-run-message*)))
-          ((not (equal conversation (stored-launch-conversation stored)))
-           (values (list (fact :conversation-changed state :conversation conversation))
-                   accepted))
-          (t
-           (values '() accepted)))))
+  (let ((stored (state-stored state))
+        (report (request-received-request input)))
+    (if (string/= (report-received-run input) (stored-launch-run stored))
+        (values '() (refusal-effects input :old-run *old-run-message*))
+        (multiple-value-bind (facts value)
+            (report-outcome state report (report-received-reads input))
+          (values facts (answer-effects input value))))))
 
 (defun decide (state input)
   "What INPUT changes, as three values: the facts to store, the new memory, and the
 effects to carry out in order once the facts are stored. The facts, as lists:
   (:launch-registered :launch :boot :pid-namespace :start-ticks
                       :run :project :worktree :harness :confinement :send-cap)
-  (:run-started :launch :run :project :worktree :harness :confinement :conversation
-                :send-cap)
+  (:run-started :launch :run :project :worktree :harness :confinement :send-cap
+                :conversation)
   (:conversation-changed :launch :conversation)
   (:launch-retired :launch :evidence)
   (:message-sent :launch :message :kind :text :quiet :follows :delivery :recipient

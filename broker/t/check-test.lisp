@@ -520,7 +520,7 @@ the function NAME, and logs nothing. Lost means for good, so the broker can do n
              (id (register directory "a" :pid pid :project "a\"b\\c")))
         (flet ((run-values (run)
                  (format nil "run=~S project=\"a\\\"b\\\\c\" worktree=\"/tmp/a b\" ~
-                              harness=\"claude\" confinement=\"jailed\"" run))
+                              harness=\"claude\" confinement=\"jailed\" send-cap=null" run))
                (check-line (control &rest arguments)
                  (let ((lines (check broker log)))
                    (is (equal (list (apply #'format nil control arguments)) lines)))

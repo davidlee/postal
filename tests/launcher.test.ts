@@ -18,7 +18,7 @@ import {
   watch,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
 import { sleep } from "../client/testing.ts";
 import {
@@ -63,6 +63,15 @@ function notRegistered(host: TestHost, harness: Harness): void {
   const ours = ["POSTAL_SOCKET", "POSTAL_RUN"].filter((name) => name in harness.environment);
   assert.deepEqual(ours, []);
   assert.deepEqual(host.registrations(), []);
+}
+
+/** The three lines that a registered launch prints. */
+function launchOutput(host: TestHost, id: string, run: string): string {
+  return `${[
+    `POSTAL_SOCKET=${host.socketPath(id)}`,
+    `POSTAL_RUN=${run}`,
+    `POSTAL_LAUNCH_DIR=${host.launchDirectory(id)}`,
+  ].join("\n")}\n`;
 }
 
 void describe("the launcher", { concurrency: 8 }, () => {
@@ -604,13 +613,14 @@ function makeProc(proc: string, pid: string, status: ((pid: string) => string) |
 void test("the broker accepts its registration", async (t) => {
   const host = new TestHost(t);
   await host.startBroker();
-  const own = host.startSession({ harness: "pi" });
+  const own = host.startSession({ harness: "pi", environment: { POSTAL_SEND_CAP: "3" } });
   const shell = host.startSession({ shell: true });
   host.zmx(line({ pid: own.pid }) + line({ pid: shell.pid }));
   await own.launch();
   await shell.launch();
   await own.connected();
   await shell.connected();
+  assert.equal(host.row(launchId(own))["send_cap"], 3);
 
   await own.finish();
   const left = `${launchId(shell)}.json`; // The file goes last, after the directory.
@@ -666,13 +676,7 @@ void describe("postal-launch alone", { concurrency: 8 }, () => {
     const id = launchId(session);
     const registration = host.registration(id);
     assert.deepEqual([status, stderr], [0, ""]);
-    const run = String(registration["run"]);
-    const lines = [
-      `POSTAL_SOCKET=${host.socketPath(id)}`,
-      `POSTAL_RUN=${run}`,
-      `POSTAL_LAUNCH_DIR=${host.launchDirectory(id)}`,
-    ];
-    assert.equal(stdout, `${lines.join("\n")}\n`);
+    assert.equal(stdout, launchOutput(host, id, String(registration["run"])));
     assert.equal(registration["confinement"], "unjailed");
   });
 
@@ -788,4 +792,128 @@ void describe("postal-launch alone", { concurrency: 8 }, () => {
     };
     assert.equal(typeof consumer, "function");
   });
+});
+
+void describe("POSTAL_SEND_CAP", { concurrency: 8 }, () => {
+  for (const value of ["1", "3", "1000"] as const) {
+    void test(`POSTAL_SEND_CAP=${JSON.stringify(value)} registers send_cap ${value}`, async (t) => {
+      const host = new TestHost(t);
+      const outcome = await host.runLauncher(["claude"], {
+        environment: { POSTAL_SEND_CAP: value },
+      });
+      assert.deepEqual([outcome.status, outcome.stderr], [0, ""]);
+      const registration = host.registration(launchId(outcome.session));
+      assert.equal(registration["send_cap"], Number(value));
+      assert.equal(registration["version"], 1);
+    });
+  }
+
+  for (const value of [undefined, ""] as const) {
+    const what = value === undefined ? "unset" : JSON.stringify(value);
+    void test(`POSTAL_SEND_CAP ${what} leaves send_cap out`, async (t) => {
+      const host = new TestHost(t);
+      const outcome = await host.runLauncher(["claude"], {
+        environment: { POSTAL_SEND_CAP: value },
+      });
+      assert.deepEqual([outcome.status, outcome.stderr], [0, ""]);
+      const registration = host.registration(launchId(outcome.session));
+      assert.ok(!("send_cap" in registration));
+    });
+  }
+
+  /** Each bad value, and how the warning quotes it. */
+  const badValues = {
+    "0": '"0"',
+    "-1": '"-1"',
+    "+3": '"+3"',
+    "1001": '"1001"',
+    "10000000000000000000000": '"10000000000000000000000"',
+    "1.5": '"1.5"',
+    "3.0": '"3.0"',
+    "1e2": '"1e2"',
+    "0x10": '"0x10"',
+    "010": '"010"',
+    " 3": '" 3"',
+    "3 ": '"3 "',
+    "3\n": '"3\\n"',
+    three: '"three"',
+    NaN: '"NaN"',
+    "٣": '"٣"',
+    "3\n4": '"3\\n4"',
+    '3"': '"3\\""',
+  };
+  for (const [value, quoted] of Object.entries(badValues)) {
+    void test(`POSTAL_SEND_CAP=${JSON.stringify(value)} uses the default cap and warns once`, async (t) => {
+      const host = new TestHost(t);
+      const outcome = await host.runLauncher(["claude"], {
+        environment: { POSTAL_SEND_CAP: value },
+      });
+      const id = launchId(outcome.session);
+      const registration = host.registration(id);
+      assert.equal(outcome.status, 0);
+      assert.equal(
+        outcome.stderr,
+        `postal: POSTAL_SEND_CAP is ${quoted}, not a whole number from 1 to 1000, so the default cap applies\n`,
+      );
+      assert.equal(outcome.stdout, launchOutput(host, id, String(registration["run"])));
+      assert.ok(!("send_cap" in registration));
+    });
+  }
+
+  void test("POSTAL_SEND_CAP adds only send_cap to the whole registration", async (t) => {
+    const host = new TestHost(t);
+    let ticks = 0;
+    const { status, stdout, stderr, session } = await host.runLauncher(["claude"], {
+      environment: { POSTAL_SEND_CAP: "3" },
+      prepare: (started) => {
+        ticks = startTicks(started.pid);
+      },
+    });
+    const id = launchId(session);
+    const registration = host.registration(id);
+    assert.deepEqual([status, stderr], [0, ""]);
+    assert.equal(stdout, launchOutput(host, id, String(registration["run"])));
+    assert.deepEqual(registration, {
+      version: 1,
+      run: registration["run"],
+      boot: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trimEnd(),
+      pid_namespace: Number(/\d+/.exec(readlinkSync("/proc/self/ns/pid"))?.[0]),
+      start_ticks: ticks,
+      project: basename(host.directory),
+      worktree: host.directory,
+      harness: "claude",
+      confinement: "unjailed",
+      send_cap: 3,
+    });
+  });
+
+  void test("POSTAL_SEND_CAP bad value through postal-run keeps the harness and warns once", async (t) => {
+    const host = new TestHost(t);
+    const { session, harness, id } = await launchListed(host, {
+      environment: { POSTAL_SEND_CAP: "1001" },
+    });
+    assert.equal(await session.finish(), 0);
+    const registration = registered(host, harness, id);
+    assert.ok(!("send_cap" in registration));
+    assert.equal(
+      session.errors,
+      'postal: POSTAL_SEND_CAP is "1001", not a whole number from 1 to 1000, so the default cap applies\n',
+    );
+  });
+
+  const declinedStarts: Record<string, Record<string, string | undefined>> = {
+    "outside zmx": { ZMX_SESSION: undefined },
+    "with POSTAL_SOCKET blank": { POSTAL_SOCKET: "" },
+  };
+  for (const [what, environment] of Object.entries(declinedStarts)) {
+    void test(`POSTAL_SEND_CAP bad value is silent when the start is declined ${what}`, async (t) => {
+      const host = new TestHost(t);
+      const outcome = await host.runLauncher(["claude"], {
+        environment: { ...environment, POSTAL_SEND_CAP: "1001" },
+      });
+      assert.deepEqual([outcome.status, outcome.stdout, outcome.stderr], [1, "", ""]);
+      assert.deepEqual(host.registrations(), []);
+      assert.ok(!existsSync(join(host.bin, "calls")), "zmx was not asked");
+    });
+  }
 });

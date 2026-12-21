@@ -44,8 +44,9 @@
   "A JSON object equal to OBJECT, and not the same one."
   (read-object (utf8-octets (com.inuoe.jzon:stringify object))))
 
-(defun mail-caller (&key (conversation *conversation*) (run *run-uuid*))
-  (make-caller *caller-launch* run conversation))
+(defun mail-caller (&key (conversation *conversation*) (run *run-uuid*)
+                         (turn nil) (sends 0) (send-cap nil))
+  (make-caller *caller-launch* run conversation turn sends send-cap))
 
 (defun mail-request (kind &rest names-and-raws)
   "The request that READ-MESSAGE makes of KIND, with fields set to JSON texts."
@@ -100,6 +101,10 @@
             (make-ack-reads :record record :deliveries deliveries :open-wakes open-wakes)))
     (:status (destructuring-bind (&key sender deliveries) plist
                (make-status-reads :sender sender :deliveries deliveries)))
+    (:inbox (destructuring-bind (&key pending open-wakes) plist
+              (make-inbox-reads pending open-wakes)))
+    (:list-agents (destructuring-bind (&key agents) plist
+                    (make-list-agents-reads agents)))
     (:self-identify (apply #'self-reads plist))))
 
 (defun mail-record (type content)
@@ -202,6 +207,10 @@ after it."
                   :follows ,follows :delivery ,*new-delivery* :recipient ,recipient
                   :reply-to nil :wake ,wake))
 
+(defun sent-bodies (&rest arguments)
+  "The bodies of an accepted send at the start of a turn: the message, then the count."
+  (list (apply #'sent-body arguments) '(:send-counted :sends 1)))
+
 (defun sent-value (&optional (wake "waiting"))
   "The value of an accepted send, whose \"wake\" is the string WAKE."
   (format nil "{\"message\":\"~A\",\"delivery\":\"~A\",\"wake\":\"~A\"}"
@@ -211,20 +220,20 @@ after it."
   (let ((texts (format nil "a~Cb~%c~Cd ~A~A" #\Tab (code-char 1) (chars #xE9) (chars #x1F600))))
     (expect-accepted-rows
      `(("a live recipient" :send ,(mail-request :send) (:recipient :live)
-        (,(sent-body)) ,(sent-value))
+        ,(sent-bodies) ,(sent-value))
        ("quiet, and following a message that the caller knows"
         :send ,(mail-request :send "quiet" "true" "follows" (json-string *followed-message*))
         (:recipient :live :follows-known-p t)
-        (,(sent-body :quiet t :follows *followed-message*)) ,(sent-value "quiet"))
+        ,(sent-bodies :quiet t :follows *followed-message*) ,(sent-value "quiet"))
        ("a name that another live launch holds means nothing to a live recipient"
         :send ,(mail-request :send) (:recipient :live :name-holder ,*name-holder*)
-        (,(sent-body)) ,(sent-value))
+        ,(sent-bodies) ,(sent-value))
        ("a launch writes to itself"
         :send ,(mail-request :send "to" (json-string *caller-launch*)) (:recipient :live)
-        (,(sent-body :recipient *caller-launch*)) ,(sent-value))
+        ,(sent-bodies :recipient *caller-launch*) ,(sent-value))
        ("the text is kept exactly"
         :send ,(mail-request :send "text" (json-string texts)) (:recipient :live)
-        (,(sent-body :text texts)) ,(sent-value))))))
+        ,(sent-bodies :text texts) ,(sent-value))))))
 
 (defun send-refusal-rows ()
   "Each rule of send fails alone, and then together with each rule after it."
@@ -280,7 +289,7 @@ after it."
                ("quiet false" ("quiet" "false") t "waiting")
                ("quiet" ("quiet" "true") nil "quiet"))
         do (expect-accepted (mail-caller) (apply #'mail-request :send fields) (send-reads)
-                            (list (sent-body :quiet (not wake) :wake wake)) (sent-value word)
+                            (sent-bodies :quiet (not wake) :wake wake) (sent-value word)
                             label)))
 
 ;;; reply
@@ -319,9 +328,10 @@ value.")
               (mail-caller) (mail-request :reply)
               (reply-reads :original (mail-original :state state :reply-p reply-p
                                                     :replied-p replied-p))
-              (cons (replied-body :wake wake)
-                    (and (eq state :pending)
-                         `((:delivery-acknowledged :delivery ,*delivery-uuid*))))
+              (append (list (replied-body :wake wake))
+                      (and (eq state :pending)
+                           `((:delivery-acknowledged :delivery ,*delivery-uuid*)))
+                      (and replied-p '((:send-counted :sends 1))))
               (reply-value word)
               (format nil "reply-p ~S, replied-p ~S, ~A" reply-p replied-p state)))))
 
@@ -371,36 +381,40 @@ value.")
         (,(replied-body) ,acknowledged)
         ,(reply-value))))))
 
-(defun reply-refusal-rows ()
+(defun reply-refusal-rows (&key replied-p)
   "Each rule of reply fails alone, and then together with each rule after it."
   (let ((reply (mail-request :reply)))
     `(("no such delivery" :reply ,reply (:original nil) :not-yours ,*not-yours-message*)
       ("a delivery of another launch"
-       :reply ,reply (:original ,(mail-original :recipient *other-launch*))
+       :reply ,reply
+       (:original ,(mail-original :recipient *other-launch* :replied-p replied-p))
        :not-yours ,*not-yours-message*)
       ("a notice" :reply ,reply
-       (:original ,(mail-original :kind "stranded-notice" :sender nil :sender-standing nil))
+       (:original ,(mail-original :kind "stranded-notice" :sender nil
+                                  :sender-standing nil :replied-p replied-p))
        :not-replyable ,*not-replyable-message*)
       ("a retired sender" :reply ,reply
-       (:original ,(mail-original :sender-standing :retired))
+       (:original ,(mail-original :sender-standing :retired :replied-p replied-p))
        :sender-retired ,*sender-retired-message*)
       ("a notice of another launch"
        :reply ,reply
        (:original ,(mail-original :recipient *other-launch* :kind "stranded-notice"
-                                  :sender nil :sender-standing nil))
+                                  :sender nil :sender-standing nil :replied-p replied-p))
        :not-yours ,*not-yours-message*)
       ("a delivery of another launch, whose sender retired"
        :reply ,reply
-       (:original ,(mail-original :recipient *other-launch* :sender-standing :retired))
+       (:original ,(mail-original :recipient *other-launch* :sender-standing :retired
+                                  :replied-p replied-p))
        :not-yours ,*not-yours-message*)
       ("a notice that names a retired sender"
        :reply ,reply
-       (:original ,(mail-original :kind "stranded-notice" :sender-standing :retired))
+       (:original ,(mail-original :kind "stranded-notice" :sender-standing :retired
+                                  :replied-p replied-p))
        :not-replyable ,*not-replyable-message*)
       ("a notice of another launch that names a retired sender"
        :reply ,reply
        (:original ,(mail-original :recipient *other-launch* :kind "stranded-notice"
-                                  :sender-standing :retired))
+                                  :sender-standing :retired :replied-p replied-p))
        :not-yours ,*not-yours-message*))))
 
 (test each-reply-rule-refuses-and-the-first-in-order-answers
@@ -1054,6 +1068,196 @@ With the caller's OPEN-WAKES it also gives BODIES."
                  ,(stranded-body 5) ,(noticed-body 5 *peer-launch* t)
                  ,(stranded-body 6) ,(noticed-body 6 *other-launch* nil))))
         do (is (equal bodies (strand *caller-launch* undelivered)) "~A" label)))
+
+;;; The send cap
+
+(defun cap-message (messages)
+  "The message of cap-reached, where MESSAGES names the cap."
+  (concatenate 'string messages
+               " The first reply to each delivery and every ack are still free."
+               " The count starts again with the next turn"))
+
+(defparameter *cap-3-message* (cap-message "this turn has sent its 3 messages."))
+
+(defparameter *cap-cases*
+  (list (list nil 2 3 nil)
+        (list nil 3 nil *cap-3-message*)
+        (list nil 4 nil *cap-3-message*)
+        (list 1 0 1 nil)
+        (list 1 1 nil (cap-message "this turn has sent its 1 message."))
+        (list 1000 999 1000 nil)
+        (list 1000 1000 nil (cap-message "this turn has sent its 1000 messages."))
+        (list 2 2 nil (cap-message "this turn has sent its 2 messages.")))
+  "Rows (cap sends next message). MESSAGE NIL means accepted, and NEXT the new count.")
+
+(defun send-counted-body (sends)
+  `(:send-counted :sends ,sends))
+
+(defun counting-cases ()
+  "Rows (label kind request plist bodies value-text counted-p) for what counts."
+  (append
+   `(("send" :send ,(mail-request :send) (:recipient :live)
+      (,(sent-body)) ,(sent-value) t)
+     ("quiet send" :send ,(mail-request :send "quiet" "true") (:recipient :live)
+      (,(sent-body :quiet t :wake nil)) ,(sent-value "quiet") t)
+     ("a send to oneself" :send
+      ,(mail-request :send "to" (json-string *caller-launch*)) (:recipient :live)
+      (,(sent-body :recipient *caller-launch*)) ,(sent-value) t)
+     ("an ack" :ack ,(ack-request 1) (:deliveries (,(owned 1)) :open-wakes ())
+      (,(acknowledged-body 1)) ,(acknowledged-value 1) nil)
+     ("an inbox" :inbox ,(mail-request :inbox) (:pending () :open-wakes ())
+      () ,(inbox-value-text () nil) nil)
+     ("a status" :status ,(mail-request :status)
+      (:sender ,*caller-launch* :deliveries ()) () "{\"deliveries\":[]}" nil)
+     ("list-agents" :list-agents ,(mail-request :list-agents) (:agents ())
+      () ,(agents-value-text) nil)
+     ("self-identify" :self-identify
+      ,(mail-request :self-identify "conversation" (conversation-claim "another"))
+      (:run ,*run-uuid* :agent ,(mail-agent)) () ,(unclaimed-value-text) nil))
+   (loop for (kind-label reply-p) in '(("a message" nil) ("a reply" t))
+         append
+         (loop for (replied-label replied-p) in '(("not yet replied to" nil)
+                                                  ("replied to" t))
+               append
+               (loop for (state state-word) in '((:pending "pending")
+                                                 (:acknowledged "acknowledged")
+                                                 (:stranded "stranded"))
+                     for wake = (not (or reply-p replied-p))
+                     for wake-word = (if wake "waiting" "quiet")
+                     collect
+                     (list
+                      (format nil "a reply to ~A, ~A, ~A"
+                              kind-label replied-label state-word)
+                      :reply (mail-request :reply)
+                      (list :original
+                            (mail-original :state state :reply-p reply-p
+                                           :replied-p replied-p)
+                            :open-wakes '())
+                      (append (list (replied-body :wake wake))
+                              (and (eq state :pending)
+                                   `((:delivery-acknowledged
+                                      :delivery ,*delivery-uuid*))))
+                      (reply-value wake-word)
+                      replied-p))))))
+
+(test what-counts-and-what-is-free
+  (loop for (label kind request plist bodies value-text counted-p) in (counting-cases)
+        do (dolist (turn (list nil *turn-uuid*))
+             (dolist (counts '((0 1) (2 3)))
+               (destructuring-bind (sends next) counts
+                 (expect-accepted
+                  (mail-caller :turn turn :sends sends)
+                  request (apply #'mail-reads kind plist)
+                  (append bodies
+                          (and counted-p (list (send-counted-body next))))
+                  value-text
+                  (format nil "~A, turn ~S, count ~D" label turn sends)))))))
+
+(defun cap-actions ()
+  "Rows (label kind request plist bodies value-text) for requests that a cap counts."
+  (list
+   (list "a send" :send (mail-request :send) '(:recipient :live)
+         (list (sent-body)) (sent-value))
+   (list "a quiet send" :send (mail-request :send "quiet" "true") '(:recipient :live)
+         (list (sent-body :quiet t :wake nil)) (sent-value "quiet"))
+   (list "a second reply" :reply (mail-request :reply)
+         (list :original (mail-original :replied-p t) :open-wakes '())
+         (list (replied-body :wake nil)
+               `(:delivery-acknowledged :delivery ,*delivery-uuid*))
+         (reply-value "quiet"))))
+
+(test the-cap-stops-a-turn-at-its-send-limit
+  (loop for (cap sends next message) in *cap-cases*
+        do (dolist (action (cap-actions))
+             (destructuring-bind (label kind request plist bodies value-text) action
+               (let ((caller (mail-caller :turn *turn-uuid* :sends sends
+                                           :send-cap cap)))
+                 (if message
+                     (expect-refused
+                      caller request (apply #'mail-reads kind plist)
+                      :cap-reached message
+                      (format nil "~A, cap ~S, sends ~D" label cap sends))
+                     (expect-accepted
+                      caller request (apply #'mail-reads kind plist)
+                      (append bodies (list (send-counted-body next)))
+                      value-text
+                      (format nil "~A, cap ~S, sends ~D" label cap sends))))))))
+
+(defun free-at-cap-cases ()
+  "Rows (label kind request plist bodies value-text) accepted at a cap."
+  (list
+   (list "a first reply to a message" :reply (mail-request :reply)
+         (list :original (mail-original) :open-wakes '())
+         (list (replied-body) `(:delivery-acknowledged :delivery ,*delivery-uuid*))
+         (reply-value))
+   (list "a first reply to a reply" :reply (mail-request :reply)
+         (list :original (mail-original :reply-p t) :open-wakes '())
+         (list (replied-body :wake nil)
+               `(:delivery-acknowledged :delivery ,*delivery-uuid*))
+         (reply-value "quiet"))
+   (list "an ack" :ack (ack-request 1) (list :deliveries (list (owned 1)) :open-wakes '())
+         (list (acknowledged-body 1)) (acknowledged-value 1))
+   (list "an inbox" :inbox (mail-request :inbox)
+         '(:pending () :open-wakes ()) '() (inbox-value-text () nil))
+   (list "a status" :status (mail-request :status)
+         `(:sender ,*caller-launch* :deliveries ()) '() "{\"deliveries\":[]}")))
+
+(test free-requests-are-accepted-at-the-cap
+  (dolist (row *cap-cases*)
+    (destructuring-bind (cap sends next message) row
+      (declare (ignore next))
+      (when message
+        (dolist (action (free-at-cap-cases))
+          (destructuring-bind (label kind request plist bodies value-text) action
+            (expect-accepted
+             (mail-caller :turn *turn-uuid* :sends sends :send-cap cap)
+             request (apply #'mail-reads kind plist)
+             bodies value-text
+             (format nil "~A, at cap ~S with ~D sends" label cap sends))))))))
+
+(test an-unknown-turn-has-no-cap
+  (loop for (sends next) in '((3 4) (1000 1001) (100000 100001))
+        do (dolist (cap (list nil 1 1000))
+             (let ((caller (mail-caller :sends sends :send-cap cap)))
+               (expect-accepted
+                caller (mail-request :send) (send-reads)
+                (list (sent-body) (send-counted-body next))
+                (sent-value)
+                (format nil "sends ~D, cap ~S, turn unknown" sends cap))))))
+
+(test cap-reached-is-the-last-rule
+  (flet ((expect-own-code (rows label)
+           (dolist (row rows)
+             (destructuring-bind (row-label kind request plist code message) row
+               (expect-refused
+                (mail-caller :turn *turn-uuid* :sends 3)
+                request (apply #'mail-reads kind plist)
+                code message
+                (format nil "~A: ~A at the cap" label row-label))))))
+    (expect-own-code (send-refusal-rows) "send")
+    (expect-own-code (reply-refusal-rows :replied-p t) "reply")))
+
+(test a-retry-at-the-cap-is-answered-first
+  (loop for (label kind request plist)
+          in `(("a send" :send ,(mail-request :send) (:recipient :live))
+               ("a second reply" :reply ,(mail-request :reply)
+                (:original ,(mail-original :replied-p t) :open-wakes ())))
+        for caller = (mail-caller :turn *turn-uuid* :sends 3)
+        for type = (request-type-name request)
+        do (flet ((answer-with (record)
+                    (answer-mail caller request
+                                 (apply #'mail-reads kind
+                                        (list* :record record plist)))))
+             (let ((outcome (answer-with
+                             (mail-record type
+                                          (json-copy (recorded-request-content request))))))
+               (is (and (listp outcome) (= 3 (length outcome))
+                        (eq :accepted (first outcome)) (null (second outcome))
+                        (json-equal (json-value *stored-result-text*) (third outcome)))
+                   "~A at the cap, a record of its content: ~S" label outcome))
+             (is (equal (list :refused :request-conflict *conflict-message*)
+                        (answer-with (mail-record type (json-value "{\"other\":1}"))))
+                 "~A at the cap, a record of other content" label))))
 
 ;;; Constructors
 

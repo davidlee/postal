@@ -10,14 +10,15 @@
            #:registration-run #:registration-boot
            #:registration-pid-namespace #:registration-start-ticks
            #:registration-project #:registration-worktree
-           #:registration-harness #:registration-confinement))
+           #:registration-harness #:registration-confinement
+           #:registration-send-cap))
 
 (in-package #:postal-broker/core/registration)
 
 (defstruct (registration
             (:constructor make-registration
                 (run boot pid-namespace start-ticks
-                 project worktree harness confinement))
+                 project worktree harness confinement send-cap))
             (:predicate nil)
             (:copier nil))
   "What a launcher wrote, checked by PARSE-REGISTRATION."
@@ -28,7 +29,8 @@
   (project nil :read-only t)
   (worktree nil :read-only t)
   (harness nil :read-only t)
-  (confinement nil :read-only t))
+  (confinement nil :read-only t)
+  (send-cap nil :type (or null (integer 1 1000)) :read-only t))
 
 (defconstant +version+ 1)
 
@@ -62,6 +64,10 @@
 (defun confinement-p (value)
   (member value '("jailed" "unjailed") :test #'equal))
 
+(defun send-cap-p (value)
+  "True for a whole number from 1 to 1000."
+  (typep value '(integer 1 1000)))
+
 (defparameter *field-rules*
   '(("version" version-p)
     ("run" uuid-p)
@@ -71,7 +77,8 @@
     ("project" project-p)
     ("worktree" worktree-p)
     ("harness" harness-p)
-    ("confinement" confinement-p))
+    ("confinement" confinement-p)
+    ("send_cap" send-cap-p :optional))
   "The version, then the fields in the order of a registration's slots.")
 
 (defun newer-version-problem (object)

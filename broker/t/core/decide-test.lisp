@@ -16,8 +16,23 @@
     :project "postal"
     :worktree "/home/david/dev/postal"
     :harness "claude"
-    :confinement "jailed")
+    :confinement "jailed"
+    :send-cap nil)
   "The fact that follows from the registration of PARSE-EXAMPLE.")
+
+(defparameter *registered-with-cap*
+  '(:launch-registered
+    :launch "postal.2@1707857-1797296380"
+    :boot "c1d7e0a4-3b52-4f0e-8a86-2f4f0b7d9e11"
+    :pid-namespace 4026531836
+    :start-ticks 48211734
+    :run "5f0c6a52-8f0e-4b7e-9a55-0d5b7c1f2f5e"
+    :project "postal"
+    :worktree "/home/david/dev/postal"
+    :harness "claude"
+    :confinement "jailed"
+    :send-cap 10)
+  "The fact of the registration of PARSE-EXAMPLE with a send_cap of 10.")
 
 (defparameter *new-run-started*
   '(:run-started
@@ -27,10 +42,23 @@
     :worktree "/tmp/other"
     :harness "codex"
     :confinement "unjailed"
+    :send-cap nil
     :conversation nil)
   "The fact that follows from the registration of NEW-RUN-FILE.")
 
-(defun new-run-file (&key (run *new-run-uuid*) process)
+(defparameter *new-run-started-with-cap*
+  '(:run-started
+    :launch "postal.2@1707857-1797296380"
+    :run "22222222-2222-4222-8222-222222222222"
+    :project "other"
+    :worktree "/tmp/other"
+    :harness "codex"
+    :confinement "unjailed"
+    :send-cap 10
+    :conversation nil)
+  "The fact of NEW-RUN-FILE with a send_cap of 10.")
+
+(defun new-run-file (&key (run *new-run-uuid*) process send-cap)
   "A registration whose every fact about the run is new. PROCESS is an alist of changes
 to the process that it names."
   (parse-example :set `(("run" . ,(json-string run))
@@ -38,6 +66,8 @@ to the process that it names."
                         ("worktree" . "\"/tmp/other\"")
                         ("harness" . "\"codex\"")
                         ("confinement" . "\"unjailed\"")
+                        ,@(and send-cap
+                               (list (cons "send_cap" (princ-to-string send-cap))))
                         ,@process)))
 
 (defun files-naming-another-process ()
@@ -59,11 +89,12 @@ to the process that it names."
   (make-process-identity :pid pid :boot boot
                          :pid-namespace 4026531836 :start-ticks 48211734))
 
-(defun stored (&key conversation retired-p)
+(defun stored (&key conversation retired-p turn (sends 0) send-cap)
   "The row of the launch that PARSE-EXAMPLE registered."
   (make-stored-launch :boot *boot-uuid* :pid-namespace 4026531836
                       :start-ticks 48211734 :run *run-uuid*
-                      :conversation conversation :retired-p retired-p))
+                      :conversation conversation :turn turn :sends sends
+                      :send-cap send-cap :retired-p retired-p))
 
 (defun state-of (stored &key attachments socket-open-p (launch-id *launch-id*))
   (make-state :launch-id launch-id :stored stored
@@ -114,8 +145,25 @@ effects expected. The memory must never change."
   (expect-socket-only (stored) (parse-example) '(:present)))
 
 (test the-same-run-changes-nothing
-  (expect-socket-only (stored :conversation *conversation*)
-                      (new-run-file :run *run-uuid*) '(:present)))
+  (dolist (stored (list (stored :conversation *conversation*)
+                        (stored :conversation *conversation* :send-cap 3)))
+    (dolist (file (list (new-run-file :run *run-uuid*)
+                        (new-run-file :run *run-uuid* :send-cap 10)))
+      (expect-socket-only stored file '(:present)))))
+
+(test a-registration-carries-its-send-cap
+  (let ((file (parse-example :set '(("send_cap" . "10")))))
+    (expect-check nil file '(:present) (list *registered-with-cap*)
+                  :when-closed '((:open-socket))
+                  :when-open '((:open-socket)))))
+
+(test a-new-run-carries-its-send-cap
+  (let ((stored (stored :conversation *conversation*))
+        (file (new-run-file :send-cap 10)))
+    (expect-socket-only stored file '(:present)
+                        (list *new-run-started-with-cap*))
+    (expect-accepted-hello stored (adapter-hello) file
+                           (list *new-run-started-with-cap*) '(:b :a))))
 
 (test a-file-naming-another-process-changes-nothing
   (dolist (file (files-naming-another-process))
@@ -181,6 +229,16 @@ effects expected. The memory must never change."
 (defparameter *report-answer*
   (format nil "{\"type\":\"result\",\"id\":~S,\"value\":{}}" *report-id*))
 
+(defun turn-report-answer (pending deliveries)
+  "The whole answer line of an accepted report-turn, with PENDING and DELIVERIES."
+  (format nil
+          "{\"type\":\"result\",\"id\":~S,\"value\":{\"pending\":~D,\"deliveries\":~A}}"
+          *report-id* pending (json-strings deliveries)))
+
+(defun report-notice-request (deliveries)
+  "A report-notice request naming DELIVERIES."
+  (mail-request :report-notice "deliveries" (json-strings deliveries)))
+
 (defun readable-effect (effect)
   "EFFECT, with an answer as the code and id of an error, or else as its line."
   (destructuring-bind (name &optional connection answer) effect
@@ -219,8 +277,13 @@ expected, newest first, and EFFECTS are as READABLE-EFFECT gives them."
       (dolist (file (every-file))
         (expect-retired *hello-id* (make-hello-received :b hello file))))
     (dolist (run (list *run-uuid* *earlier-run-uuid*))
-      (expect-retired *report-id*
-                      (make-report-received :b run (read-message :report))))))
+      (dolist (case (list (list (read-message :report) nil)
+                          (list (read-message :report-turn) (make-turn-reads 0 '()))
+                          (list (report-notice-request (numbered-uuids 1))
+                                (list (open-wake 1)))))
+        (destructuring-bind (request reads) case
+          (expect-retired *report-id*
+                          (make-report-received :b run request reads)))))))
 
 (test another-run-clears-the-conversation
   (let ((stored (stored :conversation *conversation*)))
@@ -251,14 +314,18 @@ expected, newest first, and EFFECTS are as READABLE-EFFECT gives them."
                                       (make-hello-received :b hello nil)))))
     (is (eq hello (attachment-hello (first memory))))))
 
-(test a-report-from-an-earlier-run-is-refused
+(test old-run
   (dolist (connection '(:a :b)) ; one that is attached, and a new one
-    (dolist (conversation (list *conversation* "another"))
-      (expect-request (stored :conversation conversation)
-                      (make-report-received connection *earlier-run-uuid*
-                                            (read-message :report))
-                      '() '(:a)
-                      `((:answer ,connection (:old-run ,*report-id*)))))))
+    (dolist (case (list (list (read-message :report) nil)
+                        (list (read-message :report-turn) (make-turn-reads 3 (numbered-uuids 1 2)))
+                        (list (report-notice-request (numbered-uuids 1))
+                              (list (open-wake 1)))))
+      (destructuring-bind (request reads) case
+        (expect-request (stored :conversation "another" :turn "old" :sends 2)
+                        (make-report-received connection *earlier-run-uuid*
+                                              request reads)
+                        '() '(:a)
+                        `((:answer ,connection (:old-run ,*report-id*))))))))
 
 (test a-new-conversation-is-stored
   (dolist (previous (list nil "another" (string-upcase *conversation*)))
@@ -274,6 +341,95 @@ expected, newest first, and EFFECTS are as READABLE-EFFECT gives them."
   (expect-request (stored :conversation *conversation*)
                   (make-report-received :b *run-uuid* (read-message :report))
                   '() '(:a) `((:answer :b ,*report-answer*))))
+
+(test another-turn-starts-a-new-count
+  (let ((request (read-message :report-turn))
+        (reads (make-turn-reads 0 '()))
+        (answer (turn-report-answer 0 '())))
+    (dolist (stored-turn (list nil "other" (string-upcase *turn-uuid*)))
+      (expect-request (stored :conversation *conversation* :turn stored-turn
+                              :sends 2)
+                      (make-report-received :b *run-uuid* request reads)
+                      `((:turn-started :launch "postal.2@1707857-1797296380"
+                                       :turn ,*turn-uuid*))
+                      '(:a)
+                      `((:answer :b ,answer))))
+    (expect-request (stored :conversation "another" :turn "other" :sends 2)
+                    (make-report-received :b *run-uuid* request reads)
+                    `((:conversation-changed :launch "postal.2@1707857-1797296380"
+                                             :conversation ,*conversation*)
+                      (:turn-started :launch "postal.2@1707857-1797296380"
+                                     :turn ,*turn-uuid*))
+                    '(:a)
+                    `((:answer :b ,answer)))))
+
+(test the-same-turn-keeps-the-count
+  (let ((request (read-message :report-turn))
+        (reads (make-turn-reads 0 '()))
+        (answer (turn-report-answer 0 '())))
+    (dolist (sends '(0 2 3))
+      (expect-request (stored :conversation *conversation* :turn *turn-uuid*
+                              :sends sends)
+                      (make-report-received :b *run-uuid* request reads)
+                      '() '(:a)
+                      `((:answer :b ,answer))))
+    (expect-request (stored :conversation "another" :turn *turn-uuid* :sends 2)
+                    (make-report-received :b *run-uuid* request reads)
+                    `((:conversation-changed :launch "postal.2@1707857-1797296380"
+                                             :conversation ,*conversation*))
+                    '(:a)
+                    `((:answer :b ,answer)))))
+
+(test a-turn-report-answers-with-what-is-pending
+  (let ((request (read-message :report-turn)))
+    (dolist (case (list (list 0 '())
+                        (list 2 (numbered-uuids 1 2))
+                        (list 250 (reverse (distinct-uuids 100)))))
+      (destructuring-bind (pending oldest) case
+        (dolist (stored-turn (list *turn-uuid* "other"))
+          (let ((facts (and (not (equal stored-turn *turn-uuid*))
+                            `((:turn-started :launch "postal.2@1707857-1797296380"
+                                             :turn ,*turn-uuid*)))))
+            (expect-request
+             (stored :conversation *conversation* :turn stored-turn :sends 2)
+             (make-report-received :b *run-uuid* request
+                                   (make-turn-reads pending oldest))
+             facts '(:a)
+             `((:answer :b ,(turn-report-answer pending oldest))))))))))
+
+(test a-notice-report-sees-the-open-wakes-it-names
+  (let* ((open (list (open-wake 1)
+                     (open-wake 2 :status :requested :attempts 1)
+                     (open-wake 3 :status :attempting :attempts 1)
+                     (open-wake 4)
+                     (open-wake 5 :status :attempting :attempts 1 :seen-p t)))
+         (request (report-notice-request (numbered-uuids 5 4 3 2 1 2 6))))
+    (expect-request (stored)
+                    (make-report-received :b *run-uuid* request open)
+                    `((:mail-seen :launch "postal.2@1707857-1797296380"
+                                  :deliveries ,(numbered-uuids 1 2 3 4))
+                      (:wakes-changed :launch "postal.2@1707857-1797296380"
+                                      :status :unneeded
+                                      :deliveries ,(numbered-uuids 1 4)))
+                    '(:a)
+                    `((:answer :b ,*report-answer*)))
+    (dolist (case (list (list (report-notice-request (numbered-uuids 6))
+                              (list (open-wake 1)))
+                        (list (report-notice-request '())
+                              (list (open-wake 1)))))
+      (destructuring-bind (request open) case
+        (expect-request (stored)
+                        (make-report-received :b *run-uuid* request open)
+                        '() '(:a)
+                        `((:answer :b ,*report-answer*)))))))
+
+(test a-conversation-report-never-touches-the-turn
+  (expect-request (stored :conversation "another" :turn *turn-uuid* :sends 2)
+                  (make-report-received :b *run-uuid* (read-message :report))
+                  `((:conversation-changed :launch "postal.2@1707857-1797296380"
+                                           :conversation ,*conversation*))
+                  '(:a)
+                  `((:answer :b ,*report-answer*))))
 
 (test a-closed-connection-detaches
   (dolist (stored (list (stored) (stored :retired-p t) nil))
@@ -373,6 +529,7 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
                         :kind "message" :text "Please review." :quiet nil :follows nil
                         :delivery ,*new-delivery* :recipient ,*peer-launch*
                         :reply-to nil :wake t)
+         (:send-counted :launch "postal.2@1707857-1797296380" :sends 1)
          ,(recorded-fact send (sent-value)))
         (:accepted ,(sent-value)))
        ("reply" :reply ,reply (:original ,(mail-original))
@@ -452,6 +609,34 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
                           (list (state-of nil)
                                 (make-mail-received :b request (decision-reads kind plist))))
                "~A" (type-of request))))
+
+(test a-mail-decision-counts-a-send-and-applies-the-cap
+  (let* ((request (mail-request :send))
+         (reads (decision-reads :send '(:recipient :live)))
+         (message-sent `(:message-sent :launch "postal.2@1707857-1797296380"
+                                       :message ,*new-message* :kind "message"
+                                       :text "Please review." :quiet nil :follows nil
+                                       :delivery ,*new-delivery* :recipient ,*peer-launch*
+                                       :reply-to nil :wake t))
+         (recorded (recorded-fact request (sent-value))))
+    (expect-mail-decision
+     (stored :conversation *conversation* :turn *turn-uuid* :sends 2)
+     request reads
+     (list message-sent
+           '(:send-counted :launch "postal.2@1707857-1797296380" :sends 3)
+           recorded)
+     `(:accepted ,(sent-value)) "a send counts to 3")
+    (expect-mail-decision
+     (stored :conversation *conversation* :turn *turn-uuid* :sends 3)
+     request reads '()
+     `(:refused :cap-reached ,*cap-3-message*) "a send at the cap is refused")
+    (expect-mail-decision
+     (stored :conversation *conversation* :turn *turn-uuid* :sends 9 :send-cap 10)
+     request reads
+     (list message-sent
+           '(:send-counted :launch "postal.2@1707857-1797296380" :sends 10)
+           recorded)
+     `(:accepted ,(sent-value)) "a send counts to its cap of 10")))
 
 ;;; Retirement strands the mail that was not delivered.
 

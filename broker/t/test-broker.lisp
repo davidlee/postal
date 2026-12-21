@@ -51,17 +51,18 @@ another thread, so it sees only what is committed."
 
 (defun register (directory name &key (pid (sb-posix:getpid)) (run *run*) (project "postal")
                                   (later 0) (harness "claude") (worktree "/tmp/a b")
-                                  (confinement "jailed"))
+                                  (confinement "jailed") (send-cap nil))
   "Write the registration of NAME@PID-1, a process that runs, and make the launch's directory.
-With LATER, the file names a process that started that many ticks after it. Return the ID."
+With LATER, the file names a process that started that many ticks after it. SEND-CAP, when
+not NIL, is written as the send_cap field. Return the ID."
   (let ((id (parse-launch-id (format nil "~A@~D-1" name pid) directory)))
     (write-file (registration-path directory id)
                 (format nil "{\"version\": 1, \"run\": ~S, \"boot\": ~S, \"pid_namespace\": ~D,
                               \"start_ticks\": ~D, \"project\": ~S, \"worktree\": ~S,
-                              \"harness\": ~S, \"confinement\": ~S}"
+                              \"harness\": ~S, \"confinement\": ~S~@[, \"send_cap\": ~D~]}"
                         run (boot) (pid-namespace)
                         (+ later (stat-start-ticks (stat-line pid))) project
-                        worktree harness confinement))
+                        worktree harness confinement send-cap))
     (unless (exists-p (launch-directory id directory))
       (sb-posix:mkdir (launch-directory id directory) #o700))
     id))
@@ -248,6 +249,10 @@ checked the launches, so that its sockets are open."
 (defun report-line (conversation &optional (id *request-id*))
   (format nil "{\"type\":\"report-conversation\",\"id\":~S,\"conversation\":~S}" id conversation))
 
+(defun turn-line (conversation turn &optional (id *request-id*))
+  (format nil "{\"type\":\"report-turn\",\"id\":~S,\"conversation\":~S,\"turn\":~S}"
+          id conversation turn))
+
 (defvar *requests* 0 "How many request IDs the tests have made.")
 
 (defun next-request-id ()
@@ -273,6 +278,9 @@ checked the launches, so that its sockets are open."
 one is given. REVERSED puts the keys in the opposite order."
   (let ((pairs (list* "type" type "id" id fields)))
     (json-line (if reversed (reverse-pairs pairs) pairs))))
+
+(defun notice-line (deliveries &optional (id *request-id*))
+  (request-line "report-notice" (list "deliveries" (coerce deliveries 'vector)) :id id))
 
 (defun line-id (line)
   "The ID of the request in LINE."

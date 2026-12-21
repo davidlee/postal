@@ -29,7 +29,8 @@
   (:import-from #:postal-broker/core/decide
                 #:stored-launch-boot #:stored-launch-pid-namespace
                 #:stored-launch-start-ticks #:stored-launch-run
-                #:stored-launch-conversation #:stored-launch-retired-p
+                #:stored-launch-conversation #:stored-launch-turn
+                #:stored-launch-sends #:stored-launch-send-cap #:stored-launch-retired-p
                 #:make-check #:make-hello-received #:make-report-received #:make-connection-closed
                 #:decide)
   (:import-from #:postal-broker/store
@@ -38,8 +39,8 @@
                 #:live-launches #:read-launch #:store-fact #:usable-p
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
-                #:read-deliveries-of-message #:read-inbox #:read-agent #:read-project-agents
-                #:read-undelivered #:read-open-wakes)
+                #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
+                #:read-project-agents #:read-undelivered #:read-open-wakes)
   (:import-from #:postal-broker/broker
                 #:make-broker #:check-launches #:change-launch #:fact-line
                 #:request-stop #:stopping-p #:stop-broker)

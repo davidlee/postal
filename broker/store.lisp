@@ -6,7 +6,8 @@
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
   (:import-from #:postal-broker/core/launch-id #:launch-id-text)
   (:import-from #:postal-broker/core/wakes #:make-wake)
-  (:import-from #:postal-broker/core/decide #:make-stored-launch #:stored-launch-retired-p)
+  (:import-from #:postal-broker/core/decide
+                #:make-stored-launch #:stored-launch-retired-p #:make-turn-reads)
   (:import-from #:postal-broker/core/mail
                 #:make-request-record #:make-stored-delivery #:make-original
                 #:make-letter #:make-notice #:make-agent #:make-undelivered)
@@ -15,7 +16,8 @@
            #:with-store-transaction #:live-launches #:read-launch #:store-fact
            #:new-id #:read-request-record #:read-standing #:read-name-holder #:message-known-p
            #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
-           #:read-inbox #:read-agent #:read-project-agents #:read-undelivered #:read-open-wakes))
+           #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-undelivered
+           #:read-open-wakes))
 
 (in-package #:postal-broker/store)
 
@@ -126,16 +128,21 @@ transaction that failed."
 (defun read-launch (launch-id)
   "The STORED-LAUNCH of LAUNCH-ID, or NIL when it has no row."
   (let ((row (pomo:query "select boot, pid_namespace, start_ticks, run, conversation,
-                                 retired_at is not null
+                                 turn, sends, send_cap, retired_at is not null
                           from launches where id = $1"
                          (launch-id-text launch-id) :row)))
     (when row
-      (destructuring-bind (boot pid-namespace start-ticks run conversation retired-p) row
+      (destructuring-bind (boot pid-namespace start-ticks run conversation turn sends
+                           send-cap retired-p)
+          row
         (make-stored-launch :boot boot
                             :pid-namespace pid-namespace
                             :start-ticks start-ticks
                             :run run
                             :conversation (known conversation)
+                            :turn (known turn)
+                            :sends sends
+                            :send-cap (known send-cap)
                             :retired-p retired-p)))))
 
 (defmacro update-one (table assignments condition object &rest values)
@@ -169,9 +176,9 @@ of SQL, in which VALUES are $2 and up. Repeated IDs count once."
   "Claims end with the conversation and with the run."
   (pomo:execute "delete from claims where launch = $1" launch))
 
-;;; The read sets of the mailbox rules, inside WITH-STORE-TRANSACTION. A LAUNCH is the text of
-;;; its ID. No function here locks a row: the broker's state lock keeps what they read true until
-;;; the commit.
+;;; The read sets of the mailbox rules and the reports, inside WITH-STORE-TRANSACTION. A LAUNCH
+;;; is the text of its ID. No function here locks a row: the broker's state lock keeps what they
+;;; read true until the commit.
 
 (defun new-id ()
   (pomo:query "select gen_random_uuid()" :single))
@@ -270,6 +277,9 @@ WAKE-STATUS-OF.")
   "The sender of MESSAGE, or NIL for a notice or an unknown one."
   (known (pomo:query "select sender from messages where id = $1" message :single)))
 
+(defconstant +turn-reads-limit+ 100
+  "The most deliveries that the answer to a turn report names.")
+
 (defun read-inbox (launch limit)
   "The oldest pending letters and notices of LAUNCH, at most LIMIT. Those of one instant are in the
 order of their delivery IDs. A message has one delivery, so a notice names the one recipient."
@@ -292,6 +302,18 @@ order of their delivery IDs. A message has one delivery, so a notice names the o
                                  :follows (known follows) :text text)
                     (make-notice :delivery delivery :message message :sent-at sent-at
                                  :about about :recipient recipient))))
+
+(defun read-turn-reads (launch)
+  "How much mail is pending for LAUNCH, notices included, and the oldest of it in the order of
+READ-INBOX."
+  (let ((rows (pomo:query "select d.id, count(*) over ()
+                           from pending_deliveries d
+                           join messages m on m.id = d.message
+                           where d.recipient = $1
+                           order by m.sent_at, d.id limit $2"
+                          launch +turn-reads-limit+)))
+    (make-turn-reads (or (second (first rows)) 0) ; counted before the limit
+                     (mapcar #'first rows))))
 
 (defun agents-where (condition launch connected-p)
   "The agents whose launch L meets CONDITION, a piece of SQL in which LAUNCH is $1. CONNECTED-P

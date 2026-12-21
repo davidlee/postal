@@ -146,14 +146,15 @@ object OBJECT says. A wake-result is read from a result or an error."
                     (equal (field "instance") (hello-instance request))
                     (eql (field "started") (hello-started request))
                     (eq (keyword-named (field "wake")) (hello-wake request))))
+        (report-turn
+         (and (same-type-and-id-p "report-turn")
+              (equal (field "conversation")
+                     (report-conversation-conversation request))
+              (equal (field "turn") (report-turn-turn request))))
         (report-conversation
          (and (same-type-and-id-p "report-conversation")
               (equal (field "conversation")
                      (report-conversation-conversation request))))
-        (report-turn
-         (and (same-type-and-id-p "report-turn")
-              (equal (field "conversation") (report-turn-conversation request))
-              (equal (field "turn") (report-turn-turn request))))
         (report-notice
          (and (same-type-and-id-p "report-notice")
               (equal (coerce (field "deliveries") 'list)

@@ -26,6 +26,7 @@
   (:import-from #:postal-broker/core/wakes #:make-wake-reads)
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request #:request-id #:hello #:hello-run #:report-conversation
+                #:report-turn #:report-notice
                 #:send #:send-to #:send-follows #:reply #:reply-delivery #:ack #:ack-deliveries
                 #:status #:status-message #:inbox #:list-agents #:self-identify
                 #:protocol-error #:make-protocol-error)
@@ -34,8 +35,8 @@
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
-                #:read-deliveries-of-message #:read-inbox #:read-agent #:read-project-agents
-                #:read-undelivered #:read-open-wakes)
+                #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
+                #:read-project-agents #:read-undelivered #:read-open-wakes)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -251,6 +252,12 @@ that failed, and true. When the broker is stopping, do nothing and return two ti
       (hello
        (make-hello-received connection request
                             (values (read-registration (broker-directory broker) launch-id))))
+      (report-turn
+       (make-report-received connection run request
+                             (read-turn-reads (launch-id-text launch-id))))
+      (report-notice
+       (make-report-received connection run request
+                             (read-open-wakes (launch-id-text launch-id))))
       (report-conversation
        (make-report-received connection run request))
       (request

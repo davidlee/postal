@@ -157,10 +157,30 @@ export function register(
     ...projectAndWorktree(limit),
     harness,
     confinement: jailPath === undefined ? "unjailed" : "jailed",
+    send_cap: sendCap(process.env), // Undefined: JSON leaves the field out.
   };
   checkAgainstBroker(registration);
   writeRegistration(`${runtime}/registrations`, id, run, registration);
   return { socket, run, launchDirectory };
+}
+
+/**
+ * The launch's own send cap, or undefined for the broker's default. The rule is that of `send_cap` in
+ * broker/core/registration.lisp. A bad value is only reported: it must not cost the launch its messaging.
+ */
+function sendCap(environment: NodeJS.ProcessEnv): number | undefined {
+  const value = nonEmpty(environment["POSTAL_SEND_CAP"]);
+  if (value === undefined) {
+    return undefined;
+  }
+  const cap = Number(value);
+  if (/^[1-9]\d*$/.test(value) && cap <= 1000) {
+    return cap;
+  }
+  complain(
+    `postal: POSTAL_SEND_CAP is ${JSON.stringify(value)}, not a whole number from 1 to 1000, so the default cap applies`,
+  );
+  return undefined;
 }
 
 /**

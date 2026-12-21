@@ -92,7 +92,10 @@
           :pid-namespace (stored-launch-pid-namespace stored)
           :start-ticks (stored-launch-start-ticks stored)
           :run (stored-launch-run stored)
-          :conversation (stored-launch-conversation stored))))
+          :conversation (stored-launch-conversation stored)
+          :turn (stored-launch-turn stored)
+          :sends (stored-launch-sends stored)
+          :send-cap (stored-launch-send-cap stored))))
 
 ;;; Migrations
 

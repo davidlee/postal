@@ -30,13 +30,18 @@
 ;;; The caller and the read sets
 
 (defstruct (caller
-            (:constructor make-caller (launch run conversation))
+            (:constructor make-caller (launch run conversation turn sends send-cap))
             (:predicate nil)
             (:copier nil))
   "LAUNCH is the ID text of the launch whose input is decided."
   (launch (error "LAUNCH is required.") :type string :read-only t)
   (run (error "RUN is required.") :type uuid :read-only t)
-  (conversation (error "CONVERSATION is required.") :type (or null string) :read-only t))
+  (conversation (error "CONVERSATION is required.")
+                :type (or null string) :read-only t)
+  (turn (error "TURN is required.") :type (or null string) :read-only t)
+  (sends (error "SENDS is required.") :type (integer 0) :read-only t)
+  (send-cap (error "SEND-CAP is required.")
+            :type (or null (integer 1 1000)) :read-only t))
 
 (defstruct (request-record
             (:constructor make-request-record (type content result))
@@ -185,6 +190,8 @@ reply."
   "The most deliveries that an inbox shows.")
 (defconstant +inbox-line-limit+ (* 960 1024)
   "The bytes of the longest answer line that an inbox may make, without its line ending.")
+(defconstant +default-send-cap+ 3
+  "The send cap of a turn when the launch has no send_cap of its own.")
 
 (defun json-object (&rest keys-and-values)
   "The JSON object with KEYS-AND-VALUES as alternating keys and values."
@@ -214,6 +221,22 @@ reply."
 
 (defun acceptance (bodies value)
   (list :accepted bodies value))
+
+(defun cap-refusal (caller)
+  "The refusal of a request that counts when the turn of CALLER has reached its cap, or NIL.
+Without a known turn there is no cap, because nothing would ever start a new count."
+  (let ((cap (or (caller-send-cap caller) +default-send-cap+)))
+    (and (caller-turn caller)
+         (>= (caller-sends caller) cap)
+         (refusal :cap-reached
+                  (format nil "this turn has sent its ~D message~:P. The first reply to each ~
+                               delivery and every ack are still free. The count starts again ~
+                               with the next turn"
+                          cap)))))
+
+(defun send-counted (caller)
+  "The body that counts one more send of CALLER, also while its turn is unknown."
+  (list :send-counted :sends (1+ (caller-sends caller))))
 
 (defun request-type-name (request)
   (string-downcase (symbol-name (type-of request))))
@@ -272,7 +295,7 @@ reply."
 
 ;;; The rules of each request
 
-(defun send-answer (request reads)
+(defun send-answer (caller request reads)
   (let ((to (send-to request))
         (recipient (send-reads-recipient reads))
         (name-holder (send-reads-name-holder reads)))
@@ -291,13 +314,15 @@ reply."
           ((and (send-follows request)
                 (not (send-reads-follows-known-p reads)))
            (refusal :follows-unknown *follows-message*))
+          ((cap-refusal caller))
           (t
            (let ((message (send-reads-message reads))
                  (delivery (send-reads-delivery reads))
                  (wake (not (send-quiet request))))
              (acceptance (list (message-sent-body message (send-text request)
                                                   (send-quiet request) (send-follows request)
-                                                  delivery (launch-id-text to) nil wake))
+                                                  delivery (launch-id-text to) nil wake)
+                               (send-counted caller))
                          (json-object "message" message "delivery" delivery
                                       "wake" (wake-fact-word wake))))))))
 
@@ -308,7 +333,8 @@ reply."
           collect (list :delivery-acknowledged :delivery (stored-delivery-id delivery))))
 
 (defun reply-answer (caller request reads)
-  (let ((original (reply-reads-original reads)))
+  (let* ((original (reply-reads-original reads))
+         (counted-p (and original (original-replied-p original))))
     (cond ((or (null original)
                (string/= (original-recipient original) (caller-launch caller)))
            (refusal :not-yours *not-yours-message*))
@@ -316,6 +342,7 @@ reply."
            (refusal :not-replyable *not-replyable-message*))
           ((not (live-p (original-sender-standing original)))
            (refusal :sender-retired *sender-retired-message*))
+          ((and counted-p (cap-refusal caller)))
           (t
            (let ((message (reply-reads-message reads))
                  (wake (reply-wakes-p original)))
@@ -326,7 +353,8 @@ reply."
                                                (original-sender original)
                                                (original-id original) wake))
                       (acknowledgements (list original))
-                      (see (reply-reads-open-wakes reads) (list (original-id original))))
+                      (see (reply-reads-open-wakes reads) (list (original-id original)))
+                      (and counted-p (list (send-counted caller))))
               (json-object "message" message "wake" (wake-fact-word wake))))))))
 
 (defun ack-answer (caller request reads)
@@ -446,7 +474,7 @@ answer line without any. Each entry is encoded once, and none after the first th
 
 (defun request-outcome (caller request reads)
   (etypecase request
-    (send (send-answer request reads))
+    (send (send-answer caller request reads))
     (reply (reply-answer caller request reads))
     (ack (ack-answer caller request reads))
     (status (status-answer caller reads))

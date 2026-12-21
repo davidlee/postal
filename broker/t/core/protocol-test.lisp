@@ -918,7 +918,7 @@ is a launch ID is its text."
 (defun wake-slots-of (request)
   "The id and every slot of a request that the wakes add, in constructor order."
   (etypecase request
-    (report-turn (list (request-id request) (report-turn-conversation request)
+    (report-turn (list (request-id request) (report-conversation-conversation request)
                        (report-turn-turn request)))
     (report-notice (list (request-id request) (report-notice-deliveries request)))
     (wake-result (list (request-id request) (wake-result-outcome request)
@@ -1006,11 +1006,16 @@ colon and a space, message, each control character replaced by a space, then the
             (is (equal expected (wake-slots-of answer)) "~A: ~S" name
                 (wake-slots-of answer))))))))
 
+(test report-conversation-conversation-reads-a-turn-report
+  (let ((request (read-message :report-turn)))
+    (is (typep request 'report-turn))
+    (is (string= *conversation* (report-conversation-conversation request)))))
+
 (test conversation-and-turn-are-clean-strings-of-one-to-200-characters
   (let ((astral (code-char #x1F600)))
     (dolist (field '("conversation" "turn"))
       (let ((slot (if (string= field "turn") #'report-turn-turn
-                      #'report-turn-conversation)))
+                      #'report-conversation-conversation)))
         (dolist (value (list "x" (filled-string 200) (filled-string 200 astral)
                              (chars #xE9 #x20AC #x1F600) "a b"))
           (let ((answer (read-message :report-turn
@@ -1204,4 +1209,17 @@ colon and a space, message, each control character replaced by a space, then the
                        *mail-id*))
               (message-line (make-protocol-error :cap-reached "m" *mail-id*))))
   (is (equalp (utf8-octets "{\"type\":\"error\",\"id\":null,\"code\":\"bad-json\",\"message\":\"m\"}")
-              (message-line (make-protocol-error :bad-json "m")))))
+              (message-line (make-protocol-error :bad-json "m"))))
+  (is (equalp (utf8-octets
+               (format nil
+                       "{\"type\":\"result\",\"id\":\"~A\",\"value\":~A}"
+                       *report-id*
+                       (format nil "{\"pending\":2,\"deliveries\":[\"~A\",\"~A\"]}"
+                               *delivery-uuid* *message-uuid*)))
+              (message-line (turn-result *report-id* 2
+                                         (list *delivery-uuid* *message-uuid*)))))
+  (is (equalp (utf8-octets
+               (format nil "{\"type\":\"result\",\"id\":\"~A\",\"value\":~A}"
+                       *report-id*
+                       "{\"pending\":0,\"deliveries\":[]}"))
+              (message-line (turn-result *report-id* 0 '())))))

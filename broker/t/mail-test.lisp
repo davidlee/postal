@@ -919,14 +919,17 @@ check that it called each with the state lock held and inside a transaction."
                    ("inbox" () read-inbox read-open-wakes)
                    ("list-agents" () read-project-agents)
                    ("self-identify" ("conversation" ,(object-of "id" "c"))
-                    read-request-record read-agent))
+                    read-request-record read-agent)
+                   ("report-conversation" ("conversation" "c"))
+                   ("report-turn" ("conversation" "c" "turn" "turn-1") read-turn-reads)
+                   ("report-notice" ("deliveries" ,(vector)) read-open-wakes))
             do (is (equal reads
                           (call-noting-reads
                            broker
                            '(read-request-record read-standing read-name-holder message-known-p
                              new-id read-original read-deliveries read-sender
-                             read-deliveries-of-message read-inbox read-agent read-project-agents
-                             read-open-wakes)
+                             read-deliveries-of-message read-inbox read-turn-reads read-agent
+                             read-project-agents read-open-wakes)
                            (lambda ()
                              (is (accepted-p alice (request-line type fields)) "~A" type))))
                    "what ~A reads" type)))))

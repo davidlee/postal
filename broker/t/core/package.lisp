@@ -16,13 +16,14 @@
                 #:registration-run #:registration-boot
                 #:registration-pid-namespace #:registration-start-ticks
                 #:registration-project #:registration-worktree
-                #:registration-harness #:registration-confinement)
+                #:registration-harness #:registration-confinement
+                #:registration-send-cap)
   (:import-from #:postal-broker/core/protocol
                 #:request #:request-id
                 #:hello #:hello-run #:hello-role #:hello-instance
                 #:hello-started #:hello-wake
                 #:report-conversation #:report-conversation-conversation
-                #:report-turn #:report-turn-conversation #:report-turn-turn
+                #:report-turn #:report-turn-turn
                 #:report-notice #:report-notice-deliveries
                 #:wake-result #:wake-result-outcome #:wake-result-reason
                 #:wake-request #:make-wake-request
@@ -36,7 +37,7 @@
                 #:recorded-request #:recorded-request-content #:make-result
                 #:protocol-error #:make-protocol-error #:protocol-error-id
                 #:protocol-error-code #:protocol-error-message
-                #:hello-result #:report-result #:error-code
+                #:hello-result #:report-result #:turn-result #:error-code
                 #:read-request #:closes-connection-p #:message-line)
   (:import-from #:postal-broker/core/attachments
                 #:attachment-connection #:attachment-hello
@@ -54,6 +55,8 @@
                 #:answer-mail #:strand)
   (:import-from #:postal-broker/core/decide
                 #:make-stored-launch #:make-state
+                #:stored-launch-turn #:stored-launch-sends #:stored-launch-send-cap
+                #:make-turn-reads
                 #:make-check #:make-hello-received #:make-report-received
                 #:make-mail-received #:make-connection-closed
                 #:process-to-check #:names-another-process-p #:decide)

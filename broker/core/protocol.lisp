@@ -13,7 +13,7 @@
            #:hello #:hello-run #:hello-role #:hello-instance
            #:hello-started #:hello-wake
            #:report-conversation #:report-conversation-conversation
-           #:report-turn #:make-report-turn #:report-turn-conversation #:report-turn-turn
+           #:report-turn #:make-report-turn #:report-turn-turn
            #:report-notice #:make-report-notice #:report-notice-deliveries
            #:wake-result #:make-wake-result #:wake-result-outcome #:wake-result-reason
            #:wake-request #:make-wake-request #:wake-request-id #:wake-request-conversation
@@ -28,7 +28,7 @@
            #:recorded-request #:recorded-request-content
            #:protocol-error #:make-protocol-error #:protocol-error-id
            #:protocol-error-code #:protocol-error-message
-           #:hello-result #:report-result #:make-result
+           #:hello-result #:report-result #:turn-result #:make-result
            #:error-code #:read-request #:closes-connection-p #:message-line))
 
 (in-package #:postal-broker/core/protocol)
@@ -86,11 +86,10 @@
   (conversation nil :type string :read-only t))
 
 (defstruct (report-turn
-            (:include request)
+            (:include report-conversation)
             (:constructor make-report-turn (id conversation turn))
             (:predicate nil)
             (:copier nil))
-  (conversation nil :type string :read-only t)
   (turn nil :type string :read-only t))
 
 (defstruct (report-notice
@@ -202,8 +201,17 @@
     (make-result id value)))
 
 (defun report-result (id)
-  "Accepts a report. There is nothing to tell, so the value is an empty object."
+  "The answer of an accepted report that has nothing to tell: an empty object."
   (make-result id (make-hash-table :test #'equal)))
+
+(defun turn-result (id pending deliveries)
+  "The answer of an accepted report-turn: the number of pending deliveries and the
+IDs of the oldest ones, oldest first."
+  (let ((value (make-hash-table :test #'equal)))
+    (setf (gethash "pending" value) pending
+          (gethash "deliveries" value)
+          (make-array (length deliveries) :initial-contents deliveries))
+    (make-result id value)))
 
 (defstruct (wake-request
             (:constructor make-wake-request (id conversation))

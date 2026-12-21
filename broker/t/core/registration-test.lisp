@@ -195,3 +195,18 @@
       (is (null registration))
       (is (stringp reason))
       (is (search "confinement" reason)))))
+
+(test send-cap-is-an-optional-whole-number-from-1-to-1000
+  (is (null (registration-send-cap (parse-example))))
+  (dolist (raw '("1" "3" "1000"))
+    (let ((registration
+            (parse-example :set (list (cons "send_cap" raw)))))
+      (is (typep registration 'registration))
+      (is (eql (parse-integer raw) (registration-send-cap registration)))))
+  (dolist (raw '("0" "-1" "1001" "1.5" "\"3\"" "\"\"" "true" "false"
+                 "null" "[3]" "{}" "99999999999999999999"))
+    (multiple-value-bind (registration reason)
+        (parse-example :set (list (cons "send_cap" raw)))
+      (is (null registration) "send_cap ~A" raw)
+      (is (stringp reason) "send_cap ~A" raw)
+      (is (search "send_cap" reason) "send_cap ~A: ~A" raw reason))))
