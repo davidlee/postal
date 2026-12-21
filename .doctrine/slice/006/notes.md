@@ -475,3 +475,9 @@ the right notice differed from run to run. The time is from the start of the she
 
 - `test-wakes` takes 5.9 s alone, but 9 and 10 s inside the last gates (8 in PHASE-12), above the 8 s that PHASE-08/EX-6 allows. No test was added to it since; the other parts were slower in the same runs. The gate is within 30 s.
 - PHASE-14's gates: 25 and 27 s, load 5 to 6.
+
+## End of the unattended run (seat)
+
+PHASE-01 to PHASE-14 are complete at 6d5fc52; the run halted before PHASE-15. Three gates one after another, load 6 to 10, nothing else of the run beside them: 25 s each.
+`test-wakes` showed 8 s in each, in whole seconds, and 5.9 s alone (twice). PHASE-14 had seen 8 to 10 s inside the gate. So the 8 s of PHASE-08/EX-6, which held when that phase ended,
+have no margin left, and a loaded machine goes over them. `test-broker` is still the longest part (21 s). For the user or `/audit`: accept, or make the suite cheaper.
