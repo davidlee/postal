@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a2972f-c961-7b93-9db0-2cd0020d1647"
+recorded_at = "2026-12-21T06:00:21.089720322Z"
+kind = "friction"
+summary = "A pi worker deleted the orchestrator's file in a shared scratch directory"
+detail = "SL-006 PHASE-11: the brief named one scratch directory, and the orchestrator put a script there while the run was going. The worker cleaned up with rm -rf DIR/*. Give each worker a directory that nobody else uses."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
