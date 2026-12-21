@@ -178,6 +178,13 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 - PHASE-11: the hook's one timer, from the start of its process, is the limit of everything, and `onShortConnection` keeps its default behind it. Before it prints, the hook looks at the time again. (decided)
 - PHASE-11: if nobody reads the notice, the hook sends no `report-notice`. The design does not name the case; "once that write has completed" does. (decided)
 - PHASE-11: no test of the shipped hook against the real broker in the gate: its 1 s would make a test fail by chance on a busy machine. The measurement of EX-4 did it 390 times. (decided)
+- PHASE-12: EN-2 holds without a new probe: the installed Claude is 2.1.353, the version of EVD-043. (decided)
+- PHASE-12: a reason holds an error's code and not its message, because Node's messages name the socket's path, which is a value of the environment. Codex's error output goes in as it is, its first 200 characters. (decided)
+- PHASE-12: a waker takes its environment as an argument and has no default, so a test cannot reach the real inbox by leaving something out. `ServerOptions` requires a waker. (decided)
+- PHASE-12: Codex without a conversation is `no-effect`, and nothing is run. The broker sends no such wake. The design's table does not name the case. (decided)
+- PHASE-12: exit code 1 counts as no effect only once Codex's error output has closed. If a process that it left behind still holds it, that may yet queue something, and the limit makes it `uncertain`. (decided)
+- PHASE-12: a server that ends while `codex queue` runs does not wait for it, and kills it. After a SIGTERM to the server alone, the child runs on. (decided)
+- PHASE-12: no Opus review: every cell of the table read and tested, 31 faults put into the wakers, 30 found, and the last was shown by hand (no free descriptor). (decided)
 
 ## Worker passes
 
@@ -208,6 +215,8 @@ One line per decision: phase, what, why, tier (decided / deferred / escalated).
 | PHASE-10 reading of the documents, VA-2 | pi `judgement` | $0.13 | Ten remarks, nine led to a more exact sentence. The tenth (a migration writes to rows that are called immutable) needs no change. |
 | PHASE-11 tests | pi `implement` | $0.15 | The cases were right; rewritten by hand to half the length. Its test of a late answer could not fail: it waited for a `data` event that the client never gets. It said so. Its `rm` also deleted a script of the sub-orchestrator in the shared scratch directory. |
 | PHASE-11 code | by hand | | About 40 lines, less than a brief. The tests found one fault: a failed write counted as completed. |
+| PHASE-12 tests of the wakers | pi `implement` | $0.19 | Stopped after 10 minutes, once it was only trying faults. The cases were right; rewritten by hand, because it had packed several statements into a line to stay within the brief's length. Its fake `codex` used a whole CPU. |
+| PHASE-12 code and the other tests | by hand | | About 165 lines, written beside pi from the same contract. pi's tests passed on it at once. |
 
 ## For the next phases (from PHASE-05)
 
@@ -395,3 +404,16 @@ the right notice differed from run to run. The time is from the start of the she
 - **Tests of the hook:** `startTurn` in `hook/postal-hook.test.ts` gives a hook that waits for the answer to its turn. `runNode` takes a descriptor for standard output.
 - **Time:** the gate 26 and 27 s on a machine with load 6 to 7 from the desktop; `test-client` still 8 s, `test-broker` 22 (18 to 20 before), so the extra seconds are not from the new tests.
 - **Negative controls:** 15 faults put into the hook and `readPendingMail`, all found. 24 runs of the hook's tests, three at once, without a failure.
+
+## For the next phases (from PHASE-12)
+
+- **PHASE-13, a waker:** `mcp/wakers.ts` is the example. pi's waker needs no limit, because `sendMessage` returns at once.
+- **Statements that a later phase makes untrue:** `docs/install.md`, "Wakes and the send cap" (pi is not woken, has no notice and no cap); `docs/development.md`, "pi's extension has none yet"
+  (the waker) and "pi's extension does not yet" (the turn's start). PHASE-13 changes them.
+- **PHASE-14:** `client/tools.ts` still says that mail never arrives by itself, which is now untrue for Claude and Codex. `docs/harness-capabilities.md` does not name `CODEX_HOME` in `env_vars` yet.
+- **PHASE-15:** `codex` has to be on the PATH of Codex's MCP server, in the jail too. If it is not, the reason is `codex queue could not start: ENOENT`, and after three attempts the wake is `failed`.
+  An installed Codex entry needs `CODEX_HOME` added by hand.
+- **Tests:** `startMcpServer(harness, place, others)` takes more variables. The fake broker of `client/testing.ts` also serves as a fake inbox, because it reads JSON lines and closes when its client does.
+- **Time:** the gate 24 and 24 s, load 5 at the start and 11 to 13 at the end, so PHASE-11's 26 to 27 s were the load. `test-broker` 20, `test-program` 16, `test-e2e` 8 to 9, `test-client`, `test-mail` and
+  `test-wakes` 8, `lint-ts` 6. The wakers' tests take 1.5 s alone.
+- **Repeats:** the wakers' tests 21 times and `tests/mcp.test.ts` 12 times, three at once, without a failure.
