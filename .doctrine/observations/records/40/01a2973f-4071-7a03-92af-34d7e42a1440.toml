@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a2973f-4071-7a03-92af-34d7e42a1440"
+recorded_at = "2026-12-21T06:17:14.609552844Z"
+kind = "friction"
+summary = "A line budget in a test brief made pi pack statements into single lines"
+detail = "SL-006 PHASE-12: 'aim for 250 lines or fewer' led pi to join statements and types on one line until the file had exactly 250; it had to be rewritten. Give no line count, or ask for fewer cases instead."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
