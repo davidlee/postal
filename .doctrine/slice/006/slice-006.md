@@ -40,7 +40,7 @@ From the brief, §4–§8. A section number below refers to it.
   with no effect the launch gets no other for 10 s. An attempt that has no answer in 30 s, or that no live connection carries, is `uncertain`.
 - **What wakes (§6).** A direct message unless quiet; the first reply to a direct message, quiet or not; a stranded notice for a direct
   message (SL-005 made notices quiet). A notice about a stranded reply stays quiet (DEC-034). Everything else is quiet, and the sender is told.
-- **The hint (§6, DEC-032).** One fixed text for all harnesses, never peer text. It says that the mail is not from the user. One hint per launch at a time; it stops being outstanding when the mail it covered is
+- **The hint (§6, DEC-032).** One fixed text for all harnesses, never peer text; Claude's also ends with the start of the hint's ID (ISS-002). It says that the mail is not from the user. One hint per launch at a time; it stops being outstanding when the mail it covered is
   read, noticed at a turn start, or after 10 minutes. Coverage per delivery, independent of the order results arrive in.
 - **Dispatch (§4, DEC-004, DEC-010).** The broker picks the adapter of the current conversation of the latest run, preferring the one
   that started last. A disconnected launch gets one hint on reconnect. A Codex launch with no conversation stays `waiting` and uses no
@@ -82,7 +82,7 @@ From the brief, §4–§8. A section number below refers to it.
 - One to many: a Claude session messages several pi sessions and receives every reply.
 - The wake and cap rows of §8's faults table pass against stub harnesses.
 - `status` shows each delivery's wake status.
-- The hint in every harness is the one fixed text with its warning (DEC-032); RSK-003 is fixed.
+- The hint in every harness is the one fixed text with its warning, and in Claude also the start of its ID (DEC-032); RSK-003 is fixed.
 - Every check passes in postal's gate (POL-001) and in `~/flakes`.
 
 **Risks and assumptions**

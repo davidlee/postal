@@ -49,7 +49,7 @@ sequenceDiagram
 | DEC-028 | Two tables, `hints` and `wakes`. What follows from them is derived (§3). |
 | DEC-029 | A turn start is two requests, `report-turn` and `report-notice` (§4, §6). |
 | DEC-030, DEC-031 | Where the send cap counts, and `POSTAL_SEND_CAP` (§6, §7). |
-| DEC-032 | Jailed agents wake unjailed ones. One fixed hint, which warns that mail is not from the user (§7). |
+| DEC-032 | Jailed agents wake unjailed ones. One fixed hint, never peer text, which warns that mail is not from the user. Claude's also names its wake (§7). |
 | DEC-034 | A stranded notice about a reply is quiet (§2). |
 | DEC-002, DEC-004, DEC-010 | When a notice counts. Only the broker chooses the adapter. Codex waits for its first prompt. |
 | DEC-007, DEC-011, DEC-012, DEC-021 | Additions keep protocol version 1. One transaction at a time. Decide in a pure core, commit, then act. Each input brings the data that it needs. |
@@ -271,6 +271,7 @@ their results into facts and effects.
 ;;; the rules; each returns fact bodies, as the mail rules do
 (defun see (open deliveries))                             ; :mail-seen, and :unneeded for what was waiting
 (defun end-hint (open hint outcome reason))               ; the table of §2
+(defun take-result (reads attachments connection id outcome reason)) ; a result counts only for the running hint, from its carrier
 (defun settle-retired (reads))
 (defun next-step (reads attachments run conversation))    ; the steps of §2, as one COND
                                                           ; → bodies, attachments, and (CONNECTION . wake-request) or NIL
@@ -432,7 +433,7 @@ export type WakeOutcome =
 
 export interface Waker {
   needs: Wake; // "any" or "conversation": goes into the hello
-  wake(conversation: string | undefined): Promise<WakeOutcome>;
+  wake(conversation: string | undefined, id: string): Promise<WakeOutcome>; // the ID is the hint's
 }
 ```
 
@@ -456,6 +457,8 @@ before it has a connection. A missing token leaves the `auth` line out. The reas
 
 The 5 s and the 25 s are timers of the adapter's own, from the start of the method. When one ends, the outcome is `uncertain` at once, also if the
 child has not ended yet or the socket still sends data. The child is then killed, and whatever follows is ignored.
+
+Codex without a conversation is `no-effect`, and nothing is run. A server that exits by itself kills its `codex queue`. One that a signal ends leaves it to finish.
 
 **`CODEX_HOME`** joins `env_vars` in `harness/codex/config.toml`, so that `codex queue` finds a session with another home.
 
@@ -640,6 +643,7 @@ both transcripts. The record names versions, flags and confinement. It also says
 | `harness/pi/postal.ts`, `harness/codex/config.toml` | Waker, turn, notice; `CODEX_HOME` |
 | `launcher/postal-launch.ts` | `POSTAL_SEND_CAP` |
 | `client/*.test.ts`, `client/testing.ts`, `mcp/*.test.ts`, `hook/*.test.ts`, `harness/pi/*.test.ts`, `tests/**` | Tests and stubs |
+| `spikes/**` | The probes of PHASE-01 |
 | The four documents above | As listed |
 
 ### Assumptions

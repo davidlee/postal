@@ -2,7 +2,7 @@
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · audit · on bfaf15d
+fresh-as-of: 2026-12-22 · reconcile · on 2ad3821
 
 ### Produced
 - slice scope, selectors and relations (98c1dee); plan and commitment ledger (0b74da8, 60a2c8c); RV-034, RV-035
@@ -637,3 +637,8 @@ link to `~/.codex/hooks.json`, and the user approved its six hooks. The seat typ
   that `test-broker` stays the longest part and the gate stays within 30 s (`docs/development.md`).
 - **For the slice that brings pruning:** wakes of retired launches stay in the index `open_wakes`. The query of each check takes 0.2 ms at 10,000 deliveries, 0.7 ms at 100,000 and 1 ms at 500,000.
 - **Independent review:** Codex (gpt-6.2-sol) read the whole diff, the only code review by somebody who did not write it. Six findings, each checked again: F-6 to F-11.
+
+## Reconcile
+
+2026-12-22. The eight edits for the brief of RV-036 are applied as proposed: five in `design.md`, two in `slice-006.md`, and the selector `spikes/**`. The user's first "no" was about the full
+context of that session, not about the edits. What was written is in RV-036, "Reconciliation Outcome". No code changed. Next: `/close`.

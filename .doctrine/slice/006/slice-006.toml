@@ -44,7 +44,8 @@ intent = "scope-relevant"
 
 [[selector]]
 selector = "spikes/**"
-intent = "scope-relevant"
+intent = "design-target"
+note = "RV-036 F-5: PHASE-01 probes"
 
 [[selector]]
 selector = "launcher/**"

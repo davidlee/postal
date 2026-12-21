@@ -67,3 +67,22 @@ What drifted is text: the design, the scope and the brief still spoke of one fix
 
 ### Done in this audit
 - F-1: `docs/development.md`. F-2: `docs/brief-v0.1.md` §6. F-3: `commitment-ledger.toml`. F-4: RV-033 concluded.
+
+## Reconciliation Outcome
+
+### Direct edits applied
+- F-2: design.md §1, the row for DEC-032: never peer text, and Claude's hint names its wake.
+- F-2: design.md §5 names `take-result`, the rule for a result.
+- F-2: design.md §7, `Waker.wake` takes the hint's ID.
+- F-2, F-10: design.md §7, "How each harness is woken": Codex without a conversation is `no-effect` and runs nothing. What happens to a `codex queue` when its server ends.
+- F-2: slice-006.md, "The hint" in the scope and its line in "Done when": in Claude also the start of the hint's ID.
+- F-5: selector registry. `spikes/**` was `scope-relevant` and is now `design-target`, with its row in design.md §8, "Code impact". Conformance:
+  0 undelivered. The files of `spikes/` are no longer undeclared; what is left are doctrine's own records, which are not code.
+
+### Governance
+- None needed, so no revision.
+
+### Fixed in the audit / tolerated
+- F-3 and F-4 were fixed in the audit. F-1 and F-6 to F-10: tolerated, and F-11: aligned, with the reasons in their dispositions.
+
+Reconcile pass complete. Hand off to /close.
