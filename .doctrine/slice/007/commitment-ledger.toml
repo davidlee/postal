@@ -2780,6 +2780,15 @@ phase = "plan"
 retires = false
 successor = ""
 
+[[variance]]
+commitment = "C-61"
+class = "realisation"
+change = "sec-4/sec-7 route the admin's cap through change-launch for its target after resolving the name under the lock. PHASE-06 resolves and decides in one commit-change (memory-key NIL): read-name-holders and cap-target, then decide on launch-state, the state change-launch builds. Same lock, same change path, no gap between resolution and decision."
+basis = "PHASE-06: change-launch needs the launch ID before its transaction; one transaction avoids a second lock and lets the core answer the name refusals. decide-cap keeps memory and gives only :answer effects, so no owner is needed."
+phase = "PHASE-06"
+retires = false
+successor = ""
+
 [[proof]]
 criterion = "PHASE-02/VT-4"
 proves = ["PHASE-02/EX-1"]

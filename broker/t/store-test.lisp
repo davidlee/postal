@@ -69,7 +69,7 @@
                                                run, project, worktree, harness, confinement,
                                                conversation, conversation_at::text,
                                                registered_at::text, retired_at::text,
-                                               turn, sends, send_cap
+                                               turn, sends, send_cap, cap_override
                                         from launches where id = $1"
                                        (launch-id-text launch-id) :plist)
           by #'cddr
@@ -582,7 +582,7 @@ database, not by the broker."
           (is (not (pomo:table-exists-p "messages"))))
         (with-open-store (store name)
           (is (equal *migration-numbers* (recorded-migrations)))
-          (is (equal (append before (list :turn nil :sends 0 :send-cap nil))
+          (is (equal (append before (list :turn nil :sends 0 :send-cap nil :cap-override nil))
                      (row *launch-id*)))
           (dolist (table *mailbox-tables*)
             (is (pomo:table-exists-p table) "~A is missing" table))))
@@ -649,7 +649,7 @@ database, not by the broker."
                            :reply-to)))
           (loop for before in launches-before
                 for id in (list *launch-id* *other-launch-id*)
-                do (is (equal (append before (list :turn nil :sends 0 :send-cap nil))
+                do (is (equal (append before (list :turn nil :sends 0 :send-cap nil :cap-override nil))
                               (row id)))))
         (signals newer-database (open-store (connection-arguments name) at-0002))))))
 

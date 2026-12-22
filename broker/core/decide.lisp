@@ -4,7 +4,7 @@
   (:use #:cl)
   (:import-from #:postal-broker/core/fields #:uuid)
   (:import-from #:postal-broker/core/launch-id
-                #:launch-id #:launch-id-pid #:launch-id-text #:launch-id-name)
+                #:launch-id #:launch-id-pid #:launch-id-text #:launch-id-name #:launch-id-from)
   (:import-from #:postal-broker/core/process #:make-process-identity)
   (:import-from #:postal-broker/core/registration
                 #:registration #:registration-run #:registration-boot
@@ -17,7 +17,7 @@
                 #:report-conversation #:report-conversation-conversation
                 #:report-turn #:report-turn-turn #:report-notice #:report-notice-deliveries
                 #:list-agents #:send #:inbox #:reply #:ack #:status
-                #:cap #:cap-set
+                #:cap #:cap-launch #:cap-set
                 #:make-protocol-error #:closes-connection-p
                 #:hello-result #:report-result #:turn-result #:make-result
                 #:wake-result #:wake-result-outcome #:wake-result-reason)
@@ -27,7 +27,7 @@
                 #:settle-retired #:take-result #:next-step #:see)
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:caller-address #:+human-caller+ #:answer-mail #:strand
-                #:*old-run-message* #:+default-send-cap+)
+                #:*old-run-message* #:+default-send-cap+ #:name-refusal)
   (:import-from #:postal-broker/core/notification #:notification)
   (:export #:stored-launch #:make-stored-launch #:make-launch-caller
            #:stored-launch-boot #:stored-launch-pid-namespace
@@ -42,7 +42,7 @@
            #:make-mail-received #:make-human-mail-received #:make-wake-result-received
            #:make-connection-closed
            #:process-to-check #:names-another-process-p
-           #:decide #:decide-human #:decide-cap #:make-cap-received))
+           #:decide #:decide-human #:decide-cap #:cap-target #:make-cap-received))
 
 (in-package #:postal-broker/core/decide)
 
@@ -445,6 +445,21 @@ PROJECT, the accepted facts also notify the human of the launch's mail."
             (gethash "sends" object) (stored-launch-sends stored)
             (gethash "turn" object) (not (null (stored-launch-turn stored))))
       object)))
+
+(defun cap-target (input holders)
+  "The launch ID that the cap request of INPUT targets, or NIL and the refusal effects.
+HOLDERS are the live launches with that name; ignored for an ID text."
+  (let* ((launch (cap-launch (cap-received-request input)))
+         (id (launch-id-from launch)))
+    (cond (id (values id nil))
+          ((null holders)
+           (values nil (refusal-effects input :no-such-name
+                                        (name-refusal :no-such-name launch holders))))
+          ((rest holders)
+           (values nil (refusal-effects input :ambiguous-name
+                                        (name-refusal :ambiguous-name launch holders))))
+          (t
+           (values (launch-id-from (first holders)) nil)))))
 
 (defun decide-cap (state input)
   "The facts and the effects of the cap request of INPUT."

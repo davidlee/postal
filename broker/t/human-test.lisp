@@ -237,18 +237,6 @@
       (is (accepted-p human (request-line "inbox" '()))
           "the following inbox on the same connection is answered"))))
 
-(test cap-on-the-admin-socket-is-wrong-socket-for-now-and-keeps-the-connection
-  (with-broker (broker directory log)
-    (check broker log)
-    (with-owner-client (admin :admin directory)
-      (let ((line (request-line "cap" (list "launch" "a" "set" 10))))
-        (is (refusal-p (exchange admin line) "wrong-socket" (line-id line))))
-      (let ((line (request-line "cap" (list "launch" "a"))))
-        (let ((answer (exchange admin line)))
-          (is (hash-table-p answer) "the next request gets a protocol answer, not :END: ~S"
-              answer)
-          (is (refusal-p answer "wrong-socket" (line-id line))))))))
-
 ;;;; VT-3 (EX-4): names with more than one live holder.
 
 (test a-human-send-by-a-name-with-two-live-holders-is-ambiguous-then-resolves

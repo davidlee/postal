@@ -132,6 +132,18 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   `cap-on-the-admin-socket-is-wrong-socket-for-now-and-keeps-the-connection`. `change-request` has no admin branch yet. For
   PHASE-08/09: remove `queues`/`thread`/`tail` and replace `queues-and-cap-on-the-human-socket-...`. `socket-place` is exported.
 
+### PHASE-06 result
+
+- Gate green, 25 s of 30 (test-broker 21 s, test-human 8 s). Checks: core 11337, human 500, broker 1354, mail 751, wakes 969,
+  program 63; e2e and client pass.
+- Workers: pi `implement` x2 (T1 contract tests `broker/t/cap-test.lisp`; T2 code), about $0.12; no Claude spawn (small diff,
+  no new concurrency: one `commit-change`). No miss needing a re-run. pi's T1 widened `store-test`'s `row` to `cap_override`
+  so `column` can read it (two migration expectations gained `:cap-override nil`).
+- Negative control: `cap-target` that ignores a second holder fails the refusals test (3 checks).
+- Effects for owner NIL (PHASE-05 watch item): `decide-cap` leaves memory as it is and gives only `:answer` effects, so the admin
+  path is safe with memory-key NIL.
+- For PHASE-08/09: `not-served-yet` lists `queues thread tail`.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -163,3 +175,8 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - PHASE-05: `change-as-human` passes memory-key NIL; `commit-change` is not widened. Why: the human's effects need no owner
   (`:answer`, `:notify`). Tier: decided.
 - PHASE-05: RSK-005 and IMP-005 opened from the Opus review (pre-existing / out of scope). Tier: deferred.
+- PHASE-06: `cap` resolves the name and decides in ONE `commit-change` (memory-key NIL; `launch-state` factored out of
+  `change-launch`), not resolve-under-lock then `change-launch`. Why: no gap between resolution and decision, same lock and change
+  path, refusals answered by the core (`cap-target`). Realisation variance on C-61 / EX-1 ("via change-launch"); flag for audit.
+  Tier: decided.
+- PHASE-06: `name-refusal` (`core/mail.lisp`) holds the `no-such-name`/`ambiguous-name` texts for send and cap. Why: DRY. Tier: decided.

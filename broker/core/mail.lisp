@@ -24,7 +24,7 @@
            #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
            #:make-agent #:agent-launch #:make-self-identify-reads #:make-undelivered #:make-candidate
            #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
-           #:+inbox-limit+ #:+default-send-cap+))
+           #:+inbox-limit+ #:+default-send-cap+ #:name-refusal))
 
 (in-package #:postal-broker/core/mail)
 
@@ -588,6 +588,14 @@ encoded once by OBJECT-FUNCTION, and none after the first that does not fit."
          (refusal :ambiguous-id
                   (ambiguous-id-message noun prefix candidates)))))
 
+(defun name-refusal (code name holders)
+  "The message of the refusal CODE, :NO-SUCH-NAME or :AMBIGUOUS-NAME, for NAME with HOLDERS."
+  (ecase code
+    (:no-such-name
+     (format nil "no live launch has the name ~A" name))
+    (:ambiguous-name
+     (format nil "more than one live launch has the name ~A: ~{~A~^, ~}" name holders))))
+
 (defun resolve-send (request reads)
   "REQUEST with a name or follows resolved, or a refusal."
   (when (launch-name-p (send-to request))
@@ -595,12 +603,11 @@ encoded once by OBJECT-FUNCTION, and none after the first that does not fit."
       (cond ((null holders)
              (return-from resolve-send
                (refusal :no-such-name
-                        (format nil "no live launch has the name ~A" (send-to request)))))
+                        (name-refusal :no-such-name (send-to request) holders))))
             ((rest holders)
              (return-from resolve-send
                (refusal :ambiguous-name
-                        (format nil "more than one live launch has the name ~A: ~{~A~^, ~}"
-                                (send-to request) holders))))
+                        (name-refusal :ambiguous-name (send-to request) holders))))
             (t
              (setf request
                    (make-send (request-id request)

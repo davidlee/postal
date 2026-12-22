@@ -78,5 +78,6 @@
                (:file "broker-process")
                (:file "process-lifecycle-test")
                (:file "human-store-test")
-               (:file "human-test"))
+               (:file "human-test")
+               (:file "cap-test"))
   :perform (test-op (o c) (symbol-call :postal-broker/tests :run-suites)))

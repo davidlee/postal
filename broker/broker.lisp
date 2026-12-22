@@ -19,7 +19,8 @@
                 #:state-stored #:stored-launch-retired-p
                 #:make-hello-received #:make-report-received #:make-mail-received
                 #:make-wake-result-received #:make-connection-closed
-                #:make-human-mail-received #:decide-human)
+                #:make-human-mail-received #:decide-human
+                #:make-cap-received #:cap-target)
   (:import-from #:postal-broker/core/attachments #:connected-p)
   (:import-from #:postal-broker/core/mail
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
@@ -33,7 +34,7 @@
                 #:status #:status-message #:inbox #:list-agents #:list-agents-retired
                 #:self-identify
                 #:protocol-error #:make-protocol-error #:owner-hello-result
-                #:queues #:thread #:tail #:cap)
+                #:queues #:thread #:tail #:cap #:cap-launch)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/store
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p
@@ -197,15 +198,18 @@ committed all the same: the connection can end before the reply to a COMMIT arri
   (with-state-lock (broker)
     (usable-p (broker-store broker))))
 
+(defun launch-state (broker launch-id)
+  "The state of LAUNCH-ID in BROKER, now."
+  (make-state :launch-id launch-id
+              :stored (read-launch launch-id)
+              :attachments (attachments broker launch-id)
+              :socket-open-p (socket-open-p (broker-server broker) launch-id)))
+
 (defun change-launch (broker launch-id make-input)
   "A change of LAUNCH-ID, with the same result as COMMIT-CHANGE."
   (commit-change broker launch-id
                  (lambda ()
-                   (let ((state (make-state :launch-id launch-id
-                                            :stored (read-launch launch-id)
-                                            :attachments (attachments broker launch-id)
-                                            :socket-open-p (socket-open-p (broker-server broker)
-                                                                          launch-id))))
+                   (let ((state (launch-state broker launch-id)))
                      (decide state (funcall make-input state))))))
 
 ;;; Problems. NOTE is a function of a key and a text: the key tells the check whether the problem
@@ -367,9 +371,21 @@ in the transaction, with no arguments."
                    (multiple-value-bind (facts effects) (decide-human (funcall make-input))
                      (values facts nil effects)))))
 
+(defun change-as-admin (broker connection request)
+  "A change for the admin, who has no memory: the result of COMMIT-CHANGE."
+  (commit-change broker nil
+                 (lambda ()
+                   (let* ((input (make-cap-received connection request))
+                          (launch-text (cap-launch request))
+                          (holders (unless (launch-id-from launch-text)
+                                     (read-name-holders launch-text))))
+                     (multiple-value-bind (launch effects) (cap-target input holders)
+                       (if launch
+                           (decide (launch-state broker launch) input)
+                           (values '() nil effects)))))))
+
 (defun change-request (broker owner connection run request)
-  "REQUEST of the socket of OWNER, along the path that fits it. The admin's one request is not
-served yet."
+  "REQUEST of the socket of OWNER, along the path that fits it."
   (etypecase owner
     (launch-id
      (change-launch broker owner (request-input broker owner connection run request)))
@@ -377,11 +393,13 @@ served yet."
      (change-as-human broker
                       (lambda ()
                         (make-human-mail-received connection request
-                                                  (human-mail-reads broker request)))))))
+                                                  (human-mail-reads broker request)))))
+    ((eql :admin)
+     (change-as-admin broker connection request))))
 
 (defun not-served-yet (request)
   "The error that answers REQUEST, which the socket takes but nothing serves yet, or NIL."
-  (when (typep request '(or queues thread tail cap))
+  (when (typep request '(or queues thread tail))
     (make-protocol-error :wrong-socket
                          (format nil "~(~A~) is not served yet" (type-of request))
                          (request-id request))))
