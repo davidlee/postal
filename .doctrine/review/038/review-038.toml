@@ -16,7 +16,7 @@ ref   = "SL-007"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "`tail` event schema has no party names or retired flags, so `tail` output and `--to/--from NAME` cannot be built as specified"
 detail = """
@@ -42,9 +42,14 @@ response = """
 Fixed at rev 41 (sec-5, Parties in events). No new field is needed: a launch ID's text begins with the name (launch-name), so the CLI prints the name from the ID. --to/--from take a name or an ID: an ID matches that launch only; a name matches launches whose name part equals it exactly (postal.1 never matches postal.14). The design states that a name filter follows the name across a reuse while tail runs, and an ID follows one launch. The old sentence about reuse never merging was removed. sec-8 Parties now points to it.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """pi reviewer B, round 2: §5 "Parties in events" (design.md:576-581) settles it: events carry full launch IDs, the CLI derives the name at `@` (safe, since `name-p` excludes `@`), and `--to`/`--from` distinguish an ID (contains `@`) from a name and match a name exactly against the ID's name part. The old "reuse never merges" sentence is gone and §8:886-889 points here."""
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The `human-unavailable` code, example and existing tests that DEC-035 obsoletes are never mentioned and will fail the gate"
 detail = """
@@ -70,9 +75,14 @@ response = """
 Fixed at rev 41 (sec-3, error codes; sec-9 code impact). human-unavailable is retired: it leaves *error-codes*, its example file and the five tests named (protocol, core mail, decide, mail, mcp.test.ts), which now assert acceptance. The additive claim is qualified: the code only stops being sent, so a client that knows it is unaffected.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer B, round 2: `human-unavailable` is now explicitly retired with its files named (design.md:280-284), the additive claim is qualified (297), and §9 code impact names the example removal plus the five test locations including `tests/mcp.test.ts` (1072, 1078)."
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Migration 5 breaks existing `:broker` store tests, which the plan mislabels as `test-mail` and does not name"
 detail = """
@@ -97,6 +107,11 @@ route = "refresh"
 response = """
 Fixed at rev 41 (sec-9). The code is right and the design lagged it: store tests live in broker/t/store-test.lisp under :broker. The existing ones stay there; *migration-numbers* becomes (1 2 3 4 5) and is named in code impact. New store tests (migration 5, prefixes, read-thread, read-queues, cap_override) go to test-human, off the critical path. Swept: the F-8 witness row also said store tests and now says test-human.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer B, round 2: §9:1012 states the existing store tests stay in `store-test.lisp` (`:broker`), that `*migration-numbers*` becomes `(1 2 3 4 5)` for its three migration tests, and new store tests go to `test-human`; code impact names the constant (1072) and the F-8 witness row is swept to `test-human`."
 
 [[finding]]
 id = "F-4"
@@ -138,7 +153,7 @@ design 667 specifies `<POSTAL_NOTIFY> -u critical -a postal -- <title> <body>`, 
 disposition = "fix-now"
 route = "control"
 response = """
-Accepted. Witnesses added at rev 41 (sec-9 test-human): a recording POSTAL_NOTIFY receives exactly -u critical -a postal -- TITLE BODY, also for a body that begins with -u low; a relative POSTAL_NOTIFY stops the broker at start. Incorrect candidates the checks must reject: a notifier that runs notify-send TITLE BODY without the -- terminator (a body beginning -u low then changes the urgency), and a setting reader that accepts a relative path. The plan must place these in the phase that lands the notifier.
+Contest accepted, fixed at rev 43 (sec-6, sec-9). The templates never start a title or body with a dash, so a body beginning -u low cannot come from committed mail. The argument list is now built by a pure notify-arguments (title body) in core/notification.lisp. test-core asserts that it keeps a title and a body beginning -u low after the terminator; the design states the terminator guards a later change to the templates. test-human asserts that a recording POSTAL_NOTIFY receives exactly -u critical -a postal -- TITLE BODY for a letter and a notice. Incorrect candidates the checks must reject: a notify-arguments without the terminator; a setting reader that accepts a relative path. The plan must place these in the phase that lands the notifier.
 """
 
 [[finding.turn]]
@@ -154,9 +169,23 @@ response = """
 Accepted. Witnesses added at rev 41 (sec-9 test-human): a recording POSTAL_NOTIFY receives exactly -u critical -a postal -- TITLE BODY, also for a body that begins with -u low; a relative POSTAL_NOTIFY stops the broker at start. Incorrect candidates the checks must reject: a notifier that runs notify-send TITLE BODY without the -- terminator (a body beginning -u low then changes the urgency), and a setting reader that accepts a relative path. The plan must place these in the phase that lands the notifier.
 """
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """pi reviewer B, round 2: The argv witness and the relative-path refusal at design.md:1011 are fine, but the "body that begins with `-u low`" case is not reachable from committed mail: §6's templates (design.md:676-677) always make the body `d:<8> <preview>` or `d:<8> your message m:<8>…`, and the title starts `postal: `, so no argv element can start with `-`. As written, that witness can only be driven by injecting `notification` (not stated), so the named incorrect candidate (missing `--` changing urgency via a `-u low` body) cannot arise in the design's real path."""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "control"
+response = """
+Contest accepted, fixed at rev 43 (sec-6, sec-9). The templates never start a title or body with a dash, so a body beginning -u low cannot come from committed mail. The argument list is now built by a pure notify-arguments (title body) in core/notification.lisp. test-core asserts that it keeps a title and a body beginning -u low after the terminator; the design states the terminator guards a later change to the templates. test-human asserts that a recording POSTAL_NOTIFY receives exactly -u critical -a postal -- TITLE BODY for a letter and a notice. Incorrect candidates the checks must reject: a notify-arguments without the terminator; a setting reader that accepts a relative path. The plan must place these in the phase that lands the notifier.
+"""
+
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The inbox stranded-notice line omits the delivery ID, so the human cannot acknowledge the notice"
 detail = """
@@ -182,9 +211,14 @@ response = """
 Partly contested, partly fixed at rev 41 (sec-8). Contested: the inbox row's fields are time, d:, m:, then either the letter or the notice tail, so a notice line already carries d: and m: (design table, inbox row). The text now says so explicitly and that postal ack d: acknowledges a notice. Fixed: the rule every line about mail shows both IDs overreached. It now covers lines that list a delivery (inbox, thread, queues, tail, the notification); a command answer shows the IDs its result holds: send m: and d:, reply m: (the reply result has no delivery), status the m: asked about, now its first field.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer B, round 2: The contest on the inbox row's shared prefix (`time, d:, m:, then …`) is right, and §8:876-877 now says so explicitly and that `postal ack d:` acknowledges a notice. The ID rule was correctly narrowed to lines that list a delivery (870-872), and `status` now leads with `m:` (899)."
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "`queues` and `thread` answer objects are unspecified, and their formats have no direct witnesses"
 detail = """
@@ -194,7 +228,7 @@ Raised by pi reviewer B (completeness and verifiability lens).
 disposition = "fix-now"
 route = "review"
 response = """
-Fixed at rev 41 (sec-8). The objects are specified: thread entries[] (kind, message, delivery, sent_at, from, from_project, from_retired, to, to_project, to_retired, state, follows, about, bytes, text), and queues' queues[] (address, project, count, oldest_at, wake), deliveries[] (thread objects with wake), strandings[], stranded. Witnesses added: thread-answer and queues-answer give these objects in order and fit the line with more (test-core); queues orders by project and name, splits the human's mail by sender project and matches the database's pending count (test-human).
+Contest accepted, fixed at rev 43 (sec-9 test-client): tail --from postal.1 does not match postal.14; a name matches every launch of that exact name; a launch ID matches that launch only. Also from the round-2 new-defect notes: the status result gains message, the full ID it resolved (sec-3 table, sec-8), so the status line can print an 8-character m: from a 6-character prefix; the launch-id-name citation and the sec-1 change-path wording were corrected.
 """
 
 [[finding.turn]]
@@ -210,9 +244,28 @@ response = """
 Fixed at rev 41 (sec-8). The objects are specified: thread entries[] (kind, message, delivery, sent_at, from, from_project, from_retired, to, to_project, to_retired, state, follows, about, bytes, text), and queues' queues[] (address, project, count, oldest_at, wake), deliveries[] (thread objects with wake), strandings[], stranded. Witnesses added: thread-answer and queues-answer give these objects in order and fit the line with more (test-core); queues orders by project and name, splits the human's mail by sender project and matches the database's pending count (test-human).
 """
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """pi reviewer B, round 2: The object fields (925-927, 959-962) and the `thread-answer`/`queues-answer` and `queues` witnesses (1010-1011) close most of it. Still unwitnessed: the scope-required `--to`/`--from` filter rule (576-580: ID matches one launch, name matches the exact name part); §9 has no key test for it (test-client's generic "filters" at 1014 names none), so a substring match (`postal.1` matching `postal.14`) or an ID-text comparison passes every listed test."""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Contest accepted, fixed at rev 43 (sec-9 test-client): tail --from postal.1 does not match postal.14; a name matches every launch of that exact name; a launch ID matches that launch only. Also from the round-2 new-defect notes: the status result gains message, the full ID it resolved (sec-3 table, sec-8), so the status line can print an 8-character m: from a 6-character prefix; the launch-id-name citation and the sec-1 change-path wording were corrected.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer B, round 3: test-client now names the witness (tail --from postal.1 does not match postal.14; exact-name and launch-ID matching), matching the rule in sec-5. The status message field it raised as a new defect is integrated, with its code impact (mcp.test.ts, result-of-status.json) at rev 44."
+
 [[finding]]
 id = "F-8"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Missing code-impact files: `biome.json` and `docs/development.md`"
 detail = """
@@ -236,9 +289,14 @@ response = """
 Fixed at rev 41 (sec-9). biome.json gains cli/** so fmt-check covers the CLI (POL-001); docs/development.md gains the fifth suite, test-client's cli directory, and the by-hand checks outside the gate with when to run them. Both are in code impact.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer B, round 2: `biome.json` gaining `cli/**` is stated at design.md:1000 and in code impact (1076), and `docs/development.md` now gets the five suites with `:human`, `test-client`'s `cli/` directory, and the by-hand checks with when to run them (1049-1050, 1078)."
+
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The `:notify` effect has no owner and no clause when no notifier exists, and any effect failure ends the client's connection after commit"
 detail = """
@@ -264,9 +322,14 @@ response = """
 Fixed at rev 41 (sec-6 Ownership, sec-4, sec-9). The broker gains a notifier slot, NIL by default. carry-out gains a :notify clause that pushes to it and does nothing when NIL. make-broker leaves it NIL, so test brokers carry the effect out without error; run-broker sets it from POSTAL_NOTIFY (blank leaves NIL). Witness: mail to human on a broker without a notifier is answered and the sender's connection stays open. broker.lisp code impact names the slot and clause.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """pi reviewer A, round 2: §6:716-721 now puts the notifier in a `notifier` slot on the broker, NIL by default, with a `:notify` clause in `carry-out` that no-ops when NIL — matching `carry-out`'s signature `(broker launch-id effect)` (broker/broker.lisp:132) so the slot is reachable, and `make-broker` (broker/broker.lisp:110) leaving it NIL covers both `with-broker` and `call-with-next-broker` (broker/t/test-broker.lisp:21, :196). The witness "*mail to human on a broker without a notifier is answered and the sender's connection stays open*" is in §9:1011 and the clause/slot are in the code-impact row (:1067). Only wording left over: §6:728 has `stop-broker` join the thread while §9:1071 attributes "the notifier's start and stop" to main.lisp; both now work because the object hangs off the broker."""
+
 [[finding]]
 id = "F-10"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The human/admin `hello` has no path through the change path"
 detail = """
@@ -292,9 +355,14 @@ response = """
 Fixed at rev 41 (sec-1, sec-3). The human and admin hellos touch no state, so they do not take the change path: serve-line answers them in the connection's thread, records the role on the connection and writes the result; a second hello is bad-message as today. A launch hello still goes through decide. sec-1's claim now reads every request that reads or changes the store. Witness: the human hello answers owner human with no row written.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """pi reviewer A, round 2: §3:203-207 sends the human/admin hellos down `serve-line` on the connection's own thread, which is where `answer` is legal (socket-server.lisp:220 "Only the connection's own thread may call this"), and §1:45-47 now scopes the change-path claim. A second hello still hits `read-message`'s greeted-hello refusal (protocol.lisp:591) since the recorded role is non-NIL. Minor omission: the socket-server code-impact row (:1068) does not name the new role slot on `connection` (socket-server.lisp:73-87)."""
+
 [[finding]]
 id = "F-11"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "§3 and §7 contradict each other on resolving a retired launch's name in `cap`"
 detail = """
@@ -320,9 +388,14 @@ response = """
 Fixed at rev 41. Surviving owner: sec-3, which now states one rule for every request that takes a name (send, thread, queues, cap): a name means its live holder; none live is no-such-name even if a retired launch held it; a retired launch is reached by its full ID. sec-7 step 1 now cites that rule. Swept: sec-8 thread already said a name means its live holder; the test for cap on a retired launch is reached through the full ID.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """pi reviewer A, round 2: §3:265-268 now states one rule for every request that takes a name (live holder or `no-such-name`, retired launches only by full ID) and §7:757 cites it, which matches `read-name-holder`'s `retired_at is null` (store.lisp:206-210) being the only name resolution for agents, and `§3`'s `no-such-name` row ("No live launch has the name"). The test-core witness "*a name with no live holder is no-such-name, even when a retired launch held it*" (§9:1010) pins it, and `cap on a retired launch is refused without closing` remains reachable via the full ID."""
+
 [[finding]]
 id = "F-12"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "`read-request` taking only the connection's role cannot check the hello's role against the socket's owner"
 detail = """
@@ -346,9 +419,14 @@ response = """
 Fixed at rev 41 (sec-3). read-request takes the socket's owner and the connection's role: (read-request line owner role). The hello rules check the hello's role against the owner; the hello role slot and role-named gain :human and :admin. Witness in test-core.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """pi reviewer A, round 2: §3:210-213 now passes both the socket's owner and the connection's role to `(read-request line owner role)` and checks the hello's role against the owner, which is exactly what `read-message` (protocol.lisp:582-604) lacked. It also names the two other code sites I flagged: the `hello` role slot at protocol.lisp:76 and `role-named` at :273-274 gaining `:human`/`:admin`, with `hello-rules` (:443-447) still selecting hook vs adapter rules. Witness in test-core ("*a human or admin hello on a launch socket … are bad-message and leave the connection ungreeted*")."""
+
 [[finding]]
 id = "F-13"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "`decide-cap` has no branch for a launch ID with no row, so §3's `no-such-launch` is unreachable"
 detail = """
@@ -372,9 +450,14 @@ response = """
 Fixed at rev 41 (sec-7). decide-cap gains a first case: no stored launch gives no-such-launch. cap-received is decided in its own branch, before the stored-launch check of request-received, so an unknown ID is refused rather than internal. Witness: cap on a launch ID never registered is no-such-launch (test-core).
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """pi reviewer A, round 2: §7:744-746 adds `no stored launch → no-such-launch` as the first `decide-cap` case and states it is decided before `request-received`'s stored check (core/decide.lisp:390-398), which is the branch `change-launch` reaches with `read-launch` = NIL (broker/broker.lisp:121-127). The §9:1010 witness "*cap on a launch ID never registered is no-such-launch*" covers it."""
+
 [[finding]]
 id = "F-14"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "§4 misdescribes the standing code; the actual `read-inbox` gap for `human` is `confinement`, not standing"
 detail = """
@@ -398,9 +481,14 @@ response = """
 Fixed at rev 41 (sec-4 Standing). Only read-standing needs a change for human (read-launch finds no row). read-original and read-undelivered already read live through the LEFT JOIN. The real gap, read-inbox's confinement being NULL for human, is now named: it becomes human, as the inbox table already required. Witness: an agent's inbox shows the human's letter with from_confinement human. Code impact updated.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer A, round 2: §4:360-368 now says only `read-standing` needs the change, which is right (`read-launch`, store.lisp:197-204, finds no row for `human`), and that `read-original`/`read-undelivered` already give `:live` through `l.retired_at is not null` on a LEFT JOIN (store.lisp:241, :342 — FALSE when no row matches). It names the real gap: `read-inbox`'s `l.confinement` (store.lisp:317-336) is NULL for `human` and `client/inbox-text.ts:37-55` rejects a non-string `from_confinement` into its fallback. Code impact (:1069) and the witness (:1011) match."
+
 [[finding]]
 id = "F-15"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "`truncated` is required by §5's prose, §8's CLI and the F-9 test but is absent from the event field table"
 detail = """
@@ -424,9 +512,14 @@ response = """
 Fixed at rev 41 (sec-5 table): truncated added to both wake rows.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer A, round 2: `truncated` is now in both wake rows of the event table (§5:563, :565), consistent with :572 and the CLI rule at §8:979-980. History `wake` events, which have null `count`/`deliveries`, never consult it because the CLI prints `deliveries=?` there."
+
 [[finding]]
 id = "F-16"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "§5 and §8 give the gap record in two different field orders"
 detail = """
@@ -449,6 +542,11 @@ disposition = "fix-now"
 response = """
 Fixed at rev 41 (sec-5): the gap record is time first, as in sec-8's sample and every tail line.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "pi reviewer A, round 2: §5:629 now specifies `<time> gap connection lost; events may be missing` (time first), matching the sample at §8:976 and the fixed-order rule for every tail line."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
