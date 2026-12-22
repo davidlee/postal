@@ -17,7 +17,8 @@ flowchart TD
     P4["4 notification text,<br/>notify effect, decide-cap"]
   end
   subgraph broker ["broker"]
-    P5["5 owners, two sockets,<br/>human requests"]
+    P15["15 refactor: owner-keyed<br/>listeners, commit-change"]
+    P5["5 two sockets,<br/>human requests"]
     P6["6 admin cap"]
     P7["7 notifier"]
     P8["8 queues, thread"]
@@ -31,10 +32,14 @@ flowchart TD
   P1 --> P3
   P2 --> P3
   P3 --> P4
+  P2 --> P15
   P4 --> P5
+  P15 --> P5
   P5 --> P6
   P4 --> P7
+  P5 --> P7
   P5 --> P8
+  P7 --> P9
   P8 --> P9
   P2 --> P10
   P10 --> P11
@@ -43,7 +48,7 @@ flowchart TD
   P13 --> P14["14 the host,<br/>checks by hand"]
 ```
 
-An arrow means "needs". The order of work is the order in `plan.toml`, 1 to 14.
+An arrow means "needs". The order of work is the order in `plan.toml`: 1 to 4, 15, then 5 to 14. PHASE-15 was split out of PHASE-05 by the plan review (RV-040 F-7); ids are never renumbered.
 
 ## Why this order
 
@@ -54,14 +59,21 @@ An arrow means "needs". The order of work is the order in `plan.toml`, 1 to 14.
   `stored-launch` and the reads' shapes. Phase 3 retires `human-unavailable`: from then on an agent's mail to `human` is accepted
   over the existing launch socket, which the store of phase 1 allows. Phase 4 adds the `:notify` effect and, in the same phase,
   the broker's no-op clause for it, so that no commit between them can end a sender's connection (RV-038 F-9).
-- **The broker by socket (5, 6).** Phase 5 is the largest: owner keying in the socket server, the two listeners, the hellos, the
-  `commit-change` extraction and the human's six mail requests. They are one phase because the human socket has nothing to serve
-  without the requests, and an interim refusal would be code written to be deleted. The admin socket's `cap` follows alone,
-  because it goes through `change-launch`, not `change-as-human`.
-- **The notifier (7)** needs only phase 4's effect. It can run beside 5 and 6.
+- **Refactor before exposure (15, then 5).** Phase 15 makes the two permanent refactors over the launch sockets alone: listeners
+  keyed by owner, and `commit-change` out of `change-launch`. Every existing test stays as it is, so the refactor is proved by
+  the suites that already exist. Phase 5 then opens `human.sock` and `admin.sock`, greets the new roles and serves the human's
+  six mail requests.
+- **The interim refusal.** From phase 5 the request table lets `admin` send `cap` and `human` send `queues`, `thread` and `tail`,
+  but their handlers land in phases 6, 8 and 9. Until then the dispatch refuses such a type with `wrong-socket`, connection open,
+  never `internal` (RV-040 F-18). It is the dispatch's fall-through for a type with no handler, which stays as a guard; each later
+  phase only adds its clause.
+- **The admin socket's `cap` (6)** follows alone, because it goes through `change-launch`, not `change-as-human`.
+- **The notifier (7)** needs phase 4's effect, and phase 5 for its stranded-notice witness: the human's letter must be pending when
+  a launch retires (RV-040 F-9). Its module can be written beside 5 and 6; its broker wiring lands after 5.
 - **The views before the stream (8, 9).** `queues` and `thread` introduce `read-under-lock`, which `tail`'s history also uses.
   `tail` is the riskiest broker change: the first stream, a publish step inside `commit-change`, and a bound in the socket
-  server. It comes last among broker phases so that every fact it shows already exists. Nothing else depends on it, so it could
+  server. It comes last among broker phases so that every fact it shows already exists, and so that its failure witness can see
+  a real notifier (phase 7). Nothing else depends on it, so it could
   still leave as a chore of its own (the user, 2026-12-22) without touching another phase.
 - **The TypeScript side (10–12)** needs only the protocol of phase 2; its tests use `FakeBroker` and spawned processes. It can
   run beside the broker phases. `tail` in the CLI is its own phase, for the same reason as in the broker.
@@ -75,7 +87,7 @@ reject it, and again where the real path exists.
 | Finding | Incorrect candidate | Rejected by |
 |---|---|---|
 | F-4 | a human `send` that resolves a name with `read-name-holder` (`limit 1`) and silently picks one of two live holders | PHASE-05/EX-4: two live holders in two projects, `ambiguous-name` with both IDs and no message stored. The core rule alone (PHASE-03/EX-4) cannot reject it, because the core is given the reads. |
-| F-4 | a `wrong-socket` that closes the connection | PHASE-02/EX-2 (the code's close flag), PHASE-05/EX-2 (the next request on the same real connection is answered) |
+| F-4 | a `wrong-socket` that closes the connection | PHASE-02/EX-2 (the code's close flag), PHASE-02/EX-1 and VT-4 (over a real launch socket, the next request is answered), PHASE-05/EX-2 (the same on the human and admin sockets) |
 | F-4 | a hello whose role does not match the socket, accepted | PHASE-02/EX-1, PHASE-05/EX-2 |
 | F-5 | `notify-arguments` without the `--` terminator | PHASE-04/EX-2 (a title and body beginning `-u low` stay after `--`), PHASE-07/EX-3 (the recorded argv is exactly `-u critical -a postal -- TITLE BODY`) |
 | F-5 | a setting reader that accepts a relative `POSTAL_NOTIFY` | PHASE-07/EX-2 (the broker stops at start) |
@@ -85,8 +97,17 @@ postal.14's ask, an oversized list of live agents beside the 500 retired launche
 ## The gate's time
 
 23 of 30 s on 2026-12-22, `test-broker` (19 s) the critical path. Every new broker test goes to `:human`, which runs beside the
-other suites (inq-11, POL-001). The time is recorded at PHASE-01 (suite opened), PHASE-05 and PHASE-09 (the heaviest broker
-phases) and PHASE-13. Over 30 s at any of them goes to `/consult` with the user before the next phase; no test is dropped to meet it.
+other suites (inq-11, POL-001). The time is recorded at PHASE-01 (suite opened), PHASE-05, PHASE-07 (the notifier's 5 s kill), PHASE-09 (the heaviest broker
+phase), PHASE-12 (spawned processes) and PHASE-13; PHASE-14 runs the gate on the final tree. Over 30 s at any of them goes to `/consult` with the user before the next phase; no test is dropped to meet it.
+
+## Test fixtures the phases build
+
+The plan review (RV-040) found fixtures that the named tests need and the tree lacks. Each is on the criterion that needs it:
+the current-schema SQL in the store and mail tests (PHASE-01/EX-2); owner and role as example metadata (PHASE-02/EX-5); the
+teardown of every listener (PHASE-15/EX-1); `POSTAL_NOTIFY` per broker process and blank by default in `TestHost`
+(PHASE-07/EX-5); a hold inside the history read (PHASE-09/EX-3); short CLI times through its entry function and a longer
+`runNode` watchdog (PHASE-11/EX-6); a controllable child and a backed-up fake stream (PHASE-12/EX-3); a relay at a second
+runtime's `admin.sock` (PHASE-13/EX-6). Every new test file joins its ASDF system (PHASE-01/EX-5).
 
 ## Open items carried
 

@@ -105,7 +105,7 @@ The diagram shows ownership. Every request that changes the store, from any sock
 reads (`queues`, `thread`, `tail`'s history) take the same state lock and one transaction without `decide` (`read-under-lock`, §4);
 only the human and admin hellos, which touch no state, are answered by the connection's own thread (§3). Events for `tail` and notifications
 both leave the path only after the transaction has committed.'''
-satisfied_by = ["PHASE-05/EX-2", "PHASE-05/EX-3", "PHASE-08/EX-1", "PHASE-09/EX-2"]
+satisfied_by = ["PHASE-05/EX-2", "PHASE-05/EX-3", "PHASE-08/EX-1", "PHASE-09/EX-2", "PHASE-15/EX-2"]
 how = "one change path, read-under-lock, hellos in the connection thread, publish after commit"
 gated_by = ["PHASE-09/EN-1"]
 verdict = "proportionate"
@@ -173,7 +173,7 @@ kind = "implicit"
 source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
 quote = '''
 POL-001 (the gate, 30 s)'''
-satisfied_by = ["PHASE-02/EX-6", "PHASE-03/EX-7", "PHASE-04/EX-6", "PHASE-06/EX-4", "PHASE-07/EX-5", "PHASE-08/EX-5", "PHASE-10/EX-4", "PHASE-11/EX-5", "PHASE-12/EX-4"]
+satisfied_by = ["PHASE-02/EX-6", "PHASE-03/EX-7", "PHASE-04/EX-6", "PHASE-06/EX-4", "PHASE-07/EX-5", "PHASE-08/EX-5", "PHASE-10/EX-4", "PHASE-11/EX-5", "PHASE-12/EX-4", "PHASE-01/EX-6", "PHASE-05/EX-7", "PHASE-09/EX-6", "PHASE-13/EX-5", "PHASE-14/EX-5", "PHASE-15/EX-3"]
 how = "each phase ends with a green gate"
 verdict = "proportionate"
 note = ""
@@ -389,7 +389,7 @@ source = { section = "sec-3", heading = "3. The sockets and the protocol" }
 quote = '''
 `stop-broker` closes them with the launch sockets, after the last check. Their files are left, as a launch socket's is, and the
 next start replaces them.'''
-satisfied_by = ["PHASE-05/EX-1"]
+satisfied_by = ["PHASE-05/EX-1", "PHASE-15/EX-1"]
 how = "stop-broker closes them"
 verdict = "proportionate"
 note = ""
@@ -402,7 +402,7 @@ quote = '''
 by an **owner**: a launch ID, `:human` or `:admin`. The table `launch-sockets` becomes `listeners`, keyed by the owner's text
 (`human`, `admin`, or the launch ID text). `post`, `open-launch-socket` and the handler take an owner. `open-launches` still lists launch listeners only, as its
 callers and tests expect; the human and admin listeners are not launches. Nothing else in the socket server changes, except the'''
-satisfied_by = ["PHASE-05/EX-1", "PHASE-05/EX-2"]
+satisfied_by = ["PHASE-15/EX-1", "PHASE-05/EX-2"]
 how = "listeners keyed by owner text; post, open-launch-socket, handler take an owner"
 gated_by = ["PHASE-06/EN-1", "PHASE-08/EN-1", "PHASE-09/EN-1"]
 verdict = "proportionate"
@@ -414,7 +414,7 @@ kind = "implicit"
 source = { section = "sec-3", heading = "3. The sockets and the protocol" }
 quote = '''
 `open-launches` still lists launch listeners only, as its'''
-satisfied_by = ["PHASE-05/EX-1"]
+satisfied_by = ["PHASE-15/EX-1"]
 how = "open-launches lists launch listeners only"
 verdict = "proportionate"
 note = ""
@@ -463,7 +463,7 @@ kind = "implicit"
 source = { section = "sec-3", heading = "3. The sockets and the protocol" }
 quote = '''
 A launch's hello goes through `decide` as today: it may start a run and attaches the connection to the launch's memory.'''
-satisfied_by = ["PHASE-05/EX-3"]
+satisfied_by = ["PHASE-05/EX-2"]
 how = "change-launch keeps its behaviour and tests"
 verdict = "proportionate"
 note = ""
@@ -778,7 +778,7 @@ quote = '''
 (defun commit-change (broker memory-key decide-in-transaction) …)  ; lock, transaction, store, log, publish (§5), effects
 (defun change-launch (broker launch-id make-input) …)              ; as today: read-launch, attachments, decide
 (defun change-as-human (broker make-input) …)                      ; no row, no memory: decide-human'''
-satisfied_by = ["PHASE-05/EX-3"]
+satisfied_by = ["PHASE-15/EX-2"]
 how = "commit-change, change-launch, change-as-human"
 gated_by = ["PHASE-09/EN-1"]
 verdict = "proportionate"
@@ -790,7 +790,7 @@ kind = "implicit"
 source = { section = "sec-4", heading = "4. The broker: the human as a caller" }
 quote = '''
 (defun change-launch (broker launch-id make-input) …)              ; as today: read-launch, attachments, decide'''
-satisfied_by = ["PHASE-05/EX-3"]
+satisfied_by = ["PHASE-15/EX-2", "PHASE-15/EX-3"]
 how = "change-launch unchanged"
 verdict = "proportionate"
 note = ""
@@ -807,7 +807,8 @@ the agents. The admin socket's `cap` goes through `change-launch` for its target
 because the store has one connection (DEC-011).'''
 satisfied_by = ["PHASE-03/EX-3", "PHASE-05/EX-3", "PHASE-06/EX-1", "PHASE-08/EX-1"]
 how = "human mail requests via change-as-human; cap via change-launch; reads under the lock"
-gated_by = ["PHASE-09/EN-1"]
+needs = ["C-59"]
+gated_by = ["PHASE-05/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -1195,6 +1196,8 @@ subscribers are dropped (their connections end, and their CLIs show a gap), and 
 effects. Only a lost store still ends the change, as today (`store-usable-p`).'''
 satisfied_by = ["PHASE-09/EX-2"]
 how = "injected context failure; failed publish drops subscribers only"
+needs = ["C-59", "C-113"]
+gated_by = ["PHASE-09/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -1216,6 +1219,8 @@ removes it under the state lock), and when `post` reports it gone or overflowed.
 twice (F-5). Other requests on a subscribed connection are answered as usual; the CLI sends none.'''
 satisfied_by = ["PHASE-09/EX-3", "PHASE-09/EX-4"]
 how = "history and subscribe in one lock hold; answer first; one tail per connection"
+needs = ["C-61"]
+gated_by = ["PHASE-09/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -1572,6 +1577,8 @@ quote = '''
   recording script.'''
 satisfied_by = ["PHASE-04/EX-4", "PHASE-07/EX-2", "PHASE-07/EX-3"]
 how = "notifier slot NIL by default; :notify clause; run-broker sets it"
+needs = []
+gated_by = ["PHASE-07/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -1887,7 +1894,8 @@ quote = '''
   the new requests join `Request`.'''
 satisfied_by = ["PHASE-02/EX-6", "PHASE-10/EX-4"]
 how = "event type, onEvent, pause/resume, hello builders"
-gated_by = ["PHASE-12/EN-1"]
+needs = ["C-57"]
+gated_by = ["PHASE-10/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -2232,7 +2240,7 @@ source = { section = "sec-9", heading = "9. Packaging, tests and code impact" }
 quote = '''
 | `test-core` (pure, no database) | mail rules for the human caller, `wakes-p`, `decide-cap`, `fact-events`, `notification-text`, `thread-answer`, `queues-answer`, request table roles | *mail to human is quiet even when not quiet*; *the human's first reply wakes the agent*; *a notice to human is quiet*; *the human is never counted or capped*; *a replay with a name now held by two launches returns the first result*; *other content with the same ID is request-conflict*; *a prefix matching two deliveries lists both full UUIDs*; *a committed message to human gives one notify effect; its replay none*; *markup, controls, bidi controls and a cut entity in a notification*; *notify-arguments keeps a title and a body that begin with `-u low` after `--`* (the templates never start a piece with `-` today; the terminator guards a later change to them); *cap applies to the current turn*; *cap on a retired launch is refused without closing*; *cap on a launch ID never registered is no-such-launch*; *each fact maps to its event, the rest to none*; *a name with no live holder is no-such-name, even when a retired launch held it*; *a name with two live holders is ambiguous-name, and the message lists both launch IDs*; *a human or admin hello on a launch socket, and an adapter hello on the human socket, are bad-message and leave the connection ungreeted*; *a known type on the wrong socket is wrong-socket and the next request is answered*; *thread-answer and queues-answer give the objects of §8 in their order, and fit the line with more* |'''
 satisfied_by = ["PHASE-02/EX-1", "PHASE-02/EX-2", "PHASE-03/EX-1", "PHASE-03/EX-2", "PHASE-03/EX-3", "PHASE-03/EX-4", "PHASE-04/EX-1", "PHASE-04/EX-2", "PHASE-04/EX-3", "PHASE-04/EX-5", "PHASE-08/EX-2", "PHASE-09/EX-1"]
-how = "core tests placed per phase"
+how = "quiet/first reply wakes/notice quiet/never counted: P03/EX-2,EX-1; replay with two holders, request-conflict: P03/EX-3; prefix lists both UUIDs, no-such-name, ambiguous-name: P03/EX-4; one notify effect, replay none: P04/EX-3; markup/controls/bidi/cut entity: P04/EX-1; notify-arguments -u low after --: P04/EX-2; cap current turn, retired, never registered: P04/EX-5; fact to event: P09/EX-1; wrong-role hellos: P02/EX-1; wrong-socket answered next: P02/EX-2; thread-answer/queues-answer: P08/EX-2"
 verdict = "proportionate"
 note = ""
 
@@ -2242,8 +2250,8 @@ kind = "explicit"
 source = { section = "sec-9", heading = "9. Packaging, tests and code impact" }
 quote = '''
 | `test-human` (new, a database and sockets) | the two listeners and their owners, refusals per socket, tail subscription and overflow, the notifier with a fake `POSTAL_NOTIFY` | *cap on a launch socket and on the human socket is wrong-socket*; *a launch request on the admin socket is wrong-socket*; *a listener whose accept loop fails is reopened by the next check*; *history then live, nothing lost or repeated across the boundary, under concurrent sends*; *a subscriber that never reads is closed at the bound and mail goes on*; *a failing publication still answers the request*; *a hung notifier is killed at 5 s and the next one runs*; *a full notifier queue drops and logs; mail is committed*; *a blank POSTAL_NOTIFY runs nothing*; *a recording POSTAL_NOTIFY receives exactly `-u critical -a postal -- TITLE BODY` for a letter and for a notice to human*; *a relative POSTAL_NOTIFY stops the broker at start*; *mail to human on a broker without a notifier is answered and the sender's connection stays open*; *the human hello answers owner human with no row written*; *an agent's inbox shows the human's letter with from_confinement human*; *queues orders by project and name, splits the human's mail by sender project, and counts the database's pending deliveries*; *migration 5 on a schema-4 database holding a malformed launch row succeeds*; *thread with and without full, for a body over 200 code points, and several 64 KiB bodies fitted with more*; *thread human and queues human show a stranded notice with the retired launch's full ID and project, also after its name is reused; the notice's ack event, live and history, carries them and passes --project of that launch*; *thread human equals thread with no address; a live launch named human is reached only by its ID; cap human is refused*; *the human's list with 500 retired launches at their claim limits fits one line with more; so does a list of live agents across projects large enough to pass the line* |'''
-satisfied_by = ["PHASE-04/EX-4", "PHASE-05/EX-1", "PHASE-05/EX-2", "PHASE-05/EX-4", "PHASE-05/EX-6", "PHASE-06/EX-2", "PHASE-07/EX-3", "PHASE-07/EX-4", "PHASE-08/EX-3", "PHASE-08/EX-4", "PHASE-09/EX-2", "PHASE-09/EX-3", "PHASE-09/EX-4", "PHASE-09/EX-5"]
-how = "test-human tests placed per phase"
+satisfied_by = ["PHASE-01/EX-2", "PHASE-04/EX-4", "PHASE-05/EX-1", "PHASE-05/EX-2", "PHASE-05/EX-3", "PHASE-05/EX-4", "PHASE-05/EX-5", "PHASE-05/EX-6", "PHASE-06/EX-2", "PHASE-06/EX-3", "PHASE-07/EX-2", "PHASE-07/EX-3", "PHASE-07/EX-4", "PHASE-08/EX-3", "PHASE-08/EX-4", "PHASE-09/EX-2", "PHASE-09/EX-3", "PHASE-09/EX-4", "PHASE-09/EX-5"]
+how = "cap/launch request wrong-socket: P05/EX-2; accept loop reopened: P05/EX-1; history then live: P09/EX-3; never-reading subscriber: P09/EX-4; failing publication: P09/EX-2; hung notifier, full queue, blank: P07/EX-4; recorded argv: P07/EX-3; relative POSTAL_NOTIFY: P07/EX-2; no notifier: P04/EX-4; human hello: P05/EX-2; agent's inbox from_confinement human: P05/EX-6; queues order and split: P08/EX-3; migration over malformed row: P01/EX-2; thread full and fitting, notices after reuse, thread human, launch named human: P08/EX-4, EX-2; cap human: P06/EX-3; both oversized lists: P05/EX-6; human requests and replay: P05/EX-3, EX-4, EX-5; cap over broker: P06/EX-2"
 verdict = "proportionate"
 note = ""
 
@@ -2264,8 +2272,8 @@ kind = "explicit"
 source = { section = "sec-9", heading = "9. Packaging, tests and code impact" }
 quote = '''
 | `test-client` (with `cli/`) | `oneLine` and the records, argument parsing, filters, commands against `FakeBroker` | *POSTAL_SOCKET set, and set blank, exits 2 before connecting*; *a body with newlines and escapes is one line*; *d: and m: are both shown and taken back*; *`tail --from postal.1` does not match `postal.14`; a name matches every launch of that exact name; a launch ID matches that launch only*; *a cap write whose connection drops after writing is no-answer and is not resent*; *tail prints a gap and resubscribes without history*; *with --json every stdout line parses, and a lost connection gives one gap object*; *a spawned postal process waits for a delayed hello and answer, and for a broker that appears after start, and fails at the deadline when it never does; tail survives a broker restart and exits on SIGINT* (a real child process, since `FakeBroker` in the test's own process keeps handles open) |'''
-satisfied_by = ["PHASE-10/EX-2", "PHASE-10/EX-3", "PHASE-11/EX-1", "PHASE-11/EX-2", "PHASE-11/EX-3", "PHASE-11/EX-4", "PHASE-12/EX-1", "PHASE-12/EX-2"]
-how = "client tests placed per phase"
+satisfied_by = ["PHASE-10/EX-2", "PHASE-10/EX-3", "PHASE-11/EX-1", "PHASE-11/EX-2", "PHASE-11/EX-3", "PHASE-11/EX-4", "PHASE-11/EX-6", "PHASE-12/EX-1", "PHASE-12/EX-2", "PHASE-12/EX-3", "PHASE-12/EX-4"]
+how = "POSTAL_SOCKET exits 2: P11/EX-1; one safe line: P11/EX-2; d:/m: shown and taken: P11/EX-3; tail name/ID matching: P12/EX-2; cap write not resent: P11/EX-4, P10/EX-3; gap and resubscribe: P12/EX-1; --json gap: P12/EX-2; spawned postal liveness: P11/EX-6 (P10/EX-2 at the client level); tail restart and SIGINT: P12/EX-4; backpressure: P12/EX-3"
 verdict = "proportionate"
 note = ""
 
@@ -2320,7 +2328,7 @@ source = { section = "sec-9", heading = "9. Packaging, tests and code impact" }
 quote = '''
 | F-4 | two projects send to `human`; `queues --project`, live and history `tail --project` show each one's mail and the human's ack of it, each counted once; a launch of A sends to a launch of B, and a launch of C and B itself send to B too: `queues --project A` shows B's line counting only the A→B message, `--project B` counts all three | `test-human`, `test-client` |'''
 satisfied_by = ["PHASE-08/EX-3", "PHASE-09/EX-5", "PHASE-12/EX-2"]
-how = "queues --project and tail --project, each counted once"
+how = "two projects to human: queues --project P08/EX-3, live and history events P09/EX-5, CLI filter P12/EX-2; A/B/C case P08/EX-3"
 verdict = "proportionate"
 note = ""
 
@@ -2374,8 +2382,8 @@ kind = "explicit"
 source = { section = "sec-9", heading = "9. Packaging, tests and code impact" }
 quote = '''
 | F-9 | a wake fact over 30 000 deliveries gives one event under 1 MiB with `count` and 100 IDs; the next normal event arrives | `test-core`, `test-human` |'''
-satisfied_by = ["PHASE-09/EX-1"]
-how = "30 000-delivery wake under 1 MiB"
+satisfied_by = ["PHASE-09/EX-1", "PHASE-09/EX-4"]
+how = "size bound in core P09/EX-1; the event then the next one over a real subscriber P09/EX-4"
 verdict = "proportionate"
 note = ""
 
@@ -2419,7 +2427,7 @@ source = { section = "sec-9", heading = "9. Packaging, tests and code impact" }
 quote = '''
 The suite split is measured once the tests exist. If the gate still passes 30 s, the plan asks the user before changing the
 budget (POL-001).'''
-satisfied_by = ["PHASE-01/EX-6", "PHASE-05/EX-7", "PHASE-09/EX-6", "PHASE-13/EX-5"]
+satisfied_by = ["PHASE-01/EX-6", "PHASE-05/EX-7", "PHASE-09/EX-6", "PHASE-13/EX-5", "PHASE-07/EX-5"]
 how = "gate time recorded; over 30 s goes to /consult"
 verdict = "proportionate"
 note = ""
@@ -2716,6 +2724,10 @@ criterion = "PHASE-11/VT-2"
 proves = ["PHASE-11/EX-3", "PHASE-11/EX-4"]
 
 [[proof]]
+criterion = "PHASE-11/VT-4"
+proves = ["PHASE-11/EX-6"]
+
+[[proof]]
 criterion = "PHASE-11/VT-3"
 proves = ["PHASE-11/EX-1"]
 
@@ -2767,3 +2779,31 @@ basis = "planning: tests/relay.ts imports node:net and TestHost, unusable from t
 phase = "plan"
 retires = false
 successor = ""
+
+[[proof]]
+criterion = "PHASE-02/VT-4"
+proves = ["PHASE-02/EX-1"]
+
+[[proof]]
+criterion = "PHASE-03/VT-5"
+proves = ["PHASE-03/EX-5"]
+
+[[proof]]
+criterion = "PHASE-07/VT-3"
+proves = ["PHASE-07/EX-5"]
+
+[[proof]]
+criterion = "PHASE-14/VA-3"
+proves = ["PHASE-14/EX-5"]
+
+[[proof]]
+criterion = "PHASE-15/VT-1"
+proves = ["PHASE-15/EX-2"]
+
+[[proof]]
+criterion = "PHASE-15/VT-2"
+proves = ["PHASE-15/EX-1"]
+
+[[proof]]
+criterion = "PHASE-15/VA-1"
+proves = ["PHASE-15/EX-3"]

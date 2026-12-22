@@ -1,0 +1,188 @@
+id    = 39
+slug  = "sl-007-plan-review-commitments"
+title = "SL-007 plan review: commitments"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "commitments"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "commitments pass over design.md sec-1..9, plan.toml (14 phases), commitment-ledger.toml (188 rows, proofs, variance), RV-038 F-4/F-5 candidates; VT keywords checked against the tree; F-1..F-5 verified after revision."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-007"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "RV-037 F-9's test-human half (the next normal event arrives) is on no criterion"
+detail = """
+Design sec-9, RV-037 witness table, row F-9: "a wake fact over 30 000 deliveries gives one event under 1 MiB with `count` and 100 IDs; the next normal event arrives" — suites `test-core`, `test-human`.
+
+Ledger C-173 maps this row only to PHASE-09/EX-1, which is the pure `fact-events` bound (core). No criterion asks for the test-human half: a subscriber over real sockets receives the oversized wake event and then a following ordinary event. PHASE-09/EX-3/EX-4 cover history/live and the overflow bound but not this. PHASE-09/VT-2's expects list does not name it either.
+
+Why it matters: the core test proves the event's size; only the socket test proves the line actually crosses the subscriber's outbox/write path and the 1 MiB client line without ending the subscription (the falsifier F-9 asked for).
+
+Fix: add to PHASE-09 (EX-3 or EX-4) "a subscriber receives the event of a wake fact over 30 000 deliveries, then the next normal event", list it in PHASE-09/VT-2's expects, and add PHASE-09/EX-n to C-173's satisfied_by.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-09/EX-4 now states the test-human half: a subscriber gets the event of a wake fact over 30 000 deliveries over its real socket, then the next ordinary event, still subscribed (RV-037 F-9). PHASE-09/VT-2's expects names it; C-173 maps to PHASE-09/EX-1 and EX-4."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-09/EX-4 now states the test-human half: a subscriber gets the event of a wake fact over 30 000 deliveries over its real socket, then the next ordinary event, still subscribed (RV-037 F-9). PHASE-09/VT-2's expects names it; C-173 maps to PHASE-09/EX-1 and EX-4."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-09/EX-4 states the socket half; VT-2 names it; C-173 maps EX-1 and EX-4."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "RV-037 F-4's first half (two projects to human, tail/queues --project, ack counted once) is met only by citation"
+detail = """
+Design sec-9, RV-037 witness table, row F-4: "two projects send to `human`; `queues --project`, live and history `tail --project` show each one's mail and the human's ack of it, each counted once; a launch of A sends to a launch of B, ..." — suites `test-human`, `test-client`.
+
+Ledger C-168 maps it to PHASE-08/EX-3, PHASE-09/EX-5, PHASE-12/EX-2. Only the second half (A->B, C->B, B->B) is stated as a test (PHASE-08/EX-3). The first half is not:
+- PHASE-08/EX-3 states the human's line per sender project without `--project`, not `queues --project A` / `--project B` over mail from two projects to `human`.
+- PHASE-09/EX-5 states the ack event's retired-launch fields only for a *notice*; no criterion states that a history `ack` event of a letter (from `acknowledgements.at`) carries `from`/`from_project`, which `tail --project` needs to match it (sec-4: "every `tail` event about it, the human's `ack` included").
+- PHASE-12/EX-2 is the generic "--project P matches an event with any project P"; "each counted once" (no duplicate across live/history, no event shown under the wrong project) appears nowhere.
+
+A history builder that leaves `from_project` null on ack events passes every listed criterion and breaks `tail --project` for the human's acks.
+
+Fix: in PHASE-08/EX-3 add the two-projects-to-human `queues --project` case; in PHASE-09/EX-5 state that history `ack` and `message` events carry both parties and their projects, and add the test "two projects send to human, the human acks both: live and history events each carry the sender's project once"; in PHASE-12/EX-2 add the matching CLI filter case over those events.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-3 gains two projects sending to human under --project A and --project B, each counted once. PHASE-09/EX-5 states that every history message and ack event carries both parties and their projects, with the test of two projects to human acked by the human, each event once with its sender's project. PHASE-12/EX-2 gains the CLI filter over those events. C-168's how maps each half."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-3 gains two projects sending to human under --project A and --project B, each counted once. PHASE-09/EX-5 states that every history message and ack event carries both parties and their projects, with the test of two projects to human acked by the human, each event once with its sender's project. PHASE-12/EX-2 gains the CLI filter over those events. C-168's how maps each half."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-08/EX-3, PHASE-09/EX-5 (history message/ack carry both parties and projects; two projects to human, each once) and PHASE-12/EX-2 cover both halves; C-168 maps them."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "The spawned-postal liveness test is narrowed to a Node process using connectClient; the CLI's own foreground use is unproved"
+detail = """
+Design sec-9 test-client key test: "a spawned postal process waits for a delayed hello and answer, and for a broker that appears after start, and fails at the deadline when it never does; tail survives a broker restart and exits on SIGINT (a real child process, since `FakeBroker` in the test's own process keeps handles open)". Sec-8 Liveness: "a standalone `postal` could exit before its answer. With `foreground: true`, which every CLI command passes ...".
+
+Plan: PHASE-10/EX-2 places it as "A spawned Node process waits ..." at the `connectClient` level. PHASE-11 tests commands against FakeBroker in-process (PHASE-11/VT-2), which is exactly the setting the design says cannot catch the defect; PHASE-11/VT-3 spawns `postal` only for the POSTAL_SOCKET refusal. PHASE-12/EX-4 spawns `postal tail` only. Ledger C-163 maps the key test to PHASE-10/EX-2 with "client tests placed per phase"; no variance records the narrowing.
+
+Incorrect candidate that passes every criterion up to PHASE-13: a `cli/commands.ts` that calls `connectClient` without `foreground: true` (or `postal.ts` that does not await `close`) — `postal send` exits 0 with nothing printed before the answer arrives. PHASE-13's e2e may catch the plain case incidentally, but not the delayed-hello, late-broker or deadline cases.
+
+Fix: add to PHASE-11 an exit criterion (and a VT in `cli/postal.test.ts`) that a spawned `postal` command (e.g. `postal list` or `postal send`) waits for a delayed hello and answer, waits for a broker that appears after start, and exits 1 at the deadline when none does; map it in C-163. Or record a variance if the narrowing is intended.
+"""
+disposition = "fix-now"
+response = "Accepted. New PHASE-11/EX-6 and PHASE-11/VT-4 (cli/postal.test.ts): a spawned postal list and postal send wait for a delayed hello and answer and for a late broker, and exit 1 at the deadline; a command without foreground: true, or exiting before close, fails it. PHASE-10/EX-2 stays as the client-level half. C-163 maps it."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. New PHASE-11/EX-6 and PHASE-11/VT-4 (cli/postal.test.ts): a spawned postal list and postal send wait for a delayed hello and answer and for a late broker, and exit 1 at the deadline; a command without foreground: true, or exiting before close, fails it. PHASE-10/EX-2 stays as the client-level half. C-163 maps it."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "PHASE-11/EX-6 and VT-4 spawn postal list and send for delayed hello/answer, late broker and deadline, naming the no-foreground candidate; C-163 maps it."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "minor"
+title = "Two VT keyword floors are already met by today's files; one routed-finding VT has generic keywords"
+detail = """
+Checked each VT's keywords against the current tree.
+
+1. PHASE-01/VT-3 (`broker/t/store-test.lisp`, keywords `*migration-numbers*`, `5`): both are present today, so the VT passes before `*migration-numbers*` becomes `(1 2 3 4 5)` (PHASE-01/EX-2, sec-9 store tests). Fix: key on the literal `(1 2 3 4 5)`.
+
+2. PHASE-03/VT-4 (`tests/mcp.test.ts`, keywords `human`, `message`): both are present today, in the test that still asserts `isError: human-unavailable` (line 68-69). It proves PHASE-03/EX-5's "now assert that an agent's mail to `human` is accepted, quiet and in no wake" by nothing; PHASE-03/VA-1's grep proves only the removal. Fix: key on something only the new assertion has (e.g. the status result's `message` key as a property access, or `wake`/`quiet`).
+
+3. PHASE-07/VT-2 (proves PHASE-07/EX-2, the RV-038 F-5 candidate "a setting reader that accepts a relative path"): keywords `relative` and `blank` are plain English and are met by a comment. Fix: key on `POSTAL_NOTIFY` and the reader's name (`notify-command`, sec-6 Settings) plus `signals error`, following the existing setting tests in `broker/t/process-lifecycle-test.lisp` (`check-interval`). Consider whether that file, rather than `notifier-test.lisp`, is the right `test_file` for a `main.lisp` setting.
+"""
+disposition = "fix-now"
+response = """Accepted, all three. PHASE-01/VT-3 keys on (1 2 3 4 5). PHASE-03/VT-4 keys on quiet (absent from tests/mcp.test.ts today) and the quoted "human". PHASE-07/VT-2 moves to broker/t/process-lifecycle-test.lisp beside check-interval's setting tests, keyed on notify-command, POSTAL_NOTIFY, signals error and the default path."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """Accepted, all three. PHASE-01/VT-3 keys on (1 2 3 4 5). PHASE-03/VT-4 keys on quiet (absent from tests/mcp.test.ts today) and the quoted "human". PHASE-07/VT-2 moves to broker/t/process-lifecycle-test.lisp beside check-interval's setting tests, keyed on notify-command, POSTAL_NOTIFY, signals error and the default path."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "VT-3 keys on (1 2 3 4 5); VT-4 keys on quiet, absent today; PHASE-07/VT-2 moved to process-lifecycle-test.lisp keyed on notify-command. None is met by the current tree."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "minor"
+title = "Bundled suite rows C-160/C-161/C-163 hide per-test placement and omit criteria that carry their tests"
+detail = """
+Sec-9's "Key tests" column names about 20 tests per suite. The ledger quotes each suite as one row (C-160 test-core, C-161 test-human, C-163 test-client) with how = "... tests placed per phase" and verdict proportionate. No row says which criterion carries which test, and the satisfied_by sets are incomplete:
+
+- C-161 omits PHASE-01/EX-2 (migration 5 over a malformed launch row), PHASE-07/EX-2 (a relative POSTAL_NOTIFY stops the broker), PHASE-06/EX-3 (cap human refused), PHASE-05/EX-5 and PHASE-05/EX-3 paths, though its quote names those tests.
+- C-163 omits PHASE-12/EX-3 and PHASE-12/EX-4 (tail survives a restart and exits on SIGINT), which its quote names.
+
+This bundling is how RV-039 F-1 (F-9's socket half) and F-3 (spawned postal) went unnoticed under a "proportionate" verdict.
+
+Fix: split each suite row into one commitment per named test (quotes can be the italic test phrase), each with its own satisfied_by; or at least complete the satisfied_by sets and put a test -> criterion map in `how`.
+"""
+disposition = "fix-now"
+response = "Accepted in its lighter form: C-160, C-161 and C-163 keep one row per suite but their satisfied_by sets are complete (PHASE-01/EX-2, PHASE-05/EX-3, EX-5, PHASE-06/EX-3, PHASE-07/EX-2, PHASE-11/EX-6, PHASE-12/EX-3, EX-4 added) and each how is a test-to-criterion map. Splitting into ~60 rows would add bulk without a check the map lacks."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted in its lighter form: C-160, C-161 and C-163 keep one row per suite but their satisfied_by sets are complete (PHASE-01/EX-2, PHASE-05/EX-3, EX-5, PHASE-06/EX-3, PHASE-07/EX-2, PHASE-11/EX-6, PHASE-12/EX-3, EX-4 added) and each how is a test-to-criterion map. Splitting into ~60 rows would add bulk without a check the map lacks."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Lighter form accepted: satisfied_by sets complete and each how is a test-to-criterion map, which lets a reader check per-test placement."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

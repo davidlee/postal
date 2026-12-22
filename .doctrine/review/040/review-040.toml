@@ -1,0 +1,425 @@
+id    = 40
+slug  = "sl-007-plan-review-sequencing"
+title = "SL-007 plan review: sequencing"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "sequencing"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Independent sequencing review of SL-007's 14 phases in plan.toml and plan.md against the revision-51 design, the commitment ledger, current Postal source at e591446, and RV-038 F-4/F-5. The pass traced old- and new-schema SQL, the launch role transition and shared protocol cases, the first mail to human and the same-phase notify/no-op pairing, listener and transaction refactor seams, broker and subprocess fixtures, ASDF and just wiring, the budget checkpoints, and the host-phase gate. The commitment ledger parsed with no needs edges and no dangling gated_by IDs. The F-4 name-resolution rejection has an appropriate pure witness in PHASE-03 and a real store/socket witness in PHASE-05; the launch-socket routing witness can start earlier, as recorded in F-2. The F-5 terminator check is placed with its pure function in PHASE-04, and the argv/settings checks are placed with the real notifier in PHASE-07 subject to F-9 and F-10. PHASE-11's spawned-command deadline witness was reviewed after the concurrent RV-039 plan update. Findings are source-based and predicted phase-end results were not executed. The three blockers are F-1, F-4 and F-6. Only Doctrine review CLI operations wrote review state.
+"""
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-007"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "blocker"
+title = "Migration 5 must update current-schema SQL fixtures in PHASE-01"
+detail = """
+PHASE-01/EX-1 renames requests.launch; EX-2 names the existing migration-number assertion and the unchanged malformed-launch test, and EX-3 names the two production queries. The current-schema tests also query requests.launch directly (broker/t/store-test.lisp:742,898,905-906 and broker/t/mail-test.lisp:151-155). The post-0005 gate will hit undefined-column errors if only the listed queries and migration assertion are updated. Keep the legacy insert into requests(launch,...) for the schema-2 fixture at store-test.lisp:392-396,593-615, and use the old column for the schema-4 setup in VT-1; a blanket rename breaks those migration probes instead. Put the current-schema SQL sweep and regression tests in PHASE-01/EX-2 or EX-3. The malformed launch already enters through store-facts (broker/t/check-test.lisp:435), so the new production registration write can keep that test unchanged. Gate impact is inferred from the SQL and gate suite wiring (justfile:41-47).
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-01/EX-2: every current-schema test query naming requests.launch (store-test.lisp, t/mail-test.lisp) uses address; the schema-2 and schema-4 migration fixtures keep the old column."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-01/EX-2: every current-schema test query naming requests.launch (store-test.lisp, t/mail-test.lisp) uses address; the schema-2 and schema-4 migration fixtures keep the old column."
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "major"
+title = "PHASE-02 needs to retain the launch role and test the live dispatch it changes"
+detail = """
+PHASE-02/EX-1 requires broker callers to supply the accepted role to read-request. Currently serve-line returns only hello-run, and serve-requests retains only run (broker/broker.lisp:297-308,329-336). The proposed connection role slot is listed under PHASE-05/EX-1. Make accepted-role retention part of the PHASE-02 launch bridge, through the final role slot or explicit loop state, with NIL before a valid hello; update the core callers too (broker/t/core/protocol-test.lisp:100,131,162,203 and broker/t/core/examples-test.lisp:62-66). PHASE-02/VT-1 in the pure suite can check the parser and each-error-code-closes-or-not, but cannot show that the next request on a real connection is answered. Inference: a broker that discards the hello role or closes after a launch sends an admin-only request can pass that pure VT. Exercise wrong-socket then a successful request on the existing launch listener in PHASE-02 (RV-038 F-4); reserve the human/admin listener variants for PHASE-05/VT-2.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-02/EX-1: the launch connection keeps its accepted role in a role slot (NIL before a hello) and passes it to read-request; over a real launch socket, cap is wrong-socket and the next request is answered. New PHASE-02/VT-4 in broker/t/human-test.lisp; the human/admin variants stay on PHASE-05/VT-2."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-02/EX-1: the launch connection keeps its accepted role in a role slot (NIL before a hello) and passes it to read-request; over a real launch socket, cap is wrong-socket and the next request is answered. New PHASE-02/VT-4 in broker/t/human-test.lisp; the human/admin variants stay on PHASE-05/VT-2."
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "major"
+title = "PHASE-02 shared examples need explicit owner and role context"
+detail = """
+PHASE-02/EX-5 and VT-2 require role-dependent valid and wrong-socket examples. broker/t/core/examples-test.lisp:14-41 keeps only path and expected error, and :62-66,203-215 infers only pre/post hello from the payload. A cap example valid for admin and the identical payload refused on a launch socket cannot both be checked if the case context is inferred from the message type. Define owner/role as fixture metadata for the request loops before adding those examples in PHASE-02. Also route event fixtures through the event writer and distinguish a cap reply from a hello: answer-with-values-of at :217-233 treats any value containing launch as a launch hello and has no event case. Inference: the existing helper shape would either reject new valid examples or validate a generic round-trip that never reaches the intended encoder.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-02/EX-5: example tests carry owner and role as fixture metadata; event examples go through the event writer; a cap answer is not taken for a hello. VT-2 keys on role."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-02/EX-5: example tests carry owner and role as fixture metadata; event examples go through the event writer; a cap answer is not taken for a hello. VT-2 keys on role."
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "blocker"
+title = "PHASE-03 wire changes invalidate existing exact-result assertions"
+detail = """
+PHASE-03/EX-5 explicitly updates the MCP status assertion; EX-6 also expands every status value and both inbox entry shapes. broker/t/mail-test.lisp:203-222 builds exact expected letter and status objects with the old fields, and :800-811 asserts old key sets over a real broker (also see :818-828 for the notice key set). broker/t/core/mail-test.lisp:801 hard-codes an old encoded letter shape. Inference: if the phase updates only human-unavailable assertions and its new examples, the existing :mail and core suites fail before PHASE-04. Include the existing result-shape fixture migration in EX-6, in the same phase as the production shape changes.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-03/EX-6: the existing exact-shape assertions of letters, notices and status (t/mail-test.lisp, t/core/mail-test.lisp) change in the same phase as the shapes."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-03/EX-6: the existing exact-shape assertions of letters, notices and status (t/mail-test.lisp, t/core/mail-test.lisp) change in the same phase as the shapes."
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "major"
+title = "PHASE-03 needs the existing broker send read to admit the human address"
+detail = """
+PHASE-03/EN-1 gives the store read and PHASE-03/EX-2,EX-5 require quiet acceptance over an existing launch socket. In broker/broker.lisp:209-218, send-reads deliberately skips read-standing for :human and supplies NIL; broker/core/mail.lisp:298-324 relied on its early human-unavailable branch and converts the successful target with launch-id-text. Inference: retiring the refusal and applying wakes-p alone either refuses the send or routes :human through launch-only code. Name the broker-side read/conversion cut in PHASE-03 and have VT-4 inspect an actual human delivery and absence of a wake row, in addition to the MCP answer. The check enumerates launch IDs (broker/broker.lisp:399-408,422-437), so this cut can remain independent of PHASE-05; no synthetic human launch or early :notify effect is needed.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-03/EX-5: send-reads admits human (standing :live, no name holder) and send-answer names it without launch-id-text; an agent's send to human stores one delivery to human and no wakes row. New PHASE-03/VT-5 over a real broker in t/mail-test.lisp."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-03/EX-5: send-reads admits human (standing :live, no name holder) and send-answer names it without launch-id-text; an agent's send to human stores one delivery to human and no wakes row. New PHASE-03/VT-5 over a real broker in t/mail-test.lisp."
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "blocker"
+title = "PHASE-05 must update existing broker-fixture teardown when the two listeners open"
+detail = """
+PHASE-05/EX-1 opens human.sock and admin.sock on every check and explicitly keeps open-launches launch-only. The current with-broker teardown closes only open-launches and then waits for all postal threads (broker/t/test-broker.lisp:17-29 and broker/t/test-threads.lisp:18-24). Inference: ordinary existing tests which run a check leave the two accept threads alive and time out in cleanup, even if stop-broker itself is correct. Update that shared fixture to close every listener in PHASE-05/EX-1, before running the existing suites, and prove an ordinary fixture run with both listeners ends without leftover threads.
+"""
+disposition = "fix-now"
+response = "Accepted. The teardown in call-with-broker closes every listener (new PHASE-15/EX-1, where listeners become owner-keyed); PHASE-05/EX-1 adds that an ordinary with-broker test with a check ends with no listener thread."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. The teardown in call-with-broker closes every listener (new PHASE-15/EX-1, where listeners become owner-keyed); PHASE-05/EX-1 adds that an ordinary with-broker test with a check ends with no listener thread."
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "major"
+title = "PHASE-05 can split the permanent broker refactors from opening the new sockets"
+detail = """
+The plan keeps owner keying, two listener lifecycles, role dispatch, commit-change and six commands in one session because the socket would otherwise need a temporary refusal (plan.md:57-60; PHASE-05/EX-1 through EX-6). The existing launch-only path already consumes the lock/transaction/effect boundary (broker/broker.lisp:137-190) and listener registry (broker/socket-server.lisp:301-316,330-334). Extract commit-change first and/or move the owner registry under existing launch listeners, with existing tests and a green gate. A subsequent phase can open human/admin listeners and attach the real handlers without an interim refusal. Phase sizing is an inference from the number of independently gated runtime and test surfaces; the extraction provides a durable split and can leave listener teardown with the phase that opens those listeners.
+"""
+disposition = "fix-now"
+response = "Accepted. New PHASE-15, ordered before PHASE-05: owner-keyed listeners and commit-change over the launch sockets alone, existing tests unchanged (VA-1: no assertion changes in broker/t or tests). PHASE-05 now opens the two sockets and serves the human's requests."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. New PHASE-15, ordered before PHASE-05: owner-keyed listeners and commit-change over the launch sockets alone, existing tests unchanged (VA-1: no assertion changes in broker/t or tests). PHASE-05 now opens the two sockets and serves the human's requests."
+
+[[finding]]
+id = "F-8"
+status = "answered"
+severity = "major"
+title = "Gate execution needs ASDF registration and the shared parallel test target"
+detail = """
+PHASE-01/EX-5 and VA-1 mention the FiveAM declaration and gate-parts. Putting (part "test-human") directly in gate-parts would run in parallel and print timing, but omits the suite from just test, which uses test-parts alone (justfile:39-55,64-71). Put it alongside the four broker suites in test-parts, and register :human in the full-suite defaults (broker/t/package.lisp:51-58). Require each phase to wire each new test file into the correct serial ASDF system after its helpers: broker/postal-broker.asd:20-38 only loads explicit core components, and :53-78 only loads explicit broker components. This applies to PHASE-01/VT-1 and the new core/integration files in PHASE-04 through PHASE-09. Inference: files with the mandated keywords can exist outside ASDF, so a green gate and the VT file check can otherwise omit them. Confirm the runner enumerates the new tests and prints the :human timing, alongside the existing suites.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-01/EX-5: test-human runs in test-parts (so just test and the gate), :human is in run-suites' defaults, and every new test file of the slice is a component of its ASDF system after its helpers; VA-1 checks the runner lists :human's tests."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-01/EX-5: test-human runs in test-parts (so just test and the gate), :human is in run-suites' defaults, and every new test file of the slice is a component of its ASDF system after its helpers; VA-1 checks the runner lists :human's tests."
+
+[[finding]]
+id = "F-9"
+status = "answered"
+severity = "major"
+title = "PHASE-07 notifier witnesses need explicit process settings and a source of stranded mail"
+detail = """
+PHASE-07/EX-2,EX-3 and VT-1/VT-2 need a broker process with absolute, relative and blank POSTAL_NOTIFY, plus an executable argv recorder. broker/t/broker-process.lisp:6-20 removes POSTAL_* and assembles fixed variables; :35-50 accepts forms, interval and log, with no per-process notifier override. The in-Lisp with-broker creates a broker whose notifier is NIL under PHASE-04/EX-4 (broker/t/test-broker.lisp:17-35). Add default-blank/explicit-value process plumbing and the temporary recorder in PHASE-07. The real stranded-notice path also needs a human-authored message pending when a launch retires (design.md:374-382,685-686). PHASE-07/EN-1 gates only PHASE-04, and plan.md:61 claims parallel execution with PHASE-05. Either gate on PHASE-05/EX-3 for preparing the letter over human.sock or require a fixture that seeds the pending human letter and then retires the launch through the real check. Inference: preloading a notice or pushing notify directly would bypass the transition the argv witness is meant to exercise. PHASE-04/EX-2 remains the earliest pure terminator test; PHASE-07 is the first startup/settings and real argv test (RV-038 F-5).
+"""
+disposition = "fix-now"
+response = "Accepted. broker-process.lisp takes POSTAL_NOTIFY per process, blank by default (PHASE-07/EX-5). PHASE-07/EN-1 now gates on PHASE-05, and EX-3's notice comes by the real path: the human sends over human.sock, the launch retires, the check sends the notice. plan.md no longer claims PHASE-07 runs beside PHASE-05."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. broker-process.lisp takes POSTAL_NOTIFY per process, blank by default (PHASE-07/EX-5). PHASE-07/EN-1 now gates on PHASE-05, and EX-3's notice comes by the real path: the human sends over human.sock, the launch retires, the check sends the notice. plan.md no longer claims PHASE-07 runs beside PHASE-05."
+
+[[finding]]
+id = "F-10"
+status = "answered"
+severity = "major"
+title = "PHASE-07 must disable desktop notifications for the TypeScript gate broker too"
+detail = """
+PHASE-07/EX-5 and VA-1 only blank POSTAL_NOTIFY in the Lisp process fixture. The gate also runs the TypeScript MCP test (justfile:41,115-116), which starts its broker through TestHost and will send successfully to human after PHASE-03/EX-5 (tests/mcp.test.ts:45-52,68-69). TestHost builds its own broker environment with no POSTAL_NOTIFY (tests/testing.ts:603-625), so once PHASE-07/EX-2 lands it selects the real default notify-send. Inference: this can invoke desktop notification on the test host, or look harmless on a headless machine while VA-1 still passes. Default TestHost.startBroker to blank in PHASE-07, with an explicit recorder override for PHASE-13/EX-2, and verify the child environments rather than observing whether a notification appeared.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-07/EX-5: TestHost starts its broker with POSTAL_NOTIFY blank unless a test gives a recorder; new VT-3 on tests/testing.ts; VA-1 asserts child environments instead of watching the desktop."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-07/EX-5: TestHost starts its broker with POSTAL_NOTIFY blank unless a test gives a recorder; new VT-3 on tests/testing.ts; VA-1 asserts child environments instead of watching the desktop."
+
+[[finding]]
+id = "F-11"
+status = "answered"
+severity = "major"
+title = "PHASE-08 claims a no-replay result for tail before tail exists"
+detail = """
+PHASE-08/EX-1 says that no requests row is written for any of the four commands, including tail (design.md:265-267 lists queues, thread, tail and cap); tail's actual successful request path first lands in PHASE-09/EX-3. PHASE-08/EN-1 also gates only PHASE-05, although its EX-1 calls out PHASE-06's cap. Inference: the check can pass vacuously for an unavailable command, or the phase has to build a later handler. Prove unchanged requests for successful queues/thread here, cap on its successful admin path in PHASE-06, and tail on a successful subscription in PHASE-09. Keep the queues/thread phase independent of cap if its tests only exercise those two.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-1 now claims only that queues and thread write no requests row; cap's is on PHASE-06/EX-2 and tail's on PHASE-09/EX-3, each on its successful path."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-1 now claims only that queues and thread write no requests row; cap's is on PHASE-06/EX-2 and tail's on PHASE-09/EX-3, each on its successful path."
+
+[[finding]]
+id = "F-12"
+status = "answered"
+severity = "major"
+title = "PHASE-09 needs a notifier witness and a barrier at the history/live cut"
+detail = """
+PHASE-09/EN-1 names PHASE-05 and PHASE-08 only. EX-2 requires the fault-injected send to commit, answer and notify; an in-process broker from broker/t/test-broker.lisp:17-29 has the PHASE-04 NIL notifier by default, and the recording path arrives in PHASE-07/EX-1 through EX-3. Gate on that path or name the in-process observation seam for actual notify delivery. For PHASE-09/EX-3 and VT-2, broker/t/wakes-test.lisp:749-767 can race two sends at decide, and broker/t/test-threads.lisp:67-87 supplies a blocking wrapper, but neither positions the subscription's history read against a send. Require a hold in the history read (or adjacent subscription step) and a send demonstrably waiting at the state lock, with unique committed IDs read once across the join. Inference: simultaneous writes alone can land wholly before or after subscription and pass a broken history/live handoff.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-09/EN-1 gates on PHASE-15, PHASE-07 and PHASE-08; EX-2's notify is seen by a recording notifier in the broker's slot; EX-3's test holds the subscription inside its history read while a send waits on the state lock, then checks the event arrives live once, is absent from history, and every committed ID is seen once."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-09/EN-1 gates on PHASE-15, PHASE-07 and PHASE-08; EX-2's notify is seen by a recording notifier in the broker's slot; EX-3's test holds the subscription inside its history read while a send waits on the state lock, then checks the event arrives live once, is absent from history, and every committed ID is seen once."
+
+[[finding]]
+id = "F-13"
+status = "answered"
+severity = "major"
+title = "PHASE-12 needs a controllable child and bounded fake stream for its pipe tests"
+detail = """
+PHASE-11's one-shot cases can use FakeBroker and runNode (client/testing.ts:145-207,215-249), with an absolute source path and an isolated runtime containing human.sock/admin.sock. PHASE-12/EX-1,EX-3,EX-4 and VT-1 need more: runNode returns only exit status and combined output, eagerly drains its pipes and exposes no child for SIGINT; FakeConnection.sendOctets discards socket.write's backpressure signal (client/testing.ts:123-142). TestHost's TestProcess also eagerly reads stdout as JSON (tests/testing.ts:66-96). Require a controllable child fixture during PHASE-12 with stdout that can be withheld, drained or closed, child signal control, and a fake that can write the joined answer/event payload and close a backed-up subscription at a controlled point. Inference: the present fixtures can test formatting and reconnect, but cannot witness bounded behavior with a genuinely blocked pipe; if the check also claims actual broker overflow while mail proceeds, it needs the PHASE-09 broker and an e2e execution site.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-12/EX-3: a controllable child fixture in client/testing.ts (stdout withheld, drained or closed; signals) and a fake broker that writes the answer and an event in one write and keeps writing into a backed-up subscription."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-12/EX-3: a controllable child fixture in client/testing.ts (stdout withheld, drained or closed; signals) and a fake broker that writes the answer and an event in one write and keeps writing into a backed-up subscription."
+
+[[finding]]
+id = "F-14"
+status = "answered"
+severity = "major"
+title = "PHASE-13 cap subprocess cannot reach the current relay path"
+detail = """
+PHASE-13/EX-6 names tests/relay.ts for losing a committed cap answer. Relay binds host.directory/relay (tests/relay.ts:19-25), whereas the CLI selects the admin socket at <runtime>/admin.sock (PHASE-11/EX-1, design.md:165-190,827-848); POSTAL_SOCKET cannot redirect it, since it triggers refusal. Relay.loseAnswers and watchRequests instrument only the pairs present when called (tests/relay.ts:66-85), so a fresh-connection resend can evade a no-resend assertion using those helpers as-is. Require an alternate temporary runtime with the relay at admin.sock, let the second cap use the real runtime, and observe cap request lines across new connections. Inference: without that fixture change the cap subprocess bypasses the relay or cannot connect, and a test of the first connection alone cannot prove EX-6.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-13/EX-6: the relay stands at admin.sock of a second runtime directory given to the first postal cap by POSTAL_RUNTIME_DIR; the second uses the real runtime; cap request lines are counted across every relay connection, new ones included."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-13/EX-6: the relay stands at admin.sock of a second runtime directory given to the first postal cap by POSTAL_RUNTIME_DIR; the second uses the real runtime; cap request lines are counted across every relay connection, new ones included."
+
+[[finding]]
+id = "F-15"
+status = "answered"
+severity = "major"
+title = "The commitment ledger and parallel plan omit cross-phase dependencies"
+detail = """
+The commitment ledger has gated_by entries but zero needs entries, so there is no edge order or edge-to-entry check to perform. Record the non-adjacent dependencies that change which work is ready, including protocol/event support PHASE-02 -> PHASE-10/EN-1 and read/commit support PHASE-05 plus PHASE-08 -> PHASE-09/EN-1, and match each edge to its relying entrance (compare plan.md:31-43). The suggested PHASE-07 parallelism with PHASE-05/06 (plan.md:61) also has an integration overlap: PHASE-05 extracts change/stop behavior in broker/broker.lisp, existing carry-out and stop-broker are at :148-158,:457-468, and the notifier has enqueue and shutdown obligations in design.md:732-752. Inference: independent notifier module/process work can proceed beside the owner changes, but the broker integration needs a shared seam and ordered merge or an explicit prerequisite, plus the stranded-letter witness from F-9. PHASE-01/02 and the PHASE-10–12 client branch are candidates once their stated inputs exist; do not derive independence solely from absent ledger edges.
+"""
+disposition = "fix-now"
+response = "Accepted. The ledger gains needs edges with gated_by entry criteria: C-61 (change-as-human) needs C-59 (commit-change) at PHASE-05/EN-1; C-89 (failed publication, notifies) needs C-59 and C-113 at PHASE-09/EN-1; C-90 (tail via read-under-lock) needs C-61 at PHASE-09/EN-1; C-136 (client events) needs C-57 (protocol event) at PHASE-10/EN-1. plan.md's diagram and parallelism text now follow the entry criteria."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. The ledger gains needs edges with gated_by entry criteria: C-61 (change-as-human) needs C-59 (commit-change) at PHASE-05/EN-1; C-89 (failed publication, notifies) needs C-59 and C-113 at PHASE-09/EN-1; C-90 (tail via read-under-lock) needs C-61 at PHASE-09/EN-1; C-136 (client events) needs C-57 (protocol event) at PHASE-10/EN-1. plan.md's diagram and parallelism text now follow the entry criteria."
+
+[[finding]]
+id = "F-16"
+status = "answered"
+severity = "minor"
+title = "Measure the new wait-heavy phases while the budget regression is local"
+detail = """
+The 23 s baseline and 19 s test-broker path leave about 7 s before the 30 s gate budget (plan.md:85-89). PHASE-07/EX-4 adds a real five-second notifier timeout plus shutdown and broker starts; PHASE-12/EX-3,EX-4 add blocked-pipe and child restart, while PHASE-13 later adds e2e. PHASE-07/EX-5 and VA-1 require green but do not record reviewable suite timing or apply the over-budget handoff there. PHASE-12/VA-1 records the total but does not bind the same handoff. Record gate and affected suite times once each wait-heavy suite addition runs and apply POL-001 before advancing if over budget (policy-001.md:12-18,33-34). Inference: with multiple independently timed tests on :human, parallel placement alone need not preserve the 19 s critical path. POL-001 treats an overrun as reported, so this finding does not predict a test failure.
+"""
+disposition = "fix-now"
+response = "Accepted. Timing with the POL-001 consult hand-off is recorded at PHASE-07/EX-5 and PHASE-12/VA-1 as well as PHASE-01, 05, 09 and 13."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. Timing with the POL-001 consult hand-off is recorded at PHASE-07/EX-5 and PHASE-12/VA-1 as well as PHASE-01, 05, 09 and 13."
+
+[[finding]]
+id = "F-17"
+status = "answered"
+severity = "major"
+title = "PHASE-14 can change code without a final green-gate witness"
+detail = """
+PHASE-14/EX-4 permits changes to oneLine or notification-text during the host session. PHASE-14/VA-2 only reads the diff and notes; PHASE-13/EX-5 is the last green gate in the plan. POL-001 requires the gate before code commits and at each phase end (.doctrine/policy/001/policy-001.md:5-8,31-34). Add a PHASE-14 exit and verification recording the gate on the final tree after any escaping adjustment. Inference: a host smoke test and permitted-file diff can both pass while one of the pure formatter or notification assertions is red.
+"""
+disposition = "fix-now"
+response = "Accepted. New PHASE-14/EX-5 and VA-3: the gate is green on the final tree, after any escaping change."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. New PHASE-14/EX-5 and VA-3: the gate is green on the final tree, after any escaping change."
+
+[[finding]]
+id = "F-18"
+status = "answered"
+severity = "major"
+title = "PHASE-05 opens sockets before all request types admitted by their roles have handlers"
+detail = """
+PHASE-02/EX-2 allows cap for admin and queues/thread/tail for human. PHASE-05/EX-1,EX-2 opens both listeners and successfully greets both roles, but EX-3 implements only six mail requests. Actual handlers first arrive in PHASE-06, PHASE-08 and PHASE-09. The current dispatch assumes accepted requests have an implementation: serve-line passes them to change-by-request and request-input's generic request branch hands them to mail-reads, whose etypecase only has existing requests (broker/broker.lisp:220-245,247-267,297-308). Inference: the first admin cap or human view on the intermediate server can fall into an internal error or close, while PHASE-05/VT-2 tests only refused cross-role types and an implemented next request. Specify a deliberate response for recognized but absent handlers and cover one allowed, unimplemented command during PHASE-05, or defer exposure of the corresponding listener/route until its real handler lands. This also qualifies plan.md:57-60's rationale that the current grouping avoids interim refusals.
+"""
+disposition = "fix-now"
+response = "Accepted with a stated interim. PHASE-05/EX-2: a type the role may send whose handler lands later (cap before PHASE-06, queues and thread before PHASE-08, tail before PHASE-09) is refused with wrong-socket, connection open, never internal; VT-2 covers queues. It is the dispatch's fall-through for a type without a handler, kept as a guard; later phases add their clauses. plan.md's rationale is corrected."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted with a stated interim. PHASE-05/EX-2: a type the role may send whose handler lands later (cap before PHASE-06, queues and thread before PHASE-08, tail before PHASE-09) is refused with wrong-socket, connection open, never internal; VT-2 covers queues. It is the dispatch's fall-through for a type without a handler, kept as a guard; later phases add their clauses. plan.md's rationale is corrected."
+
+[[finding]]
+id = "F-19"
+status = "answered"
+severity = "major"
+title = "The PHASE-11 no-broker child must outlive the request deadline"
+detail = """
+PHASE-11/EX-6 and VT-4 in the updated plan require a spawned postal list/send to exit 1 at the deadline when no broker appears. The existing child helper kills the process at 8 seconds (client/testing.ts:10-11,223-235), while the default request deadline is 10 seconds (client/connection.ts:30,409). PHASE-10/EX-1 preserves the time limit, and its unit child can supply custom Times directly, unlike a normal CLI launch. Inference: using runNode as-is kills a correct CLI before it can give the specified result. Make the fixture's watchdog configurable and longer than the production deadline, or inject shorter test-only Times through the CLI process entry seam while asserting its own exit code and error. Avoid substituting the process watchdog for the product deadline.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-11/EX-6: the no-broker case gives the CLI short times through its entry function from a test wrapper, not through the process watchdog; runNode's watchdog becomes configurable and outlasts any deadline it waits for."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-11/EX-6: the no-broker case gives the CLI short times through its entry function from a test wrapper, not through the process watchdog; runNode's watchdog becomes configurable and outlasts any deadline it waits for."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
