@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 37
+slug = "human-wake-and-cap"
+title = "Mail to and from human follows the existing wake and cap rules"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Brief §6: only a direct message (unless quiet), the first reply to a direct message, and a stranded notice of a direct message wake; mail to human is quiet; the human has no cap. Rules in broker/core/mail.lisp:225-240, 263, 321, 348."
+choice = "human is a sender like any launch, except that it is never woken and has no cap. A send from human wakes unless quiet. A reply from human wakes by the first-reply rule. Mail to human never wakes and raises a notification. An agent's send to human counts towards its cap; its first reply to a delivery is free, as for any reply."
+alternatives = ["A send to human is free: agents never discouraged from reporting, but a looping agent can flood the human with critical notifications."]
+rationale = "No new wake or cap rule; the cap also bounds notifications per turn."
+consequences = ["The human is always live: reply-answer's sender-retired check (broker/core/mail.lisp:342) treats human as live.", "A stranded notice to human raises a notification."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 40
+slug = "tail-stream"
+title = "tail subscribes on the human socket; a reader that falls behind is disconnected"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "No client can follow the broker's facts. change-launch is the one choke point for facts (broker/broker.lisp:166-190); post never waits (broker/socket-server.lisp:388-403); outboxes are unbounded. ADR-001: a slow reader must never delay mail."
+choice = "A tail request on the human socket makes the connection a subscriber: the answer carries history, then the broker pushes event lines. Facts are published to subscribers after the commit, with the effects. Each subscriber's outbox holds at most 1000 lines; overflow closes the connection, and the CLI prints a gap marker and reconnects without history (also after a broker restart). History comes from table timestamps (messages.sent_at, acknowledgements.at, strandings.at, launches.registered_at/retired_at, hints.started_at/ended_at): --history N, default 0; intermediate wake statuses appear only live. Filters --to, --from, --project are applied in the CLI. Events carry a 200-character preview; a --full subscription gets the whole text. The CLI escapes either."
+alternatives = ["Drop events silently and keep the connection: the reader cannot see where the gap is.", "Publish under the state lock as facts are logged: could show a change that is then rolled back.", "Filter in the broker: less traffic, but filters become protocol."]
+rationale = "Reuses the listener owner of DEC-038 and post; the bound keeps a stalled reader from costing memory; the gap is visible."
+consequences = ["The outbox of a connection gains a bound; overflow handling is new code in socket-server.lisp.", "tail may move to a follow-up chore if the plan shows it is more than a session."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

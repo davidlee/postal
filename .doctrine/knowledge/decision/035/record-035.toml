@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 35
+slug = "human-mailbox-addresses"
+title = "The human has one mailbox, through an addresses table"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Mail to human was refused until the CLI (DEC-018). messages.sender and deliveries.recipient reference launches(id), and a launch row carries process facts that the check loop tests and retires (broker/migrations/0001-launches.sql; broker/store.lisp:126)."
+choice = "A new table addresses(id). launches.id references it; messages.sender and deliveries.recipient reference addresses instead of launches. The migration inserts the one row human. The human has one mailbox for all projects; each line it reads names the project of the other party. claims and hints stay keyed to launches."
+alternatives = ["A human row in launches: needs invented process facts, the check loop would retire it, and every launch query must exclude it.", "Drop the two foreign keys: least code, but the store no longer refuses an unknown address.", "One human mailbox per project: there is one human; the project is shown per line instead."]
+rationale = "Keeps referential integrity without making human look like a launch. Launch queries stay as they are. Group and broadcast addresses (step 7) expand to launch deliveries, so they need no rows."
+consequences = ["Supersedes DEC-018: mail to human is accepted.", "Registering a launch inserts its addresses row first, in the same transaction.", "requests stays on launches unless inq-2 decides otherwise."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = ["DEC-018"]   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

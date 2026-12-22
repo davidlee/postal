@@ -30,26 +30,29 @@ agents ── adapters ───────────────────
 
 ## Scope & Objectives
 
-In this order, so that the slice can be split after the first part. A section number refers to the brief.
+In this order. One slice, by the human's choice (2026-12-22). A section number refers to the brief.
 
-1. **See the mail.** The human socket and its hello; the `postal` program; `queues` and `tail` (§5). They cover all projects unless one is named, and change
-   nothing: no acknowledgement, no wake is marked as seen. `tail` is a live view that can miss events. It filters by `--to` and `--from`.
-2. **Take part as `human`.** `list`, `send`, `inbox`, `reply`, `ack`, `status`. A bare name is accepted as well as a launch ID (§4). The human's mailbox opens, which ends the refusal of
-   DEC-018. Mail to `human` is always quiet, and the human has no send cap (§4, §6).
-   - **Notification.** Mail to `human` raises `notify-send -u critical` on the host. This is the human's main need from the slice. The broker calls
-     `/run/current-system/sw/bin/notify-send` (the human's choice, 2026-12-22): its service has the session bus but no `PATH`.
-   - **Thread view.** A session's messages and the answers to them, in time order, unless that proves very costly.
-   - **IDs.** Commands that take a message ID accept a unique prefix, as git does; output shows a short form.
-   - **Bare names** resolve across projects. A name held in more than one project is refused, with the candidates listed; `project/name` chooses.
+1. **See the mail.** The human socket and its hello (DEC-038); the `postal` program; `queues` and `tail` (§5). They cover all projects unless one is named, and change
+   nothing: no acknowledgement, no wake is marked as seen. `tail` is a live view that can miss events; a reader that falls behind is disconnected and shown a gap (DEC-040). It filters by
+   `--to`, `--from` and `--project`.
+2. **Take part as `human`.** `list`, `send`, `inbox`, `reply`, `ack`, `status`. A bare name is accepted as well as a launch ID (§4). The human's mailbox opens: one for all projects, through an
+   `addresses` table (DEC-035, superseding DEC-018). Its requests replay like a launch's (DEC-036). Mail to `human` is always quiet, and the human has no send
+   cap; otherwise the wake and cap rules are unchanged (DEC-037).
+   - **Notification.** Mail to `human` raises `notify-send -u critical` on the host. This is the human's main need from the slice. A broker thread runs
+     `POSTAL_NOTIFY`, by default `/run/current-system/sw/bin/notify-send`, with the sender, project, short ID and an escaped preview (DEC-041).
+   - **Thread view.** `postal thread [NAME]`: a launch's messages and the answers to them, in time order; without a name, the human's own.
+   - **IDs.** Commands that take an ID accept a unique prefix of at least 6 characters, resolved by the broker; output shows 8 (DEC-039).
+   - **Bare names** resolve across projects to the live holder; two live holders are refused with the candidates (DEC-039).
    - **Body** is an argument. The shell's own editor binding (zsh `C-x C-e`) covers long text.
-3. **Change a cap.** The admin socket, and `postal cap` to show or set the cap of a running session. It has no other use (DEC-006).
+3. **Change a cap.** The admin socket, and `postal cap` to show, set or clear the cap of a running session. It has no other use (DEC-006). The value
+   overrides `POSTAL_SEND_CAP` until cleared or the launch ends (DEC-042).
 
 For all of it:
 
 - **Refusal inside an agent session (§3, DEC-003).** The CLI does not run when `POSTAL_SOCKET` is set, blank included.
 - **Isolation (ADR-001).** Neither socket is ever mounted in a jail, and neither a launch's socket nor the human's can change a cap.
 - **Safe output (§5, zmux CON-005).** One record per line, fields in a stable order, diagnostics on stderr, JSON only behind a flag. Text from agents is escaped and
-  shortened wherever it is shown.
+  shortened wherever it is shown. The escaping rules are starting values, to tune in use (ASM-001).
 - **Packaging.** The CLI on the host's `PATH` through `~/flakes`, with completion of names in zsh. It is not installed in jails (DEC-016).
 - **Fault checks (§8)** that name the CLI, the human or the admin socket.
 
@@ -80,19 +83,12 @@ For all of it:
 - **A slow `tail` must not hold up the broker.** It is the first client that gets a stream instead of answers. The broker writes from the connection's own
   thread, so a reader that stops has to lose events or its connection, never delay mail.
 - **Size.** Two sockets, ten commands, a notification and a schema change. Kept as one slice by the human's choice (2026-12-22).
-- **The gate's time.** 23 of its 30 s are used.
+- **The gate's time.** 23 of its 30 s are used; `test-broker` (19 s) is the critical path. New broker tests go to a new parallel suite.
 - **Unjailed agents can still open both sockets** (§3). The refusal prevents mix-ups, not impersonation. So a message from `human` is never an approval.
 - **Assumption:** a shell that the human opens has no `POSTAL_SOCKET`, also inside a zmx session, because only the launcher sets it for its harness.
 
-**Open questions for design**
-
-1. How is `human` stored, when a sender and a recipient must be launches? Is there one mailbox for all projects, or one for each?
-2. Does a message from `human` wake its recipient, and which kind is the reply to it? The brief makes only mail *to* `human` quiet.
-3. How does `tail` get its events, and what happens to a reader that does not keep up? Where does "recent history" come from, when only the tables outlive a restart?
-4. Which project does a bare name belong to, when `queues` covers all of them?
-5. Does the human socket speak the launch protocol with another hello, or one of its own?
-6. Who raises the notification: the broker (a user service, so it needs the session's display and D-Bus), or a CLI process that the human leaves running?
-7. Does a cap set by `postal cap` last when the harness is started again in the same launch? Today each start reads `POSTAL_SEND_CAP` again.
+**Open questions for design** — all answered in the design run (2026-12-22): storage DEC-035, wakes from `human` DEC-037, `tail` DEC-040, bare names
+DEC-039, the sockets' protocol DEC-038, the notification DEC-041, the cap after a new run DEC-042.
 
 ## Follow-Ups
 

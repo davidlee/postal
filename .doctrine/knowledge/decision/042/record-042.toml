@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 42
+slug = "cap-override"
+title = "postal cap sets an override that lasts for the launch"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "store-fact :run-started overwrites send_cap from the run's POSTAL_SEND_CAP (broker/store.lisp:436-444); the variable is fixed when the launch starts, so a harness restart in the same launch would undo a runtime change (DEC-030, DEC-031)."
+choice = "A new column launches.cap_override, null by default, set only by postal cap on the admin socket through a new fact :cap-set. The cap in force is cap_override, else the run's send_cap, else 3. postal cap NAME N sets it (1 to 1000); postal cap NAME --clear removes it; postal cap NAME shows the cap in force, its source (override, launch or default) and the sends counted this turn. A change applies at once, to the current turn too. :run-started leaves cap_override alone."
+alternatives = ["postal cap writes send_cap and a new run resets it: no column, but a restart silently undoes the change."]
+rationale = "The operator's change means what it says until they clear it or the launch ends."
+consequences = ["Revises DEC-031 and brief §6: the cap has three sources.", "cap-refusal reads the cap in force (broker/core/mail.lisp:225)."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 39
+slug = "names-and-short-ids"
+title = "The broker resolves bare names and short ID prefixes for the human"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A launch name is its zmx session name (e.g. postal.11), unique among live sessions on the host; it does not encode the project (flakes.1 has project .cfg). read-name-holder resolves a live name (broker/store.lisp:207). Messages and deliveries have UUID IDs; agents reply and ack by delivery ID, status takes a message ID."
+choice = "Bare names resolve in the broker to the live holder. If more than one live launch ever holds a name, the request is refused with the candidates. No project/name syntax. On the human socket an ID field also accepts a prefix of at least 6 hex characters, resolved only among the caller's own deliveries (reply, ack) or the messages it sent (status); an ambiguous prefix is refused with the candidates. The CLI shows IDs as 8 characters."
+alternatives = ["project/name syntax: chooses between launches zmx never creates.", "CLI-side prefix resolution: needs a new sent-messages request for status and puts the rule in two places."]
+rationale = "One round trip and one rule for every command; scoped lookups are small."
+consequences = ["New index on messages(sender), shared with thread.", "Revises brief §4: bare names across projects, with refusal on ambiguity."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

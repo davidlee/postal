@@ -1,0 +1,34 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 1
+slug = "display-escaping-tunable"
+title = "Display escaping of agent text is a starting value, tuned in use"
+record_kind = "assumption"
+status = "held"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+claim           = "The rules for showing agent text (controls and newlines to spaces, markup entities in notifications, lengths of 120 and 200 code points) are first guesses; the human expects to tune them in use."
+confidence      = "high"            # low | medium | high
+basis           = "operator-judgement"            # observation | prior-art | design-inference | external-source | operator-judgement
+validation_plan = "Keep each surface's escaping in one pure, tested function (CLI line, tail preview, notification) so a change is local. Revisit after a week of daily use."
+validated_by    = ""
+validated_on    = ""
+invalidated_by  = ""
+invalidated_on  = ""
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = ["User, 2026-12-22, SL-007 design: escaping is likely to want tuning in use. Bears on DEC-040 and DEC-041."]
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

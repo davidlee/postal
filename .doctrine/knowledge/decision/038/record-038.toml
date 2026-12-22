@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 38
+slug = "human-and-admin-sockets"
+title = "The human and admin sockets speak the launch protocol, owned by human and admin"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Launch sockets live in <runtime>/launches/<id>/, which a jail mounts (broker/core/launch-id.lisp:37). The socket server keys listeners, the handler and post by launch ID (broker/socket-server.lisp:44-57, 330, 388). The hello has roles adapter and hook and requires a run (broker/core/protocol.lisp:69-78)."
+choice = "The broker listens on <runtime>/human.sock and <runtime>/admin.sock, mode 0600, beside launches/ and never inside it. A listener has an owner: a launch ID, human or admin; the handler and post take the owner. Both sockets speak protocol version 1 with new hello roles human and admin, which carry no run. The human socket accepts list-agents, send, inbox, reply, ack, status, queues, thread and tail; the admin socket accepts only cap; each refuses the rest. The CLI finds the runtime directory by the broker's rule (POSTAL_RUNTIME_DIR, else XDG_RUNTIME_DIR/postal)."
+alternatives = ["A separate CLI protocol: duplicates framing, errors and retries in broker and client."]
+rationale = "Reuses the transport, framing, errors and client retries. The owner generalisation also places tail subscribers: they are human-socket connections that post already reaches."
+consequences = ["Additive under DEC-007 and DEC-022.", "No jail mount can include either socket (ADR-001).", "cap is refused on launch and human sockets; launch requests are refused on admin."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

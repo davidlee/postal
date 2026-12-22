@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 36
+slug = "human-requests-replay"
+title = "The human's requests replay like a launch's"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "The broker replays the first result of a send, reply or ack repeated with the same request ID, keyed by (launch, id) in requests (DEC-021; broker/migrations/0002-mailbox.sql:33). The client keeps one ID across reconnects (client/connection.ts:79)."
+choice = "requests.launch references addresses instead of launches, in the migration of DEC-035. The CLI reuses the client's request IDs and retries, so a repeat within one command returns the first result. A new command is a new request."
+alternatives = ["The CLI never retries; a lost answer tells the human to check status. Slightly less broker change, more manual work."]
+rationale = "One line in a migration already needed; the CLI then behaves like the agent tools (brief §5)."
+consequences = ["The column keeps its name launch, or is renamed sender; design chooses."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"

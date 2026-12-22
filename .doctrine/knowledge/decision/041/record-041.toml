@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 41
+slug = "human-notification"
+title = "Mail to human raises a critical notification from a broker notifier thread"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-21"
+updated = "2026-12-21"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "The human's main need from SL-007. The broker's user service inherits the session bus and display (systemctl --user show-environment) but has no PATH. Notification servers may read body markup. Brief §5: untrusted text is escaped and shortened wherever shown."
+choice = "When a delivery to human is committed, decide adds a (:notify ...) effect. Carrying it out enqueues on one notifier thread (queue of 100; overflow drops the entry and logs a line), which runs the command with -u critical, waits, and kills it after 5 s. The command is POSTAL_NOTIFY, default /run/current-system/sw/bin/notify-send; blank disables. Title: postal: <sender name> (<project>); a stranded notice reads postal: <name> retired. Body: the 8-character ID and a 120-code-point preview, with controls and newlines as spaces and &, <, > as entities."
+alternatives = ["Title and ID only: safer by omission, but the human cannot judge urgency at a glance.", "A CLI-resident watcher: a second always-running process, and mail missed while it is not running.", "run-program without waiting per notification: reaping and unbounded concurrency to manage."]
+rationale = "Fits DEC-012 (effects after commit); the queue keeps a slow or hung notifier from touching mail; tests replace the command by variable."
+consequences = ["Mail is committed before the notification is queued, so a lost notification never loses mail.", "The broker's service unit needs no PATH.", "Tests set POSTAL_NOTIFY to a recording script."]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-007"
