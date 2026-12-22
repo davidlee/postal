@@ -40,6 +40,13 @@ note = """
 Round 4 checked all four answered findings against committed revision 5e0eaac and the current tree. Expanded every needs edge by satisfaction site in plan array order, checked the moved criterion lineage against the original plan, and replayed the direct-tick effect witness and acknowledgement timing boundary. Three original findings verified and one contested. One new finding is confined to the new C-544 proof mapping. No tests or gate ran.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Round 5 checked F-31 and F-32 against committed plan revision da70317 and the existing tree. Verified both at plan level. Reviewed the revision diff for introduced defects and found none. No suites or gate ran.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
@@ -1002,7 +1009,7 @@ Compared f8348f9 and 5e0eaac. The restored PHASE-07/08 criterion IDs still descr
 
 [[finding]]
 id = "F-31"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-04 requires an acknowledgement outcome before its decision and wiring"
 detail = """
@@ -1036,9 +1043,16 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-04/EX-1's condition c now reads 'no act of H for 30 min since the later of N and its last act', reading last_act_at without deciding which inputs record it: a rally message, report-turn and stop attempt do, and an ack does or not as PHASE-05/EN-2 records."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+At da70317 PHASE-04/EX-1 and VT-1 define the clock from supplied activity time/age and leave qualification to PHASE-05/EN-2. The early exit no longer preselects the no-ack branch. PHASE-05/EX-3 and VT-5 require the recorded choice and its emitted fact and timing effect, and PHASE-16/EX-3 supplies the stored acknowledgement-to-tick witness. This respects the pure act-age input in design.md:407-417 and keeps ack processing with the later request wiring (broker/core/mail.lisp:444-459). Verified at plan level.
+"""
+
 [[finding]]
 id = "F-32"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "New C-544 credits the socket cutover with a registry read it does not verify"
 detail = """
@@ -1057,6 +1071,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-07/EX-1 adds a real-socket case: rally-open naming a well-formed unregistered referee answers no-such-referee and stores no rally, and a registered name opens one. PHASE-07/VT-1 gains keywords no-such-referee and RV-045 F-32."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-07/EX-1 now requires a real launch-socket open with a well-formed unregistered name to return no-such-referee and store no rally, paired with a registered-name open. VT-1 targets the existing socket test file and adds the refusal keyword. The live adapter can no longer admit every valid-looking name and satisfy the criterion. C-544 already maps to this amended exit. The existing socket matrix retains follow-on requests. C-544's abbreviated heading remains imprecise, but its section and exact quote identify design.md:452-456, and the repair covers the sequencing and proof defect.
+"""
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

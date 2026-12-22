@@ -117,7 +117,7 @@ order above. Run serially by default.
 
 ## RV-042's witnesses
 
-Design §10 names a witness for 27 of RV-042's 33 findings; the other six take their witness from the section that defines the behaviour: F-6 and F-32 from §10's budget prose and launcher row without a citation, F-23 from §7's hook timeouts, F-29 and F-30 from §9's jj refusals, F-31 from §11's file lists (RV-046). Each is a VT row whose keywords include `RV-042 F-n`: the test author writes
+Design §10 names a witness for 27 of RV-042's 33 findings; the other six take their witness from the section that defines the behaviour: F-6 (one live rally per launch) from §10's opening case "busy (either side)", F-32 from §10's budget prose and launcher row, neither cited, F-23 from §7's hook timeouts, F-29 and F-30 from §9's jj refusals, F-31 from §11's file lists (RV-046). Each is a VT row whose keywords include `RV-042 F-n`: the test author writes
 that citation beside the test, so `doctrine slice verify-vt` finds each witness. A finding witnessed both in the pure core and over
 the store or a process has a VT row in each phase.
 
@@ -148,7 +148,7 @@ the store or a process has a VT row in each phase.
 | F-25, F-26, F-28, F-33 | — | PHASE-09; F-26 also PHASE-01/VT-4 |
 | F-27 | — | PHASE-09/VT-4, PHASE-10/VT-4 (`tail --json`) |
 | F-29, F-30 | — | PHASE-13/VT-1 |
-| F-31 | — | PHASE-12/VT-2, PHASE-12/VT-4 (`tsconfig.json`), PHASE-12/VT-5 (`biome.json`) |
+| F-31 | — | PHASE-12/VT-2, PHASE-12/VT-4 (`tsconfig.json`) |
 | F-32 | — | PHASE-14/VT-1 |
 
 ## The gate's time

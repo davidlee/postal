@@ -21,7 +21,8 @@ Map: `doctrine design tree SL-008` (inq-1..inq-24). Summary only; the map is the
 
 ## Review passes (2026-12-22, run revision 72)
 
-- RV-041: review of the decisions before drafting; 9 findings, concluded.
+- RV-041: review of the decisions before drafting; 9 findings. Its verification was still owed at lock; verified and concluded at plan
+  by pi runs, BLOCKER F-1 checked by the planner (3a9ec19).
 - RV-042: adversarial review of every section as drafted (reviewer A, a separate Claude session); 33 findings, all verified,
   concluded at run revision 68.
 - RV-043: the run's reviewing-stage ledger; no findings yet.
@@ -34,20 +35,29 @@ Worth doing before lock, and cheap: one reader, one sitting.
 
 Human, 2026-12-22: the seam pass moves to plan review (design locked at run revision 77, review pass waived to RV-042).
 
+Plan review (2026-12-22): RV-044 commitments (9, Opus subagent), RV-045 sequencing (32, Codex, five rounds), RV-046 seams (14, pi
+runs at the human's direction in place of reviewer A); all verified and concluded. Human left the 30-minute-clock choice to the
+planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 over §4; plan.md readings).
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · design locked (run rev 77) · after bc69aad
+fresh-as-of: 2026-12-22 · plan reviewed, slice ready · after 62a2726
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
 - backlog: ISS-005, IDE-001, IDE-002, RSK-004; RSK-001 amended; doctrine IMP-538 (a267bbb59)
-- DEC-043..063 (5a147aa, 37809db); RV-041 (concluded, 5a147aa); RV-042 (37809db, d8292a9); `design.md` §1–§11 (run rev 66)
+- DEC-043..063 (5a147aa, 37809db); RV-041 (concluded, 3a9ec19); RV-042 (37809db, d8292a9); `design.md` §1–§11 (run rev 66)
+- plan: `plan.toml` 17 phases (order 1–7, 16, 8, 17, 9–15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
 - broker sees turn start only; wakes exist only per delivery (research.md Thread 2)
 - all three harnesses can refuse a stop and continue (research.md addendum); CON-001 still forbids relying on it alone
 - RV-037 records the wrong responder (ISS-004)
 - `read-inbox` builds a stranded notice for any non-`message` kind (store.lisp:378–411) — new kinds need a third branch (RV-042 F-26)
+- doctrine dispatch projects phase refs in numeric id order (dispatch.rs), unsafe for a nonmonotonic plan (RV-045 F-26)
 
 ### Open
-- plan review: run the seam pass recorded under Review passes
+- execute serially in plan order (`/execute`), not `/dispatch` (RV-045 F-26); a doctrine backlog item for dispatch order is not yet filed
+- design editorial drift for reconcile (RV-046 F-11; plan.md readings)
+- gate budget measured 28 s of 30 before any rally suite (plan.md gate-time policy)
+- PHASE-15 needs the user's consent (EN-1) for `~/flakes`, a broker restart and the schema-6 advance

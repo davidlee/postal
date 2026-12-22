@@ -1,7 +1,7 @@
 id = 8
 slug = "rallies"
 title = "Rallies: a broker-owned turn between two agents, with an optional referee"
-status = "plan"
+status = "ready"
 created = "2026-12-22"
 updated = "2026-12-22"
 tags = []

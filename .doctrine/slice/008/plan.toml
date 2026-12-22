@@ -5,7 +5,7 @@
 # Paths without a prefix are in postal. `~/flakes` and the host's broker are the user's: change them only with consent.
 # "§n" is a section of the locked design (run dr-01a29b57, revision 77, commit a67a176). "rule n" is a row of §2's transition table.
 # "test-rally" is the new broker suite `:rally` (`just test-rally`). A VT keyword "RV-042 F-n" is a comment that the test author
-# writes beside the test that witnesses that finding (design §10, or §7, §9, §11 for F-6, F-23, F-29 to F-32), so the VT gate finds each witness by its citation.
+# writes beside the test that witnesses that finding (design §10; 27 findings are cited there, and plan.md names the sections for the other six), so the VT gate finds each witness by its citation.
 schema  = "doctrine.plan.overview"
 version = 1
 slice   = "SL-008"
