@@ -64,3 +64,16 @@ fresh-as-of: 2026-12-23 · slice ready, no phase started · after fb3e0ba
 - gate budget measured 28 s of 30 before any rally suite (plan.md gate-time policy)
 - PHASE-18 needs the user's consent (EN-1) for the host install (broker unit, launcher, `~/.local/lib/postal`, schema 6) and a
   backup + rollback (EN-2); PHASE-15 again for registering `doctrine-rv`
+
+## Implementation run (2026-12-23, super-orchestrator seat)
+
+- Order: plan.toml array order 1–7, 16, 9, 10, 11, 13; **halt before PHASE-18** (EN-1 needs the user's consent: host install).
+- User ruling (2026-12-23): workers are Anthropic subagents (`capsule-worker` / `general-purpose`, Sonnet by default, Opus for judgement), **not** quotient pi.
+- User ruling (2026-12-23): measure gate time every phase (record in phase notes); try to stay within the 30 s budget, but an overrun does **not** halt the run — log it in the Autonomy log and continue. This overrides the handover's "repeatable overrun → /consult". Never drop tests to fit.
+- Host gate: `just gate` (prints elapsed seconds vs 30 s budget). Lint as you go: `just lint-lisp`, biome/eslint.
+- Pre-existing untracked paths, leave alone: `.doctrine/review/04{4,5,6}-sl-008-plan-review-*`.
+- Commit only the paths a phase changed (`git commit <paths>`); never `git add .`, stash, checkout.
+- Background tasks enabled: child spawns run in background; parents are woken by notifications.
+
+## Autonomy log
+
