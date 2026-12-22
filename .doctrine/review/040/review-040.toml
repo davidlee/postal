@@ -26,6 +26,13 @@ note = """
 Replayed the five contested findings against SL-007 revision d36c7cc and the referenced current source fixtures. Verified F-6, F-9, F-13, F-15 and F-18 at plan level. Raised F-20 for the newly explicit interim queues assertion, which PHASE-08 must update when the real human queues handler lands. Reviewed the plan and commitment-ledger diff, actual plan array order and revised test reach. No implementation or gate was run.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Replayed F-20 against the SL-007 plan at 88ab540. Verified that the interim queues witness still runs in PHASE-05 and that PHASE-08 changes it in the same phase as the real queues handler, preserving the connection-survival witness and the gate criterion. Checked the parallel cap and tail wording and the revision diff for introduced sequencing defects. No test suite or gate was run.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-007"
 
@@ -628,7 +635,7 @@ PHASE-11/EX-6 uses short request timers injected through the CLI entry from a ch
 
 [[finding]]
 id = "F-20"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "PHASE-08 must update the new PHASE-05 interim queues assertion at cutover"
 detail = """
@@ -646,6 +653,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Accepted. PHASE-08/EX-1: PHASE-05's interim assertion that queues on a greeted human socket is wrong-socket becomes the assertion that it is answered, on the same connection as the following inbox. PHASE-06/EX-2 and PHASE-09/EX-3 state the same for any interim cap and tail assertion."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified against 88ab540 at plan level. PHASE-05/VT-2 still tests the interim queues refusal and a following inbox on the same greeted human connection. PHASE-08/EX-1 now changes that exact assertion to a successful queues answer as part of landing the handler, with the following inbox still on the same connection. PHASE-08/EX-5 still requires a green gate. The separate cross-role refusal tests remain in PHASE-05/VT-2. PHASE-06/EX-2 and PHASE-09/EX-3 also replace any interim cap and tail assertions at their own handler cutovers. No new sequencing defect was identified in this revision.
+"""
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
