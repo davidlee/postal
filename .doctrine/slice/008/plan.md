@@ -4,13 +4,17 @@
 dr-01a29b57, revision 77, commit a67a176) beside the criteria that meet it. No design-review finding was routed to the plan
 (RV-041, RV-042 and RV-043 carry no `route`), so the ledger has no review rows. This file explains the order.
 
+The plan review (RV-044 commitments, RV-045 sequencing, RV-046 seams) split two broker phases: PHASE-16 came out of PHASE-07 and
+PHASE-17 out of PHASE-08 (RV-045 F-24). Ids are never renumbered, so the order of work is the order in `plan.toml`:
+1 to 7, 16, 8, 17, 9 to 15.
+
 ## Overview
 
 ```mermaid
 flowchart TD
   subgraph store ["store and wire"]
-    P1["1 storage: migration 6,<br/>rally view, suite :rally"]
-    P2["2 protocol: seven requests,<br/>both languages"]
+    P1["1 storage: migration 6,<br/>rally view, inbox entry, :rally"]
+    P2["2 protocol: six types,<br/>typed readers, interim guard"]
   end
   subgraph core ["pure core"]
     P3["3 rally.lisp: open, passes,<br/>notices, answers, ends"]
@@ -19,11 +23,13 @@ flowchart TD
   end
   subgraph broker ["broker"]
     P6["6 process runner,<br/>referee registry"]
-    P7["7 requests, mail, tick<br/>over the store"]
-    P8["8 referee runs,<br/>claims, restart"]
+    P7["7 requests, mail,<br/>retirement over the store"]
+    P16["16 tick, wake lifecycle"]
+    P8["8 claims, referee run,<br/>binding, stop guard"]
+    P17["17 faults, timer,<br/>restart, shutdown"]
     P9["9 rally-show, notice views,<br/>tail events"]
   end
-  subgraph ts ["TypeScript"]
+  subgraph ts ["TypeScript and packaging"]
     P10["10 tools, inbox text, CLI"]
     P11["11 hooks: stop guard,<br/>interrupt"]
     P12["12 doctrine-rv referee"]
@@ -32,96 +38,138 @@ flowchart TD
   P1 --> P2
   P1 --> P3
   P3 --> P4
-  P4 --> P5
   P2 --> P5
+  P4 --> P5
+  P1 --> P6
+  P2 -. "merge before" .-> P6
   P5 --> P7
+  P6 --> P7
+  P7 --> P16
+  P16 --> P8
   P6 --> P8
-  P7 --> P8
-  P7 --> P9
+  P8 --> P17
+  P17 --> P9
   P2 --> P10
+  P9 --> P10
   P2 --> P11
-  P8 & P9 & P10 & P11 & P12 --> P14["14 end to end,<br/>documents, budget"]
-  P13 & P14 --> P15["15 the host,<br/>the real run"]
+  P12 -. "merge before" .-> P13
+  P10 & P11 & P13 & P17 --> P14["14 end to end,<br/>documents"]
+  P14 --> P15["15 the host,<br/>the real run"]
 ```
 
-An arrow means "needs". The order of work is the order in `plan.toml`, 1 to 15. PHASE-06, PHASE-12 and PHASE-13 need nothing
-earlier in this slice; PHASE-10 and PHASE-11 need only PHASE-02. They are the candidates to run beside the broker phases.
+A solid arrow means "needs". A dotted arrow is a merge order: the two phases touch the same files (`broker/broker.lisp`,
+`postal-broker.asd` and the `justfile` for 2 and 6; `flake.nix` for 12 and 13), so the later one merges after the earlier, and the
+gate runs on the merged tree (RV-045 F-17). Each phase's entry criteria name the artifacts it uses, not only the phase (RV-045
+F-1); the commitment ledger's `needs` stays empty because each dependency is a whole earlier phase.
+
+Writing in parallel is possible for PHASE-06 (after 1), PHASE-11 (after 2), PHASE-12 and PHASE-13 (any time); merging follows the
+order above. Run serially by default.
 
 ## Why this order
 
-- **Store and wire first (1, 2),** as in SL-005 to SL-007. Migration 6, the facts and the reads are tested directly; the protocol is
-  tested by shared examples in both languages. Neither changes behaviour. Phase 1 also opens the suite `:rally`, so the gate's time
-  with a sixth broker suite is known before any rally logic exists. It puts the rally view's structures in the new `rally.lisp`
-  because the store's reads build them, and the `read-inbox` branch for the two notice kinds because a stored notice of a new kind
-  would otherwise fall into the stranded-notice branch (`store.lisp:378–411`, RV-042 F-26).
-- **The interim refusal.** From phase 2 the broker parses the seven new types, but their handlers land in phases 7 and 9. Until
-  then the dispatch answers them `unknown-type`, connection open, never `internal`; each later phase removes the refusals of the
-  types it serves (PHASE-02/EX-4).
-- **The pure core in three steps (3, 4, 5).** `rally.lisp` is the slice's heart and is tested in milliseconds with views built in
-  the test. Phase 3 has the rules that do not depend on time; phase 4 the ones that do (ages are numbers) and the stop guard's
-  broker half; phase 5 connects them to the existing entry points: rally mail in `mail.lisp`, the launch requests and retirement in
-  `decide`, and the new `decide-rally`. Each rule is written once and reached from both ways in (§4).
+- **Store and wire first (1, 2),** as in SL-005 to SL-007. Phase 1 opens the suite `:rally`, so the gate's time with a sixth broker
+  suite is known before any rally logic exists. It puts the rally view's structures in the new `rally.lisp` because the store's
+  reads build them, and the inbox's third branch and its `entry-object` clause for the two notice kinds, because a stored notice of
+  a new kind would otherwise fall into the stranded-notice branch (`store.lisp:378–411`) or the two-type serializer
+  (`core/mail.lisp`, RV-042 F-26, RV-045 F-3).
+- **The interim guard.** From phase 2 the broker parses the six new types, but their handlers land in phases 7 and 9. Until then an
+  explicit post-parse guard answers them `unknown-type`, connection open, never `internal`, on every allowed socket and role; the
+  same tests switch to success when each handler lands (PHASE-02/EX-4, RV-045 F-2).
+- **Typed readers early.** Phase 2 also writes the typed answer readers that the tools and hooks use, against the shared examples;
+  phases 5, 7 and 9 bind the same shapes to the real producers (RV-045 F-25).
+- **The pure core in three steps (3, 4, 5).** Phase 3 has the rules that do not depend on time; phase 4 the ones that do (ages are
+  numbers) and the stop guard's broker half; phase 5 connects them to the existing entry points: rally mail in `mail.lisp`, the
+  launch requests and retirement in `decide`, and the new `decide-rally`. `rally.lisp` uses `wakes.lisp` for `see` and never
+  `mail.lisp`, which calls it; the close with text takes the send rules' result from `mail.lisp` as an input (RV-045 F-4).
 - **The runner apart (6).** Moving the notifier's process code and widening it is a refactor with its own risk (pipes, groups,
-  reaping) and needs nothing else of this slice; the notifier's existing tests prove the move.
-- **Over the store, then the referee (7, 8).** Phase 7 serves every request and runs the tick with the referee effect a no-op, so
-  the rally without a referee works end to end over the database and every wake rule (RV-042 F-10, F-19) is proved without
-  threads. Phase 8 adds the runs, claims and restart, the riskiest broker change, with a stub referee script.
-- **Views after the facts exist (9).** `rally-show`, the notice kinds in `thread`, `queues` and `tail` history, and the rally
-  events read what phases 7 and 8 store.
-- **TypeScript (10 to 13).** Tools, inbox text and the CLI need the protocol only; the hooks too, against the stub broker. The
-  doctrine referee and the launcher are independent.
-- **End to end and documents (14),** then **the host (15),** which changes the user's broker unit and so asks first.
+  reaping, signal identity) and needs only the suite of phase 1. The notifier's existing tests prove the move, including its
+  `killed by signal` log line (RV-045 F-5).
+- **Over the store in four steps (7, 16, 8, 17).** Phase 7 serves every request with the referee effect a no-op, proved by a
+  registered stub that must not run. Phase 16 adds the tick and every wake rule (RV-042 F-10, F-19) without threads. Phase 8 adds
+  claims and the real run, switching phase 7's no-op witness to a real bind. Phase 17 adds the fault matrix, the timer, restart and
+  shutdown. Each ends green, so a failure is found at a known-green boundary (RV-045 F-24).
+- **Views after every fact exists (9),** fault events included, with the event context read in the change's transaction
+  (RV-045 F-12).
+- **TypeScript (10 to 13).** Tools, inbox text and the CLI after phase 9, so the CLI renders the broker's real event and notice
+  shapes; the hooks against the stub broker; the doctrine referee and the launcher independent of the broker.
+- **End to end and documents (14),** then **the host (15),** which changes the user's broker unit, database schema and session
+  homes, and so asks first and keeps a rollback.
 
 ## RV-042's witnesses
 
-Design §10 names a witness for RV-042 F-1 to F-33 (F-25 is `status` unchanged). Each is a VT row whose keywords include
-`RV-042 F-n`: the test author writes that citation beside the test, so `doctrine slice verify-vt` finds each witness. A finding
-witnessed both in the pure core and over the store has a VT row in each phase.
+Design §10 names a witness for each RV-042 finding. Each is a VT row whose keywords include `RV-042 F-n`: the test author writes
+that citation beside the test, so `doctrine slice verify-vt` finds each witness. A finding witnessed both in the pure core and over
+the store or a process has a VT row in each phase.
 
 | Finding | Pure core | Over the store or a process |
 |---|---|---|
-| F-1 | PHASE-04/VT-5 | PHASE-08/VT-4 |
-| F-2, F-8 | PHASE-04/VT-1 | PHASE-07/VT-3 |
+| F-1 | PHASE-04/VT-5 | PHASE-08/VT-3 |
+| F-2, F-8 | PHASE-04/VT-1 | PHASE-16/VT-2 |
 | F-3 | PHASE-03/VT-2, PHASE-04/VT-3 | — |
 | F-4 | PHASE-04/VT-2 | — |
 | F-5, F-20 | PHASE-05/VT-1 | PHASE-07/VT-1 (F-20) |
-| F-6, F-7 | PHASE-03/VT-1 | PHASE-01/VT-1 (F-6's index) |
+| F-6 | PHASE-03/VT-1 | PHASE-01/VT-1 (the index) |
+| F-7 | PHASE-03/VT-1 | — |
 | F-9 | PHASE-03/VT-3 | — |
-| F-10, F-19 | PHASE-04/VT-6 (F-19) | PHASE-07/VT-2 |
-| F-11 | PHASE-04/VT-4 | PHASE-08/VT-3 |
+| F-10 | — | PHASE-16/VT-1, PHASE-08/VT-2 (a referee pass) |
+| F-11 | PHASE-04/VT-4 | PHASE-17/VT-1 |
 | F-12 | — | PHASE-08/VT-1 |
-| F-13 | PHASE-03/VT-3, PHASE-05/VT-4 | PHASE-07/VT-4 |
+| F-13 | PHASE-03/VT-3, PHASE-05/VT-4 | PHASE-07/VT-3 |
 | F-14 | PHASE-03/VT-6 | — |
-| F-15 | PHASE-05/VT-3 | PHASE-07/VT-3 |
-| F-16, F-17 | PHASE-04/VT-5 | PHASE-07/VT-4 (F-16) |
-| F-18 | PHASE-04/VT-6 | PHASE-11/VT-3 |
-| F-21 | — | PHASE-06/VT-2, PHASE-08/VT-2 |
+| F-15 | PHASE-05/VT-3 | PHASE-16/VT-2 |
+| F-16 | PHASE-04/VT-5 | PHASE-07/VT-3, PHASE-16/VT-2 |
+| F-17 | PHASE-04/VT-5 | — |
+| F-18 | PHASE-04/VT-5, PHASE-04/VT-6 | PHASE-07/VT-3, PHASE-11/VT-3 |
+| F-19 | PHASE-04/VT-6 | PHASE-16/VT-1 |
+| F-21 | — | PHASE-06/VT-2, PHASE-17/VT-2 |
 | F-22 | PHASE-03/VT-4 (invalid UTF-8 is `bad-json`) | PHASE-06/VT-1 |
-| F-23 | — | PHASE-11/VA-1 (shipped settings) |
-| F-24 | PHASE-03/VT-6 (fresh close codes), PHASE-05/VT-2 (replay) | PHASE-07/VT-4 |
-| F-25, F-26, F-27, F-28, F-33 | — | PHASE-09; F-26's store half PHASE-01/VT-4 |
+| F-23 | — | PHASE-11/VT-4 |
+| F-24 | PHASE-03/VT-6 (fresh close codes), PHASE-05/VT-2 (replay) | PHASE-07/VT-3 |
+| F-25, F-26, F-28, F-33 | — | PHASE-09; F-26 also PHASE-01/VT-4 |
+| F-27 | — | PHASE-09/VT-4, PHASE-10/VT-4 (`tail --json`) |
 | F-29, F-30 | — | PHASE-13/VT-1 |
-| F-31 | — | PHASE-12/VT-1 |
+| F-31 | — | PHASE-12/VT-2, PHASE-12/VT-4 (`tsconfig.json`) |
 | F-32 | — | PHASE-14/VT-1 |
 
 ## The gate's time
 
-28 of 30 s on 2026-12-22 (`test-broker` 23 s, the critical path), not the 23 s the design's §10 cites: the budget is tighter than
-the design assumed. `:rally` runs beside the other suites; parallel parts still share the machine. The time is recorded at every
-phase; over 30 s at any phase goes to `/consult` with the user before the next phase, and no test is dropped to meet it. PHASE-01
-(suite opened), PHASE-07 and PHASE-08 (the heaviest broker phases, real referee processes at a 0.5 s limit) are where it is most
-likely to move. The end-to-end rally test may leave the gate only for a named recipe that is a required check before close
-(PHASE-14/EX-2, RV-042 F-32).
+28 of 30 s on 2026-12-22 (`test-broker` 23 s, the critical path), not the 23 s the design's §10 cites (a variance in the ledger).
+`:rally` runs beside the other suites, but parallel parts share the machine and the database. Every phase measures the gate three
+times on a warm database, with each part's time, and records them; a repeatable overrun blocks the next phase until the part
+responsible is found and a remedy is agreed with the user at `/consult`. No test is dropped to meet the budget, and the
+deterministic designs stay: aged rows, latches, injected limits (PHASE-01/EX-8, RV-045 F-19). The end-to-end rally test is
+separately runnable; it leaves the gate only with the user's assent, then as a required check before close (PHASE-14/EX-2).
+
+## Test fixtures the phases build
+
+Each is on the criterion that needs it: `age-rally` over every time a view's ages come from, `turn_at` included (PHASE-01/EX-5); the
+post-parse guard and its socket matrix (PHASE-02/EX-4); a per-child environment in `broker-process.lisp` (PHASE-06/EX-3); a stub
+referee that leaves a marker (PHASE-07/EX-5); a latched stub referee with a readiness marker (PHASE-08/EX-4); a thread starter as a
+`make-broker` key, and `call-with-next-broker` with registry, limits and joined teardown (PHASE-17/EX-2, EX-4); the streaming tail
+stub (PHASE-10/VT-4); the installed-home hook driver for the new events (PHASE-11/EX-4); `jj` in `TestHost`'s private bin and its
+`replaceProgram` (PHASE-13/EX-3); a referee registry for `TestHost.startBroker` and a real hook child helper (PHASE-14/EX-1).
+Broker test files: `broker/t/rally-test.lisp` (1, 2, 6, 7), `rally-tick-test.lisp` (16), `referee-test.lisp` (8, 17),
+`process-runner-test.lisp` (6), all in `:rally`; `broker/t/core/rally-test.lisp` for the pure core. §10 names only the first
+and the last; the others split the store layer by phase.
 
 ## Readings of the design recorded at planning
 
-- **Hook timeouts.** §11's code-impact row gives one 5 s timeout for the `Stop` and `Interrupt` entries; §7 gives `Stop` 5 s and
-  `Interrupt` 2 s, inside Codex's 1–3 s for that event (RV-042 F-23). PHASE-11/EX-4 follows §7; the ledger records a variance.
-- **The runner's caps.** §5's docstring says the runner keeps draining "past those caps"; its Bounded faults bullet says more than
-  64 KiB of stdout is `:too-long` with the group killed at once. Read together: draining continues past stderr's 200-character
-  head; stdout's cap ends the run. PHASE-06/EX-1 says so.
-- **Test placement.** §10 names `broker/t/rally-test.lisp` for the store layer. The runner's tests go to their own
-  `broker/t/process-runner-test.lisp` (PHASE-06), beside `notifier-test.lisp`, in a parallel suite named in the phase sheet.
+Each is a variance or a note in the commitment ledger.
+
+- **`rally.lisp` and `wakes.lisp`.** §4 says `rally.lisp` "depends on neither" `mail.lisp` nor `wakes.lisp`, and also that
+  `turn-pass-bodies`, in it, settles with `see` from `wakes.lisp`. It uses `wakes.lisp` and never `mail.lisp`; the purpose (pure, no
+  cycle) holds (variance on C-143).
+- **An `ack` and condition c.** §2's condition c and §3's `last_act_at` count only a rally message, a `report-turn` and a stop
+  attempt as the holder's acts; §4 says activity, which includes an `ack`, records `:party-acted`. The plan follows §2: an `ack` asks
+  the referee but does not restart c's 30-minute clock (variance on C-164). The user may prefer §4; the change is one line.
+- **`:rally-opened` gains `:holder`,** since an open without a referee is stored `open` with a holder (variance on C-117).
+- **Reads for every input that passes or ends.** §4's Each-input table lists only "the rally" for `referee-answered` and
+  `rally-stop`, but settling a notice needs the holder's open wakes "which the reads carry" (§4 Turn passing). Every such input reads
+  them, with pre-minted notice IDs (C-543, RV-044 F-1).
+- **Hook timeouts.** §11 gives one 5 s timeout for `Stop` and `Interrupt`; §7 gives `Stop` 5 s and `Interrupt` 2 s, inside Codex's
+  1–3 s for that event (RV-042 F-23). The plan follows §7 (variance on C-432).
+- **The runner's caps** apply only when capturing; with capture off (the notifier) both pipes are drained and discarded. Draining
+  continues past stderr's 200-character head; stdout's 64 KiB cap ends the run.
 - **The three stop limits nest:** the hook polls up to 3 s inside its own 4 s process limit inside the harness's 5 s hook timeout;
   the broker's tick records an attempt still unresolved 5 s after it began as allowed (PHASE-04/EX-4, PHASE-11/EX-2).
 
@@ -129,11 +177,11 @@ likely to move. The end-to-end rally test may leave the gate only for a named re
 
 - **RV-041 is not concluded.** Its nine findings are answered but not verified, and its status is `active` (await raiser), though
   `notes.md` says concluded. F-7 (stale framing in the scope and DEC-045) is refreshed at close-out as design §11 says. Its
-  verification is the user's or its raiser's act; this plan does not depend on it.
+  verification is the user's or its raiser's act; this plan does not depend on it, but an unverified blocker refuses the close.
 - **inq-20** (does a `Stop`-hook continuation start a new turn ID, and so reset the send cap) and **DEC-056's early handover**: the
   real run records both (PHASE-15/EX-3). DEC-057 makes the design independent of the first.
 - **Tuning** (DEC-059's nudge spacing, stall clock and refusal budget) is the user's, after watching real rallies.
 - **The research baseline** reports drift (the scope changed and the design was added since research). The design supersedes the
   research's open questions; no research section is load-bearing for a criterion here.
 - **Records at reconcile:** DEC-038 and DEC-040 extended by DEC-063; RSK-001 amended; the scope's Risks section and DEC-045's
-  wording (RV-041 F-7).
+  wording (RV-041 F-7); IMP-538 to name the meaning of `awaiting`.

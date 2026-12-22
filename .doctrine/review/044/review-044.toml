@@ -1,0 +1,196 @@
+id    = 44
+slug  = "sl-008-plan-review-commitments"
+title = "SL-008 plan review: commitments"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "commitments"
+responder = "planner"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Read design.md (all sections), commitment-ledger.toml (542 rows, 73 proofs, 2 variances), plan.toml (15 phases), plan.md. Checked: implicit commitments (reads, fact shapes, fixtures, module dependencies); criterion wording against quotes for §2 table and state table, dropped-ball a/b/c, §4 Each-input table and open-answer order, §5 runner/registry, §6 requests/answers/errors/tail, §7 rules 1-6 and hook timings, and all listed numeric bounds; coverage and verdicts; each §10 RV-042 witness against its VT expects and test_file. 8 findings: 2 major, 5 minor, 1 nit."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-008"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "major"
+title = "Referee-answered and rally-stop read no open wakes: a referee pass or stop cannot settle the old holder's waiting wake"
+detail = """
+Implicit commitment, unquoted. §4 Turn passing: settling the superseded notice uses wakes:see 'over the old holder's open wakes, which the reads carry' (C-207), and 'Every end settles a pending notice the same way' (C-209); 'An acknowledgement alone would leave a waiting wake that next-step still acts on.' wakes:see takes (open deliveries) and rally-view has no wakes slot. But §4's Each-input table lists only 'the rally' as reads for referee-answered (C-158) and rally-stop (C-152); only rally-close, report-interrupt, rally-tick and retirement read open wakes. The plan copies that gap: PHASE-05/EX-4 (decide-rally) and PHASE-07/EX-1 add no open-wake reads for those two inputs, and PHASE-07/EX-1 mints notice IDs only for 'the tick's and the referee answer's' turn notices, not for the end notices (rally-notice per party) that rally-stop, rally-close, referee-answered (over/faulted/limit), the limit-ending send and both retirement paths emit. Every over-the-store proof of settling (PHASE-07/EX-2, RV-042 F-10) runs on the no-referee send path; PHASE-08/EX-5 has no referee pass superseding a waiting notice and no rally-stop settling one. So the doctrine-rv path, the slice's main use, could ship with the old holder's waiting wake still live after a referee pass or stop (F-10/F-13 reopened for that path).
+Fix: (1) add a ledger row (kind implicit) quoting C-207's sentence for the referee and human inputs; (2) PHASE-05/EX-4: decide-rally's reads for referee-answered and rally-stop carry the holder's open wakes, and every input that may pass or end carries pre-minted message/delivery IDs for each notice it may send (turn notice, one end notice per party); (3) PHASE-07/EX-1 and PHASE-08/EX-5: over the store, a referee pass and a rally-stop each leave the old holder's waiting notice wake unneeded and never woken; VT keyword RV-042 F-10 on the PHASE-08 row."""
+disposition = "fix-now"
+response = "Fixed in the plan. New implicit row C-543 quotes §4's 'over the old holder's open wakes, which the reads carry'. PHASE-07/EX-2: every input that may pass or end (referee answer and human stop included) reads the holder's open wakes and pre-minted IDs for each notice it may send (turn notice, one end notice per party). PHASE-07/EX-4 proves a rally-stop settling a waiting notice; PHASE-08/EX-3 a referee pass (VT-2 cites RV-042 F-10 and RV-044 F-1)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed in the plan. New implicit row C-543 quotes §4's 'over the old holder's open wakes, which the reads carry'. PHASE-07/EX-2: every input that may pass or end (referee answer and human stop included) reads the holder's open wakes and pre-minted IDs for each notice it may send (turn notice, one end notice per party). PHASE-07/EX-4 proves a rally-stop settling a waiting notice; PHASE-08/EX-3 a referee pass (VT-2 cites RV-042 F-10 and RV-044 F-1)."
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "major"
+title = "Test fixtures the named witnesses need are unspecified: age-rally scope, thread-start failure seam"
+detail = """
+Implicit commitments (a fixture a named test needs), no row quotes them.
+(1) age-rally. §3 Time / §10: age-rally 'moves a rally's and its parties' timestamps back' (C-140, C-458). Conditions b and c compare N's age with the holder's turn-age, which comes from launches.turn_at (rally-party turn-age slot), not from rallies or rally_parties. PHASE-01/EX-5 defines age-rally as moving 'a rally's, its parties', its notice's and its attempts' timestamps' - ambiguous whether 'parties'' means rally_parties.last_act_at only. If launches.turn_at is not moved with notice_at, a prior turn start reads as later than N, so b ('no turn start since N') never holds over aged rows and the store witnesses of PHASE-07/EX-5 (the dropped-ball rules over aged rows, RV-042 F-2, F-8) can pass via c for the wrong reason or fail. Fix: PHASE-01/EX-5 names every column age-rally moves: rallies (opened_at, hold_started_at, notice_at, stop_allowed_at, answered_at), rally_parties.last_act_at, both parties' launches.turn_at, the notice's delivery/wake times (sent_at, seen_at, acknowledged time), stop_attempts.started_at; PHASE-01/VT-2 asserts b holds after aging a rally whose holder started a turn before N.
+(2) Thread-start failure. §10 F-21 witness: 'a thread that cannot start, fault as start-failed and release the claim' (C-519). Nothing in PHASE-08/EX-2 or EX-3 provides a way to make thread creation fail in a test. Fix: PHASE-08/EX-2 names an injected thread starter (a make-broker key, like the referee limit) that tests replace with one that signals; PHASE-08/VT-2 uses it."""
+disposition = "fix-now"
+response = "Fixed. PHASE-01/EX-5 names every time age-rally moves (rally columns, last_act_at, both launches' turn_at, the notice's delivery and wake times, attempts' started_at); PHASE-01/VT-2 asserts a turn start before N still reads as not since N. PHASE-17/EX-2: thread creation goes through a thread starter, a make-broker key the test replaces with one that signals (VT-2)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed. PHASE-01/EX-5 names every time age-rally moves (rally columns, last_act_at, both launches' turn_at, the notice's delivery and wake times, attempts' started_at); PHASE-01/VT-2 asserts a turn start before N still reads as not since N. PHASE-17/EX-2: thread creation goes through a thread starter, a make-broker key the test replaces with one that signals (VT-2)."
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "minor"
+title = "PHASE-06/EX-1 drops the CAPTURE condition: the notifier's output would become :too-long"
+detail = "Quote C-256 (§5 docstring): 'When CAPTURE is true, keep at most 64 KiB of stdout and the first 200 characters of stderr, and keep draining past those caps.' C-263: the notifier calls it with :capture nil, 'today's behaviour, plus the whole-group kill'. PHASE-06/EX-1 states 'at most 64 KiB of stdout kept and more is :too-long with the group killed at once; the first 200 characters of stderr kept' with no CAPTURE condition, so a notifier command printing over 64 KiB would be killed as :too-long - a behaviour change PHASE-06/EX-2 says does not happen. Fix: PHASE-06/EX-1 says the stdout cap, :too-long and the stderr head apply only when CAPTURE is true; with CAPTURE nil both pipes are drained and discarded until the run ends. PHASE-06/VT-1 adds: capture nil with over 64 KiB of stdout ends with the exit code, not :too-long."
+disposition = "fix-now"
+response = "Fixed. PHASE-06/EX-1: caps, :too-long and the stderr head apply only when CAPTURE is true; with CAPTURE nil both pipes are drained and discarded. PHASE-06/VT-1 adds capture nil with over 64 KiB ending with the exit code."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed. PHASE-06/EX-1: caps, :too-long and the stderr head apply only when CAPTURE is true; with CAPTURE nil both pipes are drained and discarded. PHASE-06/VT-1 adds capture nil with over 64 KiB ending with the exit code."
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "minor"
+title = "Two design contradictions restated without a recorded reading: rally.lisp's dependency on wakes.lisp; ack as a c-condition act"
+detail = """
+(1) C-143 / PHASE-01/EX-3: rally.lisp 'uses neither core/mail.lisp nor core/wakes.lisp'. C-206/C-207 / PHASE-03/EX-3: turn-pass-bodies (in rally.lisp) emits :mail-seen and :wakes-changed 'from wakes:see over the old holder's open wakes'. Both cannot hold. Fix: record a reading in plan.md 'Readings' and amend PHASE-01/EX-3 - either rally.lisp may depend on wakes.lisp (it sits after wakes in the core's serial components, and never on mail.lisp, which calls it), or the caller passes see's result in; add a variance row on C-143 if the former.
+(2) §2 condition c (C-085) and the last_act_at column comment (C-101) count only 'rally message, report-turn, stop attempt' as acts. §4's table (C-154) and 'Activity also records :party-acted' (C-164) make an ack record :party-acted, which sets last_act_at. PHASE-03/EX-5 and PHASE-05/EX-3 follow §4, so an ack restarts c's 30-min clock contrary to §2. Fix: record which governs in plan.md; if §4, a realisation variance on C-085; if §2, PHASE-05/EX-3 says ack asks the referee but records no :party-acted, and PHASE-04/VT-1 covers an ack after N not restarting c."""
+disposition = "fix-now"
+response = "Fixed with two recorded readings (plan.md 'Readings', ledger variances). (1) rally.lisp uses wakes.lisp (for see) and never mail.lisp: PHASE-01/EX-3 amended, variance on C-143. (2) §2 governs: an ack asks the referee but records no :party-acted (PHASE-05/EX-3; PHASE-04/VT-1 covers an ack after N not restarting c), variance on C-164; flagged to the user as a choice."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed with two recorded readings (plan.md 'Readings', ledger variances). (1) rally.lisp uses wakes.lisp (for see) and never mail.lisp: PHASE-01/EX-3 amended, variance on C-143. (2) §2 governs: an ack asks the referee but records no :party-acted (PHASE-05/EX-3; PHASE-04/VT-1 covers an ack after N not restarting c), variance on C-164; flagged to the user as a choice."
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "minor"
+title = ":rally-opened carries no holder or notice time, yet a no-referee open must store state open with a holder"
+detail = "§3 fact table (C-117): (:rally-opened :rally :state :referee :reference :worktree :project :round-limit :parties) -> 'rallies row; two rally_parties rows'. rallies' check (C-100) requires holder not null when state is open; §4 (C-176) / PHASE-03/EX-1 say a no-referee open is state open, holder the opener, notice_at the open itself. PHASE-01/EX-4 restates the fact as '(one rallies row, two rally_parties rows)' only, so PHASE-01 can pass while a no-referee :rally-opened violates the check, and PHASE-03's body has no stored shape to target. Fix: PHASE-01/EX-4 says :rally-opened with state open stores holder (the opener party, or a :holder key the fact gains), hold_started_at and notice_at at the open; PHASE-01/VT-2 stores and reads back a no-referee open (holder set, notice NIL, notice-seen-p per PHASE-04/EX-1's 'counted as seen') and a binding open (no holder). Record the fact-shape choice as a realisation variance on C-117."
+disposition = "fix-now"
+response = "Fixed. PHASE-01/EX-4: :rally-opened gains :holder; a no-referee open stores state open, the opener as holder, hold_started_at and notice_at at the open; a binding open no holder. VT-2 stores both. Variance on C-117."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed. PHASE-01/EX-4: :rally-opened gains :holder; a no-referee open stores state open, the opener as holder, hold_started_at and notice_at at the open; a binding open no holder. VT-2 stores both. Variance on C-117."
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "minor"
+title = "Keyword floors stand in for behaviour on three rows marked proportionate"
+detail = """
+Every row is proportionate or deferred; these are weak by the ledger's own definition (a keyword floor standing in for behaviour):
+(a) C-272, C-273, C-425 (stop-broker sets the stop flag, kills running referees within one poll, joins their threads with the notifier's join limit; a killed run answers nothing and stays outstanding). PHASE-08/EX-4's stop half is proved only by PHASE-08/VT-5, a keyword check on broker/referee.lisp source. PHASE-06/VT-1 tests stop-p on the runner, not stop-broker. Fix: PHASE-08/VT-3 (or a new VT in rally-test.lisp) stops a broker during a sleeping stub run, asserts the stop returns within the join limit, no referee-answered is stored, and the next start asks that generation again.
+(b) C-344, C-345 (jj on the launcher wrapper's PATH, at run time on the host). PHASE-13/VT-2 is keyword 'jujutsu' in flake.nix, which a devShell-only entry satisfies; the gate's launcher tests prove only the devShell. Fix: VT-2's expects/keywords tie jj to the wrapper's PATH (e.g. the wrapper's makeWrapper --prefix PATH line), or set C-344 weak with a note pointing to PHASE-15's host run.
+(c) RV-042 F-31 / PHASE-12/EX-4 (tsconfig include and linters cover referee). Its only proof is PHASE-12/VT-2 (justfile keywords), which reaches neither tsconfig.json nor the lint config; PHASE-12/VT-1 cites 'RV-042 F-31' in referee/doctrine-rv.test.ts, where no test can witness tsconfig/linter coverage. Fix: move the F-31 citation to a VT on tsconfig.json (keyword 'referee') and on the lint recipe, and drop it from VT-1.
+Set the verdicts weak until fixed."""
+disposition = "fix-now"
+response = "Fixed. (a) PHASE-17/EX-3 proves the stop by stopping a broker during a latched run: returns within the join limit, no answer stored, next start asks again (VT-3); the old keyword-only VT on referee.lisp is gone. (b) PHASE-13/VA-2 smoke-tests the built launcher with a host PATH lacking jj. (c) PHASE-12/VT-4 on tsconfig.json (keyword referee); F-31 cited on the justfile VT, dropped from the mapReview test."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed. (a) PHASE-17/EX-3 proves the stop by stopping a broker during a latched run: returns within the join limit, no answer stored, next start asks again (VT-3); the old keyword-only VT on referee.lisp is gone. (b) PHASE-13/VA-2 smoke-tests the built launcher with a host PATH lacking jj. (c) PHASE-12/VT-4 on tsconfig.json (keyword referee); F-31 cited on the justfile VT, dropped from the mapReview test."
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "minor"
+title = "Parts of two §10 witnesses reach no VT: old-run stop-check (F-18), tail --json on rally events (F-27)"
+detail = """
+(1) §10 F-18: 'A stop-check or interrupt from an old run ... change nothing' (C-506). PHASE-04/EX-5 states rule 1 (old run -> {hold:false, pending:false}, nothing stored), but PHASE-04/VT-5's expects omits it, and no store-level VT sends stop-check on a connection whose hello names an older run (the only place 'the connection's run' is real). Fix: add 'stop-check from an old run answers hold false and stores nothing' to PHASE-04/VT-5's expects, and to PHASE-07/VT-1 over a real socket, keyword RV-042 F-18.
+(2) §10 F-27: 'Tail rally events with and without --from, --to, --project and --json' (C-535). --json is a CLI flag; PHASE-09/VT-4 (broker/t/rally-test.lisp) cannot reach it, and PHASE-10/EX-3 / VT-3 (cli/commands-more.test.ts) name --json only for rally show. Fix: PHASE-10/EX-3 adds 'tail --json prints rally events as the broker sends them'; PHASE-10/VT-3 expects it, keyword RV-042 F-27.
+(3) plan.md's witness table lists PHASE-01/VT-1 as F-6's store witness (the index), but PHASE-01/VT-1's keywords lack 'RV-042 F-6', so verify-vt will not find it there. Fix: add the keyword or drop the table entry."""
+disposition = "fix-now"
+response = "Fixed. (1) PHASE-04/VT-5 expects the old-run stop-check, keyword RV-042 F-18; PHASE-07/EX-4 and VT-3 over a real socket. (2) PHASE-10/EX-3 adds tail --json for rally events; PHASE-10/VT-4 in cli/tail.test.ts cites RV-042 F-27. (3) PHASE-01/VT-1 carries RV-042 F-6."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed. (1) PHASE-04/VT-5 expects the old-run stop-check, keyword RV-042 F-18; PHASE-07/EX-4 and VT-3 over a real socket. (2) PHASE-10/EX-3 adds tail --json for rally events; PHASE-10/VT-4 in cli/tail.test.ts cites RV-042 F-27. (3) PHASE-01/VT-1 carries RV-042 F-6."
+
+[[finding]]
+id = "F-8"
+status = "answered"
+severity = "nit"
+title = "Ledger and plan.md hygiene: stale notes, a duplicate row, a wrong verdict, a misplaced non-goal"
+detail = """
+(1) C-009 note says no EX states that no request waits on the referee; PHASE-08/EX-1 now says it. C-058 note says PHASE-03/EX-2 names 'bound' only; EX-2 now states H from turn, the turn notice and the opener's rally notice. C-197 note says EX-8 omits 'live or not'; EX-8 now says it. Update the notes.
+(2) C-381 and C-382 quote the same sentence; retire one. Both are 'deferred' with 'no EX asserts it', but PHASE-11/EX-5 says 'an aborted settle runs no stop attempt': the verdict is proportionate with PHASE-11/VT-3 as proof (add 'aborted settle runs no stop attempt' to VT-3's expects).
+(3) C-044 (non-goals: more than two parties, across projects, ISS-005 text) is satisfied_by PHASE-05/EX-1 and PHASE-14/EX-3; 'across projects' is enforced by PHASE-03/EX-1 (other-project), the rest builds nothing. Link PHASE-03/EX-1 and mark the remainder deferred like C-045.
+(4) plan.md still says 'seven requests' (diagram) and 'parses the seven new types'; PHASE-02's name says six types, seven socket rows.
+(5) PHASE-02/EX-2 says 'referee a registry-name form' without the form; state it ([a-z0-9][a-z0-9-]*, the image of §5's <NAME> mapping, with its length bound) so bad-message vs no-such-referee is decidable."""
+disposition = "fix-now"
+response = "Fixed. Stale notes on C-009, C-058, C-197 cleared; C-381/C-382 linked to PHASE-11/EX-5, proportionate, C-382 noted as a duplicate (kept: retiring needs an intent variance); C-044 linked to PHASE-03/EX-1 with a note; plan.md says six types, seven socket rows; PHASE-02/EX-2 states the referee-name form [a-z0-9][a-z0-9-]* within the field length bound."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed. Stale notes on C-009, C-058, C-197 cleared; C-381/C-382 linked to PHASE-11/EX-5, proportionate, C-382 noted as a duplicate (kept: retiring needs an intent variance); C-044 linked to PHASE-03/EX-1 with a note; plan.md says six types, seven socket rows; PHASE-02/EX-2 states the referee-name form [a-z0-9][a-z0-9-]* within the field length bound."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
