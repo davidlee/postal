@@ -1,0 +1,340 @@
+# Implementation plan for SL-007: the phases, their criteria and their links.
+# Runtime status lives under .doctrine/state/, never here.
+# `commitment-ledger.toml` links each criterion to the design text behind it.
+# Phase ids and criterion ids are immutable and never reused.
+# Paths without a prefix are in postal. `~/flakes` and the host's broker are the user's: change them only with consent.
+# "§n" is a section of the locked design (run revision 51). "test-human" is the new broker suite `:human` (`just test-human`).
+schema  = "doctrine.plan.overview"
+version = 1
+slice   = "SL-007"
+
+[specs]
+primary       = []
+collaborators = []
+
+[requirements]
+targets      = []
+dependencies = []
+
+[[phase]]
+id        = "PHASE-01"
+name      = "Storage: migration 0005, its writers and reads, and the suite :human"
+objective = "Open the human's mailbox in the schema, teach the store the new columns and reads, and open the new parallel suite so that the gate is measured early."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked (run revision 51). `just gate` is green; its time is in the phase sheet (23 s on 2026-12-22)." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/migrations/0005-human.sql` is §2's SQL, in one transaction: `addresses` backfilled from `launches` and given `human` before any new foreign key; `messages.sender`, `deliveries.recipient`, `launches.id` and `requests.address` (renamed from `launch`) reference it; `launches.cap_override` with its check of 1 to 1000; the four indexes. `addresses.id` has no format check. A broker that knows only `0004` refuses a database at `0005` (`newer-database`)." },
+  { id = "EX-2", text = "On a schema-4 database with mail, a recorded request, a stranded notice and the malformed launch row `not-a-launch`, the migration succeeds; every sender and recipient has an address; the notice keeps its null sender. `a-bad-launch-does-not-stop-the-check` is unchanged and passes. `store-test.lisp`'s `*migration-numbers*` is `(1 2 3 4 5)`." },
+  { id = "EX-3", text = "Writers: `:launch-registered` inserts the `addresses` row, then the launch, in one transaction; `:run-started` inserts nothing and leaves `cap_override` as it is; `:request-recorded` and `read-request-record` use `requests.address`, and a request of `human` is stored and read back; a new fact `:cap-set` runs §7's `update … where id = $1 and retired_at is null`, with a null cap clearing the override." },
+  { id = "EX-4", text = "Reads: `read-launch` gives `stored-launch` its `project` and `cap-override`; `read-standing` of `human` is `:live`; `read-inbox` gives `human` as the confinement of the human's letter; `read-name-holders` returns every live launch with a name, by ID, and none that has retired; `read-delivery-prefixes` and `read-message-prefixes` (`:sent`, `:sent-or-received`) return at most 6 IDs of the caller's own that begin with a prefix of 6 to 36 characters, and none of another address's." },
+  { id = "EX-5", text = "The suite `:human` exists (`broker/t/package.lisp`), `just test-human` runs it, and `gate-parts` runs it beside the other broker suites. The new store tests are in it; the existing ones stay in `:broker` (§9)." },
+  { id = "EX-6", text = "`just gate` is green; its time and that of each broker suite are in the phase sheet. Over 30 s goes to `/consult` before PHASE-02 (POL-001): no test is dropped to meet it." },
+]
+verification = [
+  { id = "VT-1", expects = "Migration 5 on a schema-4 database holding mail, a notice and a malformed launch; the refusal by an older broker; every party has an address", test_file = "broker/t/human-store-test.lisp", keywords = ["(in-suite :human)", "not-a-launch", "addresses", "newer-database", "cap_override"], waived = false },
+  { id = "VT-2", expects = "The writers and the reads of EX-3 and EX-4, the prefix reads scoped to the caller and capped at 6, a name with two live holders and one retired", test_file = "broker/t/human-store-test.lisp", keywords = [":cap-set", "read-name-holders", "read-delivery-prefixes", "read-message-prefixes", "read-standing", "\"human\""], waived = false },
+  { id = "VT-3", expects = "The migration numbers the existing store tests assert", test_file = "broker/t/store-test.lisp", keywords = ["*migration-numbers*", "5"], waived = false },
+  { id = "VA-1", expects = "EX-5, EX-6: `justfile` runs `test-human` in `gate-parts`; the gate is green and its time is recorded against 30 s." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-02"
+name      = "Protocol: owners and roles, the new requests, the event line, in both languages"
+objective = "Read and write every new message of §3 in Lisp and TypeScript, with the request table keyed by role, proved by shared examples. No socket uses the new roles yet."
+entrance_criteria = [
+  { id = "EN-1", text = "`just gate` is green. This phase needs nothing of PHASE-01 and may follow it directly." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`read-request` is `(read-request line owner role)`; `greeted-p` is gone from its callers, which pass the launch owner and the connection's role. The hello's `role` and `role-named` take `:human` and `:admin`. A hello whose role does not match the owner (`adapter`/`hook` on a launch socket, `human` on the human socket, `admin` on the admin socket) is `bad-message` and leaves the connection ungreeted, so its next request is `hello-required` (RV-038 F-4)." },
+  { id = "EX-2", text = "`*request-table*`'s rows carry the roles that may send each type, as §3's table: launch requests for `adapter`/`hook`; `list-agents`, `send`, `inbox`, `reply`, `ack`, `status` also for `human`; `queues`, `thread`, `tail` for `human` only; `cap` for `admin` only. A known type sent by another role is `wrong-socket`, and `wrong-socket` does not close the connection: a candidate that closes it fails `each-error-code-closes-or-not` and the test that the next request is answered (RV-038 F-4)." },
+  { id = "EX-3", text = "The new requests and fields of §3 with their limits: `queues` (`name`, `project`, `stranded`), `thread` (`address`, `limit` 1 to 500, `full`), `tail` (`history` 0 to 500, `full`), `cap` (`launch`, `set` 1 to 1000, null, or absent), `list-agents.retired`. The human field forms only for the `human` role: `send.to` a launch ID or a name, never `human`; `send.follows`, `reply.delivery`, `ack.deliveries[]`, `status.message` a UUID or a prefix of 6 to 36 characters with hyphens only where a UUID has them." },
+  { id = "EX-4", text = "The error codes `wrong-socket`, `no-such-name`, `ambiguous-name`, `ambiguous-id` exist and none closes the connection. The broker can write an `event` line. `human-unavailable` stays until PHASE-03 retires it." },
+  { id = "EX-5", text = "`protocol/examples/` gains a valid and an invalid example of each new request, hello and answer, and `wrong-socket` examples; `result-of-status.json` gains `message`. The tests of both languages read them all." },
+  { id = "EX-6", text = "`client/protocol.ts`: `readMessage` accepts `type: \"event\"`; `humanHello`, `adminHello` and builders of the new requests join `Request`. `client/connection.ts` still answers an event with `unknown-type` (PHASE-10 adds `onEvent`). Version stays 1 (DEC-007, DEC-022). `just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "Owner and role checks of every hello; each type per role; wrong-socket keeps the connection; each new field at and over its limit; human field forms refused for an adapter; send.to human refused", test_file = "broker/t/core/protocol-test.lisp", keywords = ["wrong-socket", "hello-required", ":human", ":admin", "ambiguous-name", "ambiguous-id", "no-such-name", "each-error-code-closes-or-not"], waived = false },
+  { id = "VT-2", expects = "Every new example passes the shared example tests in Lisp", test_file = "broker/t/core/examples-test.lisp", keywords = ["same-values-p", "queues", "thread", "tail", "cap"], waived = false },
+  { id = "VT-3", expects = "The TypeScript side builds each new request and hello example and reads each new answer, the event included", test_file = "client/protocol.test.ts", keywords = ["humanHello", "adminHello", "\"event\"", "queues", "thread", "tail", "cap"], waived = false },
+  { id = "VA-1", expects = "EX-6: `just gate` is green; its time is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-03"
+name      = "Core: the human as a caller, resolution rules, human-unavailable retired"
+objective = "Make the pure mail rules serve an address instead of a launch: the human sends, is never woken or capped, and resolves names and prefixes from reads. Mail to `human` is accepted from then on."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-01 and PHASE-02 are done: the store accepts mail to `human` and the protocol reads the human field forms." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`caller` holds an `address`, a run (NIL for human), `send-cap` (the cap in force without the default) and `counted-p`. `make-launch-caller` builds it from a stored launch with `(or cap-override send-cap)`; `+human-caller+` has no run, conversation, turn, sends or cap and is not counted. `cap-refusal` is NIL for an uncounted caller; `send-counted-bodies` gives no body for it." },
+  { id = "EX-2", text = "`wakes-p` is false for `human` only, and §4's three places use it: mail to `human` is quiet even when the send asks for a wake; the human's first reply to an agent wakes it; a stranded notice to `human` is quiet." },
+  { id = "EX-3", text = "`decide-human` answers `list-agents`, `send`, `inbox`, `reply`, `ack` and `status` for the human through `answer-mail`. Replay comes first (RV-037 obligation 2): the record's content is the request as received, with the name or prefix typed; the same ID and content returns the first result even when the name now has another holder, two holders or none, and when a prefix has since become ambiguous; other content is `request-conflict`." },
+  { id = "EX-4", text = "Resolution rules (DEC-039) from the reads of §4: a name with no live holder is `no-such-name`, also when a retired launch held it; with two or more, `ambiguous-name` whose message lists each launch ID (RV-038 F-4); with one, the existing send rules. A prefix with no match is `not-yours` (`follows-unknown` for `send.follows`); with two or more, `ambiguous-id` listing at most 5 full UUIDs with time and other party, then `and more`. `cap human` is `bad-message`." },
+  { id = "EX-5", text = "`human-unavailable` is retired: gone from `*error-codes*`, from `protocol/examples/valid-answers/error-human-unavailable.json`, and from the assertions of `t/core/protocol-test.lisp`, `t/core/mail-test.lisp`, `t/core/decide-test.lisp`, `t/mail-test.lisp` and `tests/mcp.test.ts`, which now assert that an agent's mail to `human` is accepted, quiet and in no wake; `tests/mcp.test.ts`'s status result gains `message`." },
+  { id = "EX-6", text = "Inbox entries gain `from_project` on letters (`null` for the human) and `recipient_project` on notices; `from` and `from_name` are `human` for the human's letter; `client/inbox-text.ts` renders one unchanged, reading `Message from human (human)`. `status`'s result gains `message`, the full ID it resolved, for every caller. The human's `list-agents` answer gives each agent `project` and `retired`, and is fitted to 960 KiB with `more`, leaving out retired agents first, oldest first; the agents' own answer is unchanged." },
+  { id = "EX-7", text = "`just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "Mail to human is quiet even when not quiet; the human's first reply wakes the agent; a notice to human is quiet; the human is never counted or capped; the cap in force uses the override", test_file = "broker/t/core/mail-test.lisp", keywords = ["wakes-p", "+human-caller+", "counted-p", "make-launch-caller", "cap-override"], waived = false },
+  { id = "VT-2", expects = "Replay with a name now held by two launches returns the first result; other content is request-conflict; no-such-name with a retired former holder; ambiguous-name lists both IDs; a prefix matching two deliveries lists both full UUIDs; more than five candidates end with and more", test_file = "broker/t/core/decide-test.lisp", keywords = ["decide-human", "request-conflict", "no-such-name", "ambiguous-name", "ambiguous-id", "and more"], waived = false },
+  { id = "VT-3", expects = "The human's list fitted with more, retired first; the agents' unchanged; the inbox fields", test_file = "broker/t/core/mail-test.lisp", keywords = ["from_project", "recipient_project", "retired", "more"], waived = false },
+  { id = "VT-4", expects = "An agent's mail to human is accepted end to end over MCP and its status names the message", test_file = "tests/mcp.test.ts", keywords = ["human", "message"], waived = false },
+  { id = "VA-1", expects = "EX-5: `grep -rn human-unavailable broker client protocol tests` finds nothing. EX-7: the gate is green." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-04"
+name      = "Core: the notification text and its effect, the cap decision"
+objective = "Decide in the pure core what a notification says and when one is due, and what a cap request does; give the broker a no-op `:notify` so that mail never fails for want of a notifier."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-03 is done: mail to `human` is accepted." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "New `broker/core/notification.lisp`: `notification` gives §6's title and body for a letter and a stranded notice; `notification-text` cuts first (120 code points for the preview), then turns `Cc`, `Zl`, `Zp` and the bidi controls U+202A–202E, U+2066–2069 into spaces, then writes `&`, `<`, `>` as entities; it is applied to the body, the name and the project." },
+  { id = "EX-2", text = "`notify-arguments (title body)` is `(\"-u\" \"critical\" \"-a\" \"postal\" \"--\" title body)`. Its test gives a title and a body that begin with `-u low` and asserts that both stay after `--`; a candidate without the terminator fails it (RV-038 F-5)." },
+  { id = "EX-3", text = "`decide-mail` and `decide-check` add one `(:notify TITLE BODY)` effect per committed `:message-sent` or `:notice-sent` whose recipient is `human`; a replay gives none; the human's own `send` gives none." },
+  { id = "EX-4", text = "The broker has a `notifier` slot, NIL from `make-broker`, and `carry-out` has a `:notify` clause that does nothing when the slot is NIL. An agent's mail to `human` on such a broker is answered and the sender's connection stays open." },
+  { id = "EX-5", text = "`cap-received (connection request)` is an input of its own and `decide-cap` decides it before the stored-launch check: an ID never registered is `no-such-launch`; a retired launch is `recipient-retired` and the connection stays open; `set` absent gives no fact; `set` N gives `(:cap-set :launch L :cap N)`, also when N is the value it has; `set` null gives `:cap nil`. The value is `{launch, cap, source, sends, turn}` after the change. A raised cap applies to the turn in progress and a lowered one refuses the next counted send (§7's table)." },
+  { id = "EX-6", text = "`just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "Markup, controls, bidi controls and a cut entity; both templates; notify-arguments keeps a title and a body beginning -u low after --", test_file = "broker/t/core/notification-test.lisp", keywords = ["notification-text", "notify-arguments", "\"--\"", "-u low", "&amp;"], waived = false },
+  { id = "VT-2", expects = "A committed message to human gives one notify effect; its replay none; the human's send none; decide-cap's branches and §7's three rows", test_file = "broker/t/core/decide-test.lisp", keywords = [":notify", "decide-cap", "cap-received", "no-such-launch", "recipient-retired", ":cap-set"], waived = false },
+  { id = "VT-3", expects = "Mail to human on a broker without a notifier is answered and the sender's connection stays open", test_file = "broker/t/human-test.lisp", keywords = ["(in-suite :human)", "notifier", "human"], waived = false },
+  { id = "VA-1", expects = "EX-6: the gate is green." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-05"
+name      = "Broker: owners, the two sockets, and the human's requests"
+objective = "Key the socket server by owner, open `human.sock` and `admin.sock` with every check, greet the new roles without the change path, and serve the human's six mail requests through one change path."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-01 to PHASE-04 are done." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`launch-sockets` is `listeners`, keyed by the owner's text; `post`, `open-launch-socket` and the handler take an owner; `open-launches` still lists launch listeners only. Connections have a `role` slot. `human.sock` and `admin.sock` are at the runtime directory's top, beside `launches/`, mode 0600, opened by `listen-in`; every check opens each that is not open, so a failed open is retried once a second and logged once while the problem lasts (`check-launches`' problem keys); a failed accept loop forgets its listener and the next check reopens it (RV-037 F-3); `stop-broker` closes them and leaves their files." },
+  { id = "EX-2", text = "`serve-line` answers a human or admin hello in the connection's own thread, records the role and writes `{\"owner\":\"human\"}` or `{\"owner\":\"admin\"}`; no row is written. A launch socket's hello still goes through `decide` and answers `{\"launch\":…}`. A second hello is `bad-message`. Over real sockets: a human or admin hello on a launch socket and an adapter hello on the human socket leave the connection ungreeted; a known type on the wrong socket is `wrong-socket` and the next request on that connection is answered (RV-038 F-4); `cap` on a launch socket and on the human socket is `wrong-socket`; a launch request on the admin socket is `wrong-socket`." },
+  { id = "EX-3", text = "`change-launch`'s body is `commit-change (broker memory-key decide-in-transaction)`; `change-launch` keeps its behaviour and its tests pass unchanged. `change-as-human` serves `list-agents`, `send`, `inbox`, `reply`, `ack` and `status` from the human socket with the reads of §4 inside the request's transaction (`read-name-holders`, the prefix reads, then `read-original`, `read-deliveries`, `read-standing` as today), `read-open-wakes \"human\"` given to `see`." },
+  { id = "EX-4", text = "Names over the broker (RV-038 F-4): two live launches with one name in two projects; the human's `send` to that name is `ambiguous-name` listing both launch IDs, and stores no message. The test fails against a shell that resolves with `read-name-holder` (`limit 1`) and silently picks one. With one holder retired, the send reaches the other; with both retired it is `no-such-name`." },
+  { id = "EX-5", text = "Prefixes (RV-037 F-2): two deliveries to `human` whose IDs share 8 characters: `reply` by prefix is `ambiguous-id` with both full UUIDs, and `reply` with one of them succeeds; the same for two messages sent by `human` and `status`; a delivery ID, or another sender's message ID, given to `status` is `not-yours`. A human `send` whose answer is lost after its commit, retried as `check-retries-after-lost-commits` (`t/mail-test.lisp`) does, returns the first result; so does one retried after the name passed to a new launch, and one retried after it gained a second live holder." },
+  { id = "EX-6", text = "The human's `list-agents` covers live launches of all projects with `project` and `retired`; `retired: true` adds retired launches, newest first, at most 500. Fitting, both cases beside each other (postal.14's ask): 500 retired launches at their claim limits fit one line with `more`; so does a list of live agents across projects large enough to pass the line, with no retired one asked for. An agent's inbox shows the human's letter with `from_confinement` `human`. `status` from the human gives `message`." },
+  { id = "EX-7", text = "`just gate` is green; its time is in the phase sheet. Over 30 s goes to `/consult` before PHASE-06." },
+]
+verification = [
+  { id = "VT-1", expects = "Listeners per owner, modes and places; reopened after a failed accept loop; closed by stop-broker", test_file = "broker/t/human-test.lisp", keywords = ["human.sock", "admin.sock", "listeners", "accept"], waived = false },
+  { id = "VT-2", expects = "Hellos per socket with no row written; wrong-socket in each direction and the next request answered", test_file = "broker/t/human-test.lisp", keywords = ["\"owner\"", "wrong-socket", "hello-required", "bad-message"], waived = false },
+  { id = "VT-3", expects = "ambiguous-name with two live holders in two projects, no message stored; one retired; both retired", test_file = "broker/t/human-test.lisp", keywords = ["ambiguous-name", "no-such-name", "read-name-holders"], waived = false },
+  { id = "VT-4", expects = "Colliding prefixes for reply and status, not-yours, the relay replay and the replay after name reuse", test_file = "broker/t/human-test.lisp", keywords = ["ambiguous-id", "not-yours", "lost", "request-conflict"], waived = false },
+  { id = "VT-5", expects = "The human's list across projects, retired newest first, and both oversized cases fitted with more; the agent's view of the human's letter", test_file = "broker/t/human-test.lisp", keywords = ["list-agents", "retired", "more", "from_confinement"], waived = false },
+  { id = "VA-1", expects = "EX-3: the existing `:broker`, `:mail` and `:wakes` suites pass without edits for `commit-change`. EX-7: gate time recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-06"
+name      = "Broker: the admin socket's cap"
+objective = "Serve `cap` on the admin socket through `change-launch` for its target, with the override in force from the next send."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-05 is done: the admin socket greets `admin` and refuses launch requests." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`cap {launch, set?}` resolves a name under the state lock (`read-name-holders`): none live is `no-such-name`, two is `ambiguous-name`; a retired launch is named by its full ID and refused with `recipient-retired`, the connection open. It then runs `change-launch` for that launch with `cap-received`." },
+  { id = "EX-2", text = "Over the broker: a raised cap lets the next send of a running launch pass; a lowered one refuses it until the next turn; a cleared one falls back to `send_cap`, else 3; a new run keeps the override; the launch's end removes it. A cap and a send of one launch serialise under the state lock (RV-037 obligation 6)." },
+  { id = "EX-3", text = "RV-037 F-1, broker side: an override belongs to the launch, not the name. After a set on a name, its launch retires and a new launch takes the name: the new launch's cap in force is its own `send_cap`, else 3. `cap human` is `bad-message`. (The no-resend half is PHASE-11/EX-4 and end to end PHASE-13/EX-6.)" },
+  { id = "EX-4", text = "`just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "Set, lower, clear, new run, retired, never registered, ambiguous, cap human; the next send follows the cap in force", test_file = "broker/t/cap-test.lisp", keywords = ["(in-suite :human)", "cap_override", "no-such-name", "ambiguous-name", "recipient-retired", "no-such-launch", "cap-refusal"], waived = false },
+  { id = "VT-2", expects = "The name passed to a new launch: the new launch has no override", test_file = "broker/t/cap-test.lisp", keywords = ["cap-override", "retire"], waived = false },
+  { id = "VA-1", expects = "EX-4: the gate is green." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-07"
+name      = "Broker: the notifier"
+objective = "Run `POSTAL_NOTIFY` for each notify effect in one thread of its own, bounded in queue, time and children, and never in the way of mail."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-04 is done: the core gives `:notify` effects and `notify-arguments`." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "New `broker/notifier.lisp`: one thread and a queue of at most 100 under its own mutex and condition variable; `notify` only pushes or drops (a full queue drops the entry and logs one line); the thread runs the program with `sb-ext:run-program`, no shell, stdin, stdout and stderr `/dev/null`, polls its status every 50 ms for up to 5 s, then SIGKILLs and reaps it. A start failure, a non-zero status or a kill gives one log line with the reason and the delivery's short ID, never a title or body (RSK-003)." },
+  { id = "EX-2", text = "`main.lisp` reads `POSTAL_NOTIFY` itself: unset is `/run/current-system/sw/bin/notify-send`; an absolute path is that program; blank turns notifications off and logs that once at start; anything else, a relative path included, stops the broker at start, as for its other settings. A setting reader that accepts a relative path fails the test (RV-038 F-5). `run-broker` sets the broker's `notifier` slot before the first check." },
+  { id = "EX-3", text = "A recording `POSTAL_NOTIFY` receives exactly `-u critical -a postal -- TITLE BODY` for an agent's letter to `human` and for a stranded notice to `human`, with the titles and bodies of §6 (RV-038 F-5). A notifier that runs `notify-send TITLE BODY` without the terminator fails it." },
+  { id = "EX-4", text = "A hung program is killed at 5 s and the next entry runs. A full queue drops and logs; the mail is committed. A blank `POSTAL_NOTIFY` runs nothing. A broker stopped while the program hangs leaves no child running; the join waits at most 2 s and logs a timeout (RV-037 F-6). Notifications are not replayed: a broker started over a database with mail to `human` from before it runs nothing." },
+  { id = "EX-5", text = "`broker/t/broker-process.lisp` sets `POSTAL_NOTIFY` blank by default, so no test raises a real notification. `just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "Exact argv for a letter and a notice; hung killed then the next; queue full drops; blank runs nothing; stop leaves no child", test_file = "broker/t/notifier-test.lisp", keywords = ["(in-suite :human)", "POSTAL_NOTIFY", "-u", "critical", "\"--\"", "SIGKILL"], waived = false },
+  { id = "VT-2", expects = "A relative POSTAL_NOTIFY stops the broker at start; blank logs once", test_file = "broker/t/notifier-test.lisp", keywords = ["relative", "blank"], waived = false },
+  { id = "VA-1", expects = "EX-5: `broker-process.lisp` blanks `POSTAL_NOTIFY`; the gate is green and no desktop notification appeared while it ran." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-08"
+name      = "Broker: queues and thread"
+objective = "Serve the two read-only views of §8 under the state lock, shaped by pure functions."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-05 is done: the human socket serves requests." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`read-under-lock` takes the state lock and one transaction, without `decide`. `queues` and `thread` use it and change nothing: the database is the same before and after, no wake is seen and nothing is acknowledged. Neither is recorded for replay, nor is `cap` (PHASE-06): no `requests` row is written for any of the four." },
+  { id = "EX-2", text = "New `broker/core/views.lisp`: `thread-answer` and `queues-answer` give §8's objects with their fields in their order (for `thread`: `kind`, `message`, `delivery`, `sent_at`, `from`, `from_project`, `from_retired`, `to`, `to_project`, `to_retired`, `state`, `follows`, `about`, `retired`, `retired_project`, `bytes`, `text`), fitted to 960 KiB with `more`. `thread` is the last `limit` (default 50) of what the address sent and received, stranded notices included, oldest first, ordered by `sent_at` then delivery ID; the text is 200 code points, or the whole body with `full`. A notice's object carries `about`, `retired` and `retired_project`." },
+  { id = "EX-3", text = "`queues` without a name: one line per address with pending mail, ordered by project then name, with count, oldest, and the wake of the newest pending delivery that should wake, else `quiet`; the human's mail one line per sender project, a notice under the retired launch's project. `--project P` filters deliveries by §4's rule, then counts (RV-037 F-4): A→B, C→B and B→B: `--project A` shows B's line counting only A→B; `--project B` counts all three. With a name: its pending deliveries in thread's objects with `wake`. Last, `stranded N`, and with `stranded` their objects." },
+  { id = "EX-4", text = "Names and history (RV-037 F-7): `thread` of a reused name shows only the new launch's mail; the old launch's full ID shows the old exchange. `thread human` equals `thread` with no address; `queues human` shows the human's pending mail; a live launch named `human` is reached only by its full ID. `thread` and `queues human` show a stranded notice with the retired launch's full ID and project, also after its name is reused." },
+  { id = "EX-5", text = "`just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "thread-answer and queues-answer give §8's objects in order and fit the line with more", test_file = "broker/t/core/views-test.lisp", keywords = ["thread-answer", "queues-answer", "more", "retired_project"], waived = false },
+  { id = "VT-2", expects = "queues over a database: order, the human split by sender project, counts equal the database's pending deliveries, the A/B/C project case, database unchanged", test_file = "broker/t/views-test.lisp", keywords = ["(in-suite :human)", "read-queues", "--project", "pending_deliveries"], waived = false },
+  { id = "VT-3", expects = "thread with and without full for a body over 200 code points; several 64 KiB bodies fitted with more; reused name; thread human; a live launch named human; notices", test_file = "broker/t/views-test.lisp", keywords = ["read-thread", "full", "reused", "stranded"], waived = false },
+  { id = "VA-1", expects = "EX-5: the gate is green." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-09"
+name      = "Broker: tail, the event stream"
+objective = "Publish committed facts to subscribers in commit order without ever delaying mail, with history before live and a bound on each subscriber."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-05 and PHASE-08 are done: `commit-change` and `read-under-lock` exist." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "New `broker/core/events.lisp`: `fact-events` maps each fact of §5's table to its event with its fields, and every other fact to none. Every event about a delivery carries both parties and their projects. `text` is the first 200 code points of the body, or all of it with `full`, unescaped; `bytes` is the body's size. A wake fact over 30 000 deliveries gives one event under 1 MiB with `count` and 100 IDs and `truncated` (RV-037 F-9); a `full` event with a 64 KiB body of control characters is under 410 KiB." },
+  { id = "EX-2", text = "`commit-change` publishes in three steps: inside the transaction, in a savepoint and only with a subscriber, `read-event-context` reads `now()` and the projects and parties; after the commit, still under the state lock, `fact-events` and `post`; after the lock, the effects. An event's `at` is the transaction's `now()`, so a live event's `at` equals the time that history later reads for the same fact. An injected failure reading the context: the send commits, is answered and notifies, and the subscribers are dropped (RV-037 F-11). A failure building or posting is logged once and drops the subscribers; the answer and the effects go on." },
+  { id = "EX-3", text = "`tail` reads its history and joins `subscribers` in one hold of the state lock; the answer is written before any event. Under concurrent sends, history then live shows each committed fact once, none lost and none twice across the boundary. A second `tail` on one connection is `bad-message`. A subscriber leaves the list when its connection closes." },
+  { id = "EX-4", text = "A subscriber's outbox is bounded at 1000 events or 8 MiB: a post past it empties the outbox, shuts the socket and returns `:overflowed`; the publisher removes it and logs one line. A subscriber that never reads is closed at the bound and mail goes on. A subscriber that stops reading before the bound is closed by the 5 s write limit, and mail goes on meanwhile. Launch connections keep no bound." },
+  { id = "EX-5", text = "History (§5): the newest N of each table source, merged, newest N, oldest first, fitted to 960 KiB with `more`. History is less than the live stream (RV-037 F-8): after a wake that was retried, history wake events have `count` and `deliveries` null; intermediate wake statuses, new runs and cap changes have no history event; a history `message`'s `wake` is the status now; a history `launch` event's project, harness and confinement are the row's now. A notice's ack event, live and history, carries the retired launch's ID and project." },
+  { id = "EX-6", text = "`just gate` is green; its time is in the phase sheet. Over 30 s goes to `/consult` before PHASE-10." },
+]
+verification = [
+  { id = "VT-1", expects = "Each fact maps to its event, the rest to none; the size bounds", test_file = "broker/t/core/events-test.lisp", keywords = ["fact-events", "truncated", "30000", ":message-sent", ":cap-set"], waived = false },
+  { id = "VT-2", expects = "History then live under concurrent sends; the overflow bound; a failing publication still answers; the injected context failure; a second tail refused; history wake events with null deliveries", test_file = "broker/t/tail-test.lisp", keywords = ["(in-suite :human)", "subscribers", ":overflowed", "read-event-context", "savepoint", "history"], waived = false },
+  { id = "VA-1", expects = "EX-6: gate time recorded against 30 s." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-10"
+name      = "Client: connectClient, foreground, no retransmit, events"
+objective = "Split the shared connection so that a standalone program can use it, without changing the adapters' behaviour."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-02 is done: the TypeScript protocol knows the new messages. This phase needs no broker phase." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`connectClient({socketPath, hello, waker?, onState?, onEvent?, foreground?}, times?)` holds the reconnecting, the one ID per request across reconnects and the time limit; `connectAdapter` keeps its signature and behaviour, checks `POSTAL_SOCKET` and `POSTAL_RUN`, then calls it with `foreground` false. The existing client, MCP, hook and pi tests pass unchanged." },
+  { id = "EX-2", text = "With `foreground: true` the socket and its timers stay referenced until the request settles or `close` is called; `close` releases them all. A spawned Node process waits for a delayed hello and answer, and for a broker that appears after start, and fails at the deadline when none does (RV-038 F-21)." },
+  { id = "EX-3", text = "`retransmit: false`: once the line is written, a lost connection fails the request at once with `no-answer`; `WaitingRequests.sendAll` skips and settles it. Without the flag, a request is resent as today." },
+  { id = "EX-4", text = "`openConnection` hands an `event` line to `onEvent`; `Connection` gains `pause()` and `resume()`. `just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "connectClient with foreground in a spawned process; retransmit false gives no-answer and no resend; events reach onEvent; pause stops taking lines", test_file = "client/connection.test.ts", keywords = ["connectClient", "foreground", "retransmit", "no-answer", "onEvent", "pause"], waived = false },
+  { id = "VA-1", expects = "EX-1, EX-4: the existing TypeScript tests pass without edits to their expectations; the gate is green." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-11"
+name      = "CLI: postal, its output, and every command but tail"
+objective = "Add the `postal` program with its refusal, its safe one-line records and the commands of §8, tested against a fake broker."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-10 is done. The broker phases are not needed: the tests use `FakeBroker`." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`cli/postal.ts` refuses first, before parsing: when `POSTAL_SOCKET` is present, blank included, it writes `postal: refusing to run inside an agent session (POSTAL_SOCKET is set)` to stderr and exits 2 without connecting. Exit codes: 0 done, 1 refused or unreachable, 2 usage or refusal. Arguments through `parseArgs`; the socket directory by the launcher's rule." },
+  { id = "EX-2", text = "`cli/format.ts`, pure: `oneLine(text, limit)` does `notification-text`'s replacements without entities and ends a cut text with `…`; 200 code points, or whole with `--full`, still one line. `field` writes a non-final field so that a record splits on single spaces and each field decodes back: backslash and space escaped, empty or absent as `-`, a lone `-` escaped (RV-037 F-12). Times are UTC to the second. Broker messages and wake reasons go to stderr through `oneLine`." },
+  { id = "EX-3", text = "`list` (`--all`, `--retired`, hidden `--names`), `send` (`--quiet`, `--follows`), `inbox` (`--full`), `reply`, `ack`, `status`, `thread` (`--limit`, `--full`), `queues` (`--project`, `--stranded`), `cap` (`N`, `--clear`) each make one request through `connectClient` with `foreground: true`, close, and print §8's fields in order; the CLI lower-cases a typed ID before sending it; `--json` prints the broker's objects one per line. IDs show `d:` and `m:` with 8 characters and are taken back with either tag or none, 6 to 36 characters; a tag of the wrong kind is a usage error. A retired party prints by full launch ID; `more` gives `postal: more entries than shown` on stderr." },
+  { id = "EX-4", text = "`cap` with `set` or `--clear` is sent with `retransmit: false`; a connection lost after the write fails with `no-answer` and tells the operator to look with `postal cap NAME`; the request is not resent (RV-037 F-1). `cap NAME` alone is retried as usual." },
+  { id = "EX-5", text = "`tsconfig.json` includes `cli`; `biome.json` covers `cli/**`; `test-client` globs `cli/*.test.ts`. `just gate` is green with zero lint warnings." },
+]
+verification = [
+  { id = "VT-1", expects = "oneLine on newlines, escapes, bidi controls and a cut; field round-trips a project and a role with spaces, backslashes and a lone dash; time format", test_file = "cli/format.test.ts", keywords = ["oneLine", "field", "critical\\sreviewer\\sA", "…"], waived = false },
+  { id = "VT-2", expects = "Each command against FakeBroker: fields in order, d: and m: shown and taken back, --json parses, more on stderr, a cap write dropped after writing is no-answer and not resent", test_file = "cli/commands.test.ts", keywords = ["FakeBroker", "d:", "m:", "--json", "no-answer", "retransmit"], waived = false },
+  { id = "VT-3", expects = "POSTAL_SOCKET set, and set blank, exits 2 before connecting, in a spawned process", test_file = "cli/postal.test.ts", keywords = ["POSTAL_SOCKET", "refusing to run inside an agent session", "2"], waived = false },
+  { id = "VA-1", expects = "EX-5: the gate is green, lint at zero warnings." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-12"
+name      = "CLI: tail"
+objective = "Follow the stream from the shell: one subscription per connection, a gap on every loss, filters in the CLI, bounded memory."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-11 is done (formatting), and PHASE-10 (events, pause)." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`tail` drives `openConnection` itself, one connection at a time: hello, one `tail` sent once; the first asks for `--history N`, every later one for none. `--history N` counts before the filters, so a filter may show fewer than N. A connection lost before its answer, and one lost after it with the answer and the first event in one read, each give exactly one gap record and one resubscription without history (RV-037 F-5). It stops on a signal or a closed stdout." },
+  { id = "EX-2", text = "Each event kind prints §8's fields in order, time first, every party followed by its project. A party prints as its name, taken from the launch ID with no lookup; only a `launch retired` event prints the full ID; a wake lists at most 100 deliveries, `…` when truncated, `deliveries=?` for history. `--to`/`--from` take a name or a launch ID: an ID matches that launch only, a name every launch of exactly that name, so `postal.1` does not match `postal.14`; `human` matches the human. `--project P` matches an event with any project P. `--json` prints events raw and the gap as `{\"type\":\"gap\",\"at\":…,\"reason\":\"connection lost\"}` whatever the filters." },
+  { id = "EX-3", text = "Backpressure (RV-037 F-10): when `stdout.write` returns false the socket pauses until `drain`. `tail --full` into a blocked pipe while mail goes on: memory stays bounded, a gap follows, output resumes in order once the pipe drains. A closed pipe exits 0." },
+  { id = "EX-4", text = "A spawned `postal tail` survives a broker restart with one gap and exits on SIGINT. `just gate` is green." },
+]
+verification = [
+  { id = "VT-1", expects = "Gap and resubscription before and after the answer; filters by name, ID and project; --json gap object; blocked and closed pipe; restart and SIGINT in a spawned process", test_file = "cli/tail.test.ts", keywords = ["gap", "history", "postal.14", "--project", "drain", "EPIPE", "SIGINT"], waived = false },
+  { id = "VA-1", expects = "EX-4: the gate is green; its time is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-13"
+name      = "Packaging, end to end, documents"
+objective = "Ship `postal` and its completion in the package, prove the scope's exchange on a real broker with stub harnesses, and write the documents."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-01 to PHASE-12 are done." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`flake.nix`'s `postal-launcher` installs `cli/*.ts` and the `client/*.ts` they import under `lib/postal/`, a wrapper `bin/postal` on the store's `nodejs_24`, and `shell/_postal` under `share/zsh/site-functions/`; its install check runs `postal` with no arguments and expects 2. `shell/_postal` completes subcommands, flags and live names from `postal list --names`; `lint-sh` runs `zsh -n` on it." },
+  { id = "EX-2", text = "End to end, on a real broker with stub harnesses and a recording `POSTAL_NOTIFY`: the human sends to an idle stub by name, it wakes and replies, the human reads and acknowledges the reply, and the notifier saw the reply; `tail` and `queues` show the exchange, its wakes included, and the database is unchanged by them; a message with newlines and terminal escapes is one line in both; `cap` raises a running launch's cap and its next send passes." },
+  { id = "EX-3", text = "Name reuse end to end (RV-037 F-7): the human writes to a stub; it retires; a new launch takes the name; the stranded notice in `postal inbox` names the old full ID, and `postal thread` with that ID shows the old exchange." },
+  { id = "EX-4", text = "`docs/install.md` covers `postal`, its completion, `POSTAL_NOTIFY` and going back past migration 5 (CHR-009's backup). `docs/development.md` covers five broker suites with `:human` (`just test-human`), `test-client`'s `cli/`, and the checks outside the gate with when to run them: the jail check and the agent-shell refusal by hand." },
+  { id = "EX-6", text = "RV-037 F-1 end to end, through `tests/relay.ts`: a `postal cap NAME N` whose answer is lost after the broker commits exits 1 with `no-answer` and names `postal cap NAME`; a second operator's `postal cap NAME M` follows; the first is never resent, and the cap in force is M." },
+  { id = "EX-5", text = "`nix build` of the package passes its install check. `just gate` is green within 30 s, else `/consult` with the user before the budget changes (POL-001)." },
+]
+verification = [
+  { id = "VT-1", expects = "The exchange by name with wake, reply, ack and notification; tail and queues with the database unchanged; one safe line; the cap; name reuse and the old thread", test_file = "tests/human.test.ts", keywords = ["POSTAL_NOTIFY", "queues", "tail", "cap", "thread", "stranded", "Relay", "no-answer"], waived = false },
+  { id = "VA-1", expects = "EX-1, EX-5: `nix build` output with the install check; `zsh -n shell/_postal` in `lint-sh`; gate time recorded." },
+  { id = "VA-2", expects = "EX-4: both documents read against the criterion." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-14"
+name      = "The host: install, and the scope's checks by hand"
+objective = "Install through `~/flakes`, migrate the service broker's database, and show each item of the scope's done-when list on the host."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-13 is done." },
+  { id = "EN-2", text = "The user agrees to the `~/flakes` update, the broker restart and migration 5 on the service database, after CHR-009's backup." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`postal` is on the host's `PATH` through `~/flakes` and absent from jails; name completion works in zsh (and `fpath` is added in `~/flakes` only if it has to be). The service broker runs migration 5 after a backup." },
+  { id = "EX-2", text = "On the host's service broker: `queues` and `tail` show an exchange between two real agents, its wakes included; the human sends to an idle agent by name, it wakes and replies, the human reads and acknowledges; an agent's own message to `human` arrives and raises a critical desktop notification; `postal thread` shows the exchange in order; `postal cap` raises a running session's cap and its next sends follow it." },
+  { id = "EX-3", text = "Every command refuses with `POSTAL_SOCKET` set, also blank, from an agent shell. From a real jail, neither `human.sock` nor `admin.sock` can be reached." },
+  { id = "EX-4", text = "Escaping in use (ASM-001): any change wanted is noted in `notes.md` and made in `oneLine` or `notification-text` only." },
+]
+verification = [
+  { id = "VH-1", expects = "EX-2: the user watches the exchange, the notification and the cap on the host; the phase sheet records what was run and seen." },
+  { id = "VH-2", expects = "EX-3: the refusal from an agent shell and the failed connects from a jail, recorded with the commands used." },
+  { id = "VA-1", expects = "EX-1: `which postal` on the host, and its absence in a jail; the backup's file and the migration's log line." },
+  { id = "VA-2", expects = "EX-4: `notes.md` records what escaping use showed (or that nothing needed changing); any change is a diff of `oneLine` or `notification-text` alone." },
+]
+specs        = []
+requirements = []
