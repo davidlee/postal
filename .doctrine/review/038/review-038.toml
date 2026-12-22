@@ -17,6 +17,11 @@ act = "conclude"
 role = "raiser"
 note = "Independent full reread of sections 1–9 at design run revision 44 before inspecting existing findings, against SL-007 scope, DEC-035–042 (previously examined), DEC-023/026, broker/store/sql, core/mail and check tests, client connection/line framing and CLI contracts. Added F-17–24 for independent concrete design/test issues; left routed controls F-4/5 alone. No implementation verification claimed."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Replayed F-17–24 falsifiers against design revision 45 (e687e50), reconciled schema, protocol, view rendering, process-liveness and witness clauses; eight design repairs verified. Earlier routed F-4/5 remain answered for planning. Implementation/runtime proof pending."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-007"
 
@@ -556,7 +561,7 @@ note = "pi reviewer A, round 2: §5:629 now specifies `<time> gap connection los
 
 [[finding]]
 id = "F-17"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Migration 5 rejects the malformed stored launch that the existing check resilience test deliberately creates"
 detail = """
@@ -581,9 +586,14 @@ response = """
 Fixed at rev 45 (sec-2, sec-3). The format check on addresses.id is removed: it is a key set, the store tolerates a malformed launch row (check-test.lisp a-bad-launch-does-not-stop-the-check), and registration already validates names. The existing test stays unchanged. New witness: migration 5 on a schema-4 database holding a malformed launch row succeeds. sec-3 now states that open-launches lists launch listeners only, as its callers and tests expect.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Rev 45 §2 removes addresses format restriction, preserving malformed historical/test row migration, and names both the old resilience test and migration witness. §3 keeps open-launches launch-only while stop closes both special listeners."
+
 [[finding]]
 id = "F-18"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Thread --full cannot receive more than the 200-code-point preview"
 detail = """
@@ -608,9 +618,14 @@ response = """
 Fixed at rev 45 (sec-3, sec-8). thread gains full (boolean, default false), carried to the broker; entries hold the whole body with full, and the answer is still fitted to 960 KiB with more. Witness: thread with and without full for a body over 200 code points, and several 64 KiB bodies fitted with more.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§§3/8 now carry thread.full into the broker and return full text subject to 960-KiB fitting with more. §9 witnesses both sides of 200-code-point limit and multiple max bodies."
+
 [[finding]]
 id = "F-19"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Notice view records omit the retired counterpart that their formatting and filters require"
 detail = """
@@ -635,9 +650,14 @@ response = """
 Fixed at rev 45 (sec-5, sec-8). thread and queues objects gain retired and retired_project: a notice's retired launch, its other party under sec-4's rule (null for a letter). A notice line prints sender postal, its recipient, then the retired launch's full ID and project. The ack event of a notice carries retired and retired_project too (from null), live and history, so --project of that launch keeps it. Witness: thread human and queues human show a stranded notice with the retired launch's full ID and project after its name is reused; the notice's ack event, live and history, carries them and passes --project.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§8 notice entries carry retired/retired_project and render the full counterpart; §5 notice ack carries them for live/history filtering. §9 exercises name reuse, thread/queues human and project-filtered ack."
+
 [[finding]]
 id = "F-20"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The new all-project directory and retired lookup have no frame-size bound"
 detail = """
@@ -662,9 +682,14 @@ response = """
 Fixed at rev 45 (sec-3, sec-4). The human's list-agents is fitted to 960 KiB like the inbox (objects-that-fit); retired agents are left out first, oldest first, and the answer gains more. The agents' own list is unchanged. Witness: the human's list with 500 retired launches at their claim limits fits one line with more.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§§3/4 fit human list to 960 KiB and signal more, prioritizing live and newest retired, with 500 max-claims witness. Apply the same proof to an all-live oversized list in planning; the stated fitting applies to both."
+
 [[finding]]
 id = "F-21"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Shared adapter reconnect lifecycle can let the standalone CLI exit before its request settles"
 detail = """
@@ -689,9 +714,14 @@ response = """
 Fixed at rev 45 (sec-8, Liveness). connectClient gains foreground (default false). Every CLI command passes true: the connection and its timers stay referenced until the request settles or close is called, and close releases them all. tail holds its connection and reconnect timer until a signal or a closed stdout. connectAdapter keeps the adapter's unref'd behaviour. Witness in test-client with a real child process: a delayed hello and answer, a broker that appears after start, the deadline when it never does, tail surviving a broker restart and exiting on SIGINT.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§8 foreground mode retains socket and deadlines/retry timers; adapter retains unref behavior; tail foreground reconnect and signal semantics explicit. §9 uses spawned process with delay, initially unavailable, timeout and broker restart."
+
 [[finding]]
 id = "F-22"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "The collision witness conflates delivery IDs and sent-message IDs"
 detail = """
@@ -714,9 +744,14 @@ response = """
 Fixed at rev 45 (sec-9, F-2 row). Separate fixtures: two deliveries to human with colliding prefixes for reply; two messages sent by human with colliding prefixes for status; a delivery ID, or another sender's message ID, given to status is not-yours.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§9 now has separate caller-owned delivery and sent-message collision fixtures with successful reply/status using returned full UUID and negative ownership/type status cases."
+
 [[finding]]
 id = "F-23"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "The human mailbox has a queue summary but no specified name for its drill-down"
 detail = """
@@ -739,9 +774,14 @@ response = """
 Fixed at rev 45 (sec-3). human is a reserved token, not a name: on the human and admin sockets it always means the human's address. thread human equals thread with no address; queues human shows the human's pending mail; send to it stays refused; cap human is bad-message (the human has no cap). A launch named human is reached by its full ID. Witness in test-human.
 """
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§3 explicitly reserves human for mailbox reads; queues and thread support it, no cap, a launch of the same name selected only by full ID. Witness in §9."
+
 [[finding]]
 id = "F-24"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Tail JSON mode has no defined representation for a locally generated gap"
 detail = """
@@ -763,6 +803,11 @@ disposition = "fix-now"
 response = """
 Fixed at rev 45 (sec-8 Output). Under --json the gap is {"type":"gap","at":...,"reason":"connection lost"}, written whatever the filters. Witness: with --json every stdout line parses, and a lost connection gives one gap object.
 """
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§8 defines synthetic JSON gap with type, at, reason, bypassing filters, and §9 tests parseability and one gap on loss."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

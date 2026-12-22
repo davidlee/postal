@@ -126,6 +126,14 @@ intent = "design-target"
 selector = "protocol/examples/**"
 intent = "design-target"
 
+[[selector]]
+selector = "biome.json"
+intent = "design-target"
+
+[[selector]]
+selector = "docs/development.md"
+intent = "design-target"
+
 [[relation]]
 label = "governed_by"
 target = "ADR-001"
