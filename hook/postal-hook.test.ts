@@ -45,6 +45,18 @@ const PROMPT = { ...EVENT, hook_event_name: "UserPromptSubmit", prompt: "Grüße
 const CLAUDE_PROMPT = { ...PROMPT, prompt_id: TURN };
 const CODEX_PROMPT = { ...PROMPT, turn_id: TURN };
 
+/** The end of a turn and an interrupt, as both harnesses send them. */
+const STOP = { ...EVENT, hook_event_name: "Stop", stop_hook_active: false };
+const INTERRUPT = { ...EVENT, hook_event_name: "Interrupt", turn_id: TURN };
+
+/** What the broker says to the holder's `stop-check`: words in answers, as `notice-text` gives them. */
+const WORDS = "postal: you hold the turn in rally 3f9a21c0. Act before you stop.";
+const PENDING = { hold: false, pending: true };
+const HOLD = { hold: true, pending: false, words: WORDS };
+
+/** The output of a hook that blocks a stop. */
+const BLOCK = JSON.stringify({ decision: "block", reason: WORDS });
+
 /** Exit code 0, and nothing that a harness could show to the agent. */
 const SILENT: Ended = { code: 0, output: "" };
 
@@ -309,7 +321,7 @@ void describe("postal-hook.ts", () => {
         { ...CLAUDE_PROMPT, agent_id: "a1" },
         { ...PROMPT, transcript_path: "/home/x/sessions/other.jsonl" },
         { ...CODEX_PROMPT, transcript_path: "/home/x/sessions/other.jsonl" },
-        { ...EVENT, hook_event_name: "Stop" },
+        { ...EVENT, hook_event_name: "PreToolUse" },
         { ...EVENT, session_id: 1 },
         null,
         [],
@@ -369,5 +381,133 @@ void describe("postal-hook.ts", () => {
     const { ended, connection } = await startTurn(t, await startBroker(t));
     await endBefore(t, 1400, [ended]);
     await checkSent(connection, 2);
+  });
+
+  /** A Stop hook that has connected, and its first stop-check. */
+  async function startStop(
+    t: TestContext,
+    broker: FakeBroker,
+    event: object = STOP,
+  ): Promise<Turn> {
+    const ended = runNode(t, [PROGRAM], {
+      environment: launch(broker.socketPath),
+      input: JSON.stringify(event),
+    });
+    const connection = await accepted(broker);
+    const report = await connection.message();
+    assert.equal(report["type"], "stop-check");
+    assert.equal(typeof report["attempt"], "string");
+    return { ended, connection, report };
+  }
+
+  void test("Stop: stop-check pending, then a hold, blocks with the words under one attempt", async (t) => {
+    const { ended, connection, report } = await startStop(t, await startBroker(t));
+    connection.answer(report, PENDING);
+    const poll = await connection.message();
+    const { id } = poll;
+    assert.deepEqual(poll, { type: "stop-check", id, attempt: report["attempt"] });
+    assert.notEqual(id, report["id"]);
+    connection.answer(poll, HOLD);
+    await endBefore(t, 900, [ended], { code: 0, output: BLOCK });
+    await checkSent(connection, 3);
+  });
+
+  void test("Stop: expired gives a new attempt ID, and its hold blocks", async (t) => {
+    const { ended, connection, report } = await startStop(t, await startBroker(t));
+    connection.answer(report, { expired: true });
+    const next = await connection.message();
+    assert.equal(next["type"], "stop-check");
+    assert.notEqual(next["attempt"], report["attempt"]);
+    connection.answer(next, HOLD);
+    await endBefore(t, 900, [ended], { code: 0, output: BLOCK });
+  });
+
+  void test("Stop: the block is byte for byte decision and reason", async (t) => {
+    const { ended, connection, report } = await startStop(t, await startBroker(t));
+    connection.answer(report, { ...HOLD, words: 'a "quote"\n' });
+    await endBefore(t, 900, [ended], {
+      code: 0,
+      output: '{"decision":"block","reason":"a \\"quote\\"\\n"}',
+    });
+  });
+
+  void test("Stop: an answer for one that does not hold lets the harness stop, with its words unused", async (t) => {
+    for (const answer of [
+      { hold: false, pending: false },
+      { hold: false, pending: false, words: WORDS },
+      { hold: true, pending: false },
+      {},
+      "an error",
+    ]) {
+      const { ended, connection, report } = await startStop(t, await startBroker(t));
+      if (typeof answer === "string") {
+        connection.refuse(report, "old-run");
+      } else {
+        connection.answer(report, answer);
+      }
+      await endBefore(t, 900, [ended]);
+      await checkSent(connection, 2);
+    }
+  });
+
+  void test("Stop: no output when postal is down, and no use of stop_hook_active", async (t) => {
+    const crashed = await startBroker(t);
+    await crashed.stop({ leaveFile: true });
+    await endBefore(t, 900, [
+      hook(t, launch(crashed.socketPath), JSON.stringify(STOP)),
+      hook(t, { POSTAL_RUN: RUN }, JSON.stringify(STOP)),
+    ]);
+    const { ended, connection, report } = await startStop(t, await startBroker(t), {
+      ...STOP,
+      stop_hook_active: true,
+    });
+    connection.answer(report, HOLD);
+    await endBefore(t, 900, [ended], { code: 0, output: BLOCK });
+  });
+
+  void test("Stop of a sub-agent is never reported", async (t) => {
+    const broker = await startBroker(t);
+    await endBefore(t, 900, [
+      hook(t, launch(broker.socketPath), JSON.stringify({ ...STOP, agent_id: "a1" })),
+    ]);
+    assert.equal(broker.accepted, 0);
+  });
+
+  void test("Stop holds past the DEFAULT_LIMIT of 1 s that the other events keep (RV-045 F-15)", async (t) => {
+    const started = performance.now();
+    const { ended, connection, report } = await startStop(t, await startBroker(t));
+    connection.answer(report, PENDING);
+    for (;;) {
+      const poll = await connection.message();
+      assert.equal(poll["attempt"], report["attempt"]);
+      if (performance.now() - started > 1150) {
+        connection.answer(poll, HOLD);
+        break;
+      }
+      connection.answer(poll, PENDING);
+    }
+    await endBefore(t, 2500, [ended], { code: 0, output: BLOCK });
+  });
+
+  void test("Interrupt sends report-interrupt with the event's turn, and prints nothing", async (t) => {
+    const broker = await startBroker(t);
+    const ended = hook(t, launch(broker.socketPath), JSON.stringify(INTERRUPT));
+    const connection = await accepted(broker);
+    const report = await connection.message();
+    assert.deepEqual(report, { type: "report-interrupt", id: report["id"], turn: TURN });
+    connection.answer(report, { rally: "3f9a21c0", state: "paused" });
+    await endBefore(t, 900, [ended]);
+    await checkSent(connection, 2);
+  });
+
+  void test("Interrupt is silent when refused, and never connects without a turn", async (t) => {
+    const broker = await startBroker(t);
+    const refused = hook(t, launch(broker.socketPath), JSON.stringify(INTERRUPT));
+    const connection = await accepted(broker);
+    connection.refuse(await connection.message(), "old-run");
+    await endBefore(t, 900, [refused]);
+    const withoutTurn = { ...INTERRUPT, turn_id: undefined };
+    await endBefore(t, 900, [hook(t, launch(broker.socketPath), JSON.stringify(withoutTurn))]);
+    assert.equal(broker.accepted, 1);
   });
 });

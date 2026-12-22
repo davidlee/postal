@@ -145,10 +145,43 @@ async function loadPiTwice(t: TestContext, environment: Environment): Promise<Lo
   }));
 }
 
-/** Each of the fragment's SessionStart and UserPromptSubmit hooks, run by sh from a home laid out as installed, reports the conversation. */
+/** What each of the four events asks of the stub broker first, and the timeout (s) that the harness gives the hook. */
+const HOOK_EVENTS = [
+  { event: "SessionStart", first: "report-conversation", timeout: undefined },
+  { event: "UserPromptSubmit", first: "report-turn", timeout: undefined },
+  { event: "Stop", first: "stop-check", timeout: 5 },
+  { event: "Interrupt", first: "report-interrupt", timeout: 2 },
+] as const;
+
+/** The `timeout` of the fragment's one postal-hook.ts command for an event (RV-042 F-23). */
+function hookTimeout(fragment: string, event: string): unknown {
+  const hooks = readJson(fragment)["hooks"];
+  assert.ok(isJsonObject(hooks));
+  const entries: unknown = hooks[event];
+  assert.ok(Array.isArray(entries));
+  const found = entries.flatMap((entry: unknown): Record<string, unknown>[] => {
+    assert.ok(isJsonObject(entry) && Array.isArray(entry["hooks"]));
+    return entry["hooks"].flatMap((hook: unknown) =>
+      isJsonObject(hook) &&
+      typeof hook["command"] === "string" &&
+      hook["command"].includes("postal-hook.ts")
+        ? [hook]
+        : [],
+    );
+  });
+  assert.equal(found.length, 1, event);
+  return found[0]?.["timeout"];
+}
+
+/**
+ * Each of the fragment's "SessionStart", "UserPromptSubmit", "Stop" and "Interrupt" hooks, run by sh from a home laid out
+ * as installed, reports to the stub broker what its event is for, and the shipped timeouts are Stop 5 s and Interrupt 2 s
+ * (RV-042 F-23, RV-045 F-14).
+ */
 function checkHooksRunFromTheHome(fragment: string): void {
-  for (const event of ["SessionStart", "UserPromptSubmit"]) {
+  for (const { event, first, timeout } of HOOK_EVENTS) {
     void test(`its ${event} hook runs postal-hook.ts from the home`, async (t) => {
+      assert.equal(hookTimeout(fragment, event), timeout);
       const broker = await startBroker(t);
       const home = installedHome(t);
       const commands = hookCommands(fragment, event).filter((text) =>
@@ -166,13 +199,18 @@ function checkHooksRunFromTheHome(fragment: string): void {
       });
       t.after(() => hook.kill("SIGKILL"));
       hook.stdin.end(
-        JSON.stringify({ hook_event_name: event, session_id: "s1", transcript_path: "/s1.jsonl" }),
+        JSON.stringify({
+          hook_event_name: event,
+          session_id: "s1",
+          transcript_path: "/s1.jsonl",
+          turn_id: "t1",
+        }),
       );
       const connection = await broker.connection();
       await connection.accept();
       const report = await connection.message();
-      assert.equal(report["conversation"], "s1");
-      connection.answer(report);
+      assert.equal(report["type"], first);
+      connection.answer(report, event === "Stop" ? { hold: false, pending: false } : {});
       await connection.ended;
     });
   }
@@ -288,10 +326,10 @@ void describe("harness/codex/config.toml", () => {
 });
 
 void describe("harness/codex/hooks.json", () => {
-  void test("has only a SessionStart and a UserPromptSubmit hook, each the command of Claude's", () => {
+  void test("has only the SessionStart, UserPromptSubmit, Stop and Interrupt hooks, each the command of Claude's", () => {
     const hooks = readJson(CODEX_HOOKS)["hooks"];
     assert.ok(isJsonObject(hooks));
-    assert.deepEqual(Object.keys(hooks), ["SessionStart", "UserPromptSubmit"]);
+    assert.deepEqual(Object.keys(hooks), ["SessionStart", "UserPromptSubmit", "Stop", "Interrupt"]);
     for (const event of Object.keys(hooks)) {
       const claude = hookCommands(CLAUDE, event).filter((text) => text.includes("postal-hook.ts"));
       assert.deepEqual(hookCommands(CODEX_HOOKS, event), claude);

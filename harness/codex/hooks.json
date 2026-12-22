@@ -19,6 +19,28 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.local/lib/postal/hook/postal-hook.ts",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.local/lib/postal/hook/postal-hook.ts",
+            "timeout": 2
+          }
+        ]
+      }
     ]
   }
 }

@@ -11,6 +11,7 @@ import {
   type Waker,
 } from "../../client/connection.ts";
 import { HINT, notice } from "../../client/notice-text.ts";
+import { stopAttempt, type StopTiming } from "../../client/stop-attempt.ts";
 import {
   isConversation,
   isJsonObject,
@@ -31,6 +32,8 @@ process.env["POSTAL_SOCKET"] = "";
 /** What we use of pi (EVD-034). Its own types are not installed here. Everything throws in a `ctx` of an earlier session. */
 export interface PiContext {
   readonly sessionManager: { getSessionId(): string };
+  /** Aborted by Esc; defined during an active run. */
+  readonly signal?: { readonly aborted: boolean };
 }
 
 export interface PiTool {
@@ -66,6 +69,13 @@ export interface PiHandlers {
   ) => Promise<{ message: PiMessage } | undefined>;
   /** Before each request to the model, with what it will get. pi waits for a promise. */
   context: (event: { messages: readonly unknown[] }, ctx: PiContext) => void;
+  /** The last boundary before pi settles. To block, it returns all the entries it proposes and `continue`. pi skips it for an aborted run. */
+  agent_before_settle: (
+    event: { entries: readonly object[] },
+    ctx: PiContext,
+  ) => Promise<{ entries: object[]; continue: true } | undefined>;
+  /** Final, and for notification only. `aborted` is true when the run ended by Esc. */
+  agent_settled: (event: { aborted: boolean }, ctx: PiContext) => Promise<void>;
 }
 
 export interface PiApi {
@@ -127,6 +137,9 @@ async function reportTurn(
   }
 }
 
+/** In milliseconds: how often a stop attempt asks again, and when it lets pi settle. */
+const STOP_TIMING: StopTiming = { interval: 250, deadline: 3000 };
+
 /** The words are no sign of a turn: an earlier notice can have the same. */
 function isNoticeOf(turn: string, message: unknown): boolean {
   if (!isJsonObject(message) || message["customType"] !== POSTAL) {
@@ -140,8 +153,14 @@ function isNoticeOf(turn: string, message: unknown): boolean {
  * Registers the tools. Connects when a session starts and not before, because pi may load an extension without one, and
  * closes the connection when the session shuts down: pi then loads the extension again in the same process.
  */
-export default function postal(pi: PiApi, times: Times = TOOL_TIMES): void {
+export default function postal(
+  pi: PiApi,
+  times: Times = TOOL_TIMES,
+  stopTiming: StopTiming = STOP_TIMING,
+): void {
   let adapter: Adapter | undefined;
+  /** The ID that `before_agent_start` minted for the turn, kept for all of it: `report-interrupt` names it (RV-042 F-18). */
+  let turnId: string | undefined;
   /** The current turn's notice, until it is in a request to the model. */
   let unseen: { turn: string; deliveries: string[] } | undefined;
 
@@ -160,6 +179,7 @@ export default function postal(pi: PiApi, times: Times = TOOL_TIMES): void {
   pi.on("before_agent_start", async (_event, ctx) => {
     unseen = undefined;
     const turn = randomUUID();
+    turnId = turn;
     const mail = await reportTurn(adapter, ctx, turn);
     if (mail === undefined) {
       return undefined;
@@ -175,6 +195,27 @@ export default function postal(pi: PiApi, times: Times = TOOL_TIMES): void {
     }
     unseen = undefined;
     void adapter?.request("report-notice", { deliveries: current.deliveries }, TURN_LIMIT);
+  });
+  pi.on("agent_before_settle", async (event, ctx) => {
+    if (adapter === undefined || ctx.signal?.aborted === true) {
+      return undefined;
+    }
+    const words = await stopAttempt(adapter.request, stopTiming);
+    if (words === undefined) {
+      return undefined;
+    }
+    const entry = { type: "custom_message", customType: POSTAL, content: words, display: true };
+    return { entries: [...event.entries, entry], continue: true };
+  });
+  pi.on("agent_settled", async ({ aborted }) => {
+    if (!aborted || adapter === undefined || turnId === undefined) {
+      return;
+    }
+    try {
+      await adapter.request("report-interrupt", { turn: turnId }, TURN_LIMIT);
+    } catch {
+      // The interrupt stands without the report.
+    }
   });
 
   for (const tool of TOOLS) {

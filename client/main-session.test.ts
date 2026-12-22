@@ -28,8 +28,9 @@ void test("both hook event names give the session id", (): void => {
 
 void test("rejects every event that is not the main session's", (): void => {
   const cases: unknown[] = [
-    { ...base, hook_event_name: "Stop" },
+    { ...base, hook_event_name: "PreToolUse" },
     { ...base, hook_event_name: "sessionstart" },
+    { ...base, hook_event_name: "stop" },
     { ...base, hook_event_name: 1 },
     { ...base, agent_id: "a1" },
     { ...base, agent_id: "" },
@@ -145,5 +146,56 @@ void test("a sub-agent's, a review's and a background thread's prompt report not
   ];
   for (const event of events) {
     assert.equal(readMainEvent(event), undefined, JSON.stringify(event));
+  }
+});
+
+/** What Claude and Codex send at the end of a turn and at an interrupt (the shapes of the harness docs). */
+const ENDING = {
+  session_id: session,
+  transcript_path: transcript,
+  cwd: "/home/user/project",
+};
+
+void test("Stop of the main session gives the conversation and the kind, with no turn", (): void => {
+  for (const extra of [{}, { stop_hook_active: true }, { turn_id: "t1" }, { prompt_id: "p1" }]) {
+    assert.deepEqual(readMainEvent({ ...ENDING, hook_event_name: "Stop", ...extra }), {
+      conversation: session,
+      turn: undefined,
+      kind: "Stop",
+    });
+  }
+});
+
+void test("Interrupt of the main session gives the kind and the turn of Claude or Codex", (): void => {
+  const interrupt = { ...ENDING, hook_event_name: "Interrupt" };
+  assert.deepEqual(readMainEvent({ ...interrupt, turn_id: "t1" }), {
+    conversation: session,
+    turn: "t1",
+    kind: "Interrupt",
+  });
+  assert.deepEqual(readMainEvent({ ...interrupt, prompt_id: "p1" }), {
+    conversation: session,
+    turn: "p1",
+    kind: "Interrupt",
+  });
+  assert.deepEqual(readMainEvent({ ...interrupt, turn_id: "" }), {
+    conversation: session,
+    turn: undefined,
+    kind: "Interrupt",
+  });
+});
+
+void test("Stop and Interrupt of a sub-agent (agent_id) or another transcript are ignored", (): void => {
+  for (const name of ["Stop", "Interrupt"]) {
+    const event = { ...ENDING, hook_event_name: name, turn_id: "t1" };
+    for (const other of [
+      { agent_id: "a1" },
+      { agent_id: "" },
+      { transcript_path: "/tmp/other.jsonl" },
+      { session_id: "" },
+    ]) {
+      assert.equal(readMainEvent({ ...event, ...other }), undefined, JSON.stringify(other));
+    }
+    assert.equal(readMainEvent({ ...event, agent_id: null })?.kind, name);
   }
 });

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { Times } from "../../client/connection.ts";
 import { HINT, notice } from "../../client/notice-text.ts";
+import { isJsonObject } from "../../client/protocol.ts";
+import type { StopTiming } from "../../client/stop-attempt.ts";
 import { TOOLS } from "../../client/tools.ts";
 import {
   FakeBroker,
@@ -40,6 +42,8 @@ class FakePi implements PiApi {
     session_shutdown: [],
     before_agent_start: [],
     context: [],
+    agent_before_settle: [],
+    agent_settled: [],
   };
 
   registerTool(tool: PiTool): void {
@@ -68,6 +72,22 @@ class FakePi implements PiApi {
     const [handler] = this.#handlers.before_agent_start;
     assert.ok(handler !== undefined, "no before_agent_start handler");
     return handler({}, ctx);
+  }
+
+  /** What `agent_before_settle` gives for the entries pi proposes. */
+  async beforeSettle(
+    ctx: PiContext,
+    entries: readonly object[] = [],
+  ): ReturnType<PiHandlers["agent_before_settle"]> {
+    const [handler] = this.#handlers.agent_before_settle;
+    assert.ok(handler !== undefined, "no agent_before_settle handler");
+    return handler({ entries }, ctx);
+  }
+
+  async settled(ctx: PiContext, aborted: boolean): Promise<void> {
+    const [handler] = this.#handlers.agent_settled;
+    assert.ok(handler !== undefined, "no agent_settled handler");
+    await handler({ aborted }, ctx);
   }
 
   /** A request to the model with these messages. */
@@ -114,9 +134,12 @@ function useEnvironment(t: TestContext, socket: string | undefined, run = RUN): 
   });
 }
 
+/** Quick, so that a pending stop attempt costs little. */
+const STOP: StopTiming = { interval: 5, deadline: 500 };
+
 function load(times: Times = PATIENT): FakePi {
   const pi = new FakePi();
-  postal(pi, times);
+  postal(pi, times, STOP);
   return pi;
 }
 
@@ -699,4 +722,99 @@ void test("a report-notice that fails is not sent again, and its failure is not 
   const connection = await session.broker.connection();
   await connection.accept();
   await nothingSent({ ...session, connection });
+});
+
+const WORDS = "postal: you hold the turn";
+const HOLD = { hold: true, pending: false, words: WORDS };
+const ALLOW = { hold: false, pending: false };
+
+/** Settles once, answers the stop-check with `answer`, and gives what pi gets and the attempt ID. */
+async function settleOnce(
+  session: Session,
+  answer: object,
+  entries: readonly object[] = [],
+): Promise<{ result: Awaited<ReturnType<FakePi["beforeSettle"]>>; attempt: string }> {
+  const settling = session.pi.beforeSettle(session.ctx, entries);
+  const check = await nextRequest(session.connection);
+  assert.equal(check["type"], "stop-check");
+  assert.ok(typeof check["attempt"] === "string");
+  assert.match(check["attempt"], UUID);
+  session.connection.answer(check, answer);
+  return { result: await within(settling, "the settle"), attempt: check["attempt"] };
+}
+
+void test("agent_before_settle blocks with continue and the words as an entry after pi's own", async (t) => {
+  const session = await openSession(t);
+  const own = { type: "custom", customType: "other", data: {} };
+  const { result } = await settleOnce(session, HOLD, [own]);
+  assert.deepEqual(result, {
+    entries: [own, { type: "custom_message", customType: "postal", content: WORDS, display: true }],
+    continue: true,
+  });
+});
+
+void test("agent_before_settle: each continuation that settles again is a new attempt ID", async (t) => {
+  const session = await openSession(t);
+  const first = await settleOnce(session, HOLD);
+  const second = await settleOnce(session, HOLD);
+  assert.ok(first.result?.continue && second.result?.continue);
+  assert.notEqual(first.attempt, second.attempt);
+});
+
+void test("agent_before_settle allows pi to settle when the broker does not hold the turn", async (t) => {
+  const session = await openSession(t);
+  assert.equal((await settleOnce(session, ALLOW)).result, undefined);
+});
+
+void test("agent_before_settle lets pi settle when the broker answers with an error", async (t) => {
+  const session = await openSession(t);
+  const settling = session.pi.beforeSettle(session.ctx);
+  session.connection.refuse(await nextRequest(session.connection), "old-run");
+  assert.equal(await within(settling, "the settle"), undefined);
+});
+
+void test("agent_before_settle with an aborted signal runs no stop attempt", async (t) => {
+  const session = await openSession(t);
+  const aborted: PiContext = { ...session.ctx, signal: { aborted: true } };
+  assert.equal(await session.pi.beforeSettle(aborted), undefined);
+  await nothingSent(session);
+});
+
+void test("agent_before_settle without a session runs no stop attempt", async () => {
+  assert.equal(await load().beforeSettle(sessionContext("s-1")), undefined);
+});
+
+void test("agent_settled aborted sends report-interrupt with the turn that before_agent_start reported", async (t) => {
+  const session = await openSession(t);
+  const { report, turn } = await startTurn(session);
+  session.connection.answer(report, { pending: 0, deliveries: [] });
+  const settled = session.pi.settled(session.ctx, true);
+  const interrupt = await nextRequest(session.connection);
+  assert.deepEqual(interrupt, { type: "report-interrupt", id: interrupt["id"], turn });
+  session.connection.answer(interrupt, { rally: "3f9a21c0", state: "paused" });
+  await within(settled, "the report");
+});
+
+void test("agent_settled aborted still reports the turn after the notice was seen (RV-042 F-18)", async (t) => {
+  const session = await openSession(t);
+  const message = await noticedTurn(session, "d-1");
+  const { details } = message;
+  assert.ok(isJsonObject(details));
+  const turn = details["turn"];
+  assert.ok(typeof turn === "string");
+  session.pi.context([message]); // `context` clears `unseen`.
+  await noticeReport(session, "d-1");
+  const settled = session.pi.settled(session.ctx, true);
+  const interrupt = await nextRequest(session.connection);
+  assert.deepEqual(interrupt, { type: "report-interrupt", id: interrupt["id"], turn });
+  session.connection.answer(interrupt, { state: "paused" });
+  await within(settled, "the report");
+});
+
+void test("agent_settled not aborted sends nothing", async (t) => {
+  const session = await openSession(t);
+  const { report } = await startTurn(session);
+  session.connection.answer(report, { pending: 0, deliveries: [] });
+  await session.pi.settled(session.ctx, false);
+  await nothingSent(session);
 });
