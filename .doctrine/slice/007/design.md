@@ -42,7 +42,8 @@ flowchart LR
   path -- "notify effect, after commit" --> notifier --> ns
 ```
 
-The diagram shows ownership. Every request, from any socket, goes through the one change path. Events for `tail` and notifications
+The diagram shows ownership. Every request that reads or changes the store, from any socket, goes through the one change path;
+only the human and admin hellos, which touch no state, are answered by the connection's own thread (§3). Events for `tail` and notifications
 both leave the path only after the transaction has committed.
 
 Words that the rest uses:
@@ -199,11 +200,17 @@ socket, `human` on the human socket, `admin` on the admin socket. Any other role
 is today; the connection is still not greeted, so its next request is refused with `hello-required`, which closes it. The result is `{"owner":"human"}` or `{"owner":"admin"}`; a launch
 socket's stays `{"launch":"…"}`.
 
+A launch's hello goes through `decide` as today: it may start a run and attaches the connection to the launch's memory. The human
+and admin hellos have no row, no run and no memory to change, so they do not take the change path. `serve-line` answers them in
+the connection's own thread: it records the role on the connection and writes the result. A second hello on a greeted connection
+is refused with `bad-message`, as today.
+
 ### Which requests each socket takes
 
-`read-request` today takes `greeted-p`. It takes the connection's **role** instead (NIL before a hello). Each row of
-`*request-table*` gains the roles that may send it. A known type sent on the wrong socket is refused with a new code,
-`wrong-socket`, which keeps the connection open.
+`read-request` today takes `greeted-p`. It takes the socket's **owner** and the connection's **role** instead (role NIL before a
+hello): `(read-request line owner role)`. The hello rules check the hello's role against the owner (the table above), and
+`*request-table*`'s rows gain the roles that may send each type. The hello's `role` slot and `role-named` gain `:human` and
+`:admin`. A known type sent on the wrong socket is refused with a new code, `wrong-socket`, which keeps the connection open.
 
 | Request | Launch socket | Human socket | Admin socket |
 |---|---|---|---|
@@ -265,8 +272,16 @@ None closes the connection.
 | `ambiguous-name` | More than one live launch has the name. The message lists their launch IDs. |
 | `ambiguous-id` | A prefix matches more than one of the caller's deliveries or messages. The message lists each candidate by its **full UUID**, with its time and other party, so that any of them can be typed back. At most 5 are listed, then `and more`; the read takes 6 to know. Two UUIDs that share their first 8 characters therefore stay distinguishable. |
 
-A prefix that matches nothing among the caller's own is `not-yours`, as a full ID is today. A name in `thread` or `cap` that no
-launch, live or retired, has ever held is `no-such-name`; a launch ID that was never registered stays `no-such-launch`.
+A prefix that matches nothing among the caller's own is `not-yours`, as a full ID is today. A name always means its live holder,
+in every request that takes one (`send`, `thread`, `queues`, `cap`): a name that no live launch holds is `no-such-name`, even if a
+retired launch once held it. A retired launch is reached by its full launch ID (§8, F-7). A launch ID that was never registered
+stays `no-such-launch`.
+
+`human-unavailable` (DEC-018) is retired: mail to `human` is now accepted (DEC-035), so the broker never sends the code again. It
+leaves `*error-codes*`, `protocol/examples/valid-answers/error-human-unavailable.json` and the tests that assert it
+(`broker/t/core/protocol-test.lisp`, `broker/t/core/mail-test.lisp`, `broker/t/core/decide-test.lisp`, `broker/t/mail-test.lisp`,
+`tests/mcp.test.ts`), which now assert that the mail is accepted. A client that still knows the code is unaffected: it is never
+sent.
 
 ### The event message
 
@@ -279,7 +294,8 @@ The broker sends a third kind of line, beside `result`, `error` and `wake`:
 Its fields are in §5. A client that does not know `event` answers it with `unknown-type`, as it does today
 (`client/protocol.ts`, `readMessage`); only subscribers are sent events, so no adapter ever gets one.
 
-All of this is additive under protocol version 1 (DEC-007, DEC-022). `protocol/examples/` gains a valid and an invalid example of
+All of this is additive under protocol version 1 (DEC-007, DEC-022), apart from the retired `human-unavailable`, which only
+stops being sent. `protocol/examples/` gains a valid and an invalid example of
 each new request, hello and answer, and `wrong-socket` examples.
 
 <!-- doctrine:section sec-4 -->
@@ -342,8 +358,11 @@ or an open wake. `read-open-wakes "human"` is always empty, which is what `see` 
 
 ### Standing
 
-`human` is always live. `read-standing` and the sender standing of `read-original`, `read-undelivered` and `read-inbox` today left-join
-`launches`. They become: `:live` when the address is `human`, else as today. So:
+`human` is always live. Only `read-standing` needs a change: it goes through `read-launch`, which finds no row for `human` and so
+answers NIL. It becomes `:live` when the address is `human`, else as today. The sender standing of `read-original` and
+`read-undelivered` already reads `:live` for `human`: they left-join `launches`, and `l.retired_at is not null` is false when no
+row matches. `read-inbox` left-joins `launches` for the sender's confinement, which is NULL for `human`; it becomes `human` there
+(the table below), because `client/inbox-text.ts` refuses an entry whose `from_confinement` is not a string. So:
 
 - an agent may reply to the human's message (`reply-answer`'s sender-retired check passes), and
 - an agent's message to `human` that the human never acknowledges is never stranded, because `human` never retires; and a
@@ -444,7 +463,8 @@ and the deciding launch's name and project (§6). So:
 
 - the effect exists only for facts that are about to be committed, and runs after the commit (DEC-012);
 - a replay has no facts, so it raises no second notification (RV-037 obligation 5);
-- the human's own `send` notifies nobody: its recipient is never `human`.
+- the human's own `send` notifies nobody: its recipient is never `human`;
+- a broker with no notifier carries the effect out as nothing (§6), so mail never fails for want of one.
 
 `stored-launch` gains `project` and `cap-override`, read by `read-launch`, for this and for §7.
 
@@ -540,9 +560,9 @@ A reader that stops reading without overflowing holds up only its own thread: ea
 | `:notice-sent` | `stranded-notice` | `message`, `delivery`, `about`, `to`, `to_project`, `retired` (the launch), `retired_project` |
 | `:delivery-acknowledged` | `ack` | `delivery`, `message`, `from`, `from_project`, `to` (who acknowledged), `to_project` |
 | `:delivery-stranded` | `stranded` | `delivery`, `message`, `from`, `from_project`, `to` (the retired launch), `to_project` |
-| `:hint-started` | `wake` | `launch`, `project`, `status: "attempting"`, `hint`, `count`, `deliveries` |
+| `:hint-started` | `wake` | `launch`, `project`, `status: "attempting"`, `hint`, `count`, `deliveries`, `truncated` |
 | `:hint-ended` | `wake-result` | `launch`, `project`, `hint`, `outcome`, `reason` |
-| `:wakes-changed` | `wake` | `launch`, `project`, `status`, `count`, `deliveries` |
+| `:wakes-changed` | `wake` | `launch`, `project`, `status`, `count`, `deliveries`, `truncated` |
 | `:launch-registered`, `:run-started`, `:launch-retired` | `launch` | `launch`, `project`, `change` (`registered`, `new-run`, `retired`), `harness`, `confinement` |
 | `:cap-set` | `cap` | `launch`, `project`, `cap` (`null` when cleared) |
 
@@ -551,7 +571,14 @@ Every event about a delivery carries both parties and their projects, so the CLI
 alone, with no memory of earlier events (F-4). `count` is the number of deliveries a wake fact covers; `deliveries` lists at most
 100 of them, and `truncated` is true when there are more (F-9).
 `text` is the first 200 code points of the body, or the whole body for a subscription with `full`; `bytes` is the body's size.
-The broker does not escape it; the CLI does (§8). A launch's ID names it, so a reused name never merges two launches' events.
+The broker does not escape it; the CLI does (§8).
+
+**Parties in events.** A party is its full launch ID, or `human`. A launch ID's text begins with the launch's name
+(`postal.14@3095203-1797897172`; `launch-name` in `core/launch-id.lisp`), so the CLI prints the name from the ID with no lookup and
+no extra field. `tail` is a live view, so it prints names, and the full ID only in a `launch retired` event. `--to` and `--from`
+take a name or a launch ID: a launch ID matches that launch only; a name matches every launch whose name (the ID's text before `@`) is exactly that name, so `postal.1` does not match `postal.14`. So a
+name filter follows the name across a reuse while `tail` runs, which is what a live view of a name means; to follow one launch, give
+its ID.
 
 ### History
 
@@ -599,7 +626,7 @@ postal tail [--to NAME] [--from NAME] [--project P] [--history N] [--full] [--js
   request after a reconnect. It drives `openConnection` itself, one connection at a time: hello, then one `tail` request, sent
   once. The first connection asks for `--history N`; every later one for none.
 - When a connection ends for any reason, before or after its answer (overflow, a stalled write, a broker restart), the CLI prints
-  one record, `gap <time> connection lost; events may be missing`, waits the client's retry delay, and opens the next connection.
+  one record, `<time> gap connection lost; events may be missing` (time first, like every `tail` line), waits the client's retry delay, and opens the next connection.
   It prints at most one gap per lost connection and never two subscriptions at once. It stops on a signal, or when stdout closes.
 - Lines are handled in the order they arrive. The broker writes the answer before any event (above), so the history is printed
   first even when the answer and the first event arrive in one read.
@@ -686,7 +713,13 @@ recording script for the tests of §9, so that no test raises a real notificatio
 
 ### The notifier (`broker/notifier.lisp`)
 
-- One thread, started by `run-broker` before the first check, and one queue: a list under its own mutex with a condition
+- **Ownership.** The broker gains a `notifier` slot, NIL by default. `carry-out` gains a `:notify` clause, which pushes the entry
+  to the broker's notifier, and does nothing when the slot is NIL. `make-broker` leaves it NIL, so a broker built by the tests
+  (`broker/t/test-broker.lisp`) carries out `:notify` without error and raises nothing; a missing clause would fail the effect
+  and end the sender's connection (`change-by-request`). `run-broker` makes the notifier from `POSTAL_NOTIFY` and sets the slot
+  before the first check; a blank `POSTAL_NOTIFY` leaves it NIL. The tests of §9 that need one set the slot to a notifier on a
+  recording script.
+- One thread, started with the notifier, and one queue: a list under its own mutex with a condition
   variable. `notify` (the effect) takes the mutex only to push or drop, so it never waits for the thread or the program.
 - The thread waits on the condition variable, takes one entry, runs the program with `:wait nil`, polls its status for up to 5 s,
   then kills it with SIGKILL and waits for it, which reaps it. One program at a time, so at most one child.
@@ -726,12 +759,15 @@ only `postal cap` or the launch's end removes it.
 ### The request, along the path
 
 1. The admin connection reads `cap {launch, set?}`. `launch` is a name or a launch ID. A name is resolved under the state lock
-   (`read-name-holders`, §4): none live → `no-such-name`, two → `ambiguous-name`.
+   (`read-name-holders`, §4): none live → `no-such-name`, two → `ambiguous-name` (§3: a name means its live holder). A retired
+   launch is named by its full ID.
 2. `change-launch` for that launch, with a new input `cap-received (connection request)`. Its state is read in the same
    transaction, so a launch that retired in between is seen as retired. `cap-received` is an input of its own, not a
    `request-received`: the request comes from the admin, not from the launch, so `decide`'s branch for a launch's own requests
    does not apply.
 3. `decide-cap` (pure, `core/decide.lisp`):
+   - no stored launch (an ID that was never registered) → `no-such-launch`. `cap-received` is decided in its own branch, before
+     the check that `request-received` makes for a stored launch, so an unknown ID is refused, not an internal error;
    - a retired launch → `recipient-retired` ("the launch … has retired"). It does not use the `retired` refusal of a launch's own
      requests, which closes the connection;
    - `set` absent → no fact; the value shows the state;
@@ -834,11 +870,13 @@ single spaces into its fields, and each field decodes back. A role `critical rev
 **Diagnostics.** A broker's error message, a wake's reason and every other text from the broker are written to stderr through
 `oneLine` too.
 
-**IDs.** Every line about mail shows both of its IDs, tagged: `d:` and the first 8 characters of the delivery ID, `m:` and 8 of
+**IDs.** Every line that lists a delivery (`inbox`, `thread`, `queues`, `tail`, the notification) shows both of its IDs, tagged: `d:` and the first 8 characters of the delivery ID, `m:` and 8 of
 the message ID. In v0.1 a message has one delivery, so a line is one of each. Commands take either tag or none, plus 6 to 36
 characters; a tag of the wrong kind (`d:` for `status`) is a usage error. So every ID the human sees can be typed back:
-`d:` into `reply` and `ack`, `m:` into `status` and `send --follows`. An ID the broker finds ambiguous is answered with full UUIDs
-(§3).
+`d:` into `reply` and `ack`, `m:` into `status` and `send --follows`. A stranded notice is a delivery like any other: its `inbox`
+line starts with its time, `d:` and `m:`, and `postal ack d:…` acknowledges it. The answer to a command shows the IDs that the
+broker's result holds: `send` its `m:` and `d:`, `reply` its `m:` (the reply's result names no delivery), `status` the `m:` it was
+asked about. An ID the broker finds ambiguous is answered with full UUIDs (§3).
 
 **Escaping.** `oneLine(text, limit)` in `cli/format.ts` is the one function for agent text: bodies, names, projects, roles,
 summaries, refs, wake reasons. It does what `notification-text` does (§6), except the markup entities, and ends a cut text with
@@ -848,7 +886,7 @@ summaries, refs, wake reasons. It does what `notification-text` does (§6), exce
 **Parties (F-7).** A party is shown by its name while its launch is live, and by its full launch ID once it has retired, so a
 name that a new launch has taken never stands for the old one. `human` stays `human`. The broker's objects carry each party's
 full ID and a `retired` flag for this (`from_retired`, `to_retired`); `tail` shows names, and its `launch retired` event shows the
-full ID. Every mail line also shows the other party's project (§4), `-` for none.
+full ID (§5, Parties in events). Every mail line also shows the other party's project (§4), `-` for none.
 
 ### The commands
 
@@ -859,7 +897,7 @@ full ID. Every mail line also shows the other party's project (§4), `-` for non
 | `postal inbox [--full]` | `inbox` | delivery | time, `d:`, `m:`, then `from` party project [`re m:`…] text; or `stranded` party project `about m:`… |
 | `postal reply ID TEXT` | `reply` | — | `m:`, `wake=`status |
 | `postal ack ID…` | `ack` | delivery | `acknowledged d:`… |
-| `postal status ID` | `status` | delivery | recipient party, project, state, `wake=`status |
+| `postal status ID` | `status` | delivery | `m:`, recipient party, project, state, `wake=`status |
 | `postal thread [NAME] [--limit N] [--full]` | `thread` | message | below |
 | `postal queues [NAME] [--project P] [--stranded]` | `queues` | address or delivery | below |
 | `postal tail …` | `tail` | event | §5, below |
@@ -884,6 +922,10 @@ notice's sender is `postal`.
   `recipient = address` (`deliveries_by_recipient`), joined to their message, ordered by `sent_at` then delivery ID, the **last**
   `limit` (1–500, default 50), returned oldest first. `thread-answer` (pure, new `core/views.lisp`) builds the objects and fits
   them to the line; `more` says older ones were left out.
+- **Its objects** (`entries[]`, also printed raw by `--json`): `kind` (`message` or `stranded-notice`), `message`, `delivery`,
+  `sent_at`, `from` (`null` for a notice), `from_project`, `from_retired`, `to`, `to_project`, `to_retired`, `state` (`pending`,
+  `acknowledged`, `stranded`), `follows` (or `null`), `about` (a notice's message, else `null`), `bytes`, `text` (200 code points).
+  A party is a full launch ID or `human`; a project is `null` for `human`.
 - **Names and history (RV-037 obligation 3, F-7).** A name means its live holder. Mail stays with the launch that sent or
   received it: a name that a new launch takes shows only the new launch's mail. The old launch is reached by its full ID, which
   the human finds in any line about it (a retired party is printed by its full ID, above) or with `postal list --retired`. For
@@ -914,6 +956,10 @@ stranded 1
 - **Broker.** `read-queues project` keeps the pending deliveries of the project, if one is given, then aggregates them by
   recipient and, for `human`, by sender project, with the wake from `wakes`. `queues-answer` (pure, `core/views.lisp`) shapes and fits it, with `more` when lines were left out. `--project`
   filters in the broker here, because the summary counts depend on it.
+- **Its objects.** `queues[]`, in the order printed: `address` (a launch ID or `human`), `project` (the recipient's; for `human`,
+  the sender project of that line), `count`, `oldest_at`, `wake` (a wake status, or `quiet`). `deliveries[]` (with a name): the
+  objects of `thread`, each with `wake`. `strandings[]` (with `stranded`): the objects of `thread` for the stranded deliveries, `to`
+  the retired launch. `stranded`: the count of the last line. The CLI computes ages from `oldest_at` and its own clock.
 
 `queues` and `tail` read and change nothing: no acknowledgement, no wake seen (brief §5). The tests compare the database before and
 after.
@@ -951,7 +997,8 @@ per line, a hidden flag). It offers names, not IDs (brief §5).
   (`agents/postal-launch.nix`), so `postal` reaches the host and no jail. Whether zsh picks up `site-functions` from the home
   profile, or `~/flakes` must add the directory to `fpath`, is checked when the package lands; it is the only `~/flakes` change
   that may be needed.
-- `tsconfig.json` includes `cli`; `justfile`'s `test-client` globs `cli/*.test.ts`; `lint-sh` runs `zsh -n shell/_postal`.
+- `tsconfig.json` includes `cli`; `biome.json`'s `files.includes` gains `cli/**`, so `just fmt-check` covers it (POL-001);
+  `justfile`'s `test-client` globs `cli/*.test.ts`; `lint-sh` runs `zsh -n shell/_postal`.
 
 ### Where the tests go, and the gate's time (inq-11, POL-001)
 
@@ -960,9 +1007,9 @@ suite** rather than into `test-broker`, and the budget stays at 30 s.
 
 | Suite | What | Key tests |
 |---|---|---|
-| `test-core` (pure, no database) | mail rules for the human caller, `wakes-p`, `decide-cap`, `fact-events`, `notification-text`, `thread-answer`, `queues-answer`, request table roles | *mail to human is quiet even when not quiet*; *the human's first reply wakes the agent*; *a notice to human is quiet*; *the human is never counted or capped*; *a replay with a name now held by two launches returns the first result*; *other content with the same ID is request-conflict*; *a prefix matching two deliveries lists both full UUIDs*; *a committed message to human gives one notify effect; its replay none*; *markup, controls, bidi controls and a cut entity in a notification*; *cap applies to the current turn*; *cap on a retired launch is refused without closing*; *each fact maps to its event, the rest to none* |
-| `test-human` (new, a database and sockets) | the two listeners and their owners, refusals per socket, tail subscription and overflow, the notifier with a fake `POSTAL_NOTIFY` | *cap on a launch socket and on the human socket is wrong-socket*; *a launch request on the admin socket is wrong-socket*; *a listener whose accept loop fails is reopened by the next check*; *history then live, nothing lost or repeated across the boundary, under concurrent sends*; *a subscriber that never reads is closed at the bound and mail goes on*; *a failing publication still answers the request*; *a hung notifier is killed at 5 s and the next one runs*; *a full notifier queue drops and logs; mail is committed*; *a blank POSTAL_NOTIFY runs nothing* |
-| store tests (`test-mail`) | migration 5 on a database with mail, prefixes, `read-thread`, `read-queues`, `cap_override` across a new run | *every existing sender and recipient has an address after migration*; *a notice keeps a null sender*; *a new run keeps the override*; *thread of a reused name shows only the new launch's mail* |
+| `test-core` (pure, no database) | mail rules for the human caller, `wakes-p`, `decide-cap`, `fact-events`, `notification-text`, `thread-answer`, `queues-answer`, request table roles | *mail to human is quiet even when not quiet*; *the human's first reply wakes the agent*; *a notice to human is quiet*; *the human is never counted or capped*; *a replay with a name now held by two launches returns the first result*; *other content with the same ID is request-conflict*; *a prefix matching two deliveries lists both full UUIDs*; *a committed message to human gives one notify effect; its replay none*; *markup, controls, bidi controls and a cut entity in a notification*; *cap applies to the current turn*; *cap on a retired launch is refused without closing*; *cap on a launch ID never registered is no-such-launch*; *each fact maps to its event, the rest to none*; *a name with no live holder is no-such-name, even when a retired launch held it*; *a name with two live holders is ambiguous-name, and the message lists both launch IDs*; *a human or admin hello on a launch socket, and an adapter hello on the human socket, are bad-message and leave the connection ungreeted*; *a known type on the wrong socket is wrong-socket and the next request is answered*; *thread-answer and queues-answer give the objects of §8 in their order, and fit the line with more* |
+| `test-human` (new, a database and sockets) | the two listeners and their owners, refusals per socket, tail subscription and overflow, the notifier with a fake `POSTAL_NOTIFY` | *cap on a launch socket and on the human socket is wrong-socket*; *a launch request on the admin socket is wrong-socket*; *a listener whose accept loop fails is reopened by the next check*; *history then live, nothing lost or repeated across the boundary, under concurrent sends*; *a subscriber that never reads is closed at the bound and mail goes on*; *a failing publication still answers the request*; *a hung notifier is killed at 5 s and the next one runs*; *a full notifier queue drops and logs; mail is committed*; *a blank POSTAL_NOTIFY runs nothing*; *a recording POSTAL_NOTIFY receives exactly `-u critical -a postal -- TITLE BODY`, also for a body that begins with `-u low`*; *a relative POSTAL_NOTIFY stops the broker at start*; *mail to human on a broker without a notifier is answered and the sender's connection stays open*; *the human hello answers owner human with no row written*; *an agent's inbox shows the human's letter with from_confinement human*; *queues orders by project and name, splits the human's mail by sender project, and counts the database's pending deliveries* |
+| store tests: the existing ones stay in `broker/t/store-test.lisp` (`:broker`); the new ones go to `test-human` | migration 5 on a database with mail, prefixes, `read-thread`, `read-queues`, `cap_override` across a new run. `store-test.lisp`'s `*migration-numbers*` becomes `(1 2 3 4 5)`, which its three migration tests assert | *every existing sender and recipient has an address after migration*; *a notice keeps a null sender*; *a new run keeps the override*; *thread of a reused name shows only the new launch's mail* |
 | `test-client` (with `cli/`) | `oneLine` and the records, argument parsing, filters, commands against `FakeBroker` | *POSTAL_SOCKET set, and set blank, exits 2 before connecting*; *a body with newlines and escapes is one line*; *d: and m: are both shown and taken back*; *a cap write whose connection drops after writing is no-answer and is not resent*; *tail prints a gap and resubscribes without history* |
 | `test-e2e` | one or two tests on a real broker with stub harnesses | *the human sends to an idle stub by name, it wakes and replies, the human reads and acks, and a recording POSTAL_NOTIFY saw the reply*; *tail and queues show it and the database is unchanged by them*; *cap raises a running launch's cap and its next send passes* |
 
@@ -977,7 +1024,7 @@ suite** rather than into `test-broker`, and the budget stays at 30 s.
 | F-5 | a tail connection lost before its answer, and one lost after it with the answer and the first event in one read: exactly one gap and one resubscription without history each time; a second `tail` on one connection is refused | `test-client`, `test-human` |
 | F-6 | a broker stopped while a recording notifier hangs: no child is left running | `test-human` |
 | F-7 | after name reuse, the stranded notice shows the old full ID, and `thread` with it shows the old exchange | `test-e2e` |
-| F-8 | history after a wake that was retried: its wake events have `deliveries` null | store tests |
+| F-8 | history after a wake that was retried: its wake events have `deliveries` null | `test-human` |
 | F-9 | a wake fact over 30 000 deliveries gives one event under 1 MiB with `count` and 100 IDs; the next normal event arrives | `test-core`, `test-human` |
 | F-10 | `tail --full` into a blocked pipe while mail goes on: the CLI's memory stays bounded, a gap follows, output resumes in order once the pipe drains; a closed pipe exits 0 | `test-client` |
 | F-11 | an injected failure reading the event context: the send commits, is answered, and notifies; the subscriber is dropped with a gap | `test-human` |
@@ -999,6 +1046,8 @@ budget (POL-001).
 ### Documents that change
 
 - `docs/install.md`: the `postal` command, its completion, `POSTAL_NOTIFY`, and going back past migration 5.
+- `docs/development.md`: five broker suites with `:human` (`just test-human`), `test-client`'s `cli/` directory, and the checks
+  outside the gate with when to run them (POL-001): the jail check and the agent-shell refusal by hand (the table above).
 - `protocol/examples/`: §3's examples.
 - At reconcile, through REVs: brief §4 (bare names across projects, ambiguity refused, prefixes), §5 (`thread`, `tail` filters,
   the notification, the full flag still escapes), §6 and DEC-031 (the cap's three sources). DEC-018 is already superseded by
@@ -1009,24 +1058,24 @@ budget (POL-001).
 | Path | Change |
 |---|---|
 | `broker/migrations/0005-human.sql` | new (§2) |
-| `broker/core/protocol.lisp` | roles in `*request-table*`, human and admin hellos, human field forms, `queues`/`thread`/`tail`/`cap`, error codes, the event line |
-| `broker/core/mail.lisp` | caller as an address, `counted-p`, `wakes-p`, name and prefix resolution in the rules, new inbox fields |
+| `broker/core/protocol.lisp` | `read-request` with owner and role, roles in `*request-table*`, human and admin hellos, `human-unavailable` retired, human field forms, `queues`/`thread`/`tail`/`cap`, error codes, the event line |
+| `broker/core/mail.lisp` | `human-unavailable` refusal removed, caller as an address, `counted-p`, `wakes-p`, name and prefix resolution in the rules, new inbox fields |
 | `broker/core/decide.lisp` | `decide-human`, `cap-received` and `decide-cap`, `stored-launch` project and override, notify effects |
 | `broker/core/events.lisp` | new: `fact-events` |
 | `broker/core/notification.lisp` | new: `notification`, `notification-text` |
 | `broker/core/views.lisp` | new: `thread-answer`, `queues-answer`, the history events |
-| `broker/broker.lisp` | `commit-change`, `change-as-human`, `read-under-lock`, publishing, subscribers, owner dispatch |
+| `broker/broker.lisp` | `commit-change`, `change-as-human`, `read-under-lock`, publishing, subscribers, owner dispatch, the human and admin hellos in `serve-line`, the `notifier` slot and `carry-out`'s `:notify` clause |
 | `broker/socket-server.lisp` | owners, the two listeners, the subscriber bound and overflow |
-| `broker/store.lisp` | address insert on registration, `requests.address`, standing of `human`, `read-name-holders`, prefix reads, `read-thread`, `read-queues`, history, `read-projects`, `:cap-set` |
+| `broker/store.lisp` | address insert on registration, `requests.address`, `read-standing` of `human`, `read-inbox`'s confinement of `human`, `read-name-holders`, prefix reads, `read-thread`, `read-queues`, history, `read-projects`, `:cap-set` |
 | `broker/notifier.lisp` | new |
 | `broker/main.lisp` | `POSTAL_NOTIFY`, the notifier's start and stop |
-| `broker/postal-broker.asd`, `broker/t/` | the new modules and the `test-human` suite |
+| `broker/postal-broker.asd`, `broker/t/` | the new modules and the `test-human` suite; `store-test.lisp`'s `*migration-numbers*`; the `human-unavailable` assertions in `t/core/protocol-test.lisp`, `t/core/mail-test.lisp`, `t/core/decide-test.lisp` and `t/mail-test.lisp` (§3) |
 | `client/connection.ts`, `client/protocol.ts` | `connectClient`, `retransmit: false`, events, new requests |
 | `cli/` | new: `postal.ts`, `commands.ts`, `format.ts` and their tests |
 | `shell/_postal` | new |
-| `flake.nix`, `tsconfig.json`, `justfile` | packaging, the new suite, globs |
-| `tests/` | e2e tests; `TestHost` gains the human socket and a recording notifier |
-| `docs/install.md`, `protocol/examples/` | as above |
+| `flake.nix`, `tsconfig.json`, `justfile`, `biome.json` | packaging, the new suite, globs |
+| `tests/` | e2e tests; `TestHost` gains the human socket and a recording notifier; `mcp.test.ts`'s mail to `human` is accepted |
+| `docs/install.md`, `docs/development.md`, `protocol/examples/` | as above; `error-human-unavailable.json` removed |
 
 ### Assumptions and what is left open
 
