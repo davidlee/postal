@@ -1,0 +1,763 @@
+id    = 42
+slug  = "sl-008-adversarial-design-review-a"
+title = "SL-008 adversarial design review A"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "reviewer-A"
+responder = "author"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Initial incremental pass against drafting revision 41, §§1–2, accepted ADR-001, DEC-048–053, DEC-057–059, DEC-061 and current mail/report/wake source. Six major design findings, with concrete failure traces and proposed verification. Subsequent sections and repair verification remain for later passes. No runtime proof claimed."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Incremental pass over draft revision 45 §§3–4, with current broker store, wake, registration, notification and commit-change behavior checked and F-1's generation revision verified against its original failure traces. Raised F-7–F-15 with concrete design counterexamples; forthcoming §5–§10 remain to review."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Incremental review of draft rev51 §§5–7 and related storage/core amendments against existing protocol, hook, notifier, wake and commit paths, plus staged harness release-reference docs. Reverified F-13, raised F-16–F-24 for new protocol, stop-attempt, interrupt and referee process counterexamples. Future §§8–11 and executable verification remain."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Review of newly materialised §§8–11 at revision 54 (rev53 sections plus selectors), with current client tools/status, launcher, mailbox views, tail event/history/filter paths, tests, ASDF and gate recipes checked. All 11 sections now covered incrementally; F-25–F-33 raised. Outstanding F-16–F-33 require disposition and independent verification; subsequent test witnesses and full-draft reconciliation remain."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-008"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "Stop-check polling must not keep its own referee check pending"
+detail = "DEC-058 says every stop-check triggers a referee run; DEC-048 says activity during a run sets again. §2 calls stop-check rally activity without distinguishing initiator and polling. Trace: H's stop-check starts run R; R answers H after 3 ms; at 250 ms the poll starts R2 before returning pending; each poll repeats until the 3 s deadline, so the guard always allows H to stop with a healthy referee. Even slower R sets again on every poll. Also a retry of a refusal could debit the per-hold counter twice. §7 needs a finite per-attempt freshness handshake: begin once, poll the same requested check without rearming, debit one refusal on a resolved decision, invalidate on holder/hold changes. Exercise both fast and slower-than-poll referee and request replay."
+disposition = "fix-now"
+response = "Accepted. DEC-058 revised again: each rally keeps a run generation; an ask takes the next generation (if a run is in flight, the again-flag run gets it) and an answer carries its run's generation. The attempt's first stop-check records its ask's generation as the target; pending until an answer of that generation or later is stored, so a run started before the attempt can never resolve it. In a live rally with a referee, pending holds regardless of the stored holder; hold is decided only once not pending. No referee, or no live rally: pending false at once. Attempt void if the hold changes. §7 will carry the handshake and the in-flight stale-snapshot and referee-free tests alongside the poll/replay ones."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "DEC-058 revised: a stop attempt carries an attempt ID; only its first stop-check marks the referee to be asked and records the attempt start; polls of the same attempt only read; pending = no referee answer completed since the attempt began; a refusal is charged once per attempt when it resolves (replay-safe); the attempt is void if holder or hold changes. §2 'Rally activity' now counts only the first stop-check of an attempt. The handshake detail and tests (fast and slower-than-poll referee, replay) land in §7."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = "The original poll-rearm loop is repaired by one attempt ID, but the same handshake still has a freshness counterexample under DEC-048. R1 starts/read-snapshots H, H then acts to pass to O, H starts stop attempt T while R1 is in flight (again flag requests R2). R1 completes after T starts and says H; DEC-058's 'no referee answer has completed since the attempt began' now returns pending false, charging a refusal from the stale answer before R2 can observe O. Define pending using the run initiated after T began (generation or start marker), and require the result to belong to the current rally/hold; a referee-free rally resolves immediately. Also §7 must clarify that an open referee rally whose stored holder is O can still be waiting for freshness (the current 'hold false, or deadline: allow' ordering can skip polling before the referee discovers that caller H now holds the turn). Keep the original poll/replay tests and add in-flight stale snapshot plus referee-free cases. Awaiting §7."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. DEC-058 revised again: each rally keeps a run generation; an ask takes the next generation (if a run is in flight, the again-flag run gets it) and an answer carries its run's generation. The attempt's first stop-check records its ask's generation as the target; pending until an answer of that generation or later is stored, so a run started before the attempt can never resolve it. In a live rally with a referee, pending holds regardless of the stored holder; hold is decided only once not pending. No referee, or no live rally: pending false at once. Attempt void if the hold changes. §7 will carry the handshake and the in-flight stale-snapshot and referee-free tests alongside the poll/replay ones."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified the original and contested traces at design level against DEC-058, rev 45 §§3–4: a stop attempt whose ask follows generation g must await g+1, so g's after-attempt completion cannot settle it; polling never re-arms; pending is decided before stored holder; referee-free resolves immediately. §7/§10 still need to carry this handshake, invalidation, replay and counterexample witnesses. Additional execution/restart races in §4 are separately raised."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "A seen notice during an existing turn falls through both dropped-ball predicates"
+detail = "§2 dropped ball b requires unseen notice and no subsequent turn start; c requires a turn start after notice. H is already working when a turn notice is issued, receives the hint or calls inbox during that same turn, then its Stop hook fails. inbox-answer (broker/core/mail.lisp:550-556) calls see for the displayed deliveries, as does ack. The notice is seen but there is no later report-turn, so neither b nor c ever applies; no guard receipt means no a either. This defeats CON-001 and the promise that a failed hook is caught. Treat seen/ack or an already-started holder turn as evidence of engagement and give that branch a 30-minute inactivity deadline; test seen/no later report-turn and report-turn failure."
+disposition = "fix-now"
+response = "§2 dropped ball and DEC-059 revised: (b) N unseen and no turn start since N, 5 min; (c) H engaged with N — seen (inbox/turn-start reads), acknowledged, or a turn started since N — and silent 30 min since the later of N and its last act. b and c now partition N's states, so seen-mid-turn then failed hook is caught by c. Tests in §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§2 dropped ball and DEC-059 revised: (b) N unseen and no turn start since N, 5 min; (c) H engaged with N — seen (inbox/turn-start reads), acknowledged, or a turn started since N — and silent 30 min since the later of N and its last act. b and c now partition N's states, so seen-mid-turn then failed hook is caught by c. Tests in §10."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified at design level, rev 43 §2 plus DEC-059. Replay: inbox sees N during an existing turn, no later report-turn and no Stop. N is engaged, so c applies at 30 min; unseen/no-turn path still takes b at 5 min. §10 witness to be reviewed when drafted."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "major"
+title = "Stalled recovery resets budgets without a new hold"
+detail = "§2 row 13 reopens stalled on any H rally activity (including stop-check or ack per §2 definition) and resets nudge and refusal counts. DEC-059 permits at most two nudges per hold; DEC-058 at most three refusals per hold. Trace: after 3 refusals and 2 nudges H stalls; its delayed ack, poll or turn-start immediately reopens the very same hold with fresh budgets. Repeat indefinitely without a turn pass or progress, undermining the bounded automatic wakes including across the jail boundary. A real recovery should be explicit and preserve per-hold spent counters unless a user-authorized new budget/hold is defined. In particular stale polls and acks cannot reset them. Test repeated activity without pass."
+disposition = "fix-now"
+response = "Human chose: only a turn pass or an end leaves stalled. Row 13 removed; §2 'A stall lasts for the rest of its hold'; invariant 'nudge and refusal counts reset only at a turn pass'; a pause also resumes the same hold with its spent counts. DEC-059 revised."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Human chose: only a turn pass or an end leaves stalled. Row 13 removed; §2 'A stall lasts for the rest of its hold'; invariant 'nudge and refusal counts reset only at a turn pass'; a pause also resumes the same hold with its spent counts. DEC-059 revised."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified at design level, rev 43 §2 transitions/invariants and DEC-059. A stalled H's ack, poll, report-turn or same-holder referee answer matches unchanged; pause/resume also retains spent counters. Only a real pass creates a fresh hold; the repeated-budget trace cannot occur."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "The second nudge can immediately declare a stall before it has a chance to work"
+detail = "§2 row 14 limits spacing before a nudge, but row 15 has no observation/grace threshold after nudge 2. A persistent drop (a), recorded when Stop allows H to stop, remains true through nudge #2; on the next 1s tick row 15 stalls, even if a healthy harness has queued its wake. A tick while the holder is still beginning its resumed turn will notify the human prematurely. Specify how sending a nudge consumes/rebases the drop predicate, how a subsequent turn/notice observation clears it, and that the second nudge gets its full response window before declaring a stall. Verify with an injected clock and delayed healthy wake."
+disposition = "fix-now"
+response = "All three drop conditions are measured from N, the latest turn notice in the hold; a nudge is a new N, so (a) must recur after it and (b)/(c) restart their windows. The second nudge gets its full window before a stall. DEC-059 revised. Injected-clock test with a delayed healthy wake goes to §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "All three drop conditions are measured from N, the latest turn notice in the hold; a nudge is a new N, so (a) must recur after it and (b)/(c) restart their windows. The second nudge gets its full window before a stall. DEC-059 revised. Injected-clock test with a delayed healthy wake goes to §10."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified original persistent-drop trace against rev 43 §2 and DEC-059. Sending nudge #2 replaces N, so the old stop failure and old notice age cannot immediately satisfy a/b/c; later engagement determines 30 min vs unseen 5 min. §7 must time/associate stop-attempt completion with the relevant notice and §10 must witness the delayed wake."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "major"
+title = "An unbound or subsequently refused rally can silently suppress ordinary mail"
+detail = "DEC-050 and §2 define binding as live, with pair mail belonging to it; §1 says rally messages don't wake by type and §2 gives binding no holder. A sends ordinary non-quiet mail to B during a binding request; B is idle, no holder can be woken, then the referee answers already-over and §2 gives only the opener a quiet refusal notice. B's mail remains pending with no wake although ordinary Q16/send behavior should survive refused binding. A slow/broken referee yields the same loss. Clarify the binding mail policy in §4; safest minimal change is to reserve the pair while binding but apply rally wake suppression only after successful binding, or explicitly reconcile suppressed deliveries under ordinary rules on refusal. Test both inbound and outbound races."
+disposition = "fix-now"
+response = "Took the minimal change: binding reserves the launches but mail between them stays ordinary (Q16 included) until the rally opens; a refused binding leaves nothing to reconcile. §2 'Mail while binding is ordinary mail'; DEC-050 revised. Inbound/outbound race tests go to §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Took the minimal change: binding reserves the launches but mail between them stays ordinary (Q16 included) until the rally opens; a refused binding leaves nothing to reconcile. §2 'Mail while binding is ordinary mail'; DEC-050 revised. Inbound/outbound race tests go to §10."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified at design level, rev 43 §2 and DEC-050. Both directions of mail during binding retain ordinary wake semantics; refusal leaves no suppressed delivery to reconcile. §4 must carry the same transaction-time membership rule."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "major"
+title = "Multiple simultaneous rallies for one launch need a defined stop decision"
+detail = "§2 permits one live rally per pair, so A can hold both A–B and A–C; DEC-058 stop-check is launch-scoped and returns a singular {hold,rally,pending,words}. If one rally's referee is pending/faulted, is A allowed to stop despite holding the other, and which hold's refusal counter is charged if A is blocked? A sequence of hooks can starve one rally if a fixed first match is used. §4/§7 must specify per-launch arbitration, pending/deadline and refusal attribution, and no-holder-vs-holder semantics across multiple rallies or obtain an explicit one-live-rally-per-launch scope decision. Test two concurrent rallies with opposite pending/readiness states."
+disposition = "fix-now"
+response = "Human chose, for now, one live rally per launch: rally-open refuses a launch already in a live rally, so stop-check has at most one rally to answer for. Arbitration across rallies recorded in DEC-050 as the deferred alternative. §2 and its invariants updated."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Human chose, for now, one live rally per launch: rally-open refuses a launch already in a live rally, so stop-check has at most one rally to answer for. Arbitration across rallies recorded in DEC-050 as the deferred alternative. §2 and its invariants updated."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified at design level, rev 43 §2 and DEC-050. Both launches are reserved across all live states, so A-B then A-C (including reverse opener and binding/paused/stalled) is refused and stop-check has a unique subject. §3/4 must enforce this atomically."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "The open refusal table allows cross-project no-referee rallies"
+detail = "Scope and §1 explicitly exclude rallies across projects, but §4 open-answer's reads contain no project, and rules 1–6 only compare worktrees if a referee is present (DEC-055). Two full launch IDs with different project values can open a referee-free rally; sending to a launch ID is not itself a same-project guard. Include registered project in the open read set and check equality for both rally forms; use existing project semantics, including the accepted RSK-002 limitation. Test distinct projects with no referee."
+disposition = "fix-now"
+response = "§4 open reads now include project; refusal 2 adds other-project for both rally forms, with RSK-002's meaning of project."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§4 open reads now include project; refusal 2 adds other-project for both rally forms, with RSK-002's meaning of project."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §4: project is an open read and other-project refusal applies before branching on presence of referee; the distinct-project no-referee trace now fails."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "major"
+title = "No-referee opening creates a first hold without a dropped-ball clock"
+detail = "§4 open-answer explicitly emits no turn notice because the opener is already in a turn. §2 now measures all three dropped-ball predicates from N, the latest notice, and §3 notice/notice_at are null before the first pass. If A opens a referee-free rally, its hook fails and it stops before sending, there is no N to age, see or compare a stop against; it can remain open forever. Initialize a real first-hold baseline (e.g. create a turn notice then, or explicitly represent an already-engaged initial hold at opened_at with the same stop/30-min backstop). Preserve the opener-first-turn rule and test opening followed by hook failure and no message."
+disposition = "fix-now"
+response = "The opener's first hold without a referee takes N = the open itself (notice_at = opened_at), counted as seen since the opener is in a turn. Conditions a and c (stop allowed since N; engaged and silent 30 min) then apply. §2 dropped ball, §3 notice_at comment, §4 rally-open updated."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The opener's first hold without a referee takes N = the open itself (notice_at = opened_at), counted as seen since the opener is in a turn. Conditions a and c (stop allowed since N; engaged and silent 30 min) then apply. §2 dropped ball, §3 notice_at comment, §4 rally-open updated."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §§2–4: first no-referee hold uses open time as virtual seen N instead of a null clock; a later stop failure triggers a, or silent hook failure reaches c at 30 minutes. Storage must initialize notice_at and project notice-seen-p true for that virtual N."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "major"
+title = "End and limit facts contradict the storage constraint and pass-count invariant"
+detail = "§3 rallies CHECK requires holder null in ended, but the fact table's rally-ended store action changes state/end_reason/refusal/ended_at and live flags without clearing holder. An open rally stopped by human thus violates the CHECK as written. Likewise §4 turn-pass-bodies emits only rally-ended on the final pass; passes remains 2*limit-1 and contradicts §2's terminal pass count. Make end update clear holder, invalidate the hold and preserve terminal count when ending on a limit, with one transaction and atomic boundary tests for every ending and final pass."
+disposition = "fix-now"
+response = ":rally-ended now carries :passes and clears holder and hold columns (§3 fact table); every end in §2 clears holder and hold. The final pass emits (:rally-ended :reason limit :passes 2L) instead of :turn-passed, with no turn notice (§4)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = ":rally-ended now carries :passes and clears holder and hold columns (§3 fact table); every end in §2 clears holder and hold. The final pass emits (:rally-ended :reason limit :passes 2L) instead of :turn-passed, with no turn notice (§4)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §§2–4: rally-ended carries final passes and atomically clears holder/hold columns with state=ended; final pass emits exactly one terminal fact with 2L and no notice to a new holder. Original CHECK and pass count traces resolved."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "major"
+title = "Superseded turn-notice acknowledgement leaves its wake actionable"
+detail = "§4 turn-pass-bodies/nudge/end acknowledge OLD-N with :delivery-acknowledged alone. store-fact (broker/store.lisp:999) only inserts the acknowledgement; wake reads use open_wakes (0003: seen_at is null or attempting) and wakes.next-step selects :waiting from those wakes, independent of delivery acknowledgement. Ordinary ack combines acknowledgements and wakes.see (core/mail.lisp:444–459). If H's old notice is waiting when the referee passes to O or the human stops, H can still be woken for that obsolete notice; a pending attempt can retry after no-effect. Reuse the acknowledgement+see/unneeded facts (using the correct launch's wakes) on every supersession/end; settle waiting but recognize already-issued hints cannot be recalled. Test waiting and attempting including late no-effect."
+disposition = "fix-now"
+response = "Confirmed: store-fact :delivery-acknowledged only inserts the acknowledgement. Supersession and every end now settle the old notice as ack does: acknowledgement plus wakes:see over the old holder's open wakes (:mail-seen, :wakes-changed unneeded); reads carry those wakes. An attempting hint cannot be recalled, but status-after then finds it seen and makes it unneeded, so no retry. §4 'Turn passing and notices'."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Confirmed: store-fact :delivery-acknowledged only inserts the acknowledgement. Supersession and every end now settle the old notice as ack does: acknowledgement plus wakes:see over the old holder's open wakes (:mail-seen, :wakes-changed unneeded); reads carry those wakes. An attempting hint cannot be recalled, but status-after then finds it seen and makes it unneeded, so no retry. §4 'Turn passing and notices'."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §4: supersession and terminal paths now call wakes:see as well as acknowledging the delivery. Waiting becomes unneeded; attempting is seen, so late no-effect cannot retry. The special new-run path has a remaining omission tracked in F-13."
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "major"
+title = "Paused and stalled referee rallies cannot observe a silent turn pass"
+detail = "§2 deliberately allows referee answers to resume paused/stalled and only a pass/end leaves stalled; DEC-048 periodic polling is the CON-001 backstop for acts outside postal. §4 tick step 2 explicitly asks only Open. Example H stalls, then the human or a running repair changes the RV on disk without sending postal mail, reports or a new turn; from then on no asks occur and even over is never recognized. A paused holder's peer may likewise change the referee while neither emits postal activity. Continue slow referee checks in pending binding/open/paused/stalled as applicable, with no nudges in paused/stalled. Specify how a faulted binding retries on the timer as well: after first fault it has no holder to generate activity. Test silent referee pass/over in stalled and a binding fault without activity."
+disposition = "fix-now"
+response = "Tick step 2 now asks every live rally with a referee (binding, open, paused, stalled) after 60 s with nothing outstanding; nudges remain open-only. A faulted binding is retried by the same timer (answered_at is set on a fault)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Tick step 2 now asks every live rally with a referee (binding, open, paused, stalled) after 60 s with nothing outstanding; nudges remain open-only. A faulted binding is retried by the same timer (answered_at is set on a fault)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §4 tick step 2: every live referee state participates, including binding after first fault; answered_at on fault drives the retry. Silent over/pass in stalled or paused now observed while nudges remain open-only."
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "major"
+title = "Persisted ask can be started twice between commit and post-commit effect"
+detail = "§4 tick restarts outstanding generations when asked>answered and no run is in memory, and ask starts the child only as an effect. commit-change (broker/broker.lisp:239–274) releases state lock before carrying out effects. Trace: an activity commits asked=g; before its effect claims an in-memory run, tick reads no runner and emits a second :ask-referee g. Two threads run g, or a late duplicate response for g passes §4's rejection of only generations below answered and applies twice (fault count/round/referee result). Reserve an in-memory queued claim under the same change lock before effects, or make worker start an atomic claim for rally+generation with rechecks; accept answers only for the currently outstanding generation, strictly greater than answered. Also prevent the fresh-on-start marker from double scheduling the already-recovered generation. Test forced interleaving and duplicate callback."
+disposition = "fix-now"
+response = "§4 'Run claims': a change yielding (:ask-referee rally g) records the claim rally→g in broker memory inside commit-change under the lock; removed when its referee-answered commits; restart asks only unclaimed generations; the fresh-start set yields to a restart in the same tick. Answers accepted only for generation = asked > answered. DEC-061 updated."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§4 'Run claims': a change yielding (:ask-referee rally g) records the claim rally→g in broker memory inside commit-change under the lock; removed when its referee-answered commits; restart asks only unclaimed generations; the fresh-start set yields to a restart in the same tick. Answers accepted only for generation = asked > answered. DEC-061 updated."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §4 Run claims, answer filter and restart/fresh sequencing: claim installed under commit lock before any effect, so the original interleaving cannot create second worker, and equality with the still-outstanding generation rejects duplicate callback. §5 should carry generation-matched claim release/replacement, thread-start failure and terminal/late result cleanup."
+
+[[finding]]
+id = "F-13"
+status = "verified"
+severity = "major"
+title = "New runs of the same launch can invalidate a rally's project, worktree or jail binding"
+detail = "§2 binds live launches and §4 checks confinement and worktree only at open. Existing SL-003 §2 new-run rule and store.lisp :run-started replace project, worktree, harness and confinement under the same launch ID; decide-check and decide-hello both can apply it. A participant can finish one harness run and start another in a different workspace within the same zmx launch without retirement. The referee still runs in the old directory, and a previously permitted jail/project relation may no longer hold. Revalidate relevant binding fields in the new-run paths and end an incompatible rally atomically (reason/documentation as needed); invalidate old-run stop attempt and timestamps even for compatible runs. Test both check and hello paths and a late callback."
+disposition = "fix-now"
+response = "Accepted. §4 'Retirement and new runs': rally-retirement-bodies settles the holder's pending turn notice whichever party holds it (ack + wakes:see), except on :gone where the retiring holder's own notice is stranded silently with its mail. New-run paths strand nothing, so a restarting holder's notice is settled and the new session is never woken for the ended rally; its ordinary mail stays pending. §3: :run-started clears turn_at with turn (store.lisp:983)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "A new run in a party's launch ends the rally as party-gone, like retirement: the open-time checks (project, worktree, confinement) no longer hold and the new session lacks the context. Both new-run paths (decide-check new-run clause, decide-hello) gain rally-retirement-bodies. §2 rule 1 and invariant, §4 table and Retirement, DEC-061 revised."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = "The same-launch new-run termination is sound and both entry points named, but §4 Retirement says rally-retirement-bodies settles only the OTHER party's pending turn notice; the restarting launch's own notice is said to strand with its mail. In decide-check new-run and decide-hello, unlike :gone, there is no retirement-bodies/strand/settle-retired call (existing core/decide.lisp:296,333). Trace: H gets a waiting turn notice then starts a new run within its launch; rally ends, H's own notice remains pending/wake actionable, new session is woken for ended rally. This violates §2's terminal wake invariant and defeats the new-session context rationale. On new run settle H's pending notice via ack+wakes:see (old holder regardless of which party changed); retain ordinary mail for the new run under existing rules. Actual retirement may still strand the retired holder's notice. Test both check and hello with restarting holder and waiting/attempting notice. Also clear/reset turn_at on new run alongside existing turn field so status/new rally timers reflect current run."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. §4 'Retirement and new runs': rally-retirement-bodies settles the holder's pending turn notice whichever party holds it (ack + wakes:see), except on :gone where the retiring holder's own notice is stranded silently with its mail. New-run paths strand nothing, so a restarting holder's notice is settled and the new session is never woken for the ended rally; its ordinary mail stays pending. §3: :run-started clears turn_at with turn (store.lisp:983)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev51 §4 Retirement and new runs and §3 fact prose: restarting holder's own pending notice now receives ack + see in both new-run entry points; only actual retirement strands it. Ordinary pending mail preserved, turn_at cleared with turn. Original cross-boundary and obsolete wake traces resolved at design level."
+
+[[finding]]
+id = "F-14"
+status = "verified"
+severity = "major"
+title = "Closing with text can pass a turn or fail inconsistently before it ends"
+detail = "§2 rule 3 and §4 input table say rally-close with optional text sends first as rally mail then ends. Normal no-referee H→O send emits turn-passed + an immediate turn notice or even rally-ended(limit), independently of the closing transition. On the last allowed pass the close path can emit two end transitions/notices and conflicting reason; otherwise it can issue a now-obsolete wake to O in the same terminal transaction. Exact close semantics need one atomic terminal path: validate/cap/replay the optional message using existing mail mechanisms, suppress pass/ask/turn notice for closing text if the closing rule wins, define behavior while binding and on cap rejection. Use traces with holder at cap and at final pass; document the final message's quiet outcome."
+disposition = "fix-now"
+response = "§4 'Closing' and DEC-052: rally-close is one transaction with one end. The text is a final quiet rally message under the send rules (cap, replay, size) with no wake, pass, ask or turn notice; a cap refusal refuses the whole close. No limit end can coincide; binding close sends the text as ordinary quiet mail."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§4 'Closing' and DEC-052: rally-close is one transaction with one end. The text is a final quiet rally message under the send rules (cap, replay, size) with no wake, pass, ask or turn notice; a cap refusal refuses the whole close. No limit end can coincide; binding close sends the text as ordinary quiet mail."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §4 Closing and DEC-052: final text has no mail pass/ask/wake; cap denial aborts the whole close; binding text is ordinary quiet; one closed transition and request replay contract. Original final-round double-end trace is eliminated."
+
+[[finding]]
+id = "F-15"
+status = "verified"
+severity = "major"
+title = "The stalled notification has no effect path in decide-rally"
+detail = "§3 says inserting a rally-notice delivery to human raises SL-007 notification 'with no new effect'; §4 tick effects only :ask-referee. In current code notify-effects (broker/core/decide.lisp:214–222) is explicitly called by mail/retirement decision paths; store-fact :message-sent merely inserts rows; post-commit carry-out only dispatches an explicit :notify. The new per-rally no-launch decide path must compose the existing notifier effect once for the stalled fact, with broker-authored title/name/project and no fabricated sender. A stub notification test must exercise actual tick→commit→notify, not just presence of the human delivery."
+disposition = "fix-now"
+response = "Confirmed notify-effects is explicit. §3 no longer claims 'no new effect'; §4 tick step 3 passes the stall's facts through notify-effects (decide.lisp:214) with broker words and no sender, so the commit carries :notify. Test via tick→commit→notifier stub goes to §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Confirmed notify-effects is explicit. §3 no longer claims 'no new effect'; §4 tick step 3 passes the stall's facts through notify-effects (decide.lisp:214) with broker words and no sender, so the commit carries :notify. Test via tick→commit→notifier stub goes to §10."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Verified rev47 §4 tick step 3: stall facts explicitly produce :notify through existing notify-effects with broker words, so effect actually traverses commit-change and notifier. Concrete stub witness still due in §10."
+
+[[finding]]
+id = "F-16"
+status = "answered"
+severity = "major"
+title = "A stop-attempt ID can be resurrected after a different attempt or turn pass"
+detail = "§7 rule 2 treats any ID different from the single stored current attempt as new, including an ID voided by a pass. §6 promises replay by attempt, §7 promises every later request with the same ID gets the same decision. Trace: A refuses stop attempt X; Y subsequently replaces X (another stop firing); delayed retry X reaches broker, looks new, re-arms referee, and can debit another refusal. After turn passes A→B→A, a delayed X can similarly debit the next hold. A pass clearing attempt columns destroys the tombstone rather than invalidating that ID. Define a replay-safe attempt lifetime, tied to run and hold (e.g. explicit begin with request-id replay and polling an attempt/hold token; unknown or expired polls resolve harmlessly). Preserve deliberate new attempt after a pass without treating old polls as new. Test interleaved attempts, late poll after two passes, and replay after a subsequent attempt."
+disposition = "fix-now"
+response = "Attempts are rows of a new stop_attempts table (§3), keyed by attempt ID with the hold (passes) they began in; an ID is never forgotten. §7 rules: a known ID whose hold is over, or whose rally ended, resolves {hold:false, pending:false} harmlessly and stores nothing; a resolved one replays its outcome; only an unknown ID in a live rally starts an attempt. Tests in §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Attempts are rows of a new stop_attempts table (§3), keyed by attempt ID with the hold (passes) they began in; an ID is never forgotten. §7 rules: a known ID whose hold is over, or whose rally ended, resolves {hold:false, pending:false} harmlessly and stores nothing; a resolved one replays its outcome; only an unknown ID in a live rally starts an attempt. Tests in §10."
+
+[[finding]]
+id = "F-17"
+status = "answered"
+severity = "major"
+title = "Allowing a non-holder's stop cannot share an unconditional stop-allowed timestamp"
+detail = "§7 rule 5 says false otherwise stores outcome allowed and nothing else (necessary for replay), but the only fact carrying that outcome in §3 is :stop-allowed, which also writes the rally-wide stop_allowed_at. Example O stops while H is actively working; using that fact marks §2 condition a for H, triggering a spurious nudge and possibly stall. Omitting the fact leaves O's attempt unresolved and violates once-only result. Separate the party's attempt resolution from the holder-specific drop marker (or include explicit holder/open/hold eligibility on the fact). Store expiry/deadline and other outcomes using the same distinction. Test non-holder, paused and stalled stop while H's drop clock remains unchanged."
+disposition = "fix-now"
+response = "Split facts: :stop-resolved {attempt, outcome} resolves any attempt; :stop-allowed (the holder's drop marker, stop_allowed_at) is emitted only when the outcome is allowed and L holds an open rally. Non-holder and paused/stalled/binding stops leave H's clocks alone. §3 facts, §7 rule 6, tick deadline case."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Split facts: :stop-resolved {attempt, outcome} resolves any attempt; :stop-allowed (the holder's drop marker, stop_allowed_at) is emitted only when the outcome is allowed and L holds an open rally. Non-holder and paused/stalled/binding stops leave H's clocks alone. §3 facts, §7 rule 6, tick deadline case."
+
+[[finding]]
+id = "F-18"
+status = "answered"
+severity = "major"
+title = "Interrupt reports lack the current-run/current-turn check and pi turn identity"
+detail = "§6 report-interrupt carries turn and is idempotent per turn; §7 simply pauses the holder and §4 read/facts table names no comparison to stored turn. A delayed interrupted turn T1 can arrive after H has begun T2, or from an old run after the launch has joined a new rally, pausing the actively working H indefinitely. Stop-check has an analogous old-run hazard. Existing decide-report (core/decide.lisp:411–415) checks attachment run, and report-turn has stored turn; require both matching run and relevant current turn for interrupt (stale reports harmless) and matching run for stop-check. pi's current before_agent_start turn UUID is local and unseen is cleared at context (harness/pi/postal.ts:161–177); retain the reported turn independently for agent_settled aborted. Test interrupted T1 delivered after T2, old run, and pi abort after notice has been seen."
+disposition = "fix-now"
+response = "§7: stop-check from an old run is answered hold:false with nothing stored (rule 1). report-interrupt acts only from the current run, naming the stored current turn, while L holds an open rally; otherwise answered with no change. Claude/Codex pass the interrupted turn's ID from the event; pi keeps the before_agent_start turn ID in its own variable for the whole turn (not the unseen record). §2 rule 11, §4 table."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§7: stop-check from an old run is answered hold:false with nothing stored (rule 1). report-interrupt acts only from the current run, naming the stored current turn, while L holds an open rally; otherwise answered with no change. Claude/Codex pass the interrupted turn's ID from the event; pi keeps the before_agent_start turn ID in its own variable for the whole turn (not the unseen record). §2 rule 11, §4 table."
+
+[[finding]]
+id = "F-19"
+status = "answered"
+severity = "major"
+title = "A pause suppresses new nudges but leaves existing waiting rally wakes able to wake the human-interrupted session"
+detail = "§2 rule 11/§7 interrupt writes paused only. Wakes.next-step (broker/core/wakes.lisp:147–174) uses pending waiting wakes independent of rally state. Trace: H has unseen waiting turn notice (adapter unavailable or previous hint retry), starts a human turn and presses Esc; interrupt arrives before report-notice/ack, state paused but wake is waiting, so next check dispatches it or retries an earlier no-effect. This conflicts with DEC-059's 'nudges never fight human Esc'. Settle/cancel the current rally wake on a valid interrupt using the existing wake mechanism (preserve readable notice if desired; resume same budget), and document unavoidable in-flight hints. Test waiting/no-effect after pause, without suppressing unrelated ordinary mail."
+disposition = "fix-now"
+response = "§7 Interrupts and :rally-paused (§3): pausing makes the holder's pending notice's waiting wake unneeded via :wakes-changed, leaving the notice unacknowledged and readable at the next turn start (which resumes). In-flight hints cannot be recalled; documented. Ordinary mail keeps its wakes. Tests in §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§7 Interrupts and :rally-paused (§3): pausing makes the holder's pending notice's waiting wake unneeded via :wakes-changed, leaving the notice unacknowledged and readable at the next turn start (which resumes). In-flight hints cannot be recalled; documented. Ordinary mail keeps its wakes. Tests in §10."
+
+[[finding]]
+id = "F-20"
+status = "answered"
+severity = "major"
+title = "Final pass says the other party was woken although no wake exists"
+detail = "§4 final pass at 2L emits only rally-ended with quiet notices, and rally mail's wake is always nil. §6 requires every turn:passed result to include woken equal to the other party's name. A limit-ending send then positively claims it woke B, who is idle and will see neither the final text nor outcome until another turn. Define an explicit terminal result (e.g. turn:ended + reason:limit, no woken) and prose indicating quiet delivery; preserve the accepted quiet end rule. Assert last-round send/reply answer and actual wake rows agree."
+disposition = "fix-now"
+response = 'Final-pass send/reply answers turn: "ended", reason: "limit", no woken; the other party reads it with the quiet end notice. §4 Rally mail, §6; test checks answer and wake rows agree.'
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = 'Final-pass send/reply answers turn: "ended", reason: "limit", no woken; the other party reads it with the quiet end notice. §4 Rally mail, §6; test checks answer and wake rows agree.'
+
+[[finding]]
+id = "F-21"
+status = "answered"
+severity = "major"
+title = "Referee thread launch or registry lookup failure can strand a claimed generation"
+detail = "§4 installs a claim under lock; §5 carry-out starts a thread, then only that thread produces referee-answered and releases claim. If thread creation fails before the body exists, commit-change catches effect failure but claim remains, so tick refuses to restart it forever. A previously configured referee may be removed between broker restarts; open validates registry only once, runner looks up path, and failure behavior must also reach the normal fault path. Handle every post-commit effect startup failure by a generation-matched fault callback or claim release/retry, including absent registry after restart; claim updates and late callback must compare generation under lock. Test failing thread start/lookup and successful recovery or fault-limit end; include registry normalized-name collisions (e.g. POSTAL_REFEREE_FOO and POSTAL_REFEREE_foo) with deterministic rejection."
+disposition = "fix-now"
+response = "§5: if :ask-referee cannot start (name no longer registered, thread creation fails), carry-out commits referee-answered with start-failed itself: an ordinary fault that releases the claim and counts toward three. Claim changes and answers are matched to the claim's generation under the lock. Registry: <NAME> must be [A-Z0-9][A-Z0-9_]*, so the mapping is one-to-one; POSTAL_REFEREE_foo stops the broker."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§5: if :ask-referee cannot start (name no longer registered, thread creation fails), carry-out commits referee-answered with start-failed itself: an ordinary fault that releases the claim and counts toward three. Claim changes and answers are matched to the claim's generation under the lock. Registry: <NAME> must be [A-Z0-9][A-Z0-9_]*, so the mapping is one-to-one; POSTAL_REFEREE_foo stops the broker."
+
+[[finding]]
+id = "F-22"
+status = "answered"
+severity = "major"
+title = "Referee pipe drainage and process-group cleanup require a bounded whole-run contract"
+detail = "§5 extends notifier wait/kill/reap to captured stdout and first 200 stderr characters. A child writes more than pipe capacity to stderr while stdout is idle; reading only first 200 and then waiting can block its exit until timeout, even if it would have given good JSON. A descendant can retain pipe descriptors after the direct child exits; the inherited notifier reap-process checks only process-alive-p before group kill (broker/notifier.lisp:97–104), so a blocking EOF read could bypass timeout or leave a child behind. Drain both streams concurrently/nonblocking, cap retained bytes rather than drainage, apply the deadline/stop check to the entire capture, and kill lingering group members/reap even if leader exited. Specify invalid UTF-8/too-long as bounded fault paths. Test stdout oversize, stderr flood, child forks then exits leaving descriptor open, and broker shutdown."
+disposition = "fix-now"
+response = "§5 runner rewritten as a bounded whole-run contract: both pipes drained concurrently with non-blocking reads; caps limit retained bytes, not drainage; the deadline covers capture; no read waits for EOF; the whole group is SIGKILLed at the end even if the leader exited (unlike notifier.lisp:97-104), then leader reaped and pipes closed. >64 KiB stdout is too-long; invalid UTF-8 is bad-json. Tests in §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§5 runner rewritten as a bounded whole-run contract: both pipes drained concurrently with non-blocking reads; caps limit retained bytes, not drainage; the deadline covers capture; no read waits for EOF; the whole group is SIGKILLed at the end even if the leader exited (unlike notifier.lisp:97-104), then leader reaped and pipes closed. >64 KiB stdout is too-long; invalid UTF-8 is bad-json. Tests in §10."
+
+[[finding]]
+id = "F-23"
+status = "answered"
+severity = "minor"
+title = "Codex Interrupt configuration exceeds its documented maximum timeout"
+detail = "§7 says both Stop and Interrupt get a 5 s hook timeout. The staged Codex hook reference used by the design (.doctrine/slice/001/research/src/local-docs/codex-2026-10-26/hooks.md:183–184,1102–1113) explicitly limits Interrupt to 1–3 s (default 1). A 5 s config is outside the stated supported range and the intended Interrupt handler may fail to load. Keep Stop's 5 s but set Interrupt 1 s (or supported value allowing the 1 s client deadline); verify the shipped config in real harness. The existing local Claude research also relies on observed Interrupt behavior rather than its staged docs, so cite the tested version."
+disposition = "fix-now"
+response = "Interrupt hook timeout set to 2 s in both harnesses (inside Codex's 1–3 s, hooks.md:183-184), with the hook's own 1 s limit; Stop stays 5 s. The shipped settings are checked in the real run."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Interrupt hook timeout set to 2 s in both harnesses (inside Codex's 1–3 s, hooks.md:183-184), with the hook's own 1 s limit; Stop stays 5 s. The shipped settings are checked in the real run."
+
+[[finding]]
+id = "F-24"
+status = "answered"
+severity = "major"
+title = "Rally close replay after ending needs access to recorded result before live membership"
+detail = "§6 says rally-close/rally-stop replay by request ID and distinguishes no-such-rally from rally-ended. §4 rally-close reads only caller's live rally, so following a successful close a response lost in transport and replay sees no live rally; if the code performs this lookup/ownership/liveness before record resolution, it returns no-such-rally despite the original accepted transaction (and fresh close cannot distinguish known ended). Existing answer-mail (core/mail.lisp:731–752) resolves request record before all semantic rules. Specify that recorded open/close/stop resolve the record before live/prefix/ownership checks; for fresh close by ID read the caller's historical membership, returning rally-ended only if visible. Witness lost response then retry, end then open another rally, and request-conflict with changed content."
+disposition = "fix-now"
+response = "§4: rally-open, rally-close and rally-stop resolve the request record first, as answer-mail does (mail.lisp:731); replay returns the stored result whatever happened since; changed content is request-conflict. A fresh close reads the caller's membership from rally_parties, live or not: not a party → no-such-rally, ended → rally-ended. Tests in §10."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§4: rally-open, rally-close and rally-stop resolve the request record first, as answer-mail does (mail.lisp:731); replay returns the stored result whatever happened since; changed content is request-conflict. A fresh close reads the caller's membership from rally_parties, live or not: not a party → no-such-rally, ended → rally-ended. Tests in §10."
+
+[[finding]]
+id = "F-25"
+status = "answered"
+severity = "major"
+title = "Rally status has no defined request path without a message ID"
+detail = "§8 promises a line per visible live rally in `postal status` and `postal_status`. Current client/tools.ts:265 requires message; cli/commands.ts:242 statusRequest rejects zero positionals and :status protocol requires a message; status-answer is a lookup for that specific sent message. An agent with a just-opened rally and no sent message cannot call either advertised status entry point. Define the compatible status request/result extension (e.g. optional message, no-message rally status, preserve old per-message response and authorization) or explicitly settle requirement through rally-show if agreed. Specify what both status modes and --json show, with launch-side/human-side old and no-message tests."
+disposition = "design-wrong"
+response = "Took the second path: status stays the state of one message by ID on both sockets; it lists no rallies. The rally summary is rally-show (postal_rally_show, postal rally show), with --json printing its answer. §8 Status rewritten; DEC-063 amended (flagged to the human). Test that status by message ID is unchanged."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Took the second path: status stays the state of one message by ID on both sockets; it lists no rallies. The rally summary is rally-show (postal_rally_show, postal rally show), with --json printing its answer. §8 Status rewritten; DEC-063 amended (flagged to the human). Test that status by message ID is unchanged."
+
+[[finding]]
+id = "F-26"
+status = "answered"
+severity = "major"
+title = "New notice kinds need end-to-end storage-to-render contracts on existing mail views"
+detail = "§8 adds client/inbox-text.ts renderers, §11 lists read-rally-view and facts, but the normal broker read path is still a two-way branch. read-inbox (broker/store.lisp:378–411) constructs make-letter only for kind message; any other kind goes to make-notice, requiring stranded 'about' and recipient from notice_of, both null on rally notices. It can fail or emit a fake stranded notice instead of the new kind and stored text. Human thread/queues/status and history have analogous assumptions (threadParts, cli/format.ts:262; *other-project-sql* and read-history in store.lisp). Define a typed senderless rally-notice view carrying rally ID, text, sent_at, delivery/message IDs and membership/project; extend broker reads and serializers plus CLI renderers for all existing surfaces, including acknowledgements/status as applicable. Preserve the untrusted peer-message boundary in inbox headings while identifying broker notices, and ensure they are ackable. Test a real stored notice via both sockets, queues/thread/tail history and ack, not a client-only mock."
+disposition = "fix-now"
+response = "Confirmed read-inbox's two-way branch (store.lisp:378-411). §8: a third branch, a typed rally-notice view {kind, delivery, message, rally, text, sent_at}, no sender; thread/queues rows and *other-project-sql* take the rally's project; tail history reads it as a message row of its kind; cli/format.ts renders the kind; ackable, not replyable. §10 tests a real stored notice through both sockets, thread, queues, tail history and ack."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Confirmed read-inbox's two-way branch (store.lisp:378-411). §8: a third branch, a typed rally-notice view {kind, delivery, message, rally, text, sent_at}, no sender; thread/queues rows and *other-project-sql* take the rally's project; tail history reads it as a message row of its kind; cli/format.ts renders the kind; ackable, not replyable. §10 tests a real stored notice through both sockets, thread, queues, tail history and ack."
+
+[[finding]]
+id = "F-27"
+status = "answered"
+severity = "major"
+title = "Rally tail events are undefined under existing party and project filters"
+detail = "§6/§8 says each rally event carries parties' names and referee/ref, but SL-007 DEC-040 keeps --from/--to/--project filters and --json. Current eventMatches (cli/format.ts:560–594) matches full launch IDs or names in extracted directional fields and project fields; a symmetric event with names alone either never matches or conflates reused launch names. A reviewer running postal tail --project postal or --from launch-id can miss rally-stalled and fault events entirely. Specify event schema with full parties and project membership from the appropriate launch/rally context and define from/to semantics for directional (pass) vs symmetric state events; test filtered and unfiltered text/JSON including name reuse, and the human stall notice. This is separate from history persistence."
+disposition = "fix-now"
+response = "§6: rally events carry both parties as full launch ID and name, the rally's project, referee and reference. --project matches the rally's project; turn-passed is directional (from old holder, to new); all other rally events are symmetric (either party matches --from or --to). Tests with filters, --json and a reused name."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§6: rally events carry both parties as full launch ID and name, the rally's project, referee and reference. --project matches the rally's project; turn-passed is directional (from old holder, to new); all other rally events are symmetric (either party matches --from or --to). Tests with filters, --json and a reused name."
+
+[[finding]]
+id = "F-28"
+status = "answered"
+severity = "major"
+title = "Tail history cannot reconstruct rally transition events from the proposed row store"
+detail = "SL-007 §5/DEC-040 has historical subscription `--history N` assembled from timestamped rows; store.lisp read-history builds each source and merges by time. §6/§8 advertises rally-opened, refused, passed, nudged, paused, stalled, resumed, faulted, ended events but §3 only keeps mutable current/last values (one holder, state, counters, answered time). A→B→A plus pause/resume overwrites the transitions before a human's `tail --history` subscription. Choose and state the history contract: if using existing semantics, reconstruct only persistently represented opening/end/notice events and explicitly mark intermediate rally changes live-only (like intermediate wake statuses); if history must include them, persist event records/timestamps. Either way ensure the history/live boundary and 960 KiB fitting remain coherent. Test a transition before subscription and a subsequent live transition."
+disposition = "fix-now"
+response = "§6 History: rally-opened, rally-refused and rally-ended are rebuilt from stored rows (opened_at, ended_at, reason), notices as message rows; turn-passed, nudged, paused, stalled, resumed and referee-faulted are live-only, as intermediate wake statuses are. Boundary and 960 KiB fit unchanged. Test a transition before and after subscription."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§6 History: rally-opened, rally-refused and rally-ended are rebuilt from stored rows (opened_at, ended_at, reason), notices as message rows; turn-passed, nudged, paused, stalled, resumed and referee-faulted are live-only, as intermediate wake statuses are. Boundary and 960 KiB fit unchanged. Test a transition before and after subscription."
+
+[[finding]]
+id = "F-29"
+status = "answered"
+severity = "major"
+title = "jj fallback must preserve the existing distinction between outside and broken repositories"
+detail = "§9 says on git no repo ask jj; 'Neither' falls back and a missing jj binary is step 3. Existing ask throws on ENOENT, timeout or signal (launcher/postal-launch.ts:218–237); projectAndWorktree only falls back on the precise 'fatal: not a git repository (or any' prefix and deliberately refuses corrupt/dubious/bare/other git outcomes. Apply the same distinction for jj: only ENOENT or its verified outside-workspace outcome falls back; malformed output, inaccessible/corrupt workspace or timeout must fail messaging registration, never invent a cwd worktree that lets referee access the wrong path. Add tests against the existing launcher failure matrix plus stub jj absent/outside/error/hang/malformed path. Runtime jj is needed by host launcher before jail, so packaging/install path must provide it when supporting jj (not just dev test shell); retain explicitly supported no-jj ordinary directory behavior."
+disposition = "fix-now"
+response = "§9: only jj ENOENT or jj's no-repo error falls back to the current directory; timeout, signal, other errors, malformed output, or a bad .jj/repo pointer refuse registration, as git's branch does. jj is on the launcher wrapper's PATH via flake.nix (host, before any jail) and in the dev shell; no-repo directories keep today's behaviour. Stub-jj failure matrix tests."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§9: only jj ENOENT or jj's no-repo error falls back to the current directory; timeout, signal, other errors, malformed output, or a bad .jj/repo pointer refuse registration, as git's branch does. jj is on the launcher wrapper's PATH via flake.nix (host, before any jail) and in the dev shell; no-repo directories keep today's behaviour. Stub-jj failure matrix tests."
+
+[[finding]]
+id = "F-30"
+status = "answered"
+severity = "major"
+title = "Secondary jj repository reference needs an explicit resolution base"
+detail = "§9 takes `.jj/repo` file's path's grandparent as main workspace, yet DEC-055 evidence cites relative `../../orrery/.jj/repo`. That pointer is relative to the secondary `.jj` directory; resolving via launch cwd (particularly launch from a subdirectory) or directly taking dirname yields wrong project basename. Resolve against workspace-root/.jj, normalize/canonicalize the repo target according to existing git common-dir semantics, validate the path is usable, and derive project from it. Exercise relative and absolute pointer fixtures, launch from nested cwd, primary and secondary project equality, and colocation. The planned throwaway real jj repo test should inspect the actual generated pointer rather than assume absolute."
+disposition = "fix-now"
+response = "§9: a relative .jj/repo pointer is resolved against <root>/.jj, never the launch directory; realpath'd and required to be a directory; main workspace = its grandparent; project = that basename. Tests read the pointer jj actually wrote; root and nested cwd; main and secondary share a project; colocated case."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§9: a relative .jj/repo pointer is resolved against <root>/.jj, never the launch directory; realpath'd and required to be a directory; main workspace = its grandparent; project = that basename. Tests read the pointer jj actually wrote; root and nested cwd; main and secondary share a project; colocated case."
+
+[[finding]]
+id = "F-31"
+status = "answered"
+severity = "major"
+title = "The referee adapter fixture suite is outside the existing gate's test glob"
+detail = "§5/§10 promise referee/doctrine-rv.test.ts runs in the gate against recorded real JSON fixtures. Current justfile test-client explicitly lists cli/*.test.ts client/*.test.ts mcp/*.test.ts hook/*.test.ts harness/pi/*.test.ts, while test-e2e names tests/*.test.ts; adding test-rally (Lisp) does not include referee/*.test.ts. §11 justfile change mentions only test-rally and check-doctrine-contract. Add referee/*.test.ts to test-client or an explicit parallel recipe, and register both new Lisp test files in ASDF plus the :rally suite in broker/t/package.lisp/just test-parts. Ensure `just gate` actually executes them; assert fixture files are packaged/tracked."
+disposition = "fix-now"
+response = "§10/§11: both new Lisp test files registered in postal-broker.asd and broker/t/package.lisp; test-rally joins test-parts; referee/*.test.ts joins test-client's list; fixtures are tracked beside it and a test asserts their presence."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§10/§11: both new Lisp test files registered in postal-broker.asd and broker/t/package.lisp; test-rally joins test-parts; referee/*.test.ts joins test-client's list; fixtures are tracked beside it and a test asserts their presence."
+
+[[finding]]
+id = "F-32"
+status = "answered"
+severity = "major"
+title = "The gate budget and verification fallback do not yet cover the expensive real process path"
+detail = "§10 estimates new parts under 2 s each and proposes moving the end-to-end rally test outside gate as first fallback because store tests cover the same rules. §5 hardcodes a 10 s runner timeout (and §7 hook deadlines); at least a real sleeping referee timeout case must run to that deadline unless tests inject a smaller limit. `age-rally` only changes SQL times, not process clock. The gate's real runner timeout/stderr/kill/reap path needs a controllable test limit and explicit bound, plus a required actual end-to-end broker→adapter/tool→wake→referee cycle (scope verification) retained as an executable closure gate even if relocated to a separate recipe with recorded evidence. Store facts alone do not exercise adapter and wire sequencing. Also §10's 'a: stop allowed after third refusal' should test the fourth attempt's allow after exactly three refusals. Verify actual measured gate duration, not estimates."
+disposition = "fix-now"
+response = "§5: the referee limit is a make-broker key (10 s; 0.5 s in tests), so a sleeping stub times out through the real runner, kill and reap. Hook poll interval and deadline are parameters of the tested function. §10: the end-to-end rally test is required and stays in the gate; if over budget it moves to a named required pre-close recipe with recorded evidence, never dropped. Gate time is measured per phase. Condition a test now: three refusals, fourth allowed."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§5: the referee limit is a make-broker key (10 s; 0.5 s in tests), so a sleeping stub times out through the real runner, kill and reap. Hook poll interval and deadline are parameters of the tested function. §10: the end-to-end rally test is required and stays in the gate; if over budget it moves to a named required pre-close recipe with recorded evidence, never dropped. Gate time is measured per phase. Condition a test now: three refusals, fourth allowed."
+
+[[finding]]
+id = "F-33"
+status = "answered"
+severity = "minor"
+title = "Human rally-show/status list needs the same bounded result policy as existing views"
+detail = "§6 rally-show human returns every live rally, §8 status one line per visible live rally. The one-per-launch constraint limits one agent's object but there is no global launch count limit, nor registry/launch name byte bound sufficient for aggregate. Existing broker socket line limit is 1 MiB; SL-007 uses fit/pagination for view answers to stay below it. Define bounded listing and `more`/pagination or existing 960 KiB fitting for human rally results; preserve accurate total/truncation indicator and CLI JSON behavior. Test a large synthetic result under the framing bound."
+disposition = "fix-now"
+response = "§6/§8: the human rally-show list is fitted under the 960 KiB answer bound, oldest live first, with more when truncated; the CLI says so (DEC-023). Status no longer lists rallies (F-25). Test a large synthetic list."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§6/§8: the human rally-show list is fitted under the 960 KiB answer bound, oldest live first, with more when truncated; the CLI says so (DEC-023). Status no longer lists rallies (F-25). Test a large synthetic list."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

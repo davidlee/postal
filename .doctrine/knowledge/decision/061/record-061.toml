@@ -3,7 +3,7 @@ version = 1
 
 id = 61
 slug = "rally-party-gone-and-restart"
-title = "A rally ends as party-gone when either party's launch retires; after a broker restart every live rally is asked again"
+title = "A rally ends as party-gone when either party's launch retires or starts a new run; after a broker restart every live rally is asked again"
 record_kind = "decision"
 status = "accepted"
 created = "2026-12-22"
@@ -11,8 +11,8 @@ updated = "2026-12-22"
 tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
-context = "No decision covered a party that retires mid-rally, or a broker restart with referee runs in flight (RV-041 F-3). A retired holder would be nudged into the void, stall, and never end, with the referee asked every 60 s. Referee runs, pending and the again-flag (DEC-048) live only in memory."
-choice = "When a launch retires, each of its rallies that is binding, open, paused or stalled ends with reason party-gone; the other party gets the quiet end notice of DEC-052, and status and tail show it. At broker start, each binding or open rally is marked to be asked, as rally activity (DEC-048), so a binding rally completes and stale turns are refreshed; until that run ends, stop-check answers pending true (the hook's 3 s deadline, DEC-058, still bounds it). Nudge and dropped-ball timers (DEC-059) are computed from stored times, so they survive a restart."
+context = "No decision covered a party that retires mid-rally, starts a new run in the same launch, or a broker restart with referee runs in flight (RV-041 F-3, RV-042 F-13). A retired holder would be nudged into the void, stall, and never end. A new run replaces the launch's project, worktree and confinement under the same launch ID, so the rally's open-time checks no longer hold, and the new session has none of the old one's context. Referee runs, pending and the again-flag (DEC-048) live only in memory."
+choice = "When a launch retires, or a new run starts in it, each of its rallies that is binding, open, paused or stalled ends with reason party-gone; the other party gets the quiet end notice of DEC-052, and status and tail show it. At broker start, each live rally with a referee is asked once, and a run the store shows as outstanding with none in memory is started again; runs are claimed in memory under the state lock, so no generation is run twice (§4). Nudge and dropped-ball timers are computed from stored times, so they survive a restart."
 alternatives = ["Stall the rally and notify the human, who stops it: the rally cannot continue without the party, so this only adds a human step", "Store run state: a run is a child process that does not survive the broker; re-asking is simpler and idempotent"]
 rationale = "A rally needs both parties; a retired launch never returns (names are reused, launches are not). Re-asking after restart costs one referee run per rally."
 consequences = ["Rally end reasons: closed, stopped, over, limit, faulted, refused, party-gone", "Launch retirement gains a rally consequence in decide", "Broker start marks live rallies to be asked"]

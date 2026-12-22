@@ -40,15 +40,168 @@ intent = "scope-relevant"
 
 [[selector]]
 selector = "protocol/examples/**"
-intent = "scope-relevant"
+intent = "design-target"
+note = "design.md §11 code impact"
 
 [[selector]]
 selector = "docs/**"
-intent = "scope-relevant"
+intent = "design-target"
+note = "design.md §11 code impact"
 
 [[selector]]
 selector = "tests/**"
-intent = "scope-relevant"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/migrations/0006-rallies.sql"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/core/rally.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/core/decide.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/core/mail.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/core/protocol.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/core/events.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/core/views.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/store.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/broker.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/process-runner.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/notifier.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/referee.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/main.lisp"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/postal-broker.asd"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "client/tools.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "client/protocol.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "client/inbox-text.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "client/main-session.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "hook/postal-hook.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "harness/claude/settings.json"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "harness/codex/hooks.json"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "harness/pi/postal.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "mcp/server.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "cli/commands.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "cli/format.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "referee/**"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "launcher/postal-launch.ts"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "flake.nix"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "justfile"
+intent = "design-target"
+note = "design.md §11 code impact"
+
+[[selector]]
+selector = "broker/t/**"
+intent = "design-target"
+note = "design.md §11 code impact"
 
 [[relation]]
 label = "governed_by"

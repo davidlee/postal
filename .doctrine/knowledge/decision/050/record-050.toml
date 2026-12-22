@@ -3,7 +3,7 @@ version = 1
 
 id = 50
 slug = "rally-mail-is-pair-mail"
-title = "While a rally is open, all mail between its two parties is rally mail; a pair has at most one open rally"
+title = "While a rally is open, all mail between its two parties is rally mail; a launch is in at most one live rally"
 record_kind = "decision"
 status = "accepted"
 created = "2026-12-22"
@@ -12,10 +12,10 @@ tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
 context = "Rally mail is exempt from Q16, and without a referee it passes the turn (scope items 2, 4). ISS-005 stalled because agents had to handle wake mechanics by hand."
-choice = "While a rally is open (or binding), every message between its two parties, in either direction, belongs to it. No request field marks it. A pair may have at most one open or binding rally; opening a second is refused. Rally mail never wakes by its own type: the turn decides who is woken."
-alternatives = ["An explicit rally field on send and reply: precise, but a forgotten field turns rally mail into ordinary mail and reintroduces the stall", "Membership by thread (follows / reply_to chain): fragile when an agent starts a new message, and the most complex to derive"]
+choice = "While a rally is open, every message between its two parties, in either direction, belongs to it; no request field marks it. Rally mail never wakes by its own type: the turn decides who is woken. A launch is a party to at most one live (binding, open, paused or stalled) rally; opening a rally with a launch that is already in one is refused. A binding rally reserves both launches, but mail between them stays ordinary mail, Q16 included, until the rally opens."
+alternatives = ["One live rally per pair, with a launch in several rallies at once: stop-check must then arbitrate across rallies (block if any turn is held, pending if any run is pending, refusals counted per rally). Deferred, not rejected: the human called one per launch a for-now rule (2026-12-22, RV-042 F-6)", "A request field marking rally mail: agents would have to manage wake mechanics, which is what ISS-005 stalled on", "Rally rules for mail from binding on: mail sent during a binding that is then refused would have been left unwoken (RV-042 F-5)"]
 rationale = "Agents have nothing to remember, so the stall cannot come back through a forgotten field."
-consequences = ["Unrelated mail between the same pair during a rally counts toward it", "rally-open is refused when the pair already has an open or binding rally", "The send path looks up the open rally of the sender and recipient"]
+consequences = ["Unrelated mail between the same pair during an open rally counts toward it", "rally-open is refused when either launch is already in a live rally", "stop-check has at most one rally to answer for", "The send path looks up the open rally of the sender and recipient", "Parallel reviews of one session need separate sessions until arbitration is designed"]
 decided_by = "user"
 decided_on = "2026-12-22"
 

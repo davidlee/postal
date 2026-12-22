@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 63
+slug = "rally-surface"
+title = "Rallies are reached through three agent tools, two hook requests and two human commands; tail shows state changes and turn passes"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Scope item 9 and inq-24: rallies need an agent surface, hook requests (DEC-058, DEC-059), a human surface on SL-007's human socket (DEC-038), status, tail (DEC-040) and protocol examples (DEC-022). Agents have seven tools today, one per action."
+choice = "Agent tools: postal_rally_open {with, limit?, referee?, ref?, mine?, theirs?} (the four referee fields together or not at all), postal_rally_close {rally, text?} (text sent first as a final rally message, DEC-052), postal_rally_show {rally?} (the caller's own rallies). postal_rally_open's description says what wakes whom inside a rally; the other two point to it. Launch socket: rally-open, rally-close, rally-show, and hook-only stop-check (DEC-058) and an interrupt report (DEC-059). Human socket: postal rally stop R and postal rally show [R], short IDs per DEC-039. Status stays the state of one message by ID; the rally summary is rally-show (postal_rally_show, postal rally show): one block per rally with ID, parties and role labels, holder, round n/limit, state, referee name and reference, and each party's time since its last turn start (DEC-060); the human's list is fitted under the answer bound with more (RV-042 F-25, F-33). Tail: rally opened, refused, turn passed (round n/limit), nudged, paused, stalled, resumed, faulted, ended (reason); referee runs and stop-check refusals only in the broker log. Every rally line carries the referee name and reference, so the human reads detail through the referee's own CLI (e.g. doctrine review show RV-nnn); postal renders no referee internals. Thread: no new mode. Send and reply results inside a rally name the rally and the effect (turn passed and who is woken, or the referee decides). client/inbox-text.ts renders turn notices, nudges and end notices. Protocol examples: a valid example per new request and answer, an invalid example per refusal."
+alternatives = ["One tool postal_rally with an action field: one tool in context, but a loose schema with per-action optional fields", "Two tools, open plus close/show merged: halfway, with no clear gain", "Tail of state changes only: hides progress", "Tail of everything, including referee runs and stop-check refusals: buries stalls and faults in noise"]
+rationale = "Exact schemas per tool match the existing style and give fewer wrong calls; tail shows whether a rally is moving and makes stalls stand out; the referee's own CLI already renders its detail."
+consequences = ["Three new MCP tools and pi tools; the harness tool lists grow by three", "DEC-038's socket table gains rally-open, rally-close, rally-show, stop-check, the interrupt report (launch) and rally-stop, rally-show (human)", "DEC-040's tail events gain rally events", "Send and reply results gain a rally field"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"
