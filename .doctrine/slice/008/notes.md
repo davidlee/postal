@@ -32,9 +32,11 @@ pause (§2 rule 11, §3 `:rally-paused`, §7 Interrupts) end to end for one cons
 input row, and check that every §10 witness names something the sections define. It does not need to re-open mechanism RV-042 verified.
 Worth doing before lock, and cheap: one reader, one sitting.
 
+Human, 2026-12-22: the seam pass moves to plan review (design locked at run revision 77, review pass waived to RV-042).
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · design run dr-01a29b57 drafting rev 66 · after d8292a9
+fresh-as-of: 2026-12-22 · design locked (run rev 77) · after bc69aad
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -48,6 +50,4 @@ fresh-as-of: 2026-12-22 · design run dr-01a29b57 drafting rev 66 · after d8292
 - `read-inbox` builds a stranded notice for any non-`message` kind (store.lisp:378–411) — new kinds need a third branch (RV-042 F-26)
 
 ### Open
-- RV-042: F-16, F-19, F-27 re-disposed, awaiting reviewer A's verification; F-25 contested — scope item 1 (`postal status`) vs `postal rally show` needs the human's assent in-session, then sync scope + DEC-063
-- RV-041 F-7, F-8 follow-ups: refresh scope Risks and DEC-045 "design not code" framing
-- design run: `drafting-ready` act withheld until RV-042 settles; then reviewing (human-only)
+- plan review: run the seam pass recorded under Review passes
