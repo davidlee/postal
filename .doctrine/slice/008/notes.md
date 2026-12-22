@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · plan re-sequenced for a no-referee trial · slice ready
+fresh-as-of: 2026-12-23 · slice ready, no phase started · after fb3e0ba
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -62,4 +62,5 @@ fresh-as-of: 2026-12-23 · plan re-sequenced for a no-referee trial · slice rea
 - execute serially in plan order (`/execute`), not `/dispatch` (RV-045 F-26); a doctrine backlog item for dispatch order is not yet filed
 - design editorial drift for reconcile (RV-046 F-11; plan.md readings)
 - gate budget measured 28 s of 30 before any rally suite (plan.md gate-time policy)
-- PHASE-15 needs the user's consent (EN-1) for `~/flakes`, a broker restart and the schema-6 advance
+- PHASE-18 needs the user's consent (EN-1) for the host install (broker unit, launcher, `~/.local/lib/postal`, schema 6) and a
+  backup + rollback (EN-2); PHASE-15 again for registering `doctrine-rv`
