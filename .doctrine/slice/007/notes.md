@@ -282,6 +282,9 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   after each test. pi's `publish` closed at the unread bound by speed alone, and a pipe stdout is blocking on Linux, so the
   spawned memory test passed with the pause removed: `publish` now waits `patience` (500 ms) for a drain before closing, and
   the spawned wrapper makes stdout non-blocking (C-104 realisation variance).
+- Follow-up commit: `doctrine slice verify-vt` found no `--project` in `cli/tail.test.ts` (the filter tests were in `format.test.ts`):
+  added an in-process `--project alpha` test over two projects' mail to human and the human's acks, history and live (pi
+  `implement`, $0.02); an ignored `--project` fails it. VT-1 passes.
 - Negative controls: no `pause` fails the in-process block test and the spawned bound test (`exhausted`); history on every
   connection fails 3 tests (both resubscription tests, the restart test); a gap for a failed connect fails the no-gap test.
 - Choices (spec): exit 0 on SIGINT/SIGTERM and EPIPE, 1 on an error answer; a gap only for a connection whose hello was

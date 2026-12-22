@@ -234,6 +234,149 @@ void test("tail prints history then live events from one read, gaps once and res
   assert.equal(gapCount(tail), 1);
 });
 
+void test("tail --project A shows A's mail to human and the human's acks of it, each once, from history and live", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const tail = tailOutput(t);
+  const running = runPostal(
+    ["tail", "--project", "alpha", "--history", "10"],
+    runtime,
+    SHORT,
+    now,
+    tail,
+  );
+  const first = await acceptFirstTail(human, running, {
+    type: "tail",
+    history: 10,
+    full: false,
+  });
+  const ackEvent = (
+    at: string,
+    from: string,
+    fromProject: string,
+    message: string,
+    delivery: string,
+  ): Message => ({
+    type: "event",
+    event: "ack",
+    at,
+    delivery,
+    message,
+    from,
+    from_project: fromProject,
+    to: HUMAN,
+    to_project: null,
+    retired: null,
+    retired_project: null,
+  });
+
+  const historyAlpha = messageEvent(1, {
+    at: "2026-12-22T10:20:00.000Z",
+    message: "a1000001-1111-4111-8111-111111111111",
+    delivery: "a1000002-2222-4222-8222-222222222222",
+    from: "a1@1-1",
+    from_project: "alpha",
+    to: HUMAN,
+    to_project: null,
+    wake: "waiting",
+    text: "Alpha history.",
+  });
+  const historyBeta = messageEvent(2, {
+    at: "2026-12-22T10:20:00.000Z",
+    message: "b1000001-1111-4111-8111-111111111111",
+    delivery: "b1000002-2222-4222-8222-222222222222",
+    from: "b1@2-2",
+    from_project: "beta",
+    to: HUMAN,
+    to_project: null,
+    wake: "waiting",
+    text: "Beta history.",
+  });
+  const historyAlphaAck = ackEvent(
+    "2026-12-22T10:20:01.000Z",
+    "a1@1-1",
+    "alpha",
+    "a1000001-1111-4111-8111-111111111111",
+    "a1000002-2222-4222-8222-222222222222",
+  );
+  const historyBetaAck = ackEvent(
+    "2026-12-22T10:20:01.000Z",
+    "b1@2-2",
+    "beta",
+    "b1000001-1111-4111-8111-111111111111",
+    "b1000002-2222-4222-8222-222222222222",
+  );
+  first.connection.answer(first.request, {
+    events: [historyAlpha, historyBeta, historyBetaAck, historyAlphaAck],
+    more: false,
+  });
+
+  const liveAlpha = messageEvent(3, {
+    at: "2026-12-22T10:20:10.000Z",
+    message: "c1000001-1111-4111-8111-111111111111",
+    delivery: "c1000002-2222-4222-8222-222222222222",
+    from: "a1@1-1",
+    from_project: "alpha",
+    to: HUMAN,
+    to_project: null,
+    wake: "waiting",
+    text: "Alpha live.",
+  });
+  const liveBeta = messageEvent(4, {
+    at: "2026-12-22T10:20:10.000Z",
+    message: "d1000001-1111-4111-8111-111111111111",
+    delivery: "d1000002-2222-4222-8222-222222222222",
+    from: "b1@2-2",
+    from_project: "beta",
+    to: HUMAN,
+    to_project: null,
+    wake: "waiting",
+    text: "Beta live.",
+  });
+  const liveAlphaAck = ackEvent(
+    "2026-12-22T10:20:11.000Z",
+    "a1@1-1",
+    "alpha",
+    "c1000001-1111-4111-8111-111111111111",
+    "c1000002-2222-4222-8222-222222222222",
+  );
+  const liveBetaAck = ackEvent(
+    "2026-12-22T10:20:11.000Z",
+    "b1@2-2",
+    "beta",
+    "d1000001-1111-4111-8111-111111111111",
+    "d1000002-2222-4222-8222-222222222222",
+  );
+  first.connection.sendText(
+    [liveAlpha, liveBeta, liveBetaAck, liveAlphaAck]
+      .map((event) => `${JSON.stringify(event)}\n`)
+      .join(""),
+  );
+
+  assert.equal(
+    await tail.line(),
+    "2026-12-22T10:20:00Z message m:a1000001 d:a1000002 a1 alpha -> human - wake=waiting Alpha history.",
+  );
+  assert.equal(
+    await tail.line(),
+    "2026-12-22T10:20:01Z ack m:a1000001 d:a1000002 a1 alpha -> human -",
+  );
+  assert.equal(
+    await tail.line(),
+    "2026-12-22T10:20:10Z message m:c1000001 d:c1000002 a1 alpha -> human - wake=waiting Alpha live.",
+  );
+  assert.equal(
+    await tail.line(),
+    "2026-12-22T10:20:11Z ack m:c1000001 d:c1000002 a1 alpha -> human -",
+  );
+
+  assert.equal(tail.text.trimEnd().split("\n").length, 4);
+  assert.equal(tail.text.includes("beta"), false);
+  tail.stop();
+  const result = await running;
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+});
+
 void test("a failed connect before the broker starts prints no gap", async (t) => {
   const { runtime, human } = await startRuntime(t);
   await human.stop();
