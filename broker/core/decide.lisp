@@ -28,8 +28,8 @@
   (:export #:stored-launch #:make-stored-launch
            #:stored-launch-boot #:stored-launch-pid-namespace
            #:stored-launch-start-ticks #:stored-launch-run
-           #:stored-launch-conversation #:stored-launch-turn
-           #:stored-launch-sends #:stored-launch-send-cap
+           #:stored-launch-project #:stored-launch-conversation #:stored-launch-turn
+           #:stored-launch-sends #:stored-launch-send-cap #:stored-launch-cap-override
            #:stored-launch-retired-p
            #:state #:make-state #:state-stored
            #:turn-reads #:make-turn-reads
@@ -50,10 +50,12 @@ no pid: that is always the launch ID's."
   (pid-namespace (error "PID-NAMESPACE is required.") :type (integer 0) :read-only t)
   (start-ticks (error "START-TICKS is required.") :type (integer 0) :read-only t)
   (run (error "RUN is required.") :type uuid :read-only t)
+  (project nil :type (or null string) :read-only t)
   (conversation nil :type (or null string) :read-only t)
   (turn nil :type (or null string) :read-only t)
   (sends 0 :type (integer 0) :read-only t)
   (send-cap nil :type (or null (integer 1 1000)) :read-only t)
+  (cap-override nil :type (or null (integer 1 1000)) :read-only t)
   (retired-p nil :type boolean :read-only t))
 
 (defstruct (state (:predicate nil) (:copier nil))
@@ -367,6 +369,7 @@ effects to carry out in order once the facts are stored. The facts, as lists:
   (:delivery-stranded :launch :delivery)
   (:notice-sent :launch :message :notice-of :delivery :recipient :wake)
   (:request-recorded :launch :request :type :content :result)
+  (:cap-set :launch :cap)
   (:hint-started :launch :hint :deliveries)
   (:hint-ended :launch :hint :outcome :reason)
   (:wakes-changed :launch :status :deliveries)

@@ -31,8 +31,8 @@ spikes/    throwaway probes from SL-001; not linted
   Each file is one package with an explicit export list.
 - **Tests** use FiveAM. `just test-core` runs the core's tests in a Lisp that loads nothing else of ours. `just test` starts
   the dev database and runs the rest, one Lisp for each suite, side by side. `just test-only NAME...` runs single broker tests.
-- **Four suites** of broker tests: `:broker` (`just test-broker`), `:mail` (`just test-mail`, the mailbox) and `:wakes` (`just test-wakes`, wakes
-  over a database and sockets, the outbox included) stay inside one Lisp, and `:program` (`just test-program`) starts the broker as a program, which takes about 0.6 s each time. `in-suite` at the top of a file chooses. Another suite needs a name in `run-suites` and a part in the `justfile`.
+- **Five suites** of broker tests: `:broker` (`just test-broker`), `:mail` (`just test-mail`, the mailbox), `:wakes` (`just test-wakes`, wakes
+  over a database and sockets, the outbox included) and `:human` (`just test-human`, the human's mailbox and the CLI's sockets, over a database and sockets) stay inside one Lisp, and `:program` (`just test-program`) starts the broker as a program, which takes about 0.6 s each time. `in-suite` at the top of a file chooses. Another suite needs a name in `run-suites` and a part in the `justfile`.
 - **PostgreSQL** is reached through Postmodern. The broker's threads share one connection, which holds the database's lock, and only one
   thread may use it at a time. A new thread has no current connection: `with-store-transaction` binds it. A notification that arrives
   while a query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.

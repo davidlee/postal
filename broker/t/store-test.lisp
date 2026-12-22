@@ -120,7 +120,7 @@ a name and SQL."
            do (write-migration ,directory name sql))
      ,@body))
 
-(defparameter *migration-numbers* '(1 2 3 4)
+(defparameter *migration-numbers* '(1 2 3 4 5)
   "The numbers of the broker's own migrations.")
 
 (defun recorded-migrations ()
@@ -389,10 +389,13 @@ a name and SQL."
                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
                   launch boot pid-namespace start-ticks run project worktree harness confinement)))
 
-(defun insert-request (launch id &key (type "send") (content "{}") (result "{}"))
-  "Insert a row of requests. CONTENT and RESULT are JSON text, or :null."
-  (pomo:execute "insert into requests (launch, id, type, content, result)
-                 values ($1, $2, $3, $4::text::jsonb, $5::text::jsonb)"
+(defun insert-request (launch id &key (type "send") (content "{}") (result "{}")
+                                        (column "address"))
+  "Insert a row of requests. CONTENT and RESULT are JSON text, or :null. COLUMN is ADDRESS on
+the current schema, and LAUNCH on an old one."
+  (pomo:execute (format nil "insert into requests (~A, id, type, content, result)
+                           values ($1, $2, $3, $4::text::jsonb, $5::text::jsonb)"
+                        column)
                 launch id type content result))
 
 (defmacro each-rejected (condition &body forms)
@@ -599,12 +602,14 @@ database, not by the broker."
             (insert-delivery (test-uuid 12) (test-uuid 2) *launch-text*)
             (insert-request *other-launch-text* (test-uuid 22) :type "reply"
                             :content (format nil "{\"delivery\":\"~A\"}" (test-uuid 11))
-                            :result (format nil "{\"message\":\"~A\"}" (test-uuid 2)))
+                            :result (format nil "{\"message\":\"~A\"}" (test-uuid 2))
+                            :column "launch")
             (insert-message (test-uuid 3) :sender *other-launch-text* :text "reply again")
             (insert-delivery (test-uuid 13) (test-uuid 3) *launch-text*)
             (insert-request *other-launch-text* (test-uuid 23) :type "reply"
                             :content (format nil "{\"delivery\":\"~A\"}" (test-uuid 11))
-                            :result (format nil "{\"message\":\"~A\"}" (test-uuid 3)))
+                            :result (format nil "{\"message\":\"~A\"}" (test-uuid 3))
+                            :column "launch")
             (pomo:execute "insert into acknowledgements (delivery) values ($1)"
                           (test-uuid 13))
             (insert-message (test-uuid 4) :text "sent")
@@ -612,7 +617,8 @@ database, not by the broker."
             (insert-request *launch-text* (test-uuid 24) :type "send"
                             :content (format nil "{\"to\":\"~A\"}" *other-launch-text*)
                             :result (format nil "{\"message\":\"~A\",\"delivery\":\"~A\"}"
-                                            (test-uuid 4) (test-uuid 14)))
+                                            (test-uuid 4) (test-uuid 14))
+                            :column "launch")
             (pomo:execute "insert into strandings (delivery) values ($1)" (test-uuid 14)))
           (setf pending-before
                 (pomo:query "select id::text, message::text, recipient
@@ -739,7 +745,7 @@ database, not by the broker."
   "Whether the request's row holds CONTENT and RESULT as JSON, however they are laid out."
   (equal '(t t)
          (pomo:query "select content = $3::text::jsonb, result = $4::text::jsonb
-                      from requests where launch = $1 and id = $2"
+                      from requests where address = $1 and id = $2"
                      launch id content result :row)))
 
 (test message-facts-are-stored-as-a-message-row-and-a-delivery-row
@@ -895,7 +901,7 @@ database, not by the broker."
                                                           :result result))))
         (record *launch-text* content result)
         (is (equal '(0 0 0 0 0 1) (mailbox-counts)))
-        (is (equal "send" (pomo:query "select type from requests where launch = $1 and id = $2"
+        (is (equal "send" (pomo:query "select type from requests where address = $1 and id = $2"
                                       *launch-text* id :single)))
         (is (request-recorded-p
              *launch-text* id
@@ -903,7 +909,7 @@ database, not by the broker."
              "{ \"note\": \"日本語\", \"delivery\": [1, 2], \"status\": \"sent\" }"))
         (is (equal "héllo ✓ 😀"
                    (pomo:query "select content #>> '{nested,note}' from requests
-                                where launch = $1 and id = $2"
+                                where address = $1 and id = $2"
                                *launch-text* id :single)))
         (is (not (request-recorded-p *launch-text* id "{}" result)))
         (is (not (request-recorded-p *launch-text* id content "{}")))

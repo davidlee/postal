@@ -150,7 +150,7 @@ keys, an array is (:ARRAY . items), false is NIL, and null stays NULL."
 
 (defun stored-result (launch id)
   "The result that the launch's request ID has in the table of requests, parsed, or NIL."
-  (let ((text (pomo:query "select result::text from requests where launch = $1 and id = $2"
+  (let ((text (pomo:query "select result::text from requests where address = $1 and id = $2"
                           (id-text launch) id :single)))
     (and (stringp text) (com.inuoe.jzon:parse text))))
 

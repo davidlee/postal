@@ -57,4 +57,15 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   responder's act).
 - Background tasks are on: a spawned agent wakes its parent by a notification.
 
+### PHASE-01 result
+
+- Gate green, 24 s of 30 (test-broker 20 s critical path; test-human 3 s). Suites: human 58 checks, broker 1354, mail 747, wakes 969, program 63,
+  core 8370; all pass.
+- Workers: pi `implement` ×2 (tests, then code), about $0.15; no Claude spawn. pi's tests had a weak scope control (another's delivery hidden past
+  the limit of 6): I added assertions. pi's code left a `lint-lisp` warning in the test file, which I fixed.
+- Negative controls: the prefix read without its recipient scope fails 2 checks; without its limit of 6, 1.
+
 ## Autonomy log
+
+- PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
+  prefixes compare by `left(id::text, length(p))`, not `LIKE`. Why: §4 leaves the signatures open; keeps scope. Tier: decided.

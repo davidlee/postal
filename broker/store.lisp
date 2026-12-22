@@ -14,7 +14,8 @@
   (:export #:connect #:open-store #:close-store #:usable-p #:database-in-use
            #:migrate #:newer-database
            #:with-store-transaction #:live-launches #:read-launch #:store-fact
-           #:new-id #:read-request-record #:read-standing #:read-name-holder #:message-known-p
+           #:new-id #:read-request-record #:read-standing #:read-name-holder
+           #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes #:message-known-p
            #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
            #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-undelivered
            #:read-open-wakes #:read-wake-reads))
@@ -127,22 +128,25 @@ transaction that failed."
 
 (defun read-launch (launch-id)
   "The STORED-LAUNCH of LAUNCH-ID, or NIL when it has no row."
-  (let ((row (pomo:query "select boot, pid_namespace, start_ticks, run, conversation,
-                                 turn, sends, send_cap, retired_at is not null
+  (let ((row (pomo:query "select boot, pid_namespace, start_ticks, run, project,
+                                 conversation, turn, sends, send_cap, cap_override,
+                                 retired_at is not null
                           from launches where id = $1"
                          (launch-id-text launch-id) :row)))
     (when row
-      (destructuring-bind (boot pid-namespace start-ticks run conversation turn sends
-                           send-cap retired-p)
+      (destructuring-bind (boot pid-namespace start-ticks run project conversation turn sends
+                           send-cap cap-override retired-p)
           row
         (make-stored-launch :boot boot
                             :pid-namespace pid-namespace
                             :start-ticks start-ticks
                             :run run
+                            :project project
                             :conversation (known conversation)
                             :turn (known turn)
                             :sends sends
                             :send-cap (known send-cap)
+                            :cap-override (known cap-override)
                             :retired-p retired-p)))))
 
 (defmacro update-one (table assignments condition object &rest values)
@@ -186,7 +190,7 @@ of SQL, in which VALUES are $2 and up. Repeated IDs count once."
 (defun read-request-record (launch id)
   "The record of the request ID of LAUNCH, or NIL."
   (let ((row (pomo:query "select type, content::text, result::text from requests
-                          where launch = $1 and id = $2"
+                          where address = $1 and id = $2"
                          launch id :row)))
     (when row
       (destructuring-bind (type content result) row
@@ -200,15 +204,50 @@ of SQL, in which VALUES are $2 and up. Repeated IDs count once."
   (and sender (standing retired-p)))
 
 (defun read-standing (launch-id)
-  "The standing of LAUNCH-ID, or NIL when it has no row."
-  (let ((stored (read-launch launch-id)))
-    (and stored (standing (stored-launch-retired-p stored)))))
+  "The standing of LAUNCH-ID, or NIL when it has no row. The human is always live."
+  (if (equal launch-id "human")
+      :live
+      (let ((stored (read-launch launch-id)))
+        (and stored (standing (stored-launch-retired-p stored))))))
 
 (defun read-name-holder (name)
   "The live launch with NAME, or NIL."
   (pomo:query "select id from launches where retired_at is null and split_part(id, '@', 1) = $1
                order by id limit 1"
               name :single))
+
+(defun read-name-holders (name)
+  "The IDs of every live launch with NAME, in order."
+  (pomo:query "select id from launches where retired_at is null and split_part(id, '@', 1) = $1
+               order by id"
+              name :column))
+
+(defconstant +prefix-read-limit+ 6
+  "The most IDs that a prefix read returns for one prefix.")
+
+(defun read-delivery-prefixes (address prefixes)
+  "For each of PREFIXES, in order, the IDs of the deliveries of ADDRESS whose ID begins with it,
+ordered by ID, at most +PREFIX-READ-LIMIT+."
+  (loop for prefix in prefixes
+        collect (pomo:query "select id::text from deliveries
+                             where recipient = $1 and left(id::text, length($2)) = $2
+                             order by id limit $3"
+                            address prefix +prefix-read-limit+ :column)))
+
+(defun read-message-prefixes (address prefix scope)
+  "The IDs of the messages that ADDRESS sent, or sent or received when SCOPE is :SENT-OR-RECEIVED,
+whose ID begins with PREFIX, ordered by ID, at most +PREFIX-READ-LIMIT+."
+  (pomo:query (ecase scope
+                (:sent "select id::text from messages
+                        where sender = $1 and left(id::text, length($2)) = $2
+                        order by id limit $3")
+                (:sent-or-received
+                 "select id::text from messages m
+                  where (m.sender = $1 or exists (select 1 from deliveries d
+                                                  where d.message = m.id and d.recipient = $1))
+                    and left(m.id::text, length($2)) = $2
+                  order by m.id limit $3"))
+              address prefix +prefix-read-limit+ :column))
 
 (defun message-known-p (launch message)
   "Whether LAUNCH sent or received MESSAGE."
@@ -287,7 +326,9 @@ order of their delivery IDs. A message has one delivery, so a notice names the o
           in (pomo:query "select d.id, m.id, m.kind,
                                  to_char(m.sent_at at time zone 'UTC',
                                          'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-                                 m.sender, l.confinement, m.follows, m.text,
+                                 m.sender,
+                                 case when m.sender = 'human' then 'human' else l.confinement end,
+                                 m.follows, m.text,
                                  m.notice_of, stranded.recipient
                           from pending_deliveries d
                           join messages m on m.id = d.message
@@ -430,6 +471,7 @@ have, and the body."
   (fact-case fact
     (:launch-registered (launch boot pid-namespace start-ticks
                          run project worktree harness confinement send-cap)
+     (pomo:execute "insert into addresses (id) values ($1)" launch)
      (pomo:execute "insert into launches (id, boot, pid_namespace, start_ticks,
                                           run, project, worktree, harness, confinement, send_cap)
                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
@@ -477,9 +519,11 @@ have, and the body."
      (insert-delivery delivery message recipient)
      (when wake (insert-wake delivery)))
     (:request-recorded (launch request type content result)
-     (pomo:execute "insert into requests (launch, id, type, content, result)
+     (pomo:execute "insert into requests (address, id, type, content, result)
                     values ($1, $2, $3, $4, $5)"
                    launch request type content result))
+    (:cap-set (launch cap)
+     (update-launch "cap_override = $2" launch (or cap :null)))
     (:hint-started (launch hint deliveries)
      (pomo:execute "insert into hints (id, launch) values ($1, $2)" hint launch)
      (update-wakes "status = 'attempting', attempts = attempts + 1, hint = $2"
