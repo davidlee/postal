@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-07 completed · next PHASE-16
+fresh-as-of: 2026-12-23 · PHASE-16 completed · next PHASE-09
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -52,6 +52,7 @@ fresh-as-of: 2026-12-23 · PHASE-07 completed · next PHASE-16
 - PHASE-04: `core/rally.lisp` part 2 (dropped-ball a/b/c, rules 11–14, rally-tick-bodies, stop-check-answer, interrupt-answer, hook-reads)
 - PHASE-05: rally mail in `mail.lisp`, `decide-rally` and launch inputs in `decide.lisp`, `rally-retirement-bodies`, stamping fix
 - PHASE-07: rally requests on both sockets and rally mail over the store (`store.lisp` rally reads, `read-rally-prefixes`; `broker.lisp` dispatch; no-op `:ask-referee` carry-out); guard left with `rally-show` only
+- PHASE-16: `check-rallies` in `check-launches` (9b29124), `change-memoryless`, `read-live-rally-ids`, `broker/t/rally-tick-test.lisp` (:rally)
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -132,3 +133,12 @@ fresh-as-of: 2026-12-23 · PHASE-07 completed · next PHASE-16
 - PHASE-07 · for PHASE-16: tick and referee-answer need their own per-rally commit path (`change-as-human` is the human's); `:ask-referee` reaches `carry-out` (observed via `call-noting-referee-asks` in rally-test) · deferred to PHASE-16 (in scope)
 - PHASE-07 · for PHASE-09: `rally-show` reuses `read-rally-prefixes` + `resolve-candidate` with a `resolve-request` clause; switch its matrix row and drop it from `*unlanded-request-types*` · deferred to PHASE-09 (in scope)
 - PHASE-07 · test helpers: `with-mail` registers launches under the test PID, `with-ending-launches` under sleep PIDs, so retirement and new-run cases cannot share a setup; FiveAM `(is x)` on a bare variable silently drops the check · friction, noted
+- PHASE-16 · worker = Sonnet capsule-worker (+1 follow-up) · criteria transcription into tick wiring + DB contract tests; no failures, no Opus · decided
+- PHASE-16 · `change-as-human` renamed `change-memoryless` (human and rally ticks share it; NIL input = nothing to change), not a parallel path · decided
+- PHASE-16 · `check-rallies` reads live rally IDs (state <> ended) in its own read transaction, then one change per rally; `check-launches` now runs 3 transactions in `a-stop-answers-what-is-committed-and-starts-nothing` (2 → 3, contract updated, not weakened) · decided
+- PHASE-16 · local readings, scope unchanged: a superseded attempting wake stays `attempting` (seen) until its hint result, then ends `unneeded`; superseded/paused notices are marked seen as well as `unneeded` (existing `wakes:see`) · decided
+- PHASE-16 · orchestrator mutation check found EX-1's "check-launches runs the tick" untested (tests called `check-rallies` directly); worker added a witness (b case ticks via `check-launches`), shown red then green · decided
+- PHASE-16 · worker wrote code before tests (no separate red step for the first pass); compensated by the mutation check · friction, noted
+- PHASE-16 · gate 30 (worker), 29 (worker follow-up), 29 s (orchestrator; test-broker 23 s); test-rally ~7.0 s alone, 575 checks; within budget · decided
+- PHASE-16 · for PHASE-08: claims in `rally-tick-input` (now `'()`); marker test's tick case → one invocation and a bind; its later ask lists `((r 1) (r 1) (r 2))` change accordingly · deferred to PHASE-08 (in scope)
+- PHASE-16 · for PHASE-17: the fresh set in `rally-tick-input`; a fresh binding rally is never asked by the tick until then · deferred to PHASE-17 (in scope)
