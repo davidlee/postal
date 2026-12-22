@@ -2789,6 +2789,15 @@ phase = "PHASE-06"
 retires = false
 successor = ""
 
+[[variance]]
+commitment = "C-152"
+class = "realisation"
+change = "sec-8 names one store read, read-queues project. PHASE-08 reads in three: read-queue-lines (aggregated lines, project filter), read-pending-rows (with a name) and read-strandings (rows and count), all under one read-under-lock. A named queues and the strandings list show at most 500 objects each (read 501 to set more), before the 960 KiB fit; the core shapes and fits after the lock is released."
+basis = "PHASE-08: one read per part keeps each query small and lets a name skip the aggregation; sec-8 bounds the line but not the read, and DEC-011 asks the lock to stay short."
+phase = "PHASE-08"
+retires = false
+successor = ""
+
 [[proof]]
 criterion = "PHASE-02/VT-4"
 proves = ["PHASE-02/EX-1"]

@@ -35,8 +35,8 @@
                 #:send #:send-to #:send-text #:send-quiet #:send-follows
                 #:inbox #:reply #:reply-delivery #:reply-text
                 #:ack #:ack-deliveries #:status #:status-message
-                #:queues #:queues-name #:queues-project #:queues-stranded
-                #:thread #:thread-address #:thread-limit #:thread-full
+                #:queues #:make-queues #:queues-name #:queues-project #:queues-stranded
+                #:thread #:make-thread #:thread-address #:thread-limit #:thread-full
                 #:tail #:tail-history #:tail-full
                 #:cap #:make-cap #:cap-launch #:cap-set
                 #:recorded-request #:recorded-request-content #:make-result
@@ -69,6 +69,10 @@
                 #:make-connection-closed
                 #:process-to-check #:names-another-process-p
                 #:decide #:decide-human #:decide-cap #:make-cap-received)
+  (:import-from #:postal-broker/core/views
+                #:make-view-row #:make-queue-line #:make-queues-reads
+                #:view-address #:view-address-kind
+                #:thread-answer #:queues-answer)
   (:import-from #:postal-broker/core/notification
                 #:notification-text #:notification #:notify-arguments #:+preview-limit+)
   (:export #:run-suite-or-fail))

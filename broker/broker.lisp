@@ -26,6 +26,9 @@
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
                 #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
                 #:+inbox-limit+ #:candidate-id)
+  (:import-from #:postal-broker/core/views
+                #:view-address-kind #:view-address #:thread-answer #:queues-answer
+                #:make-queues-reads #:+queues-shown-limit+)
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request #:request-id #:hello #:hello-run #:hello-role
                 #:report-conversation
@@ -34,7 +37,8 @@
                 #:status #:status-message #:inbox #:list-agents #:list-agents-retired
                 #:self-identify
                 #:protocol-error #:make-protocol-error #:owner-hello-result
-                #:queues #:thread #:tail #:cap #:cap-launch)
+                #:queues #:queues-name #:queues-project #:queues-stranded
+                #:thread #:thread-address #:thread-limit #:tail #:cap #:cap-launch)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
   (:import-from #:postal-broker/store
@@ -44,7 +48,8 @@
                 #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
                 #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
-                #:read-wake-reads)
+                #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
+                #:read-strandings)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -177,6 +182,15 @@ times NIL."
                  changed-p)
       (when changed-p
         (sb-ext:atomic-decf (broker-unfinished broker))))))
+
+(defun read-under-lock (broker read)
+  "Run READ with no arguments under the state lock, in one read-only store transaction.
+A view changes nothing (§8): there is no DECIDE, no fact, no effect and no COMMIT-CHANGE.
+Return READ's value, or NIL when the broker is stopping."
+  (with-turn (broker)
+    (with-store-transaction ((broker-store broker))
+      (pomo:execute "set transaction read only")
+      (funcall read))))
 
 (defun carry-out (broker owner effect)
   "NIL, or the reason that EFFECT failed."
@@ -367,6 +381,61 @@ committed all the same: the connection can end before the reply to a COMMIT arri
   (make-protocol-error :internal "the broker failed to do this"
                        (and request (request-id request))))
 
+(defun failed-request (broker owner connection request condition)
+  "Log CONDITION, which ended REQUEST. Return the internal error to send if the store still works,
+else end the connection and return NIL."
+  (log-failed-request broker owner condition)
+  (cond ((store-usable-p broker) (internal-error request))
+        (t (end-connection connection) nil)))
+
+(defun view-target (request text)
+  "The address that TEXT of the view REQUEST names, or NIL and the error that refuses it."
+  (let ((kind (view-address-kind text)))
+    (view-address request text
+                  (and (eq kind :launch-id) (read-standing (launch-id-from text)))
+                  (and (eq kind :name) (read-name-holders text)))))
+
+(defun thread-reads (request)
+  "The rows of the thread REQUEST, or the error that refuses it."
+  (multiple-value-bind (address refusal) (view-target request (thread-address request))
+    (or refusal (read-thread address (1+ (thread-limit request))))))
+
+(defun queues-view-reads (request)
+  "The QUEUES-READS of REQUEST, or the error that refuses its name."
+  (let ((name (queues-name request))
+        (project (queues-project request)))
+    (multiple-value-bind (address refusal) (if name (view-target request name) (values nil nil))
+      (or refusal
+          (multiple-value-bind (strandings count)
+              (read-strandings project (if (queues-stranded request) (1+ +queues-shown-limit+) 0))
+            (make-queues-reads
+             :lines (if name '() (read-queue-lines project))
+             :deliveries (and name (read-pending-rows address project (1+ +queues-shown-limit+)))
+             :strandings strandings
+             :stranded count))))))
+
+(defun view-answer (request reads)
+  "The answer to the view REQUEST from its READS, which may be the refusal."
+  (cond ((typep reads 'protocol-error) reads)
+        ((typep request 'thread) (thread-answer request reads))
+        (t (queues-answer request reads))))
+
+(defun answer-view (broker owner connection request)
+  "Answer the view REQUEST. The reads hold the lock; shaping the answer does not. Return NIL, or
+the error that is still to be sent."
+  (handler-case
+      (let ((reads (read-under-lock broker
+                                    (lambda ()
+                                      (list (etypecase request
+                                              (thread (thread-reads request))
+                                              (queues (queues-view-reads request))))))))
+        (if reads
+            (answer connection (view-answer request (first reads)))
+            (end-connection connection))
+        nil)
+    (error (condition)
+      (failed-request broker owner connection request condition))))
+
 (defun change-as-human (broker make-input)
   "A change for the human, who has no memory: the result of COMMIT-CHANGE. MAKE-INPUT is called
 in the transaction, with no arguments."
@@ -402,8 +471,8 @@ in the transaction, with no arguments."
      (change-as-admin broker connection request))))
 
 (defun not-served-yet (request)
-  "The error that answers REQUEST, which the socket takes but nothing serves yet, or NIL."
-  (when (typep request '(or queues thread tail))
+  "The error that answers REQUEST, which the human socket takes but nothing serves yet, or NIL."
+  (when (typep request 'tail)
     (make-protocol-error :wrong-socket
                          (format nil "~(~A~) is not served yet" (type-of request))
                          (request-id request))))
@@ -416,9 +485,7 @@ whether the request was carried out: the client has to send it again. And so it 
 is stopping and has not started on the request."
   (handler-case (change-request broker owner connection run request)
     (error (condition)
-      (log-failed-request broker owner condition)
-      (cond ((store-usable-p broker) (internal-error request))
-            (t (end-connection connection) nil)))
+      (failed-request broker owner connection request condition))
     (:no-error (failures changed-p)
       (loop for (effect . reason) in failures
             do (note-launch (log-note broker) effect (owner-text owner) reason))
@@ -441,6 +508,8 @@ is stopping and has not started on the request."
                         ((owner-hello-p owner request)
                          (answer connection (owner-hello-result (request-id request) owner))
                          nil)
+                        ((typep request '(or queues thread))
+                         (answer-view broker owner connection request))
                         (t (or (not-served-yet request)
                                (change-by-request broker owner connection run request))))))
     (cond (refusal (answer connection refusal) run)

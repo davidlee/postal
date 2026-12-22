@@ -24,7 +24,10 @@
            #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
            #:make-agent #:agent-launch #:make-self-identify-reads #:make-undelivered #:make-candidate
            #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
-           #:+inbox-limit+ #:+default-send-cap+ #:name-refusal))
+           #:+inbox-limit+ #:+inbox-line-limit+ #:+default-send-cap+ #:name-refusal
+           #:name-holder #:no-such-launch-message
+           #:json-object #:json-array #:json-null #:wake-word #:state-name
+           #:encoded-size #:objects-that-fit))
 
 (in-package #:postal-broker/core/mail)
 
@@ -357,6 +360,10 @@ nothing would ever start a new count."
 
 ;;; The rules of each request
 
+(defun no-such-launch-message (launch)
+  "The message of a refusal of LAUNCH, a launch ID text never registered."
+  (format nil "no launch was ever registered with the ID ~A" launch))
+
 (defun send-answer (caller request reads)
   (let* ((to (send-to request))
          (recipient-text (send-recipient-text to))
@@ -370,8 +377,7 @@ nothing would ever start a new count."
                            (format nil "the launch ~A has retired" (launch-id-text to))))
                  (t
                   (refusal :no-such-launch
-                           (format nil "no launch was ever registered with the ID ~A"
-                                   (launch-id-text to))))))
+                           (no-such-launch-message (launch-id-text to))))))
           ((and (send-follows request)
                 (not (send-reads-follows-known-p reads)))
            (refusal :follows-unknown *follows-message*))
@@ -595,6 +601,16 @@ encoded once by OBJECT-FUNCTION, and none after the first that does not fit."
      (format nil "no live launch has the name ~A" name))
     (:ambiguous-name
      (format nil "more than one live launch has the name ~A: ~{~A~^, ~}" name holders))))
+
+(defun name-holder (name holders)
+  "The one live holder of NAME among HOLDERS, or an error code and its message."
+  (cond ((null holders)
+         (values nil :no-such-name (name-refusal :no-such-name name holders)))
+        ((rest holders)
+         (values nil :ambiguous-name
+                 (name-refusal :ambiguous-name name holders)))
+        (t
+         (values (first holders) nil nil))))
 
 (defun resolve-send (request reads)
   "REQUEST with a name or follows resolved, or a refusal."

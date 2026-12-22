@@ -27,7 +27,7 @@
                 #:settle-retired #:take-result #:next-step #:see)
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:caller-address #:+human-caller+ #:answer-mail #:strand
-                #:*old-run-message* #:+default-send-cap+ #:name-refusal)
+                #:*old-run-message* #:+default-send-cap+ #:name-holder)
   (:import-from #:postal-broker/core/notification #:notification)
   (:export #:stored-launch #:make-stored-launch #:make-launch-caller
            #:stored-launch-boot #:stored-launch-pid-namespace
@@ -452,14 +452,12 @@ HOLDERS are the live launches with that name; ignored for an ID text."
   (let* ((launch (cap-launch (cap-received-request input)))
          (id (launch-id-from launch)))
     (cond (id (values id nil))
-          ((null holders)
-           (values nil (refusal-effects input :no-such-name
-                                        (name-refusal :no-such-name launch holders))))
-          ((rest holders)
-           (values nil (refusal-effects input :ambiguous-name
-                                        (name-refusal :ambiguous-name launch holders))))
           (t
-           (values (launch-id-from (first holders)) nil)))))
+           (multiple-value-bind (holder code message)
+               (name-holder launch holders)
+             (if holder
+                 (values (launch-id-from holder) nil)
+                 (values nil (refusal-effects input code message))))))))
 
 (defun decide-cap (state input)
   "The facts and the effects of the cap request of INPUT."

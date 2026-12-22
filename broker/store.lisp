@@ -12,6 +12,7 @@
                 #:make-request-record #:make-stored-delivery #:make-original
                 #:make-letter #:make-notice #:make-agent #:make-undelivered
                 #:make-candidate)
+  (:import-from #:postal-broker/core/views #:make-view-row #:make-queue-line)
   (:export #:connect #:open-store #:close-store #:usable-p #:database-in-use
            #:migrate #:newer-database
            #:with-store-transaction #:live-launches #:read-launch #:store-fact
@@ -19,7 +20,8 @@
            #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes #:message-known-p
            #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
            #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-human-agents
-           #:read-undelivered #:read-open-wakes #:read-wake-reads))
+           #:read-undelivered #:read-open-wakes #:read-wake-reads
+           #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings))
 
 (in-package #:postal-broker/store)
 
@@ -381,6 +383,161 @@ order of their delivery IDs. A message has one delivery, so a notice names the o
                     (make-notice :delivery delivery :message message :sent-at sent-at
                                  :about about :recipient recipient
                                  :recipient-project (known recipient-project)))))
+
+;;;; The human's views: the reads behind thread and queues.
+
+(defparameter *sent-at-sql*
+  "to_char(~A at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"
+  "The SQL that formats a timestamptz as the wire's sent_at.")
+
+(defparameter *other-project-sql*
+  "case when m.kind = 'stranded-notice' then retired.project else sl.project end"
+  "The SQL of a delivery's other party's project, by the rule of §4.")
+
+(defun sent-at-sql (expression)
+  "The SQL that formats timestamptz EXPRESSION as the wire's sent_at."
+  (format nil *sent-at-sql* expression))
+
+(defparameter *view-row-joins*
+  "left join launches sl on sl.id = m.sender
+   left join launches rl on rl.id = d.recipient
+   left join deliveries stranded on stranded.message = m.notice_of
+   left join launches retired on retired.id = stranded.recipient"
+  "The joins of a view row: sender, recipient and, for a notice, its retired launch.")
+
+(defun view-row-columns (wake)
+  "The columns of a view row, with WAKE as the SQL of its wake status."
+  (format nil "d.id, m.id, m.kind, ~A, m.sender, sl.project,
+               coalesce(sl.retired_at is not null, false), d.recipient,
+               rl.project, coalesce(rl.retired_at is not null, false),
+               exists (select 1 from acknowledgements a where a.delivery = d.id),
+               exists (select 1 from strandings s where s.delivery = d.id),
+               m.follows, m.notice_of, stranded.recipient, retired.project,
+               m.text, ~A"
+          (sent-at-sql "m.sent_at") wake))
+
+(defun view-row-from (row)
+  "The VIEW-ROW of ROW, the columns of VIEW-ROW-COLUMNS."
+  (destructuring-bind (delivery message kind sent-at sender sender-project sender-retired-p
+                       recipient recipient-project recipient-retired-p
+                       acknowledged-p stranded-p follows about retired retired-project
+                       text wake)
+      row
+    (make-view-row :delivery delivery
+                   :message message
+                   :kind kind
+                   :sent-at sent-at
+                   :sender (known sender)
+                   :sender-project (known sender-project)
+                   :sender-retired-p (and sender-retired-p t)
+                   :recipient recipient
+                   :recipient-project (known recipient-project)
+                   :recipient-retired-p (and recipient-retired-p t)
+                   :state (delivery-state acknowledged-p stranded-p)
+                   :follows (known follows)
+                   :about (known about)
+                   :retired (known retired)
+                   :retired-project (known retired-project)
+                   :text (known text)
+                   :wake (keyword-of wake))))
+
+(defun read-thread (address limit)
+  "The last LIMIT deliveries that ADDRESS sent or received, oldest first."
+  (reverse
+   (loop for row in (pomo:query
+                     (format nil "select ~A
+                                  from deliveries d
+                                  join messages m on m.id = d.message
+                                  ~A
+                                  where d.id in (
+                                    select d.id from messages m
+                                    join deliveries d on d.message = m.id
+                                    where m.sender = $1
+                                    union
+                                    select d.id from deliveries d where d.recipient = $1)
+                                  order by m.sent_at desc, d.id desc
+                                  limit $2"
+                             (view-row-columns "null") *view-row-joins*)
+                     address limit)
+           collect (view-row-from row))))
+
+(defun read-queue-lines (project)
+  "One QUEUE-LINE for each recipient, and for the human each sender project, of the pending
+mail that belongs to PROJECT, if given."
+  (loop for (address line-project count oldest-at wake)
+          in (pomo:query
+              (format nil "select recipient, project, count(*), ~A,
+                                  (array_agg(status order by sent_at desc, id desc)
+                                     filter (where status is not null))[1]
+                           from (
+                             select d.id, d.recipient, m.sent_at, w.status,
+                                    rl.project as recipient_project,
+                                    ~A as other_project,
+                                    case when d.recipient = 'human'
+                                         then ~A else rl.project end as project
+                             from pending_deliveries d
+                             join messages m on m.id = d.message
+                             ~A
+                             left join wakes w on w.delivery = d.id
+                           ) pending
+                           where $1::text is null or $1::text = recipient_project
+                             or $1::text = other_project
+                           group by recipient, project"
+                      (sent-at-sql "min(sent_at)")
+                      *other-project-sql* *other-project-sql* *view-row-joins*)
+              (or project :null))
+        collect (make-queue-line :address address
+                                 :project (known line-project)
+                                 :count count
+                                 :oldest-at oldest-at
+                                 :wake (keyword-of wake))))
+
+(defun read-pending-rows (address project limit)
+  "The pending deliveries of ADDRESS that belong to PROJECT, if given, oldest first, at most
+LIMIT, each with its wake."
+  (loop for row in (pomo:query
+                    (format nil "select ~A
+                                 from pending_deliveries d
+                                 join messages m on m.id = d.message
+                                 ~A
+                                 left join wakes w on w.delivery = d.id
+                                 where d.recipient = $1
+                                   and ($2::text is null or $2::text = rl.project
+                                        or $2::text = ~A)
+                                 order by m.sent_at, d.id
+                                 limit $3"
+                            (view-row-columns "w.status") *view-row-joins*
+                            *other-project-sql*)
+                    address (or project :null) limit)
+        collect (view-row-from row)))
+
+(defun stranding-from ()
+  "The FROM and WHERE of a stranding read, with $1 its project filter."
+  (format nil "from deliveries d
+               join strandings s on s.delivery = d.id
+               join messages m on m.id = d.message
+               ~A
+               where exists (select 1
+                             from messages notice_message
+                             join pending_deliveries notice_delivery
+                               on notice_delivery.message = notice_message.id
+                             where notice_message.notice_of = m.id)
+                 and ($1::text is null or $1::text = sl.project
+                      or $1::text = rl.project)"
+          *view-row-joins*))
+
+(defun read-strandings (project limit)
+  "The stranded deliveries whose notice is still pending, oldest first, at most LIMIT, and their
+count without the limit, for PROJECT when given. Returns the rows and the count."
+  (let ((filter (or project :null)))
+    (values
+     (loop for row in (pomo:query
+                       (format nil "select ~A ~A order by m.sent_at, d.id limit $2"
+                               (view-row-columns "null") (stranding-from))
+                       filter limit)
+           collect (view-row-from row))
+     (pomo:query (format nil "select count(*) ~A" (stranding-from))
+                 filter :single))))
 
 (defun read-turn-reads (launch)
   "How much mail is pending for LAUNCH, notices included, and the oldest of it in the order of

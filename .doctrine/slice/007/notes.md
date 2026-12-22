@@ -165,6 +165,27 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - TestHost: `startBroker({ notify })` passes `POSTAL_NOTIFY` blank unless given; `TestProcess.environment` exposes the child's
   environment; `client/testing.ts` starts no Lisp broker (a Node fake), unchanged.
 
+### PHASE-08 result
+
+- Gate green, 24 s of 30 (test-broker 20 s, test-program 18 s, test-human 11 s). Checks: core 11501, human 896, broker 1354,
+  mail 751, wakes 969, program 84; client, e2e pass.
+- Workers: pi `implement` x4 (T1 core skeleton + VT-1 tests; T2 core code; T3 broker VT-2/VT-3 tests + the replaced
+  human-test; T4 store reads and shell), about $0.45; no Claude spawn. Opus review not spent: the views are human-socket only
+  (`read-request` admits `queues`/`thread` for `:human` alone), and the human is meant to see every address's mail (§8), so no
+  read's scope narrows a caller; EX-1's read-only transaction is `set transaction read only`.
+- Misses: pi's T4 built the answers (up to 960 KiB of JSON) under the state lock and folded `change-by-request`'s
+  `:no-error` clause into its error handler (a failure noting an effect would have become `internal`): I moved shaping after
+  the lock (`thread-reads`, `queues-view-reads`, `view-answer`, `answer-view`) and shared only `failed-request`. Named the
+  shown limit once (`+queues-shown-limit+`). pi's T3 rightly read the stranded notice as the human's (its recipient), not on
+  the old launch's thread.
+- Carry-over: `event-message.json` lacked §5's `follows` and `reply_to`: added. The examples' `bytes` (35) did not match their
+  32-byte text in `event-message`, `result-of-thread`, `result-of-queues`, `result-of-tail`: set to 32.
+- Negative controls: the `--project` filter on the recipient's project only fails the F-4 test (4 checks); `read-thread`
+  without the sent branch fails the reused-name and `thread human` tests (7 checks).
+- For PHASE-09: `not-served-yet` lists only `tail`; `read-under-lock` (`broker/broker.lisp`) takes `with-turn` and a read-only
+  transaction, so `tail`'s subscribe (a memory write under the lock) fits it; `view-row`'s 17-key object (`thread-object`,
+  `core/views.lisp`) is not exported.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -211,3 +232,13 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - PHASE-07: whitespace-only `POSTAL_NOTIFY` counts as blank, and the value is trimmed. Why: §6 is silent; matches `setting`. Tier:
   decided.
 - PHASE-07: recorder helpers moved to `broker/t/recorder.lisp` (shared by notifier and process tests). Tier: decided.
+- PHASE-08: `queues` with a name and its `strandings` show at most 500 objects each (read 501 for `more`), then the 960 KiB fit;
+  the oldest 500 are kept (a queue shows what waits longest). `strandings` and `stranded N` stay global with a name. Thread
+  `address` echoes the request as typed (the example's form); a notice's `bytes`/`text` are null. Why: §8 bounds the line,
+  not the read, and is silent on the rest. Tier: decided (realisation variance C-152 recorded).
+- PHASE-08: one shared `name-holder` (`core/mail.lisp`) for `cap-target` and `view-address`; `no-such-launch-message` shared
+  with send. Why: DRY. Tier: decided.
+- PHASE-08: the views' answers are shaped after the lock is released (reads only under `read-under-lock`). Why: DEC-011,
+  the lock stays short. Tier: decided.
+- PHASE-08: protocol examples' `bytes` corrected to 32 and `follows`/`reply_to` added to `event-message.json` (PHASE-02
+  carry-over). Tier: decided.

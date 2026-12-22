@@ -227,12 +227,16 @@
           (is (hash-table-p answer) "the next request gets a protocol answer: ~S" answer)
           (is (refusal-p answer "wrong-socket" (line-id line))))))))
 
-(test queues-and-cap-on-the-human-socket-are-wrong-socket-and-keep-the-connection
+(test queues-is-answered-and-cap-is-wrong-socket-on-the-human-socket
   (with-broker (broker directory log)
     (check broker log)
     (with-owner-client (human :human directory)
-      (dolist (line (list (request-line "queues" '())
-                          (request-line "cap" (list "launch" "a"))))
+      (let* ((answer (exchange human (request-line "queues" '())))
+             (value (value-of answer)))
+        (is (hash-table-p value) "queues is answered with a result: ~S" (plain answer))
+        (is (equal '("deliveries" "more" "queues" "stranded" "strandings")
+                   (keys-of value))))
+      (let ((line (request-line "cap" (list "launch" "a"))))
         (is (refusal-p (exchange human line) "wrong-socket" (line-id line))))
       (is (accepted-p human (request-line "inbox" '()))
           "the following inbox on the same connection is answered"))))
