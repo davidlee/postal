@@ -10,13 +10,14 @@ import {
   mkdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { nonEmpty, runtimeDirectory, withoutLastSlash } from "../client/runtime-directory.ts";
 
 /** What only tests change. Nothing outside the code can: no variable and no argument. */
@@ -271,15 +272,24 @@ function launchId({ name, pid, created }: Session): string {
   return `${name}@${pid}-${created}`;
 }
 
-/** Step 4's git part. Never guesses: a wrong worktree would put the launch in a wrong group. */
+/**
+ * Step 4's git and jj part. Never guesses: a wrong worktree would put the launch in a wrong group, and the referee runs there.
+ * Git first, which also knows a colocated jj workspace; where git knows no repository, the root of the jj workspace
+ * (SL-008 design §9); where neither does, the current directory.
+ */
 function projectAndWorktree(limit: number): { project: string; worktree: string } {
-  // GIT_DIR and GIT_WORK_TREE could name another repository than the one we are in.
+  // GIT_DIR and GIT_WORK_TREE could name another repository than the one we are in. jj has no variable that does.
   const env = { ...without(process.env, ["GIT_DIR", "GIT_WORK_TREE"]), LC_ALL: "C" };
   const args = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
   const { stdout, stderr, status } = ask("git", args, limit, env);
   // Without "(or any", older versions of git mean a worktree whose repository has gone.
   if (status !== 0 && stderr.startsWith("fatal: not a git repository (or any")) {
-    return { project: basename(process.cwd()), worktree: process.cwd() };
+    return (
+      jjProjectAndWorktree(limit, env) ?? {
+        project: basename(process.cwd()),
+        worktree: process.cwd(),
+      }
+    );
   }
   const [worktree, common, ...rest] = stdout.trimEnd().split("\n");
   if (status !== 0 || worktree === undefined || common === undefined || rest.length > 0) {
@@ -288,6 +298,67 @@ function projectAndWorktree(limit: number): { project: string; worktree: string 
     );
   }
   return { project: basename(common.replace(/\/\.git$/, "")), worktree };
+}
+
+/** `jj workspace root`. Undefined when there is no jj or the directory is in no jj workspace (RV-042 F-29). */
+function jjWorkspaceRoot(limit: number, env: NodeJS.ProcessEnv): string | undefined {
+  let answer: Answer;
+  try {
+    answer = ask("jj", ["workspace", "root"], limit, env);
+  } catch (error) {
+    if (isError(error, "ENOENT")) {
+      return undefined;
+    }
+    throw error;
+  }
+  const { stdout, stderr, status } = answer;
+  if (status !== 0 && stderr.startsWith("Error: There is no jj repo")) {
+    return undefined;
+  }
+  const root = stdout.replace(/\n$/, "");
+  if (status !== 0 || !root.startsWith("/") || /\p{Cc}/u.test(root)) {
+    throw new Error(
+      `jj workspace root gave no single absolute path (exit ${String(status)}): ${stderr}${stdout}`,
+    );
+  }
+  return root;
+}
+
+/**
+ * The jj workspace that holds the current directory, and its project: the basename of the main workspace, which is the
+ * grandparent of the repository that `.jj/repo` leads to (RV-042 F-30).
+ */
+function jjProjectAndWorktree(
+  limit: number,
+  env: NodeJS.ProcessEnv,
+): { project: string; worktree: string } | undefined {
+  const worktree = jjWorkspaceRoot(limit, env);
+  if (worktree === undefined) {
+    return undefined;
+  }
+  let repository: string;
+  try {
+    repository = realpathSync(repositoryPath(worktree));
+    if (!statSync(repository).isDirectory()) {
+      throw new Error(`${repository} is not a directory`);
+    }
+  } catch (error) {
+    throw new Error(`${worktree}/.jj/repo leads to no repository directory: ${describe(error)}`);
+  }
+  return { project: basename(dirname(dirname(repository))), worktree };
+}
+
+/** What `<WORKTREE>/.jj/repo` names: itself, or the path in the file, relative to `.jj` and not to the current directory. */
+function repositoryPath(worktree: string): string {
+  const pointer = `${worktree}/.jj/repo`;
+  if (statSync(pointer).isDirectory()) {
+    return pointer;
+  }
+  const target = readFileSync(pointer, "utf8");
+  if (target === "") {
+    throw new Error("the file is empty");
+  }
+  return resolve(dirname(pointer), target);
 }
 
 // The proc file system

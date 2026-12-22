@@ -3,6 +3,7 @@
  * client, the shipped runner and launcher, and a fake `zmx`.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -15,13 +16,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createConnection, type Socket } from "node:net";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { describe, test, type TestContext } from "node:test";
 import { connectAdapter, type Adapter, type Waker } from "../client/connection.ts";
 import {
   conversationReport,
   hookHello,
+  isJsonObject,
   messageLine,
+  readRallyShow,
   type WakeOutcome,
 } from "../client/protocol.ts";
 import { reportConversation } from "../client/report.ts";
@@ -43,6 +47,49 @@ import {
 /** Reports as a hook does, but with time enough for a busy machine. */
 function hookReports(place: Place, conversation: string): Promise<boolean> {
   return reportConversation({ ...place, conversation }, 8000);
+}
+
+/** What a turn start's hook tells the agent whose mail waits. */
+const WAITING = /"additionalContext":"postal: you have \d+ messages? waiting\./;
+
+const HOOK = join(import.meta.dirname, "../hook/postal-hook.ts");
+
+/** What a hook event of the main session says, as Claude and Codex give it: the session's own ID is in its transcript's path. */
+function hookEvent(conversation: string, name: string, turn?: string): object {
+  return {
+    hook_event_name: name,
+    session_id: conversation,
+    transcript_path: `/transcripts/${conversation}.jsonl`,
+    ...(turn === undefined ? {} : { prompt_id: turn }),
+  };
+}
+
+/** Runs the real hook, `node hook/postal-hook.ts`, as a launch's harness does: its two variables, the event on stdin. Gives its stdout. */
+function runHook(place: Place, event: object): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const environment = {
+      PATH: process.env["PATH"] ?? "",
+      POSTAL_SOCKET: place.socketPath,
+      POSTAL_RUN: place.run,
+    };
+    const child = spawn(process.execPath, [HOOK], {
+      env: environment,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      output += chunk;
+    });
+    child.on("error", reject);
+    child.on("close", (status) => {
+      if (status === 0) {
+        resolve(output);
+      } else {
+        reject(new Error(`the hook exited with ${String(status)}`));
+      }
+    });
+    child.stdin.end(JSON.stringify(event));
+  });
 }
 
 /** Waits until the wake that SENDER's message has caused is STATUS. */
@@ -489,5 +536,91 @@ void describe("end to end", { concurrency: 8 }, () => {
     stalled.write(report.slice(60)); // It was really waiting.
     assert.match(await answers.next("its report is accepted"), /"result"/);
     assert.equal(host.row(id)["conversation"], "stalled");
+  });
+
+  void test("a rally without a referee passes the turn, guards the stop and ends at its limit", async (t) => {
+    const host = new TestHost(t);
+    await host.startBroker(); // No referee is registered: the opener holds the first turn, and a send passes it.
+    const opener = await startLaunch(host, { name: "opener", needs: "any" });
+    const other = await startLaunch(host, { name: "other", needs: "any" });
+    await opener.session.connected();
+    await other.session.connected();
+    // Each hook child starts the turn that it names, as a prompt does. A hook's report of a turn cannot fail the test's wake.
+    const hold = async (launch: Launched, conversation: string, turn: string): Promise<string> =>
+      runHook(launch, hookEvent(conversation, "UserPromptSubmit", turn));
+    const stop = (launch: Launched, conversation: string): Promise<string> =>
+      runHook(launch, hookEvent(conversation, "Stop"));
+    assert.equal(await opener.session.report("of-opener"), null);
+    assert.equal(await other.session.report("of-other"), null);
+    assert.equal(await hold(opener, "of-opener", "opener-1"), "");
+
+    const { adapter } = connectHere(t, opener);
+    const limit = 2; // Two round trips: the fourth pass ends it.
+    const opened = await adapter.request("rally-open", { with: other.id, limit });
+    assert.ok(isJsonObject(opened) && typeof opened["rally"] === "string");
+    assert.equal(opened["state"], "open");
+    const rally = opened["rally"];
+    const [rallyId = ""] = rally.split("-");
+    const show = async (): Promise<{ state: string; holder: string | null }> => {
+      const [view] = readRallyShow(await adapter.request("rally-show", { rally })) ?? [];
+      assert.ok(view !== undefined);
+      return { state: view.state, holder: view.holder };
+    };
+    assert.deepEqual(await show(), { state: "open", holder: opener.id }); // The first hold: no message yet.
+
+    // The opener's stop is refused three times with the broker's words, and then allowed.
+    const words = `postal: you hold the turn in rally ${rallyId} with other (round 1/${String(limit)}). `;
+    for (let refusal = 1; refusal <= 3; refusal += 1) {
+      const output = await stop(opener, "of-opener");
+      const block: unknown = JSON.parse(output);
+      assert.ok(isJsonObject(block) && String(block["reason"]).startsWith(words), output);
+      assert.equal(output, JSON.stringify({ decision: "block", reason: block["reason"] }));
+      assert.deepEqual(Object.keys(block), ["decision", "reason"]);
+      assert.equal(block["decision"], "block");
+    }
+    assert.equal(await stop(opener, "of-opener"), "");
+
+    // Each message passes the turn and wakes the new holder; the final send at the limit passes nothing.
+    const passes = [
+      { from: opener, to: other, conversation: "of-other", turn: "other-1" },
+      { from: other, to: opener, conversation: "of-opener", turn: "opener-2" },
+      { from: opener, to: other, conversation: "of-other", turn: "other-2" },
+    ];
+    for (const { from, to, conversation, turn } of passes) {
+      const sent = await from.session.send(to.id, `your turn, ${turn}`);
+      assert.deepEqual(sent["rally"], { id: rally, turn: "passed", woken: to.id.split("@")[0] });
+      assert.equal(await to.session.wake(), conversation);
+      assert.deepEqual((await show()).holder, to.id);
+      // The new holder's turn start tells of the message and of the turn notice, and the broker counts them as seen.
+      assert.match(await hold(to, conversation, turn), WAITING);
+    }
+    // An interrupt of the holder's current turn (the hook's report-interrupt, after its turn start was reported) pauses the rally, and its next turn start resumes it.
+    const interrupted = await runHook(other, hookEvent("of-other", "Interrupt", "other-2"));
+    assert.equal(interrupted, "");
+    assert.equal((await show()).state, "paused");
+    assert.equal(await stop(other, "of-other"), ""); // An interrupt means that the human took over.
+    // The turn notice is still unacknowledged, so the turn start that resumes the rally tells of it again.
+    assert.match(await hold(other, "of-other", "other-3"), WAITING);
+    assert.deepEqual(await show(), { state: "open", holder: other.id });
+
+    // RV-042 F-20: the send that completes the last round passes nothing and stores no wake.
+    // A nudge is a turn notice too, and the opener's allowed stop makes one due at a tick (DEC-059 a), so what is fixed is
+    // that the last send adds none.
+    const noticesBefore = host.turnNoticeWakes(rally).length;
+    const last = await other.session.send(opener.id, "the last message");
+    assert.deepEqual(last["rally"], { id: rally, turn: "ended", reason: "limit" });
+    assert.deepEqual((await show()).state, "ended");
+    assert.equal(await stop(other, "of-other"), "");
+    assert.equal(await stop(opener, "of-opener"), "");
+    assert.equal(
+      host.turnNoticeWakes(rally).length,
+      noticesBefore,
+      "no turn notice for the final send",
+    );
+    assert.ok(
+      !host
+        .turnNoticeWakes(rally)
+        .some((status) => status === "waiting" || status === "attempting"),
+    );
   });
 });

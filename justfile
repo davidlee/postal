@@ -123,6 +123,11 @@ test-client:
 test-e2e: db-up compile
   @eval "$(dev-db env)" && shopt -s failglob && node --test --test-timeout=60000 tests/*.test.ts
 
+# Run only the no-referee rally's end-to-end test. It is also part of test-e2e.
+[group('check')]
+test-rally-e2e: db-up compile
+  @eval "$(dev-db env)" && node --test --test-timeout=60000 --test-name-pattern='rally without a referee' tests/end-to-end.test.ts
+
 # lint every language
 [group('check')]
 lint: lint-lisp lint-ts lint-sh

@@ -30,6 +30,7 @@ import {
 } from "../launcher/postal-launch.ts";
 import {
   git,
+  jj,
   launchId,
   launchListed,
   line,
@@ -279,6 +280,90 @@ exit 128
   });
 });
 
+/** The two values that the launcher registers for a directory, once its session has launched. */
+async function registeredPlace(
+  host: TestHost,
+  directory: string,
+): Promise<{ project: unknown; worktree: unknown }> {
+  const session = host.startSession({ directory });
+  host.zmx(line({ pid: session.pid }));
+  await session.launch();
+  const { project, worktree } = host.registration(launchId(session));
+  return { project, worktree };
+}
+
+void describe("jj workspace root, for a directory that git knows nothing of", () => {
+  void test("a non-colocated repository and its secondary workspace register one project (RV-042 F-30)", async (t) => {
+    const host = new TestHost(t);
+    host.linkJj();
+    const main = join(host.directory, "orrery");
+    const secondary = join(host.directory, "elsewhere");
+    mkdirSync(main);
+    jj(main, "git", "init", "--no-colocate");
+    jj(main, "workspace", "add", secondary);
+    // The pointer jj itself wrote, which is relative: `../../orrery/.jj/repo`.
+    assert.match(readFileSync(join(secondary, ".jj/repo"), "utf8"), /^\.\.\/.*orrery\/\.jj\/repo$/);
+    assert.ok(
+      statSync(join(main, ".jj/repo")).isDirectory(),
+      ".jj/repo is a directory in the main workspace",
+    );
+    assert.ok(!existsSync(join(main, ".git")), "non-colocated");
+    for (const directory of [main, secondary]) {
+      mkdirSync(join(directory, "some/where"), { recursive: true });
+    }
+    for (const [directory, worktree] of [
+      [main, main],
+      [join(main, "some/where"), main],
+      [secondary, secondary],
+      [join(secondary, "some/where"), secondary],
+    ] as const) {
+      assert.deepEqual(await registeredPlace(host, directory), { project: "orrery", worktree });
+    }
+  });
+
+  void test("a colocated repository is git's, and jj is not asked", async (t) => {
+    const host = new TestHost(t);
+    host.linkJj();
+    const main = join(host.directory, "colocated");
+    mkdirSync(join(main, "some/where"), { recursive: true });
+    jj(main, "git", "init", "--colocate");
+    assert.ok(existsSync(join(main, ".git")));
+    host.replaceProgram("jj", "#!/bin/sh\necho jj was asked >&2; exit 9\n");
+    for (const directory of [main, join(main, "some/where")]) {
+      assert.deepEqual(await registeredPlace(host, directory), {
+        project: "colocated",
+        worktree: main,
+      });
+    }
+  });
+
+  void test("no jj, or a directory in no workspace, falls back to the current directory", async (t) => {
+    const host = new TestHost(t);
+    const fallback = { project: basename(host.directory), worktree: host.directory };
+    assert.deepEqual(await registeredPlace(host, host.directory), fallback); // jj absent: ENOENT
+    host.replaceProgram(
+      "jj",
+      `#!/bin/sh\necho 'Error: There is no jj repo in "."' >&2; echo 'Hint: a git repo' >&2; exit 1\n`,
+    );
+    assert.deepEqual(await registeredPlace(host, host.directory), fallback);
+  });
+});
+
+/** A stub jj that names DIRECTORY as the workspace root, whose `.jj/repo` is POINTER (RV-042 F-29). */
+function jjWithPointer(
+  host: TestHost,
+  pointer: "file-to-nothing" | "file-to-file" | "missing",
+): void {
+  mkdirSync(join(host.directory, ".jj"));
+  if (pointer === "file-to-nothing") {
+    writeFileSync(join(host.directory, ".jj/repo"), "../../gone/.jj/repo");
+  } else if (pointer === "file-to-file") {
+    writeFileSync(join(host.directory, "plain"), "");
+    writeFileSync(join(host.directory, ".jj/repo"), "../plain");
+  }
+  host.replaceProgram("jj", `#!/bin/sh\necho ${host.directory}\n`);
+}
+
 interface Failure {
   /** What the launcher says about it. Without it, the launcher says nothing and does not ask zmx. */
   reason?: RegExp;
@@ -440,6 +525,61 @@ const FAILURES: Record<string, Failure> = {
     options: SHORT,
     prepare: (host) => {
       host.replaceProgram("git", `#!/bin/sh\n${HANG}\n`);
+    },
+  },
+  "a jj that fails": {
+    reason: /jj/,
+    prepare: (host) => {
+      host.replaceProgram("jj", "#!/bin/sh\necho 'Error: boom' >&2; exit 1\n");
+    },
+  },
+  "a jj that a signal ends": {
+    reason: /jj ended with SIGKILL/,
+    prepare: (host) => {
+      host.replaceProgram("jj", "#!/bin/sh\nkill -KILL $$\n");
+    },
+  },
+  "a jj that hangs": {
+    reason: /jj.*ETIMEDOUT/,
+    options: SHORT,
+    prepare: (host) => {
+      host.replaceProgram("jj", `#!/bin/sh\n${HANG}\n`);
+    },
+  },
+  "a jj that gives no path": {
+    reason: /jj workspace root/,
+    prepare: (host) => {
+      host.replaceProgram("jj", "#!/bin/sh\n");
+    },
+  },
+  "a jj that gives a relative path": {
+    reason: /jj workspace root/,
+    prepare: (host) => {
+      host.replaceProgram("jj", "#!/bin/sh\necho some/where\n");
+    },
+  },
+  "a jj that gives two paths": {
+    reason: /jj workspace root/,
+    prepare: (host) => {
+      host.replaceProgram("jj", "#!/bin/sh\necho /a; echo /b\n");
+    },
+  },
+  "a workspace whose .jj/repo points to nothing": {
+    reason: /\.jj\/repo/,
+    prepare: (host) => {
+      jjWithPointer(host, "file-to-nothing");
+    },
+  },
+  "a workspace whose .jj/repo points to a file": {
+    reason: /\.jj\/repo/,
+    prepare: (host) => {
+      jjWithPointer(host, "file-to-file");
+    },
+  },
+  "a workspace without .jj/repo": {
+    reason: /\.jj\/repo/,
+    prepare: (host) => {
+      jjWithPointer(host, "missing");
     },
   },
 };

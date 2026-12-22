@@ -30,6 +30,7 @@
         nodejs_24 # runs TypeScript directly; eslint and tsc come from `npm ci`
         biome # the formatter; npm's binary does not start on NixOS
         git # the launcher asks it for the project and worktree
+        jujutsu # and `jj workspace root` where git knows no repository (SL-008 design §9)
         shellcheck # lints the sh launcher scripts (`just lint-sh`)
         zsh # checks shell/postal.zsh's syntax (`just lint-sh`)
       ];
@@ -65,14 +66,15 @@
           install -Dm444 -t $lib/launcher launcher/postal-launch.ts
           install -Dm444 -t $lib/cli cli/postal.ts cli/commands.ts cli/format.ts cli/tail.ts
           install -Dm444 -t $lib/client client/connection.ts client/lines.ts \
-            client/protocol.ts client/runtime-directory.ts
+            client/protocol.ts client/rally-text.ts client/runtime-directory.ts
           install -Dm555 launcher/postal-launch $out/bin/postal-launch
           install -Dm555 launcher/postal-run $out/bin/postal-run
           install -Dm444 shell/postal.zsh $out/share/postal/postal.zsh
           install -Dm444 shell/_postal $out/share/zsh/site-functions/_postal
+          # jujutsu is last on the PATH: the host's own git, zmx and jj win, and the launcher's harness sees no other change.
           substituteInPlace $out/bin/postal-launch --replace-fail \
             'exec node "''${0%/*}/postal-launch.ts"' \
-            "exec ${pkgs.nodejs_24}/bin/node $lib/launcher/postal-launch.ts"
+            "PATH=\"\''${PATH:+\$PATH:}${pkgs.jujutsu}/bin\" exec ${pkgs.nodejs_24}/bin/node $lib/launcher/postal-launch.ts"
           makeWrapper ${pkgs.nodejs_24}/bin/node $out/bin/postal --add-flags $lib/cli/postal.ts
         '';
         # Starts each real program once: Node, type stripping and every import load.

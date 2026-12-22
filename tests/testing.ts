@@ -503,10 +503,15 @@ export class TestHost {
     writeFileSync(path, launcherScript(settings), { mode: 0o755 });
   }
 
-  /** Puts a shell script in the place of a program on the launcher's PATH. */
-  replaceProgram(name: "git" | "zmx", script: string): void {
+  /** Puts the real `jj` of our PATH on the launcher's PATH; a host has none until then. */
+  linkJj(): void {
+    symlinkSync(ourProgram("jj"), join(this.bin, "jj"));
+  }
+
+  /** Puts a shell script in the place of a program on the launcher's PATH, which may have had none (`jj`). */
+  replaceProgram(name: "git" | "jj" | "zmx", script: string): void {
     const path = join(this.bin, name);
-    rmSync(path);
+    rmSync(path, { force: true });
     writeFileSync(path, script);
     chmodSync(path, 0o755);
   }
@@ -771,6 +776,16 @@ printf '\\036' >> ${shellWord(callsPath)}
     return value;
   }
 
+  /** The status of the wake of each turn notice of the rally, oldest first. */
+  turnNoticeWakes(rally: string): string[] {
+    const text = query(
+      this.#database,
+      `select w.status from messages m join deliveries d on d.message = m.id join wakes w on w.delivery = d.id
+       where m.rally = '${rally}' and m.kind = 'turn-notice' order by m.sent_at, w.delivery`,
+    );
+    return text === "" ? [] : text.split("\n");
+  }
+
   /** How many connections have a transaction open. A check has one for a moment. */
   openTransactions(): number {
     const others = "datname = current_database() and pid <> pg_backend_pid()";
@@ -811,6 +826,11 @@ function ourVariables(...names: string[]): Environment {
       return [name, value];
     }),
   );
+}
+
+/** Runs the real jj without the user's configuration. */
+export function jj(directory: string, ...command: string[]): void {
+  execFileSync(ourProgram("jj"), command, { cwd: directory, env: { JJ_CONFIG: "/dev/null" } });
 }
 
 /** Runs git with an invented identity and without the user's configuration. */
