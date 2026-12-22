@@ -20,7 +20,7 @@
                 #:reply #:make-reply #:reply-delivery #:reply-text
                 #:ack #:make-ack #:ack-deliveries
                 #:status #:make-status #:status-message
-                #:rally-open #:rally-close #:rally-close-text #:rally-stop
+                #:rally-open #:rally-close #:rally-close-text #:rally-stop #:make-rally-stop #:rally-stop-rally
                 #:self-identify #:self-identify-conversation #:self-identify-role
                 #:self-identify-summary #:self-identify-refs
                 #:inbox #:list-agents #:list-agents-all #:list-agents-retired
@@ -66,11 +66,12 @@ DEFGLOBAL evaluates its value at compile time too, before MAKE-CALLER exists, so
             (:predicate nil)
             (:copier nil))
   "One match of a prefix the human typed, for the ambiguous-id message: ID is the full UUID,
-AT its time, and PARTY the other address, which the mail came FROM or went TO (DIRECTION)."
+AT its time, and PARTY the other address, which the mail came FROM or went TO (DIRECTION). A
+candidate rally has neither."
   (id (error "ID is required.") :type string :read-only t)
   (at (error "AT is required.") :type string :read-only t)
-  (direction (error "DIRECTION is required.") :type (member :from :to) :read-only t)
-  (party (error "PARTY is required.") :type string :read-only t))
+  (direction nil :type (or null (member :from :to)) :read-only t)
+  (party nil :type (or null string) :read-only t))
 
 (defstruct (request-record
             (:constructor make-request-record (type content result))
@@ -254,7 +255,9 @@ of its end. SEND-READS are those of the text's send to the other party, NIL when
   (send-reads nil :type (or null send-reads) :read-only t))
 
 (defstruct (stop-request-reads (:include recorded-reads) (:predicate nil) (:copier nil))
-  "RALLY is the rally that the human's stop names, a rally-view, NIL when none is stored."
+  "CANDIDATES are the rallies whose IDs begin with the prefix of the stop. RALLY is the one that it
+names, a rally-view, NIL when none or several are."
+  (candidates '() :type list :read-only t)
   (rally nil :type (or null rally-view) :read-only t)
   (rally-reads (make-rally-reads) :type rally-reads :read-only t))
 
@@ -672,10 +675,11 @@ encoded once by OBJECT-FUNCTION, and none after the first that does not fit."
   "The message of an ambiguous-id refusal for PREFIX and CANDIDATES."
   (let* ((shown (subseq candidates 0 (min 5 (length candidates))))
          (lines (mapcar (lambda (candidate)
-                          (format nil "~A at ~A ~A ~A"
+                          (format nil "~A at ~A~@[ ~A~]~@[ ~A~]"
                                   (candidate-id candidate)
                                   (candidate-at candidate)
-                                  (direction-word (candidate-direction candidate))
+                                  (and (candidate-direction candidate)
+                                       (direction-word (candidate-direction candidate)))
                                   (candidate-party candidate)))
                         shown)))
     (format nil "~A that begin with ~A: ~{~A~^; ~}~A"
@@ -778,6 +782,15 @@ encoded once by OBJECT-FUNCTION, and none after the first that does not fit."
         id
         (make-status (request-id request) id))))
 
+(defun resolve-stop-request (request reads)
+  "REQUEST with its rally resolved, or a refusal."
+  (let ((id (resolve-candidate (rally-stop-rally request)
+                               (stop-request-reads-candidates reads)
+                               "rallies" :no-such-rally "no such rally")))
+    (if (listp id)
+        id
+        (make-rally-stop (request-id request) (recorded-request-content request) id))))
+
 (defun resolve-request (caller request reads)
   "The human caller's REQUEST with full IDs, or a refusal. Another caller's request passes
 through untouched."
@@ -788,6 +801,7 @@ through untouched."
         (reply (resolve-reply-request request reads))
         (ack (resolve-ack-request request reads))
         (status (resolve-status-request request reads))
+        (rally-stop (resolve-stop-request request reads))
         (t request))))
 
 ;;; Answering a request

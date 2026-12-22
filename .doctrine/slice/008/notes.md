@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-06 completed · next PHASE-07
+fresh-as-of: 2026-12-23 · PHASE-07 completed · next PHASE-16
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -51,6 +51,7 @@ fresh-as-of: 2026-12-23 · PHASE-06 completed · next PHASE-07
 - PHASE-03: `core/rally.lisp` part 1 (open-answer, transition rules 1–10/15, turn-pass/end/bind bodies, ask-bodies, parse-answer, notice-text, close/stop answers); IMP-007
 - PHASE-04: `core/rally.lisp` part 2 (dropped-ball a/b/c, rules 11–14, rally-tick-bodies, stop-check-answer, interrupt-answer, hook-reads)
 - PHASE-05: rally mail in `mail.lisp`, `decide-rally` and launch inputs in `decide.lisp`, `rally-retirement-bodies`, stamping fix
+- PHASE-07: rally requests on both sockets and rally mail over the store (`store.lisp` rally reads, `read-rally-prefixes`; `broker.lisp` dispatch; no-op `:ask-referee` carry-out); guard left with `rally-show` only
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -122,3 +123,12 @@ fresh-as-of: 2026-12-23 · PHASE-06 completed · next PHASE-07
 - PHASE-06 · orchestrator added docstrings carrying the literal VT-2 keywords "RV-042 F-21"/"RV-045 F-6" (test names had them hyphenated) · decided
 - PHASE-06 · gate 28/30 s (worker), 28 s (orchestrator); within budget; test-rally alone ~3.5 → 5.7 s, off the critical path · decided
 - PHASE-06 · for PHASE-08: `(run-program-with-deadline path (list path reference) :directory worktree :limit (broker-referee-limit broker) :capture t :stop-p …)` → (values outcome stdout-octets stderr-head); look up with `(cdr (assoc name (broker-referees broker) :test #'string=))` · deferred to PHASE-08 (in scope)
+- PHASE-07 · workers = 2× Sonnet capsule-worker (part A launch socket + mail + reads; part B human `rally-stop`, retirement, EX-5 scenarios), plus one follow-up to part B · close criteria transcription; no failures, no Opus · decided
+- PHASE-07 · split into two sequential workers within the phase (no new phase ids); part A committed separately (56a510b) as a green checkpoint · decided
+- PHASE-07 · local readings, scope unchanged: rally reads always mint two (message . delivery) pairs and read the holder's open wakes when a live rally exists (a pass uses the first); hello/check read the rally only on a new run or `:gone` (`new-run-p` exported from decide); hooks always read it; `*rally-facts*` already matched the store (guard test added); no example under `protocol/examples/` differed from the real answers · decided
+- PHASE-07 · `rally-stop` prefix follows DEC-039: `read-rally-prefixes` returns candidates (capped at `+prefix-read-limit+`), `resolve-stop-request` reuses `resolve-candidate`, several → `ambiguous-id` with candidates (worker first read ambiguity as `no-such-rally`; orchestrator corrected against DEC-039); `candidate` direction/party now optional for rallies · decided
+- PHASE-07 · `change-as-human` takes the decide function (`decide-rally` for `rally-stop`) · decided
+- PHASE-07 · gate 30 (part A), 32 then 29 (part B worker), 29/29 s (orchestrator) warm; test-broker 22–25 s, test-rally 10–11 s in gate (~6.7 s alone); one 32 s overrun, per user ruling logged, not halting · decided
+- PHASE-07 · for PHASE-16: tick and referee-answer need their own per-rally commit path (`change-as-human` is the human's); `:ask-referee` reaches `carry-out` (observed via `call-noting-referee-asks` in rally-test) · deferred to PHASE-16 (in scope)
+- PHASE-07 · for PHASE-09: `rally-show` reuses `read-rally-prefixes` + `resolve-candidate` with a `resolve-request` clause; switch its matrix row and drop it from `*unlanded-request-types*` · deferred to PHASE-09 (in scope)
+- PHASE-07 · test helpers: `with-mail` registers launches under the test PID, `with-ending-launches` under sleep PIDs, so retirement and new-run cases cannot share a setup; FiveAM `(is x)` on a bare variable silently drops the check · friction, noted

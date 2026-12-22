@@ -30,7 +30,7 @@
            #:read-status-deliveries #:read-inbox #:read-turn-reads #:read-agent
            #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
-           #:read-rally-view #:read-launch-rally #:read-rally-reads #:read-hook-reads
+           #:read-rally-view #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
            #:read-open-launch
            #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
            #:read-event-context #:read-history))
@@ -761,6 +761,17 @@ NIL when none. One query."
 (defun read-rally-view (rally)
   "The RALLY-VIEW of the rally with the ID RALLY, or NIL."
   (rally-view-where "r.id = $1" rally))
+
+(defun read-rally-prefixes (prefix)
+  "The candidates of the rallies whose ID begins with PREFIX, ordered by ID, at most
++PREFIX-READ-LIMIT+ (DEC-039)."
+  (loop for (id at) in (pomo:query "select id::text,
+                                          to_char(opened_at at time zone 'UTC',
+                                                  'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
+                                   from rallies where left(id::text, length($1)) = $1
+                                   order by id limit $2"
+                                   prefix +prefix-read-limit+)
+        collect (make-candidate :id id :at at)))
 
 (defun read-launch-rally (launch)
   "The RALLY-VIEW of the live rally that LAUNCH is a party to, or NIL."

@@ -502,7 +502,7 @@ parties' last act and their launches' turn start, the notice's delivery and wake
 ;;; The socket matrix (SL-008 PHASE-02, RV-045 F-2). Each new request type is sent over the real
 ;;; launch and human sockets, by each role. Where the role may send it, the answer is the row's
 ;;; ANSWER: a code while the handler has not landed, and :RESULT where it has (PHASE-07 landed
-;;; rally-open, rally-close, stop-check and report-interrupt; PHASE-09 takes the rest). Where it may
+;;; every type but rally-show, which PHASE-09 takes). Where it may
 ;;; not, the answer is "wrong-socket" for good. Either way the next request on the same connection is
 ;;; answered. The fields of a row may be a function of the caller's peer, a launch that it may open a
 ;;; rally with, and of the rally that its own earlier rally-open opened.
@@ -518,7 +518,9 @@ parties' last act and their launches' turn start, the notice's delivery and wake
     ("rally-show" ("rally" ,*matrix-rally*) (:adapter :hook :human) "unknown-type")
     ("stop-check" ("attempt" "a41c7e92-0b3d-4f65-8d1a-7c9e2f5b6a30") (:adapter :hook) :result)
     ("report-interrupt" ("turn" "0199c201-3d4e-7f50-9a6b-1c2d3e4f5a6b") (:adapter :hook) :result)
-    ("rally-stop" ("rally" ,(subseq *matrix-rally* 0 8)) (:human) "unknown-type"))
+    ("rally-stop" ,(lambda (peer rally) (declare (ignore peer))
+                    (list "rally" (subseq (or rally *matrix-rally*) 0 8)))
+                 (:human) :result))
   "Each type, valid fields (or a function of the peer and the opened rally that gives them), the roles
 that may send it and the answer to them: a code, or :RESULT.")
 
@@ -550,10 +552,12 @@ and the next request is answered."
         (with-owner-client (admin :admin directory)
           (loop for (role client peer) in `((:adapter ,adapter ,(id-text b)) (:hook ,hook ,(id-text d))
                                             (:human ,human ,(id-text b)) (:admin ,admin ,(id-text b)))
-                for rally = nil
+                ;; The human stops a live rally of a party that opened it.
+                for rally = (and (eq role :human)
+                                 (rally-of (ask adapter "rally-open" "with" (id-text b))))
                 do (dolist (row *rally-matrix*)
                      (multiple-value-bind (reply holds-p) (matrix-reply client role row peer rally)
-                       (is (not (null holds-p)) "~A of ~A" (first row) role)
+                       (is (not (null holds-p)) "~A of ~A: ~A" (first row) role (plain reply))
                        (when (and (equal "rally-open" (first row)) (member role '(:adapter :hook)))
                          (setf rally (get-field (value-of reply) "rally")))))))))))
 
@@ -786,6 +790,159 @@ and the stored facts."
       (with-client (restarted (socket-path b directory))
         (is (greeted-p restarted :run "33333333-3333-4333-8333-333333333333")))
       (is (equal '("ended" "party-gone") (rally-state-and-reason second))))))
+
+(defun stored-attempts (attempt)
+  "The (launch rally outcome) of each stored stop attempt with the ID ATTEMPT, by launch."
+  (pomo:query "select launch, rally::text, outcome from stop_attempts where id = $1 order by launch"
+              attempt))
+
+(defun rally-end-notices (client)
+  "Whether CLIENT's inbox holds a rally notice shaped as its example, the notice of an end."
+  (let ((entry (entry-of-kind (ask client "inbox") "rally-notice")))
+    (and entry (equalp (answer-shape (example-entry "rally-notice")) (answer-shape entry)))))
+
+(test the-human-stops-a-rally-of-any-pair-by-prefix-or-uuid-and-settles-the-holders-notice-RV-044-F-1
+  "RV-044 F-1: rally-stop on the human socket: a prefix or a UUID names the rally; the end notices and the
+holder's waiting notice are settled in the same change (EX-1, EX-7, EX-5)."
+  (with-mail (broker directory (alice a "alice") (bob b "bob") (carol c "carol") (dave d "dave"))
+    (with-owner-client (human :human directory)
+      (let ((first (rally-of (ask alice "rally-open" "with" (id-text b))))
+            (second (rally-of (ask carol "rally-open" "with" (id-text d)))))
+        (posted alice b "your turn")
+        (is (equal "waiting" (pomo:query "select w.status from wakes w join deliveries d
+                                          on d.id = w.delivery where d.recipient = $1"
+                                         (id-text b) :single))
+            "the holder's turn notice waits for a wake")
+        ;; A prefix of a rally of a pair that is not the human's own.
+        (multiple-value-bind (line stopped) (line-and-answer human "rally-stop" "rally"
+                                                              (subseq first 0 8))
+          (is (like-example-p stopped "result-of-rally-stop"))
+          (is (equal first (get-field (value-of stopped) "rally")))
+          (is (equal "stopped" (get-field (value-of stopped) "reason")))
+          (is (equal '("ended" "stopped") (rally-state-and-reason first)))
+          (is (equal "unneeded" (pomo:query "select w.status from wakes w join deliveries d
+                                             on d.id = w.delivery where d.recipient = $1"
+                                            (id-text b) :single))
+              "the holder's waiting notice is unneeded, never woken")
+          (is (and (rally-end-notices alice) (rally-end-notices bob)) "both parties read the end")
+          (is (equal (plain stopped) (plain (exchange human line))) "a replay gives its result"))
+        (is (equal "rally-ended" (code-of (ask human "rally-stop" "rally" (subseq first 0 8)))))
+        (is (equal "no-such-rally" (code-of (ask human "rally-stop" "rally" "00000000"))))
+        (is (view-shows-p (read-rally-view second) :state :open) "the other pair's rally stays")
+        ;; A whole UUID.
+        (is (equal "stopped" (get-field (value-of (ask human "rally-stop" "rally" second))
+                                        "reason")))
+        (is (equal '("ended" "stopped") (rally-state-and-reason second)))))))
+
+(test retiring-a-holder-or-a-non-holder-ends-the-rally-party-gone-in-the-same-change-RV-042-F-13
+  "RV-042 F-13: a retirement found by the check ends the rally of the launch in the change that retires it, whether
+it held the turn or not, and the survivor reads the end (EX-4)."
+  (with-broker (broker directory log)
+    (with-ending-launches (broker directory end (a "alice") (b "bob") (c "carol") (d "dave"))
+      (with-greeted (directory (alice a) (bob b) (carol c) (dave d))
+        (let ((held (rally-of (ask alice "rally-open" "with" (id-text b))))   ; alice holds
+              (waited (rally-of (ask dave "rally-open" "with" (id-text c))))) ; carol does not
+          (flet ((ended-with-retirement-p (rally launch)
+                   (pomo:query "select r.ended_at = l.retired_at from rallies r, launches l
+                                where r.id = $1 and l.id = $2"
+                               rally (id-text launch) :single)))
+            (retire broker end a)
+            (is (equal '("ended" "party-gone") (rally-state-and-reason held)))
+            (is (ended-with-retirement-p held a) "one change: the end is stamped with the retirement")
+            (is (rally-end-notices bob) "the survivor reads the end")
+            (retire broker end c)
+            (is (equal '("ended" "party-gone") (rally-state-and-reason waited)))
+            (is (ended-with-retirement-p waited c))
+            (is (rally-end-notices dave))))))))
+
+(test a-new-run-of-a-holder-by-hello-or-of-a-non-holder-by-check-ends-the-rally-RV-042-F-13
+  "RV-042 F-13, the other halves of the new-run cases: the holder's hello, and the non-holder's check (EX-4)."
+  (with-mail (broker directory (alice a "alice") (bob b "bob") (carol c "carol") (dave d "dave"))
+    (let ((first (rally-of (ask alice "rally-open" "with" (id-text b))))     ; alice holds
+          (second (rally-of (ask carol "rally-open" "with" (id-text d)))))   ; carol holds
+      (register directory "bob" :run *new-run*)
+      (check-launches broker)
+      (is (equal '("ended" "party-gone") (rally-state-and-reason first)))
+      (is (rally-end-notices alice) "the holder reads the end")
+      (register directory "carol" :run "33333333-3333-4333-8333-333333333333")
+      (with-client (restarted (socket-path c directory))
+        (is (greeted-p restarted :run "33333333-3333-4333-8333-333333333333")))
+      (is (equal '("ended" "party-gone") (rally-state-and-reason second)))
+      (is (rally-end-notices dave)))))
+
+(test attempts-closes-and-old-ids-over-the-store-RV-042-F-16-F-18-F-24
+  "One scenario over the store: the same attempt ID of both parties is two rows (RV-042 F-16), a close
+replays after the rally ended and after another opened, and a fresh close of the old one is rally-ended
+(RV-042 F-24), an old attempt ID is expired or not held and never re-armed, and a stop-check of an old
+run stores nothing (RV-042 F-18) (EX-5)."
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (with-client (hook-a (socket-path a directory))
+      (is (greeted-p hook-a :role "hook"))
+      (with-client (hook-b (socket-path b directory))
+        (is (greeted-p hook-b :role "hook"))
+        (let* ((first (rally-of (ask alice "rally-open" "with" (id-text b))))
+               (attempt (next-request-id))
+               (stored `((,(id-text a) ,first "refused") (,(id-text b) ,first "allowed"))))
+          (is (accepted-p bob (turn-line "conversation" "t1")))
+          (is (eq nil (get-field (value-of (ask hook-b "stop-check" "attempt" attempt)) "hold")))
+          (is (eq t (get-field (value-of (ask hook-a "stop-check" "attempt" attempt)) "hold")))
+          (is (equal stored (stored-attempts attempt)) "one attempt ID, two rows (F-16)")
+          ;; After a pass the old attempt is expired, and stays as it was.
+          (posted alice b "pass")
+          (is (like-example-p (ask hook-a "stop-check" "attempt" attempt)
+                              "result-of-stop-check-expired"))
+          (is (equal stored (stored-attempts attempt)) "never re-armed after a pass")
+          ;; Close with a text, replay, then a new rally.
+          (multiple-value-bind (line closed) (line-and-answer alice "rally-close" "rally" first
+                                                              "text" "done")
+            (is (equal (plain closed) (plain (exchange alice line))))
+            (is (eq nil (get-field (value-of (ask hook-a "stop-check" "attempt" attempt)) "hold"))
+                "an old attempt of an ended rally is not held")
+            (let ((second (rally-of (ask bob "rally-open" "with" (id-text a)))))
+              (is (not (equal first second)))
+              (is (equal (plain closed) (plain (exchange alice line)))
+                  "a replay after another rally opened gives the first result (F-24)")
+              (let ((fresh (ask alice "rally-close" "rally" first)))
+                (is (refusal-p fresh "rally-ended" (get-field fresh "id"))
+                    "a fresh close of the old rally while another is live"))
+              (is (view-shows-p (read-rally-view second) :state :open) "the live rally stays")
+              (is (eq nil (get-field (value-of (ask hook-a "stop-check" "attempt" attempt)) "hold"))
+                  "an old attempt is not held in another rally")
+              (is (equal stored (stored-attempts attempt)) "never re-armed in another rally")
+              ;; A stop-check of an old run stores nothing, though the launch's current run is in
+              ;; a live rally of its own (RV-042 F-18).
+              (register directory "alice" :run *new-run*)
+              (check-launches broker)
+              (is (equal '("ended" "party-gone") (rally-state-and-reason second)))
+              (with-client (current (socket-path a directory))
+                (is (greeted-p current :run *new-run*))
+                (let ((third (rally-of (ask current "rally-open" "with" (id-text b))))
+                      (rows (pomo:query "select count(*) from stop_attempts" :single)))
+                  (is (view-shows-p (read-rally-view third) :state :open))
+                  (is (eq nil (get-field (value-of (ask hook-a "stop-check" "attempt"
+                                                        (next-request-id)))
+                                         "hold")))
+                  (is (= rows (pomo:query "select count(*) from stop_attempts" :single)))
+                  (is (zerop (pomo:query "select count(*) from stop_attempts where rally = $1"
+                                         third :single))))))))))))
+
+(test an-ambiguous-rally-prefix-is-refused-with-its-candidates-DEC-039
+  "A rally-stop whose prefix begins more than one rally answers ambiguous-id naming them, and ends
+none."
+  (with-mail (broker directory (alice a "alice"))
+    (with-owner-client (human :human directory)
+      (let ((one "aaaaaaaa-0000-4000-8000-000000000001")
+            (two "aaaaaaaa-0000-4000-8000-000000000002"))
+        (insert-rally :id one)
+        (insert-rally :id two)
+        (let ((refused (ask human "rally-stop" "rally" "aaaaaaaa")))
+          (is (refusal-p refused "ambiguous-id" (get-field refused "id")))
+          (is (and (search one (get-field refused "message"))
+                   (search two (get-field refused "message")))
+              "the message names each candidate"))
+        (is (equal '("binding" "binding")
+                   (pomo:query "select state from rallies order by id" :column)))
+        (is (equal "no-such-rally" (code-of (ask human "rally-stop" "rally" "aaaaaaab"))))))))
 
 (test the-rally-facts-that-no-launch-makes-refuse-a-launch-in-the-store
   "*rally-facts* of decide and the store's fact signatures agree on what carries no launch."

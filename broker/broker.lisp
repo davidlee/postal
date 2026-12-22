@@ -20,13 +20,13 @@
                 #:stored-launch-run #:stored-launch-turn #:new-run-p #:make-hook-received
                 #:make-hello-received #:make-report-received #:make-mail-received
                 #:make-wake-result-received #:make-connection-closed
-                #:make-human-mail-received #:decide-human
+                #:make-human-mail-received #:decide-human #:decide-rally
                 #:make-cap-received #:cap-target)
   (:import-from #:postal-broker/core/attachments #:connected-p)
   (:import-from #:postal-broker/core/mail
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
                 #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
-                #:make-open-request-reads #:make-close-request-reads
+                #:make-open-request-reads #:make-close-request-reads #:make-stop-request-reads
                 #:+inbox-limit+ #:candidate-id)
   (:import-from #:postal-broker/core/rally
                 #:make-open-reads #:make-rally-reads #:rally-other-launch)
@@ -46,7 +46,8 @@
                 #:thread #:thread-address #:thread-limit #:tail #:tail-history #:tail-full
                 #:cap #:cap-launch #:message-line
                 #:rally-open #:rally-open-with #:rally-close #:rally-close-rally #:rally-close-text
-                #:rally-show #:stop-check #:stop-check-attempt #:report-interrupt #:rally-stop)
+                #:rally-show #:stop-check #:stop-check-attempt #:report-interrupt #:rally-stop
+                #:rally-stop-rally)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
   (:import-from #:postal-broker/store
@@ -59,7 +60,7 @@
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
                 #:read-strandings #:read-event-context #:read-history
-                #:read-rally-view #:read-launch-rally #:read-rally-reads #:read-hook-reads
+                #:read-rally-view #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
                 #:read-open-launch)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
@@ -499,6 +500,11 @@ the close has a text for the other party, the reads of that message."
                 (make-status-reads :candidates candidates
                                    :sender (and id (read-sender id))
                                    :deliveries (and id (read-status-deliveries id)))))
+      (rally-stop (let* ((candidates (read-rally-prefixes (rally-stop-rally request)))
+                         (id (only-candidate-id candidates))
+                         (view (and id (read-rally-view id))))
+                    (make-stop-request-reads :record (record) :candidates candidates :rally view
+                                             :rally-reads (read-rally-reads view))))
       (inbox (inbox-reads "human"))
       (list-agents (make-list-agents-reads
                     (read-human-agents (list-agents-retired request) (attached-p-in broker)))))))
@@ -634,12 +640,12 @@ shape the answer outside it. Return NIL, or the error that is still to be sent."
         (remove-subscriber broker connection))
       (failed-request broker owner connection request condition))))
 
-(defun change-as-human (broker make-input)
+(defun change-as-human (broker decide make-input)
   "A change for the human, who has no memory: the result of COMMIT-CHANGE. MAKE-INPUT is called
-in the transaction, with no arguments."
+in the transaction, with no arguments, and DECIDE is called with what it makes."
   (commit-change broker nil
                  (lambda ()
-                   (multiple-value-bind (facts effects) (decide-human (funcall make-input))
+                   (multiple-value-bind (facts effects) (funcall decide (funcall make-input))
                      (values facts nil effects)))))
 
 (defun change-as-admin (broker connection request)
@@ -662,6 +668,8 @@ in the transaction, with no arguments."
      (change-launch broker owner (request-input broker owner connection run request)))
     ((eql :human)
      (change-as-human broker
+                      ;; A rally-stop belongs to a rally, not to the human's mail.
+                      (if (typep request 'rally-stop) #'decide-rally #'decide-human)
                       (lambda ()
                         (make-human-mail-received connection request
                                                   (human-mail-reads broker request)))))
@@ -693,7 +701,7 @@ is stopping and has not started on the request."
 ;;; they serve out of this list.
 
 (defparameter *unlanded-request-types*
-  '(rally-show rally-stop)
+  '(rally-show)
   "The request types that the broker reads and does not yet decide.")
 
 (defun unlanded-p (request)

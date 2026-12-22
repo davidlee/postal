@@ -1780,7 +1780,10 @@ the answer, as a list."
                                                        :wakes (list (waiting-wake "d-notice")))))
   (rd-rally (make-human-mail-received
              :b (read-message :rally-stop :owner :human :role :human)
-             (make-stop-request-reads :record record :rally view :rally-reads reads))))
+             (make-stop-request-reads :record record :rally view :rally-reads reads
+                                      :candidates (and view (list (make-candidate
+                                                                   :id (rally-view-id view)
+                                                                   :at "2026-12-23T00:00:00.000Z")))))))
 
 (test decide-rally-stops-a-rally-for-the-human ; EX-4, VT-3, decide-rally
   (destructuring-bind (facts effects) (rd-stop (drop-rally))
