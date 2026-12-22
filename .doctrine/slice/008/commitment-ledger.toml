@@ -89,7 +89,7 @@ source = { section = "sec-1", heading = "1. What this slice builds, and where it
 quote = '''
 The rally ends when its referee says it is over, when a party closes it, when the
 human stops it, at its round limit, or when a party's session ends.'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-3", "PHASE-03/EX-8", "PHASE-05/EX-5", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-3", "PHASE-03/EX-8", "PHASE-05/EX-5", "PHASE-07/EX-4"]
 how = "Rules over, limit, closed, stopped and party-gone each have an end body; retirement ends in the same change."
 verdict = "proportionate"
 note = ""
@@ -124,7 +124,7 @@ source = { section = "sec-1", heading = "1. What this slice builds, and where it
 quote = '''
 A rally with
 no referee passes the turn on each message from the holder.'''
-satisfied_by = ["PHASE-05/EX-1", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-05/EX-1", "PHASE-07/EX-5"]
 how = "Without a referee the holder's first message in the hold passes the turn via turn-pass-bodies."
 verdict = "proportionate"
 note = ""
@@ -136,7 +136,7 @@ source = { section = "sec-1", heading = "1. What this slice builds, and where it
 quote = '''
 Every change, whatever starts it, goes through the one change path (DEC-012): requests from parties
 and the human, a referee's answer, and the check loop's tick.'''
-satisfied_by = ["PHASE-05/EX-3", "PHASE-05/EX-4", "PHASE-07/EX-1", "PHASE-07/EX-2", "PHASE-16/EX-1", "PHASE-16/EX-3", "PHASE-08/EX-2"]
+satisfied_by = ["PHASE-05/EX-3", "PHASE-05/EX-4", "PHASE-07/EX-1", "PHASE-07/EX-7", "PHASE-16/EX-1", "PHASE-16/EX-3", "PHASE-08/EX-2"]
 how = "decide and decide-rally take requests, rally-stop, referee-answered and rally-tick; the broker routes each through a per-launch or per-rally change; the referee answer commits through decide-rally."
 verdict = "proportionate"
 note = ""
@@ -281,7 +281,7 @@ kind = "explicit"
 source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
 quote = '''
 | Rally notice | A sender-less, quiet broker message about a rally's outcome: the opener's binding result, and every party's end notice (DEC-049, DEC-052). |'''
-satisfied_by = ["PHASE-01/EX-4", "PHASE-03/EX-4", "PHASE-03/EX-7", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-01/EX-4", "PHASE-03/EX-4", "PHASE-03/EX-7", "PHASE-08/EX-7"]
 how = "rally-notice kind has no wake row; end notices quiet; bound/refused words; the binding outcome reaches the opener."
 verdict = "proportionate"
 note = ""
@@ -370,7 +370,7 @@ kind = "explicit"
 source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
 quote = '''
 | DEC-049 | Two-step open; role labels bound at open (§2, §4). |'''
-satisfied_by = ["PHASE-03/EX-1", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-03/EX-1", "PHASE-08/EX-7"]
 how = "Open in binding with labels; the binding answer opens the rally."
 verdict = "proportionate"
 note = ""
@@ -458,7 +458,7 @@ kind = "explicit"
 source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
 quote = '''
 | DEC-058 | The stop guard polls `stop-check` within one stop attempt, which asks the referee once; at most three refusals per hold (§7). |'''
-satisfied_by = ["PHASE-04/EX-5", "PHASE-11/EX-2", "PHASE-08/EX-4"]
+satisfied_by = ["PHASE-04/EX-5", "PHASE-11/EX-2", "PHASE-08/EX-8"]
 how = "Hook polls within one attempt; only the first request asks; at most 3 refusals per hold."
 verdict = "proportionate"
 note = ""
@@ -491,7 +491,7 @@ kind = "explicit"
 source = { section = "sec-1", heading = "1. What this slice builds, and where it stops" }
 quote = '''
 | DEC-061 | A retired party ends the rally as party-gone; a restart asks every live rally's referee again (§2, §5). |'''
-satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-3", "PHASE-17/EX-3"]
+satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-4", "PHASE-17/EX-3"]
 how = "Retirement ends party-gone; the fresh set is asked once after a start."
 verdict = "proportionate"
 note = ""
@@ -648,7 +648,7 @@ kind = "explicit"
 source = { section = "sec-2", heading = "Transitions" }
 quote = '''
 | 1 | any live | a party's launch retires, or a new run starts in it | `ended` (party-gone) |'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-05/EX-5", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-05/EX-5", "PHASE-07/EX-4"]
 how = "Rule 1 and the retirement bodies in the same transaction."
 verdict = "proportionate"
 note = ""
@@ -659,7 +659,7 @@ kind = "explicit"
 source = { section = "sec-2", heading = "Transitions" }
 quote = '''
 | 2 | any live | the human's `rally-stop` | `ended` (stopped) |'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-8", "PHASE-05/EX-4", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-8", "PHASE-05/EX-4", "PHASE-07/EX-5"]
 how = "Rule 2 via rally-stop on decide-rally, stopped."
 verdict = "proportionate"
 note = ""
@@ -670,7 +670,7 @@ kind = "explicit"
 source = { section = "sec-2", heading = "Transitions" }
 quote = '''
 | 3 | any live | a party's `rally-close` | `ended` (closed); its `text`, if any, is a final quiet message that passes no turn |'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-05/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-05/EX-3", "PHASE-07/EX-5"]
 how = "Rule 3: close ends closed; text is a final quiet message and passes no turn."
 verdict = "proportionate"
 note = ""
@@ -692,7 +692,7 @@ kind = "explicit"
 source = { section = "sec-2", heading = "Transitions" }
 quote = '''
 | 5 | binding | an answer with `over: true` | `ended` (refused, `already-over`) |'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-08/EX-7"]
 how = "Rule 5 already-over."
 verdict = "proportionate"
 note = ""
@@ -703,7 +703,7 @@ kind = "explicit"
 source = { section = "sec-2", heading = "Transitions" }
 quote = '''
 | 6 | binding | an answer whose `parties` are not the two bound labels | `ended` (refused, `roles-differ`) |'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-6", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-6", "PHASE-08/EX-7"]
 how = "Rule 6 roles-differ."
 verdict = "proportionate"
 note = ""
@@ -714,7 +714,7 @@ kind = "explicit"
 source = { section = "sec-2", heading = "Transitions" }
 quote = '''
 | 7 | binding | a good answer | `open`; `H` from the answer's `turn`; turn notice to `H`; rally notice of the outcome to the opener |'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-3", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-3", "PHASE-08/EX-7"]
 how = "Rule 7: bound, turn notice, opener's notice."
 verdict = "proportionate"
 note = ""
@@ -1062,7 +1062,7 @@ source = { section = "sec-2", heading = "Invariants" }
 quote = '''
 - A live rally has two parties, both live launches, each in the run it had at open. A retirement or new run ends it in the same
   transaction (rule 1).'''
-satisfied_by = ["PHASE-01/EX-1", "PHASE-05/EX-5", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-01/EX-1", "PHASE-05/EX-5", "PHASE-07/EX-4"]
 how = "Two party rows with the run at open; retirement or a new run ends in the same transaction."
 verdict = "proportionate"
 note = ""
@@ -1711,7 +1711,7 @@ quote = '''
 The broker's tests age a rally by moving its timestamps back (`age-rally`, like the existing
 `age-hint`), so 5-minute and 30-minute rules are tested in milliseconds (POL-001, §10).'''
 satisfied_by = ["PHASE-01/EX-5", "PHASE-16/EX-1", "PHASE-16/EX-3"]
-how = "age-rally helper (PHASE-01/EX-5); tests age rallies and never sleep (PHASE-07/EX-3)."
+how = "age-rally helper (PHASE-01/EX-5); tests age rallies and never sleep (PHASE-16/EX-1)."
 verdict = "proportionate"
 note = ""
 
@@ -1770,7 +1770,7 @@ quote = '''
 A change that belongs to no launch (the human's `rally-stop`, a referee's
 answer, the check loop's tick) is decided per rally by a new `decide-rally`, committed with no memory key, as `decide-cap` and the
 human's requests are today.'''
-satisfied_by = ["PHASE-05/EX-4", "PHASE-07/EX-1", "PHASE-07/EX-2"]
+satisfied_by = ["PHASE-05/EX-4", "PHASE-07/EX-1", "PHASE-07/EX-7"]
 how = "decide-rally decides rally-stop, referee-answered, rally-tick with no memory key; broker commits per rally."
 verdict = "proportionate"
 note = ""
@@ -1862,8 +1862,10 @@ kind = "explicit"
 source = { section = "sec-4", heading = "Each input" }
 quote = '''
 | `rally-open` | `decide`, launch | caller's and other's launch (live, project, confinement, worktree), each one's live rally, registered referee names, new rally ID | `open-answer` (below) | `:rally-opened`; with a referee `:referee-asked` 1 | `:answer`; `(:ask-referee rally 1)` |'''
-satisfied_by = ["PHASE-03/EX-1", "PHASE-05/EX-3", "PHASE-07/EX-1", "PHASE-07/EX-2"]
+satisfied_by = ["PHASE-03/EX-1", "PHASE-05/EX-3", "PHASE-07/EX-1", "PHASE-07/EX-7"]
 how = "open-answer, decide reads and facts, broker dispatch."
+needs = ["C-249"]
+gated_by = ["PHASE-07/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -1873,7 +1875,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "Each input" }
 quote = '''
 | `rally-close` | `decide`, launch | caller's live rally; send reads for `text`; the other party's open wakes | rule 3 (below) | the final message's facts, then `:rally-ended` | `:answer` |'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-05/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-05/EX-3", "PHASE-07/EX-5"]
 how = "Close answer, decide, over the store."
 verdict = "proportionate"
 note = ""
@@ -1884,7 +1886,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "Each input" }
 quote = '''
 | `rally-stop` | `decide-rally`, human | the rally (short ID, DEC-039) | rule 2 | `:rally-ended` | `:answer` |'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-05/EX-4", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-05/EX-4", "PHASE-07/EX-5"]
 how = "Stop answer, decide-rally, by short ID over the store."
 verdict = "proportionate"
 note = ""
@@ -1972,7 +1974,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "Each input" }
 quote = '''
 | check `:gone`; a new run (check or hello) | `decide`, launch | the launch's live rally; the other party's open wakes | rule 1 | `:rally-ended` (party-gone) and the end notices | none new |'''
-satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-4"]
 how = "rule 1 on :gone and new run."
 verdict = "proportionate"
 note = ""
@@ -2030,7 +2032,7 @@ source = { section = "sec-4", heading = "`rally-open`" }
 quote = '''
 `rally-open`, `rally-close` and `rally-stop` resolve their request record first, as `answer-mail` does (`core/mail.lisp:731`): a retry with
 the same request ID and content replays the stored result, whatever has happened since (the rally ended, another opened);'''
-satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-5"]
 how = "EX-3 resolves the request record first with replay and request-conflict (open and close; rally-stop in EX-4); proved over the store."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -2042,7 +2044,7 @@ source = { section = "sec-4", heading = "`rally-open`" }
 quote = '''
 the same ID with
 other content is `request-conflict`.'''
-satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-5"]
 how = "EX-3 resolves the request record first with replay and request-conflict (open and close; rally-stop in EX-4); proved over the store."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -2053,7 +2055,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "`rally-open`" }
 quote = '''
 Only a fresh request reaches the rules below.'''
-satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-5"]
 how = "EX-3 resolves the request record first with replay and request-conflict (open and close; rally-stop in EX-4); proved over the store."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -2317,7 +2319,7 @@ source = { section = "sec-4", heading = "Rally mail" }
 quote = '''
 Tests check that the answer
   and the stored wake rows agree.'''
-satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-2"]
+satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-7"]
 how = "Only the final-pass send is checked against stored wake rows (F-20); the other turn values are not named."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -2385,7 +2387,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "Closing" }
 quote = '''
 `rally-close {rally, text?}` is one transaction with one end (DEC-052).'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-5"]
 how = "Close is one call ending closed once."
 verdict = "proportionate"
 note = ""
@@ -2409,7 +2411,7 @@ source = { section = "sec-4", heading = "Closing" }
 quote = '''
 `rally-stop` by the human sees
 every rally, with the same two codes.'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-5"]
 how = "EX-8 states both codes for rally-close and rally-stop."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -2421,7 +2423,7 @@ source = { section = "sec-4", heading = "Closing" }
 quote = '''
 With text, the final message goes through the send rules (cap,
 replay by request ID, size) and is stored as rally mail with no wake, no pass, no ask and no turn notice;'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-5"]
 how = "EX-8: final quiet message, cap refusal refuses whole close, ended closed; over the store one quiet message and the end."
 verdict = "proportionate"
 note = ""
@@ -2433,7 +2435,7 @@ source = { section = "sec-4", heading = "Closing" }
 quote = '''
 if the cap refuses it, the
 whole close is refused (`cap-reached`), and nothing changes.'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-5"]
 how = "EX-8: final quiet message, cap refusal refuses whole close, ended closed; over the store one quiet message and the end."
 verdict = "proportionate"
 note = ""
@@ -2444,7 +2446,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "Closing" }
 quote = '''
 Then `:rally-ended` (closed) and the end notices.'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-5"]
 how = "EX-8: final quiet message, cap refusal refuses whole close, ended closed; over the store one quiet message and the end."
 verdict = "proportionate"
 note = ""
@@ -2467,7 +2469,7 @@ source = { section = "sec-4", heading = "Closing" }
 quote = '''
 the other party is never woken by the
 closing text: it reads it with the end notice at its next turn start.'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-5"]
 how = "Close text has no wake; stored quiet."
 verdict = "proportionate"
 note = ""
@@ -2575,7 +2577,7 @@ kind = "explicit"
 source = { section = "sec-4", heading = "Turn passing and notices" }
 quote = '''
 The message and delivery IDs are minted before `decide`, as for mail, and passed in the reads.'''
-satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-2"]
+satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-7"]
 how = "IDs minted before decide, for send and reply reads."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -2739,7 +2741,7 @@ source = { section = "sec-4", heading = "The tick" }
 quote = '''
 **Restart.** A run is outstanding in the store (`asked > answered`) but has no claim in memory: issue `(:ask-referee rally asked)`
    again (DEC-061).'''
-satisfied_by = ["PHASE-04/EX-4", "PHASE-17/EX-3"]
+satisfied_by = ["PHASE-04/EX-4", "PHASE-17/EX-3", "PHASE-16/EX-5"]
 how = "Restart step and fresh set."
 verdict = "proportionate"
 note = ""
@@ -2846,7 +2848,7 @@ quote = '''
 It, and both new-run paths (`decide-check`'s
 new-run clause, `core/decide.lisp:296`, and `decide-hello`, `:333`), gain `rally-retirement-bodies` from the launch's live rally:
 `:rally-ended` with reason `party-gone`, and the end notice to the other party.'''
-satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-4"]
 how = "rally-retirement-bodies on :gone and both new-run paths; settles pending notice."
 verdict = "proportionate"
 note = ""
@@ -2858,7 +2860,7 @@ source = { section = "sec-4", heading = "Retirement and new runs" }
 quote = '''
 It also settles the holder's pending turn notice,
 whichever party holds it, with the same acknowledgement and `see` as a pass,'''
-satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-4"]
 how = "rally-retirement-bodies on :gone and both new-run paths; settles pending notice."
 verdict = "proportionate"
 note = ""
@@ -3010,6 +3012,8 @@ Every variable `POSTAL_REFEREE_<NAME>` whose value
 is not blank registers the name `<NAME>` lower-cased with `_` as `-` (DEC-054).'''
 satisfied_by = ["PHASE-06/EX-3"]
 how = "Same registration rule: non-blank POSTAL_REFEREE_<NAME>, lower-cased, `_` as `-`."
+needs = ["C-454"]
+gated_by = ["PHASE-06/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -3203,6 +3207,8 @@ quote = '''
 `referee.lisp` owns one thing: the `:ask-referee` effect.'''
 satisfied_by = ["PHASE-08/EX-2"]
 how = "`broker/referee.lisp` owns the effect."
+needs = ["C-256", "C-249"]
+gated_by = ["PHASE-08/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -3285,7 +3291,7 @@ source = { section = "sec-5", heading = "The runner" }
 quote = '''
 At stop, `stop-broker` sets the stop flag, which kills running referees within one poll interval, and joins their threads with the same
 limit the notifier's join uses.'''
-satisfied_by = ["PHASE-17/EX-3"]
+satisfied_by = ["PHASE-17/EX-3", "PHASE-08/EX-9"]
 how = "stop-broker sets the stop flag (kill within one poll) and joins threads with the notifier's join limit."
 verdict = "proportionate"
 note = ""
@@ -3840,7 +3846,7 @@ source = { section = "sec-6", heading = "Errors" }
 quote = '''
 The refusal of a rally that the referee
 refuses at binding is not an error: the open succeeded, and the outcome comes later as a rally notice and in `rally-show` (DEC-049).'''
-satisfied_by = ["PHASE-08/EX-3", "PHASE-10/EX-1", "PHASE-03/EX-1"]
+satisfied_by = ["PHASE-08/EX-7", "PHASE-10/EX-1", "PHASE-03/EX-1"]
 how = "Binding open answers `binding`; refusal arrives as a notice and the other party is never woken (DEC-049); the tool result says the outcome comes as a notice."
 verdict = "proportionate"
 note = "That `rally-show` shows the outcome is only implied."
@@ -4245,7 +4251,7 @@ sequenceDiagram
   B->>B: resolve A once: hold → :stop-refused (refusals+1) / else :stop-allowed
   B-->>H: {hold: true, pending: false, words}
   H-->>H: block the stop with words as the reason'''
-satisfied_by = ["PHASE-04/EX-5", "PHASE-08/EX-4", "PHASE-11/EX-2"]
+satisfied_by = ["PHASE-04/EX-5", "PHASE-08/EX-8", "PHASE-11/EX-2"]
 how = "Attempt target generation, 250 ms poll to 3 s, resolve once, block with words; fast-referee test charges one refusal over ten polls."
 verdict = "proportionate"
 note = ""
@@ -5058,7 +5064,7 @@ kind = "explicit"
 source = { section = "sec-11", heading = "11. Code impact" }
 quote = '''
 | `broker/broker.lisp` | `check-rallies` in the check loop; run claims in memory set in `commit-change`; `:ask-referee` in `carry-out`; request dispatch (§4, §5) |'''
-satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-2", "PHASE-16/EX-1", "PHASE-16/EX-3", "PHASE-07/EX-5", "PHASE-08/EX-1", "PHASE-08/EX-2"]
+satisfied_by = ["PHASE-07/EX-1", "PHASE-07/EX-7", "PHASE-16/EX-1", "PHASE-16/EX-3", "PHASE-07/EX-6", "PHASE-08/EX-1", "PHASE-08/EX-2"]
 how = "check-rallies, run claims in commit-change, :ask-referee in carry-out, request dispatch."
 verdict = "proportionate"
 note = ""
@@ -5346,7 +5352,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Where the tests go" }
 quote = '''
 | Broker with store | `broker/t/rally-test.lisp` (new) | facts as stored, constraints, wakes, claims, the tick, restart, retirement and new runs | a test database; time moved with `age-rally` |'''
-satisfied_by = ["PHASE-01/EX-2", "PHASE-01/EX-4", "PHASE-01/EX-5", "PHASE-01/EX-7", "PHASE-16/EX-2", "PHASE-16/EX-1", "PHASE-16/EX-3", "PHASE-07/EX-3", "PHASE-08/EX-1", "PHASE-17/EX-3", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-01/EX-2", "PHASE-01/EX-4", "PHASE-01/EX-5", "PHASE-01/EX-7", "PHASE-16/EX-2", "PHASE-16/EX-1", "PHASE-16/EX-3", "PHASE-07/EX-4", "PHASE-08/EX-1", "PHASE-17/EX-3", "PHASE-08/EX-7"]
 how = "Store facts and constraints (01/VT-1,2), wakes (07/VT-2), claims (08/VT-1), tick (07/VT-3), restart (08/VT-3), retirement and new runs (07/VT-4); all in broker/t/rally-test.lisp via :rally, aged with age-rally (01/EX-5)."
 verdict = "proportionate"
 note = ""
@@ -5412,7 +5418,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Where the tests go" }
 quote = '''
 `broker/t/rally-test.lisp` is a new gate part, `test-rally`, beside `test-wakes`, so it runs in parallel with the others.'''
-satisfied_by = ["PHASE-01/EX-7"]
+satisfied_by = ["PHASE-01/EX-7", "PHASE-16/EX-6", "PHASE-08/EX-10"]
 how = "EX-7 creates suite :rally, just test-rally, and has test-parts run it beside the other suites."
 verdict = "proportionate"
 note = ""
@@ -5425,7 +5431,7 @@ quote = '''
 Both new Lisp
 test files are registered in `postal-broker.asd`'s test system and `broker/t/package.lisp`, and `test-rally` joins `test-parts` in the
 `justfile`.'''
-satisfied_by = ["PHASE-01/EX-7", "PHASE-06/EX-5"]
+satisfied_by = ["PHASE-01/EX-7", "PHASE-06/EX-5", "PHASE-16/EX-6", "PHASE-08/EX-10"]
 how = "EX-7: both new Lisp test files are components of the test systems and package.lisp holds the suite; test-parts runs test-rally."
 verdict = "proportionate"
 note = "Quote names postal-broker.asd, package.lisp, justfile test-parts; EX-7 names the components, package.lisp and test-parts. 06 adds a third file (process-runner-test.lisp) outside the quote."
@@ -5509,7 +5515,7 @@ source = { section = "sec-10", heading = "Budget" }
 quote = '''
 The new parts run in parallel; their cost is an estimate until
 measured, and each phase records the gate's measured time.'''
-satisfied_by = ["PHASE-01/EX-7", "PHASE-01/EX-8", "PHASE-02/EX-6", "PHASE-03/EX-9", "PHASE-04/EX-7", "PHASE-05/EX-6", "PHASE-06/EX-4", "PHASE-07/EX-5", "PHASE-08/EX-5", "PHASE-17/EX-5", "PHASE-09/EX-5", "PHASE-10/EX-4", "PHASE-11/EX-6", "PHASE-12/EX-6", "PHASE-13/EX-4", "PHASE-14/EX-2", "PHASE-16/EX-4"]
+satisfied_by = ["PHASE-01/EX-7", "PHASE-01/EX-8", "PHASE-02/EX-6", "PHASE-03/EX-9", "PHASE-04/EX-7", "PHASE-05/EX-6", "PHASE-06/EX-4", "PHASE-07/EX-6", "PHASE-08/EX-6", "PHASE-17/EX-5", "PHASE-09/EX-5", "PHASE-10/EX-4", "PHASE-11/EX-6", "PHASE-12/EX-6", "PHASE-13/EX-4", "PHASE-14/EX-2", "PHASE-16/EX-4"]
 how = "New parts run in parallel (01/EX-7); each phase's last EX records the gate time in the phase sheet."
 verdict = "proportionate"
 note = ""
@@ -5533,7 +5539,7 @@ source = { section = "sec-10", heading = "Budget" }
 quote = '''
 A
 sleeping stub referee therefore times out in half a second, through the real runner, kill and reap.'''
-satisfied_by = ["PHASE-08/EX-2", "PHASE-08/EX-3", "PHASE-06/EX-1"]
+satisfied_by = ["PHASE-08/EX-2", "PHASE-08/EX-7", "PHASE-06/EX-1"]
 how = "08/EX-2 limit 0.5 s in tests through run-program-with-deadline; 08/EX-5 timeout with group reaped; 06/EX-1 kill and reap."
 verdict = "proportionate"
 note = ""
@@ -5647,7 +5653,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 Binding: good answer opens with the referee's holder and notifies the opener;'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-08/EX-7"]
 how = "03/EX-2 names rule 'bound'; 08/EX-5 'a good binding opens and notifies the opener'."
 verdict = "proportionate"
 note = "03/EX-2 does not itself say the holder comes from the referee and the opener is notified; the pure-core test (03/VT-2) rests on rule 'bound'."
@@ -5658,7 +5664,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 `over` refuses `already-over`;'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-08/EX-7"]
 how = "already-over rule (03/EX-2); binding refused already-over (08/EX-5)."
 verdict = "proportionate"
 note = ""
@@ -5670,7 +5676,7 @@ source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 wrong labels refuse
   `roles-differ`;'''
-satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-6", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-03/EX-2", "PHASE-03/EX-6", "PHASE-08/EX-7"]
 how = "roles-differ rule (03/EX-2), after binding in parse-answer (03/EX-6), refused over the store (08/EX-5)."
 verdict = "proportionate"
 note = ""
@@ -5681,7 +5687,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 the other party is never woken by a refused rally (DEC-049).'''
-satisfied_by = ["PHASE-08/EX-3"]
+satisfied_by = ["PHASE-08/EX-7"]
 how = "EX-5: the other party never woken by a refused binding (DEC-049)."
 verdict = "proportionate"
 note = ""
@@ -5704,7 +5710,7 @@ source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 No referee: the holder's first message passes, is free of the cap at the cap (DEC-057), wakes the other party through a turn notice,
   and settles the old notice;'''
-satisfied_by = ["PHASE-05/EX-1", "PHASE-03/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-05/EX-1", "PHASE-03/EX-3", "PHASE-07/EX-5"]
 how = "05/EX-1: first message passes via turn-pass-bodies, free of the cap (DEC-057); 03/EX-3 turn notice wake and settling the old notice; 07/EX-5 over the store."
 verdict = "proportionate"
 note = ""
@@ -5715,7 +5721,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 a second message in the hold, and the other party's message, pass nothing.'''
-satisfied_by = ["PHASE-05/EX-1", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-05/EX-1", "PHASE-07/EX-5"]
 how = "05/EX-1 says the holder's first message passes; 07/EX-5 'the second does not'."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -5771,7 +5777,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 a new run of the holder settles its own (RV-042 F-13).'''
-satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-3"]
+satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-4"]
 how = "05/EX-5: a new run of the holder settles its own notice (F-13; 05/VT-4); 07/EX-4 over the store."
 verdict = "proportionate"
 note = ""
@@ -5849,7 +5855,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 Fast referee: one attempt asks once, resolves on the next poll, refuses once; ten polls charge one refusal (RV-042 F-1).'''
-satisfied_by = ["PHASE-04/EX-5", "PHASE-08/EX-4"]
+satisfied_by = ["PHASE-04/EX-5", "PHASE-08/EX-8"]
 how = "04/EX-5: only the first request of an attempt asks the referee (F-1; 04/VT-5); 08/EX-5: fast referee resolves on the next poll and ten polls charge one refusal (08/VT-4)."
 verdict = "proportionate"
 note = ""
@@ -5860,7 +5866,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 Slow referee (longer than the 250 ms poll): polls never ask again; resolution waits for the attempt's own generation.'''
-satisfied_by = ["PHASE-04/EX-5", "PHASE-08/EX-4"]
+satisfied_by = ["PHASE-04/EX-5", "PHASE-08/EX-8"]
 how = "04/EX-5: a target above answered is pending whoever holds (never asks again, waits for its generation)."
 verdict = "proportionate"
 note = "Plan revised at authoring to claim it (linker gap)."
@@ -5871,7 +5877,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 A run started before the attempt and finishing after it does not resolve the attempt (RV-042 F-1 contest).'''
-satisfied_by = ["PHASE-08/EX-4", "PHASE-04/EX-5"]
+satisfied_by = ["PHASE-08/EX-8", "PHASE-04/EX-5"]
 how = "08/EX-5: a run started before an attempt does not resolve it (F-1; 08/VT-4); 04/EX-5 target generation of an ask made now."
 verdict = "proportionate"
 note = ""
@@ -6133,7 +6139,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 The referee gets exactly its path and the reference, in the worktree,'''
-satisfied_by = ["PHASE-08/EX-2", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-08/EX-2", "PHASE-08/EX-7"]
 how = "08/EX-2: exactly two arguments, no shell, in the rally's worktree; 08/EX-5: the referee receives exactly its path and the reference, in the worktree (08/VT-3)."
 verdict = "proportionate"
 note = ""
@@ -6212,7 +6218,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 `rally-close` with text: one quiet final message, no pass or wake, ended `closed`;'''
-satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-03/EX-8", "PHASE-07/EX-5"]
 how = "03/EX-8: close ends closed, text a final quiet message, no wake, pass, ask or turn notice; 07/EX-5 stores one quiet final message and the end."
 verdict = "proportionate"
 note = ""
@@ -6246,7 +6252,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 `rally-stop` by short ID;'''
-satisfied_by = ["PHASE-07/EX-4", "PHASE-05/EX-4", "PHASE-02/EX-2", "PHASE-10/EX-3"]
+satisfied_by = ["PHASE-07/EX-5", "PHASE-05/EX-4", "PHASE-02/EX-2", "PHASE-10/EX-3"]
 how = "07/EX-5 rally-stop by short ID over the store; 05/EX-4 decide-rally; 02/EX-2 prefix of 6 or more; 10/EX-3 CLI takes a short ID."
 verdict = "proportionate"
 note = ""
@@ -6257,7 +6263,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 retirement and new runs of either party end `party-gone` in the same transaction (RV-042 F-13).'''
-satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-3", "PHASE-03/EX-2"]
+satisfied_by = ["PHASE-05/EX-5", "PHASE-07/EX-4", "PHASE-03/EX-2"]
 how = "05/EX-5 :rally-ended party-gone in the same change; 07/EX-4 same transaction over the store (F-13; 05/VT-4, 07/VT-4)."
 verdict = "proportionate"
 note = ""
@@ -6268,7 +6274,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 A send that makes the final pass answers `turn: ended`, `reason: limit`, and no wake row exists (RV-042 F-20).'''
-satisfied_by = ["PHASE-05/EX-2", "PHASE-07/EX-1", "PHASE-07/EX-2"]
+satisfied_by = ["PHASE-05/EX-2", "PHASE-07/EX-1", "PHASE-07/EX-7"]
 how = "05/EX-2: turn ended, reason limit, no woken (F-20; 05/VT-1); 07/EX-1: a final-pass send stores no wake row (07/VT-1)."
 verdict = "proportionate"
 note = ""
@@ -6279,7 +6285,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Key test cases" }
 quote = '''
 A close whose answer was lost, retried after the rally ended and after a new rally opened, replays its result;'''
-satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-4"]
+satisfied_by = ["PHASE-05/EX-3", "PHASE-07/EX-5"]
 how = "05/EX-3: same ID and content replay the stored result whatever has happened since (05/VT-2); 07/EX-5 after the rally ended and after a new one opened."
 verdict = "proportionate"
 note = ""
@@ -6427,7 +6433,7 @@ kind = "implicit"
 source = { section = "sec-4", heading = "Turn passing and notices" }
 quote = '''
 Settling uses `see` from `core/wakes.lisp`, the function an ordinary `ack` uses, over the old holder's open wakes, which the reads carry.'''
-satisfied_by = ["PHASE-07/EX-2", "PHASE-07/EX-4", "PHASE-08/EX-3"]
+satisfied_by = ["PHASE-07/EX-7", "PHASE-07/EX-5", "PHASE-08/EX-7"]
 how = "Every input that may pass or end reads the holder's open wakes and pre-minted notice IDs, the referee answer and the human's stop included, though §4's Each-input table lists only 'the rally' for those two; proved over the store for a stop and a referee pass."
 verdict = "proportionate"
 note = "Added for RV-044 F-1."
@@ -6569,54 +6575,6 @@ criterion = "PHASE-06/VA-1"
 proves = ["PHASE-06/EX-2", "PHASE-06/EX-4", "PHASE-06/EX-5"]
 
 [[proof]]
-criterion = "PHASE-07/VT-1"
-proves = ["PHASE-07/EX-1"]
-
-[[proof]]
-criterion = "PHASE-07/VT-2"
-proves = ["PHASE-07/EX-2", "PHASE-07/EX-4"]
-
-[[proof]]
-criterion = "PHASE-07/VT-3"
-proves = ["PHASE-07/EX-3", "PHASE-07/EX-4"]
-
-[[proof]]
-criterion = "PHASE-07/VT-4"
-proves = ["PHASE-07/EX-5"]
-
-[[proof]]
-criterion = "PHASE-07/VA-1"
-proves = ["PHASE-07/EX-5"]
-
-[[proof]]
-criterion = "PHASE-16/VT-1"
-proves = ["PHASE-16/EX-2"]
-
-[[proof]]
-criterion = "PHASE-16/VT-2"
-proves = ["PHASE-16/EX-1", "PHASE-16/EX-3"]
-
-[[proof]]
-criterion = "PHASE-16/VA-1"
-proves = ["PHASE-16/EX-4"]
-
-[[proof]]
-criterion = "PHASE-08/VT-1"
-proves = ["PHASE-08/EX-1"]
-
-[[proof]]
-criterion = "PHASE-08/VT-2"
-proves = ["PHASE-08/EX-2", "PHASE-08/EX-3"]
-
-[[proof]]
-criterion = "PHASE-08/VT-3"
-proves = ["PHASE-08/EX-4"]
-
-[[proof]]
-criterion = "PHASE-08/VA-1"
-proves = ["PHASE-08/EX-2", "PHASE-08/EX-5"]
-
-[[proof]]
 criterion = "PHASE-17/VT-1"
 proves = ["PHASE-17/EX-1"]
 
@@ -6713,6 +6671,10 @@ criterion = "PHASE-12/VT-4"
 proves = ["PHASE-12/EX-4"]
 
 [[proof]]
+criterion = "PHASE-12/VT-5"
+proves = ["PHASE-12/EX-4"]
+
+[[proof]]
 criterion = "PHASE-12/VH-1"
 proves = ["PHASE-12/EX-5"]
 
@@ -6756,6 +6718,62 @@ proves = ["PHASE-15/EX-1", "PHASE-15/EX-2"]
 criterion = "PHASE-15/VA-1"
 proves = ["PHASE-15/EX-3"]
 
+[[proof]]
+criterion = "PHASE-07/VT-1"
+proves = ["PHASE-07/EX-1"]
+
+[[proof]]
+criterion = "PHASE-07/VT-4"
+proves = ["PHASE-07/EX-4", "PHASE-07/EX-5"]
+
+[[proof]]
+criterion = "PHASE-07/VT-5"
+proves = ["PHASE-07/EX-7", "PHASE-07/EX-5"]
+
+[[proof]]
+criterion = "PHASE-07/VT-6"
+proves = ["PHASE-07/EX-6"]
+
+[[proof]]
+criterion = "PHASE-07/VA-1"
+proves = ["PHASE-07/EX-6"]
+
+[[proof]]
+criterion = "PHASE-16/VT-1"
+proves = ["PHASE-16/EX-2"]
+
+[[proof]]
+criterion = "PHASE-16/VT-2"
+proves = ["PHASE-16/EX-1", "PHASE-16/EX-3"]
+
+[[proof]]
+criterion = "PHASE-16/VT-3"
+proves = ["PHASE-16/EX-5"]
+
+[[proof]]
+criterion = "PHASE-16/VA-1"
+proves = ["PHASE-16/EX-4", "PHASE-16/EX-6"]
+
+[[proof]]
+criterion = "PHASE-08/VT-1"
+proves = ["PHASE-08/EX-1"]
+
+[[proof]]
+criterion = "PHASE-08/VT-4"
+proves = ["PHASE-08/EX-8"]
+
+[[proof]]
+criterion = "PHASE-08/VT-6"
+proves = ["PHASE-08/EX-2", "PHASE-08/EX-7"]
+
+[[proof]]
+criterion = "PHASE-08/VT-7"
+proves = ["PHASE-08/EX-9"]
+
+[[proof]]
+criterion = "PHASE-08/VA-1"
+proves = ["PHASE-08/EX-2", "PHASE-08/EX-6", "PHASE-08/EX-10"]
+
 [[variance]]
 commitment = "C-461"
 class = "realisation"
@@ -6785,9 +6803,18 @@ successor = ""
 
 [[variance]]
 commitment = "C-164"
-class = "realisation"
-change = "An ack is activity (it asks the referee) but records no :party-acted. §2's condition c (C-085) and §3's last_act_at comment (C-101) count only a rally message, a report-turn and a stop attempt; §4's sentence would let an ack restart c's 30-minute clock. The plan follows §2 (PHASE-05/EX-3, PHASE-04/VT-1)."
-basis = "design §2 The dropped ball and §3 rally_parties; RV-044 F-4"
+class = "intent"
+change = "PENDING the user's answer. The design contradicts itself: §2's condition c (C-085) and §3's last_act_at comment (C-101) count only a rally message, a report-turn and a stop attempt as the holder's acts; §4 (C-154, C-164) makes an ack record :party-acted, which restarts c's 30-minute clock. One side must give. Proposed: follow §2 (an ack asks the referee, records no :party-acted). PHASE-05/EX-3 follows the answer."
+basis = "pending: the user's answer (RV-044 F-4, F-9)"
+phase = "plan"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-154"
+class = "intent"
+change = "PENDING, the same choice as the C-164 variance: the ack row's 'plus :party-acted' holds only if the user picks §4."
+basis = "pending: the user's answer (RV-044 F-9)"
 phase = "plan"
 retires = false
 successor = ""

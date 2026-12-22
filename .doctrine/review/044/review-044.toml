@@ -17,12 +17,17 @@ act = "conclude"
 role = "raiser"
 note = "Read design.md (all sections), commitment-ledger.toml (542 rows, 73 proofs, 2 variances), plan.toml (15 phases), plan.md. Checked: implicit commitments (reads, fact shapes, fixtures, module dependencies); criterion wording against quotes for §2 table and state table, dropped-ball a/b/c, §4 Each-input table and open-answer order, §5 runner/registry, §6 requests/answers/errors/tail, §7 rules 1-6 and hook timings, and all listed numeric bounds; coverage and verdicts; each §10 RV-042 witness against its VT expects and test_file. 8 findings: 2 major, 5 minor, 1 nit."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Re-review of revision 1443686 (plan.toml, plan.md, commitment-ledger.toml): checked each F-1..F-8 response against the committed criteria; mechanically checked no dangling satisfied_by/gated_by/proof ids after the PHASE-16/17 split, every EX proved and claimed, and every RV-042 F-n witness carried as a VT keyword (F-31 missing). Verified F-1..F-5, F-7, F-8; contested F-6 (c); raised F-9 on the ack variance class."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Referee-answered and rally-stop read no open wakes: a referee pass or stop cannot settle the old holder's waiting wake"
 detail = """
@@ -41,9 +46,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed in the plan. New implicit row C-543 quotes §4's 'over the old holder's open wakes, which the reads carry'. PHASE-07/EX-2: every input that may pass or end (referee answer and human stop included) reads the holder's open wakes and pre-minted IDs for each notice it may send (turn notice, one end notice per party). PHASE-07/EX-4 proves a rally-stop settling a waiting notice; PHASE-08/EX-3 a referee pass (VT-2 cites RV-042 F-10 and RV-044 F-1)."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Test fixtures the named witnesses need are unspecified: age-rally scope, thread-start failure seam"
 detail = """
@@ -63,9 +72,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed. PHASE-01/EX-5 names every time age-rally moves (rally columns, last_act_at, both launches' turn_at, the notice's delivery and wake times, attempts' started_at); PHASE-01/VT-2 asserts a turn start before N still reads as not since N. PHASE-17/EX-2: thread creation goes through a thread starter, a make-broker key the test replaces with one that signals (VT-2)."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-3"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-06/EX-1 drops the CAPTURE condition: the notifier's output would become :too-long"
 detail = "Quote C-256 (§5 docstring): 'When CAPTURE is true, keep at most 64 KiB of stdout and the first 200 characters of stderr, and keep draining past those caps.' C-263: the notifier calls it with :capture nil, 'today's behaviour, plus the whole-group kill'. PHASE-06/EX-1 states 'at most 64 KiB of stdout kept and more is :too-long with the group killed at once; the first 200 characters of stderr kept' with no CAPTURE condition, so a notifier command printing over 64 KiB would be killed as :too-long - a behaviour change PHASE-06/EX-2 says does not happen. Fix: PHASE-06/EX-1 says the stdout cap, :too-long and the stderr head apply only when CAPTURE is true; with CAPTURE nil both pipes are drained and discarded until the run ends. PHASE-06/VT-1 adds: capture nil with over 64 KiB of stdout ends with the exit code, not :too-long."
@@ -82,9 +95,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed. PHASE-06/EX-1: caps, :too-long and the stderr head apply only when CAPTURE is true; with CAPTURE nil both pipes are drained and discarded. PHASE-06/VT-1 adds capture nil with over 64 KiB ending with the exit code."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-4"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Two design contradictions restated without a recorded reading: rally.lisp's dependency on wakes.lisp; ack as a c-condition act"
 detail = """
@@ -103,9 +120,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed with two recorded readings (plan.md 'Readings', ledger variances). (1) rally.lisp uses wakes.lisp (for see) and never mail.lisp: PHASE-01/EX-3 amended, variance on C-143. (2) §2 governs: an ack asks the referee but records no :party-acted (PHASE-05/EX-3; PHASE-04/VT-1 covers an ack after N not restarting c), variance on C-164; flagged to the user as a choice."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-5"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = ":rally-opened carries no holder or notice time, yet a no-referee open must store state open with a holder"
 detail = "§3 fact table (C-117): (:rally-opened :rally :state :referee :reference :worktree :project :round-limit :parties) -> 'rallies row; two rally_parties rows'. rallies' check (C-100) requires holder not null when state is open; §4 (C-176) / PHASE-03/EX-1 say a no-referee open is state open, holder the opener, notice_at the open itself. PHASE-01/EX-4 restates the fact as '(one rallies row, two rally_parties rows)' only, so PHASE-01 can pass while a no-referee :rally-opened violates the check, and PHASE-03's body has no stored shape to target. Fix: PHASE-01/EX-4 says :rally-opened with state open stores holder (the opener party, or a :holder key the fact gains), hold_started_at and notice_at at the open; PHASE-01/VT-2 stores and reads back a no-referee open (holder set, notice NIL, notice-seen-p per PHASE-04/EX-1's 'counted as seen') and a binding open (no holder). Record the fact-shape choice as a realisation variance on C-117."
@@ -122,6 +143,10 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed. PHASE-01/EX-4: :rally-opened gains :holder; a no-referee open stores state open, the opener as holder, hold_started_at and notice_at at the open; a binding open no holder. VT-2 stores both. Variance on C-117."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-6"
 status = "answered"
@@ -134,7 +159,7 @@ Every row is proportionate or deferred; these are weak by the ledger's own defin
 (c) RV-042 F-31 / PHASE-12/EX-4 (tsconfig include and linters cover referee). Its only proof is PHASE-12/VT-2 (justfile keywords), which reaches neither tsconfig.json nor the lint config; PHASE-12/VT-1 cites 'RV-042 F-31' in referee/doctrine-rv.test.ts, where no test can witness tsconfig/linter coverage. Fix: move the F-31 citation to a VT on tsconfig.json (keyword 'referee') and on the lint recipe, and drop it from VT-1.
 Set the verdicts weak until fixed."""
 disposition = "fix-now"
-response = "Fixed. (a) PHASE-17/EX-3 proves the stop by stopping a broker during a latched run: returns within the join limit, no answer stored, next start asks again (VT-3); the old keyword-only VT on referee.lisp is gone. (b) PHASE-13/VA-2 smoke-tests the built launcher with a host PATH lacking jj. (c) PHASE-12/VT-4 on tsconfig.json (keyword referee); F-31 cited on the justfile VT, dropped from the mapReview test."
+response = "Part (c) fixed: PHASE-12/VT-4 carries the keyword RV-042 F-31 again; PHASE-12/EX-4 adds biome.json's files.includes; new PHASE-12/VT-5 on biome.json, keyword referee/**."
 
 [[finding.turn]]
 act = "raise"
@@ -146,9 +171,20 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed. (a) PHASE-17/EX-3 proves the stop by stopping a broker during a latched run: returns within the join limit, no answer stored, next start asks again (VT-3); the old keyword-only VT on referee.lisp is gone. (b) PHASE-13/VA-2 smoke-tests the built launcher with a host PATH lacking jj. (c) PHASE-12/VT-4 on tsconfig.json (keyword referee); F-31 cited on the justfile VT, dropped from the mapReview test."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """(a) and (b) are fixed. (c) is not: RV-042 F-31 is now in no VT's keywords. PHASE-12/VT-2 names it only in its expects text; its keywords are 'referee/*.test.ts' and 'check-doctrine-contract'. Per plan.toml's header, a VT gate finds a witness by its keyword citation, so F-31 is the one RV-042 finding with no witness the gate can find. Also 'the linters cover referee' is only half proved. eslint runs on '.', so it already covers referee/. But biome.json's files.includes (fmt-check) lists cli, client, harness, hook, launcher, mcp and tests, not referee, and no VT reaches biome.json. Fix: add keyword 'RV-042 F-31' to PHASE-12/VT-4 (tsconfig.json, '"referee"'). Add a VT on biome.json with keyword 'referee/**' (or extend VT-4's expects to cover it)."""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Part (c) fixed: PHASE-12/VT-4 carries the keyword RV-042 F-31 again; PHASE-12/EX-4 adds biome.json's files.includes; new PHASE-12/VT-5 on biome.json, keyword referee/**."
+
 [[finding]]
 id = "F-7"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Parts of two §10 witnesses reach no VT: old-run stop-check (F-18), tail --json on rally events (F-27)"
 detail = """
@@ -168,9 +204,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Fixed. (1) PHASE-04/VT-5 expects the old-run stop-check, keyword RV-042 F-18; PHASE-07/EX-4 and VT-3 over a real socket. (2) PHASE-10/EX-3 adds tail --json for rally events; PHASE-10/VT-4 in cli/tail.test.ts cites RV-042 F-27. (3) PHASE-01/VT-1 carries RV-042 F-6."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
 [[finding]]
 id = "F-8"
-status = "answered"
+status = "verified"
 severity = "nit"
 title = "Ledger and plan.md hygiene: stale notes, a duplicate row, a wrong verdict, a misplaced non-goal"
 detail = """
@@ -191,6 +231,29 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Fixed. Stale notes on C-009, C-058, C-197 cleared; C-381/C-382 linked to PHASE-11/EX-5, proportionate, C-382 noted as a duplicate (kept: retiring needs an intent variance); C-044 linked to PHASE-03/EX-1 with a note; plan.md says six types, seven socket rows; PHASE-02/EX-2 states the referee-name form [a-z0-9][a-z0-9-]* within the field length bound."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+
+[[finding]]
+id = "F-9"
+status = "answered"
+severity = "minor"
+title = "The ack/:party-acted change is recorded as a realisation variance on C-164 only; it changes intent and also contradicts C-154"
+detail = "The fix for RV-044 F-4(2) makes an ack ask the referee but record no :party-acted (PHASE-05/EX-3). That changes what the design says must be true. C-164 says 'Activity also records :party-acted for the acting party'. C-154, §4's input-table row for ack, says 'as today, plus :party-acted, ask'. Per the commitment-ledger rules, a change to what must be true is an intent variance, which needs the user or a design revision first, with basis citing that act. The response says the choice was flagged to the user, but the variance on C-164 is class 'realisation', and C-154 has no variance at all, so C-154 still claims a behaviour that PHASE-05/EX-3 now forbids. Fix: reclass the C-164 variance as 'intent', with basis the user's answer (until it comes, mark the row pending and keep PHASE-05/EX-3 conditional on it). Add the same intent variance on C-154. If the user picks §4 instead, revert PHASE-05/EX-3 and PHASE-04/VT-1's 'an ack after N does not restart c', and put an intent or realisation variance on C-085."
+disposition = "fix-now"
+response = "Accepted. Both C-164 and C-154 now carry intent variances marked PENDING the user's answer (proposed: follow §2). PHASE-05/EX-3 and PHASE-04/VT-1 are conditional on that answer. The question goes to the user before the plan is handed off."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. Both C-164 and C-154 now carry intent variances marked PENDING the user's answer (proposed: follow §2). PHASE-05/EX-3 and PHASE-04/VT-1 are conditional on that answer. The question goes to the user before the plan is handed off."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

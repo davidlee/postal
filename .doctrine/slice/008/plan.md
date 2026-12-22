@@ -6,7 +6,13 @@ dr-01a29b57, revision 77, commit a67a176) beside the criteria that meet it. No d
 
 The plan review (RV-044 commitments, RV-045 sequencing, RV-046 seams) split two broker phases: PHASE-16 came out of PHASE-07 and
 PHASE-17 out of PHASE-08 (RV-045 F-24). Ids are never renumbered, so the order of work is the order in `plan.toml`:
-1 to 7, 16, 8, 17, 9 to 15.
+1 to 7, 16, 8, 17, 9 to 15. PHASE-07 and PHASE-08 keep the criterion ids of their surviving criteria; a criterion that moved says
+where it went, and new criteria take new ids (RV-045 F-30).
+
+**Execution: serial, in plan order, not `/dispatch`.** Doctrine's dispatch projects phase refs in numeric id order
+(`doctrine` `src/dispatch.rs`, reviewable phase refs), which would put PHASE-08's cut before PHASE-16's and PHASE-17's after
+PHASE-15. Run this slice with `/execute` (or a seat that drives phases serially in plan order) and do not use dispatch phase-ref
+projection for it until the engine honours plan order (RV-045 F-26).
 
 ## Overview
 
@@ -42,6 +48,7 @@ flowchart TD
   P4 --> P5
   P1 --> P6
   P2 -. "merge before" .-> P6
+  P1 -. "merge before" .-> P12
   P5 --> P7
   P6 --> P7
   P7 --> P16
@@ -53,14 +60,16 @@ flowchart TD
   P9 --> P10
   P2 --> P11
   P12 -. "merge before" .-> P13
-  P10 & P11 & P13 & P17 --> P14["14 end to end,<br/>documents"]
+  P10 & P11 & P12 & P13 & P17 --> P14["14 end to end,<br/>documents"]
   P14 --> P15["15 the host,<br/>the real run"]
 ```
 
 A solid arrow means "needs". A dotted arrow is a merge order: the two phases touch the same files (`broker/broker.lisp`,
-`postal-broker.asd` and the `justfile` for 2 and 6; `flake.nix` for 12 and 13), so the later one merges after the earlier, and the
-gate runs on the merged tree (RV-045 F-17). Each phase's entry criteria name the artifacts it uses, not only the phase (RV-045
-F-1); the commitment ledger's `needs` stays empty because each dependency is a whole earlier phase.
+`postal-broker.asd` and the `justfile` for 2 and 6; the `justfile` for 1 and 12; `flake.nix` for 12 and 13), so the later one
+merges after the earlier, and the gate runs on the merged tree (RV-045 F-17). Each phase's entry criteria name the artifacts it uses, not only the phase (RV-045
+F-1). The commitment ledger carries sparse `needs` edges only where a phase needs one artifact of another phase rather than all of
+it (the registry needs the suite; `rally-open`'s dispatch needs the registry; the referee module needs the runner and the registry),
+each with `gated_by` on the relying entry criterion.
 
 Writing in parallel is possible for PHASE-06 (after 1), PHASE-11 (after 2), PHASE-12 and PHASE-13 (any time); merging follows the
 order above. Run serially by default.
@@ -103,7 +112,7 @@ the store or a process has a VT row in each phase.
 
 | Finding | Pure core | Over the store or a process |
 |---|---|---|
-| F-1 | PHASE-04/VT-5 | PHASE-08/VT-3 |
+| F-1 | PHASE-04/VT-5 | PHASE-08/VT-4 |
 | F-2, F-8 | PHASE-04/VT-1 | PHASE-16/VT-2 |
 | F-3 | PHASE-03/VT-2, PHASE-04/VT-3 | — |
 | F-4 | PHASE-04/VT-2 | — |
@@ -111,24 +120,24 @@ the store or a process has a VT row in each phase.
 | F-6 | PHASE-03/VT-1 | PHASE-01/VT-1 (the index) |
 | F-7 | PHASE-03/VT-1 | — |
 | F-9 | PHASE-03/VT-3 | — |
-| F-10 | — | PHASE-16/VT-1, PHASE-08/VT-2 (a referee pass) |
+| F-10 | — | PHASE-16/VT-1, PHASE-08/VT-6 (a referee pass) |
 | F-11 | PHASE-04/VT-4 | PHASE-17/VT-1 |
 | F-12 | — | PHASE-08/VT-1 |
-| F-13 | PHASE-03/VT-3, PHASE-05/VT-4 | PHASE-07/VT-3 |
+| F-13 | PHASE-03/VT-3, PHASE-05/VT-4 | PHASE-07/VT-4 |
 | F-14 | PHASE-03/VT-6 | — |
 | F-15 | PHASE-05/VT-3 | PHASE-16/VT-2 |
-| F-16 | PHASE-04/VT-5 | PHASE-07/VT-3, PHASE-16/VT-2 |
+| F-16 | PHASE-04/VT-5 | PHASE-07/VT-4, PHASE-16/VT-2 |
 | F-17 | PHASE-04/VT-5 | — |
-| F-18 | PHASE-04/VT-5, PHASE-04/VT-6 | PHASE-07/VT-3, PHASE-11/VT-3 |
+| F-18 | PHASE-04/VT-5, PHASE-04/VT-6 | PHASE-07/VT-4, PHASE-11/VT-3 |
 | F-19 | PHASE-04/VT-6 | PHASE-16/VT-1 |
 | F-21 | — | PHASE-06/VT-2, PHASE-17/VT-2 |
 | F-22 | PHASE-03/VT-4 (invalid UTF-8 is `bad-json`) | PHASE-06/VT-1 |
 | F-23 | — | PHASE-11/VT-4 |
-| F-24 | PHASE-03/VT-6 (fresh close codes), PHASE-05/VT-2 (replay) | PHASE-07/VT-3 |
+| F-24 | PHASE-03/VT-6 (fresh close codes), PHASE-05/VT-2 (replay) | PHASE-07/VT-4 |
 | F-25, F-26, F-28, F-33 | — | PHASE-09; F-26 also PHASE-01/VT-4 |
 | F-27 | — | PHASE-09/VT-4, PHASE-10/VT-4 (`tail --json`) |
 | F-29, F-30 | — | PHASE-13/VT-1 |
-| F-31 | — | PHASE-12/VT-2, PHASE-12/VT-4 (`tsconfig.json`) |
+| F-31 | — | PHASE-12/VT-2, PHASE-12/VT-4 (`tsconfig.json`), PHASE-12/VT-5 (`biome.json`) |
 | F-32 | — | PHASE-14/VT-1 |
 
 ## The gate's time
@@ -144,11 +153,13 @@ separately runnable; it leaves the gate only with the user's assent, then as a r
 
 Each is on the criterion that needs it: `age-rally` over every time a view's ages come from, `turn_at` included (PHASE-01/EX-5); the
 post-parse guard and its socket matrix (PHASE-02/EX-4); a per-child environment in `broker-process.lisp` (PHASE-06/EX-3); a stub
-referee that leaves a marker (PHASE-07/EX-5); a latched stub referee with a readiness marker (PHASE-08/EX-4); a thread starter as a
+referee that leaves a marker (PHASE-07/EX-6, PHASE-16/EX-5, PHASE-08/EX-7); a latched stub referee with a readiness marker and
+`unwind-protect` cleanup (PHASE-08/EX-8, EX-9); a thread starter as a
 `make-broker` key, and `call-with-next-broker` with registry, limits and joined teardown (PHASE-17/EX-2, EX-4); the streaming tail
 stub (PHASE-10/VT-4); the installed-home hook driver for the new events (PHASE-11/EX-4); `jj` in `TestHost`'s private bin and its
 `replaceProgram` (PHASE-13/EX-3); a referee registry for `TestHost.startBroker` and a real hook child helper (PHASE-14/EX-1).
-Broker test files: `broker/t/rally-test.lisp` (1, 2, 6, 7), `rally-tick-test.lisp` (16), `referee-test.lisp` (8, 17),
+Broker test files, each registered in the phase that creates it: `broker/t/rally-test.lisp` (1, 2, 6, 7; PHASE-01/EX-7),
+`rally-tick-test.lisp` (16; PHASE-16/EX-6), `referee-test.lisp` (8, 17; PHASE-08/EX-10),
 `process-runner-test.lisp` (6), all in `:rally`; `broker/t/core/rally-test.lisp` for the pure core. §10 names only the first
 and the last; the others split the store layer by phase.
 
@@ -159,9 +170,10 @@ Each is a variance or a note in the commitment ledger.
 - **`rally.lisp` and `wakes.lisp`.** §4 says `rally.lisp` "depends on neither" `mail.lisp` nor `wakes.lisp`, and also that
   `turn-pass-bodies`, in it, settles with `see` from `wakes.lisp`. It uses `wakes.lisp` and never `mail.lisp`; the purpose (pure, no
   cycle) holds (variance on C-143).
-- **An `ack` and condition c.** §2's condition c and §3's `last_act_at` count only a rally message, a `report-turn` and a stop
-  attempt as the holder's acts; §4 says activity, which includes an `ack`, records `:party-acted`. The plan follows §2: an `ack` asks
-  the referee but does not restart c's 30-minute clock (variance on C-164). The user may prefer §4; the change is one line.
+- **An `ack` and condition c — the user's choice, pending.** §2's condition c and §3's `last_act_at` count only a rally message, a
+  `report-turn` and a stop attempt as the holder's acts; §4 says activity, which includes an `ack`, records `:party-acted`. One side
+  must give, which changes what the design requires: intent variances on C-164 and C-154 are marked pending. Proposed: follow §2 (an
+  `ack` asks the referee but does not restart c's 30-minute clock). PHASE-05/EX-3 and PHASE-04/VT-1 follow the answer (RV-044 F-9).
 - **`:rally-opened` gains `:holder`,** since an open without a referee is stored `open` with a holder (variance on C-117).
 - **Reads for every input that passes or ends.** §4's Each-input table lists only "the rally" for `referee-answered` and
   `rally-stop`, but settling a notice needs the holder's open wakes "which the reads carry" (§4 Turn passing). Every such input reads
