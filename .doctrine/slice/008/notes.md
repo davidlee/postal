@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-16 completed · next PHASE-09
+fresh-as-of: 2026-12-23 · PHASE-10 completed · next PHASE-11
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -53,6 +53,8 @@ fresh-as-of: 2026-12-23 · PHASE-16 completed · next PHASE-09
 - PHASE-05: rally mail in `mail.lisp`, `decide-rally` and launch inputs in `decide.lisp`, `rally-retirement-bodies`, stamping fix
 - PHASE-07: rally requests on both sockets and rally mail over the store (`store.lisp` rally reads, `read-rally-prefixes`; `broker.lisp` dispatch; no-op `:ask-referee` carry-out); guard left with `rally-show` only
 - PHASE-16: `check-rallies` in `check-launches` (9b29124), `change-memoryless`, `read-live-rally-ids`, `broker/t/rally-tick-test.lisp` (:rally)
+- PHASE-09: `rally-show` view (`views.lisp` `rally-show-answer`), interim guard removed, notice kinds in human views/history, nine rally tail events + `read-event-rallies` (e569642, 6bc163a)
+- PHASE-10: three rally tools, `client/rally-text.ts`, notice inbox text, `postal rally show/stop`, rally rendering + filters in `cli/format.ts` (e497dd0, 57cbe78)
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -62,7 +64,8 @@ fresh-as-of: 2026-12-23 · PHASE-16 completed · next PHASE-09
 - broker sees turn start only; wakes exist only per delivery (research.md Thread 2)
 - all three harnesses can refuse a stop and continue (research.md addendum); CON-001 still forbids relying on it alone
 - RV-037 records the wrong responder (ISS-004)
-- `read-inbox` builds a stranded notice for any non-`message` kind — third branch added in PHASE-01; `read-history` still labels them stranded (PHASE-09/EX-2)
+- `read-inbox` builds a stranded notice for any non-`message` kind — third branch added in PHASE-01; `read-history` fixed in PHASE-09
+- `tail`'s `--from/--to/--project` filter client-side (`cli/format.ts` `eventMatches`); the broker sends every event
 - doctrine dispatch projects phase refs in numeric id order (dispatch.rs), unsafe for a nonmonotonic plan (RV-045 F-26)
 
 ### Open
@@ -151,3 +154,12 @@ fresh-as-of: 2026-12-23 · PHASE-16 completed · next PHASE-09
 - PHASE-09 · EX-4 filter semantics: evidence — `tail` filters are client-side (`cli/format.ts` `eventMatches`/`EVENT_PARTIES`); the broker's `tail` request has only `history`/`full`. Broker side carries the filter fields (project, parties, directional from/to); the matching moves to PHASE-10/EX-3 (`EVENT_PARTIES` entries for the nine rally events, `turn-notice`, `rally-notice`; directional `turn-passed`, symmetric others, reused name), tested in PHASE-10/VT-4. PHASE-10/EX-3's "unchanged in the CLI" read as "no new CLI flags" · decided (plan adaptation, scope unchanged)
 - PHASE-09 · part B gate 29 s (worker), 29 s (orchestrator; test-broker 23, test-rally 11); mutation check (rally event context dropped from `read-event-context`) → 2 rally-suite failures · decided
 - PHASE-09 · commits e569642 (A), 6bc163a (B) · decided
+- PHASE-10 · workers = 2× Sonnet capsule-worker (part A EX-1/EX-2 tools + inbox text, +1 follow-up; part B EX-3 CLI + tail filters) · verbatim §8 transcription; no Opus · decided
+- PHASE-10 · part A local readings, scope unchanged: pure `client/rally-text.ts` (`rallyBlock`, show/open/close texts) shared with the CLI; `rallyShowHasMore` beside the unchanged `readRallyShow`; agent show text uses the full rally ID (so it can be passed to close) and party names; `limit` schema type `number` (range in the description; existing test forbids min/max keywords); notice header "Notice from postal (<kind>) …; Acknowledge it with postal_ack; do not reply." between the usual begin/end lines · decided
+- PHASE-10 · part A worker first dropped a partial referee group before sending (silently opening without a referee); orchestrator had it forward the fields as given so the broker's all-or-none `bad-message` reaches the agent (red observed, then green) · decided
+- PHASE-10 · part A gate 29 s (worker), 30 s (orchestrator); commit e497dd0 · decided
+- PHASE-10 · part B local readings, scope unchanged: `rally show` reuses `readRallyShow` + `rallyBlock` with an 8-char short ID; `more` uses the CLI's existing `MORE_TEXT` path (orchestrator removed part A's then-unused `rallyShowHasMore`); empty `rally show` prints nothing like `list`/`thread`; `rally stop` prints `rally <id8> ended <reason>`; rally IDs typed 6–36 chars; tail line formats chosen (§8 gives none), missing referee shown `-` in tail; notice rows in thread/queues are from `postal` with `to_project`; human `inbox` CLI unchanged (not in EX-3) · decided
+- PHASE-10 · part B fixed a project-column bug for a notice row in its recipient's queue (read the null `from_project`) · decided (in scope)
+- PHASE-10 · orchestrator mutation check (`either.some` → `every` in `matchesParties`) → the RV-042 F-27 tail filter test fails; wiring covered · decided
+- PHASE-10 · part B gate 29 s (worker), 30 s (orchestrator; test-broker 22, test-client 11); commits e497dd0 (A), 57cbe78 (B) · decided
+- PHASE-10 · for PHASE-11/13: agent inbox text's first line still calls the enclosed text untrusted, loose for postal-authored notices; human `postal inbox` rendering of notices not touched · deferred to PHASE-11 (in scope there if §8 covers it)
