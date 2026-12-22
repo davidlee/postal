@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-11 completed · next PHASE-13
+fresh-as-of: 2026-12-23 · PHASE-13 completed · next PHASE-18 — needs the user's consent
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -56,6 +56,7 @@ fresh-as-of: 2026-12-23 · PHASE-11 completed · next PHASE-13
 - PHASE-09: `rally-show` view (`views.lisp` `rally-show-answer`), interim guard removed, notice kinds in human views/history, nine rally tail events + `read-event-rallies` (e569642, 6bc163a)
 - PHASE-10: three rally tools, `client/rally-text.ts`, notice inbox text, `postal rally show/stop`, rally rendering + filters in `cli/format.ts` (e497dd0, 57cbe78)
 - PHASE-11: `client/stop-attempt.ts`, Stop/Interrupt in `readMainEvent` and the hook, settings (Stop 5 s, Interrupt 2 s), pi settle handlers (f322583); ISS-008, IMP-008
+- PHASE-13: jj workspace roots in `projectAndWorktree`, jujutsu in flake (dev shell + launcher PATH), `TestHost.linkJj`/`turnNoticeWakes`, no-referee end to end + `just test-rally-e2e` (a341915)
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -74,7 +75,8 @@ fresh-as-of: 2026-12-23 · PHASE-11 completed · next PHASE-13
   the remaining work; outcome to be written here), then 8, 17, 12, 14, 15
 - execute serially in plan order (`/execute`), not `/dispatch` (RV-045 F-26); a doctrine backlog item for dispatch order is not yet filed
 - design editorial drift for reconcile (RV-046 F-11; plan.md readings)
-- gate after PHASE-01: 28/28/27 s of 30 (`test-broker` 22–23 s critical path; `:rally` ~4 s, off it)
+- gate after PHASE-01: 28/28/27 s of 30 (`test-broker` 22–23 s critical path; `:rally` ~4 s, off it); after PHASE-13: 28 s in `nix develop` (test-e2e 13–14 s)
+- the direnv/dev-envs shell must be reloaded to carry jujutsu from this flake (until then `jj` on PATH came from another project's dev tools); PHASE-13 gated via `nix develop -c just gate`
 - PHASE-18 needs the user's consent (EN-1) for the host install (broker unit, launcher, `~/.local/lib/postal`, schema 6) and a
   backup + rollback (EN-2); PHASE-15 again for registering `doctrine-rv`
 
@@ -172,3 +174,12 @@ fresh-as-of: 2026-12-23 · PHASE-11 completed · next PHASE-13
 - PHASE-11 · part B worker wrote code before tests; red shown by removing the handlers · friction, noted
 - PHASE-11 · PHASE-10 hand-forwards outside PHASE-11/13 criteria: human `postal inbox` renders turn/rally notices as letters (ISS-008); agent inbox first line calls postal notices untrusted agent text (IMP-008) · deferred
 - PHASE-11 · gate 29/29 s (workers), 30 s (orchestrator; test-broker 23, test-client 11, test-e2e 12); within budget; commit f322583 · decided
+- PHASE-13 · workers = 2× Sonnet capsule-worker (part A EX-1..EX-3 launcher jj roots, TestHost, flake, VA-2; part B EX-5 no-referee end to end) · criteria transcription with a failure matrix and negative controls; no Opus · decided
+- PHASE-13 · local readings, scope unchanged: jj has no GIT_DIR-like variable, so it runs with git's env (GIT_* removed, LC_ALL=C); "outside" = stderr prefix `Error: There is no jj repo`; output with a control character or not one absolute path refuses; an empty `.jj/repo` file refuses; jujutsu is appended LAST to postal-launch's PATH (host's tools win; it leaks into the harness env, benign); tests init with `jj git init --no-colocate` (this jj defaults to colocated) · decided
+- PHASE-13 · fixed in scope: the launcher package lacked `client/rally-text.ts` (imported by cli/commands.ts since PHASE-10), so `nix build .#postal-launcher` failed its installCheck · decided
+- PHASE-13 · VA-2: built `.#postal-launcher` locally (no install); the built `postal-launch claude`, run under `env -i` with a PATH lacking jj (fake zmx), registered from a secondary non-colocated workspace's subdirectory with project = main's basename, worktree = secondary root · decided
+- PHASE-13 · end to end: `runHook`/`hookEvent` helpers (real `node hook/postal-hook.ts` child) and `TestHost.turnNoticeWakes`, reusable by PHASE-14; rally opened with `adapter.request("rally-open", …)`; `just test-rally-e2e` runs it alone (~2 s); F-20 asserted as "the final send adds no turn notice and no wake", counted just before it, because the opener's allowed fourth Stop sets the drop marker and a tick may nudge first (real behaviour, DEC-059 a) · decided
+- PHASE-13 · orchestrator mutation check: jj fallback widened to any non-zero exit → "a jj that fails" row fails · decided
+- PHASE-13 · gate runs in the project's devShell (`nix develop -c just gate`, jujutsu from this flake): 28/28 s (orchestrator), 28/29/29 s (workers); test-e2e 13–14 s, test-broker 22 s; within budget · decided
+- PHASE-13 · flaky: test-rally `A-REGISTERED-REFEREE-OPENS-A-BINDING-RALLY-…-RV-045-F-32` failed once in ~9 gate runs, passed on rerun (friction recorded) · friction, noted
+- PHASE-13 · commit a341915 · decided
