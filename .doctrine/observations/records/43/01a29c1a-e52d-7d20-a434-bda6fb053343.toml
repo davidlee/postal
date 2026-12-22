@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a29c1a-e52d-7d20-a434-bda6fb053343"
+recorded_at = "2026-12-22T04:55:38.02927336Z"
+kind = "friction"
+summary = "pi T3 (broker contract tests, ~1000 lines) hit its 60-request ceiling, and its continuation hit the 280k context cap"
+detail = "SL-007 PHASE-09: a single pi implement run writing 15 concurrency-heavy broker tests ran out of requests; the continued session was already near the context cap and died after 5 requests with no answer. Split large contract-test tasks into two runs of ~7 tests each."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
