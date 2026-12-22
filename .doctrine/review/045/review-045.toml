@@ -54,6 +54,13 @@ note = """
 New sequencing pass against a1f41bd only. Traced the reordered PHASE-09/10/11/13 criteria and test files, the PHASE-07/16 interim no-op through the pre-trial cut, PHASE-18's install and real-run prerequisites, and the PHASE-08/12 continuation gates. Parsed the criterion and commitment links and checked all five needs edges against plan array order; none points forward and no structured criterion link dangles. Raised six defects in the revised phase boundaries and their witnesses. Checked source and plan only; no suite, gate, install or host trial ran.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Verified the six responses against committed c14ee3f and the present source tree. Verified five at plan level, contested F-38 because the parallel drafting instruction and graph still omit the review gate, and raised one defect in the newly added host hook trace. Checked the committed plan order and all structured criterion references. No suites, gate, install or host trial ran.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
@@ -1088,7 +1095,7 @@ PHASE-07/EX-1 now requires a real launch-socket open with a well-formed unregist
 
 [[finding]]
 id = "F-33"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-18 must upgrade the executable clients and launcher that the host trial uses"
 detail = """
@@ -1107,9 +1114,16 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-18/EN-1 consent now covers the broker unit, postal-launcher (launcher and host CLI) and the MCP and hook source under ~/.local/lib/postal, plus fresh harness sessions; EN-2's rollback covers all of them and the session-home settings; EX-1 requires one revision across them, rally tools listed in fresh Claude and Codex sessions, and a Stop and an Interrupt reaching the broker."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+At c14ee3f PHASE-18/EN-1, EN-2 and EX-1 explicitly pin the broker, launcher/CLI and each trial home’s MCP and hook source to the PHASE-13 revision, require fresh sessions and rally-tool discovery, and include those artifacts and settings in rollback. This covers the independently installed homes and packages at docs/install.md:426-452 and flake.nix:56-76,92-112. Host-level hook trace sequencing is a separate newly added assertion.
+"""
+
 [[finding]]
 id = "F-34"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-13's new end-to-end wake assertion cannot hold for the final send"
 detail = """
@@ -1128,9 +1142,16 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-13/EX-5: every message passes and wakes except the final send at the limit, which passes nothing and stores no wake (RV-042 F-20); VT-3 keyword added."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-13/EX-5 now expressly excepts the limit-ending send from the turn transfer and wake and requires no stored wake for that send. VT-3 carries the same F-20 witness citation. This agrees with PHASE-07/EX-1 and design.md:499-509, so the end-to-end fixture need not wait on the terminal send.
+"""
+
 [[finding]]
 id = "F-35"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-09 needs a live fault publication fixture before any referee can run"
 detail = """
@@ -1149,9 +1170,16 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-09/EX-3: subscribe first, seed a binding rally with a registered stub referee, commit one generation-matched :referee-faulted fact through commit-change; the live frame carries stored context and history lacks it. VT-4 expects and keywords extended. PHASE-17 proves real process-origin faults."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-09/EX-3 and VT-4 now distinguish an injected fault fact committed while the real subscriber is attached from a stored-row-only fixture and require both the live frame and its absence from later history. broker/broker.lisp:249-267 provides the storage, context and publication path, and PHASE-17 retains actual process faults. No referee execution is required by this witness.
+"""
+
 [[finding]]
 id = "F-36"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The PHASE-18 trial can pass without observing either harness's Stop continuation"
 detail = """
@@ -1170,9 +1198,16 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-18/EX-2 requires a refused Stop in each harness with the session continuing (the opening prompt asks for it if it does not happen naturally); EX-3 records the turn IDs before and after that continuation (inq-20)."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-18/EX-2 now requires at least one refused holder Stop and observable continuation in each harness as part of the autonomous trial, and EX-3 requires the corresponding before/after turn IDs. A normal handoff without a blocked Stop can no longer satisfy the witness. This restores reachability for inq-20, distinct from a later incoming wake or fresh turn.
+"""
+
 [[finding]]
 id = "F-37"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "The moved end-to-end test needs its gate-budget remedy before host installation"
 detail = """
@@ -1191,6 +1226,13 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-13/EX-5 carries the separately-runnable recipe and the assent/required-check/evidence rule; C-466 now also links PHASE-13/EX-5; the four budget clauses (PHASE-07, 16, 08, 17) say 'before the next phase in plan order'; plan.md updated."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-13/EX-5 now carries a selectable required-check recipe and the consent/evidence fallback in the phase that first adds the no-referee test. C-466 names that exit alongside PHASE-14/EX-2 for the referee case. The PHASE-07, 16, 08 and 17 budget clauses now name the next phase in plan order, and the existing test-e2e glob in justfile:115-120 can include the early test.
+"""
+
 [[finding]]
 id = "F-38"
 status = "answered"
@@ -1200,7 +1242,7 @@ detail = """
 Observed: plan.md:12-25 and PHASE-18/EX-4 require the trial and review before any referee work, but plan.md:103-104 and PHASE-12/EN-1 still permit writing the referee adapter at any time. Its merge arrows only follow PHASE-01 and PHASE-13, which are both before PHASE-18. PHASE-08/EN-2 checks the review outcome, but PHASE-12 has no equivalent gate. Inference: an executor following the parallel-writing permission can implement or land the adapter before the human has reviewed whether that work should proceed, despite the intended milestone. Fix: remove the early drafting exception for PHASE-12 and explicitly require the PHASE-18 review outcome before starting it, consistent with the serial order. Keep the PHASE-13 merge prerequisite for flake.nix.
 """
 disposition = "fix-now"
-response = "PHASE-12/EN-1 now requires PHASE-18's recorded review (as PHASE-08/EN-2); plan.md says no referee work, the adapter included, starts before it."
+response = "plan.md no longer lists PHASE-12 as writable any time: it starts only after PHASE-18's review; the graph draws P18 --> P12."
 
 [[finding.turn]]
 act = "raise"
@@ -1211,6 +1253,42 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-12/EN-1 now requires PHASE-18's recorded review (as PHASE-08/EN-2); plan.md says no referee work, the adapter included, starts before it."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+PHASE-12/EN-1 at plan.toml:406 now correctly requires the recorded PHASE-18 review. However committed plan.md:104 still explicitly allows PHASE-12 to be written 'any time', contradicting the new rule at plan.md:24 and the EN. The dependency diagram at 87-93 still puts only the PHASE-01 and PHASE-13 merge prerequisites on PHASE-12 and omits the actual PHASE-18 trial dependency. Remove the drafting exception, add a solid P18 -> P12 arrow alongside the existing merge prerequisites, and retain PHASE-12's reviewed entry gate.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "plan.md no longer lists PHASE-12 as writable any time: it starts only after PHASE-18's review; the graph draws P18 --> P12."
+
+[[finding]]
+id = "F-39"
+status = "answered"
+severity = "minor"
+title = "The new host hook trace needs a preflight that makes both requests observable"
+detail = """
+Observed: c14ee3f adds PHASE-18/EX-1's requirement to see both new hooks reach the broker from fresh Claude and Codex sessions in tail or the broker log. EN-3 places a hook check before the opening prompt but does not require a live rally there, and EX-2 allows no further human input. The broker logs facts rather than all received requests (broker/broker.lisp:249-267). With no live rally and an unknown attempt, a Stop check stores nothing (PHASE-04/EX-5). An Interrupt outside the current turn of an open holder is answered without a change (PHASE-04/EX-6, design.md:930-938). Stop facts also never reach tail (design.md:829-834).
+Inference: a preflight that just invokes the new hooks in fresh sessions cannot demonstrate the new log assertion. Trying to obtain the missing Interrupt evidence by pressing Esc in the main trial would violate the autonomous-run criterion.
+Fix: make EN-3's check a separate pre-opening preflight with an open no-referee rally and a reported current turn for each tested holder. Verify the Stop attempt in the broker log and the Interrupt's pause via log or tail, then close the preflight rally before the autonomous trial. Alternatively collect explicit request/response evidence at the hook boundary without adding facts to the production broker.
+"""
+disposition = "fix-now"
+response = "PHASE-18/EX-1: a preflight rally, opened and closed before the trial's opening prompt and outside EX-2, makes both hooks observable: with each harness's session holding, its Stop is refused and the user's Esc pauses the rally, both seen in postal tail. EX-2's no-input rule applies to the trial rally only."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-18/EX-1: a preflight rally, opened and closed before the trial's opening prompt and outside EX-2, makes both hooks observable: with each harness's session holding, its Stop is refused and the user's Esc pauses the rally, both seen in postal tail. EX-2's no-input rule applies to the trial rally only."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

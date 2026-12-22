@@ -90,6 +90,7 @@ flowchart TD
   P8 --> P17
   P1 -. "merge before" .-> P12
   P13 -. "merge before" .-> P12
+  P18 --> P12
   P17 & P12 --> P14
   P14 --> P15
 ```
@@ -101,8 +102,8 @@ F-1). The commitment ledger carries sparse `needs` edges only where a phase need
 it (the registry needs the suite; `rally-open`'s dispatch needs the registry; the referee module needs the runner and the registry),
 each with `gated_by` on the relying entry criterion.
 
-Writing in parallel is possible for PHASE-06 (after 1), PHASE-11 (after 2), PHASE-13's launcher part and PHASE-12 (any time);
-merging follows the order above. Run serially by default.
+Writing in parallel is possible for PHASE-06 (after 1), PHASE-11 (after 2) and PHASE-13's launcher part (any time); PHASE-12
+starts only after PHASE-18's review (RV-045 F-38). Merging follows the order above. Run serially by default.
 
 ## Why this order
 
