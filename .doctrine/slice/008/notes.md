@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-01 completed · next PHASE-02
+fresh-as-of: 2026-12-23 · PHASE-02 completed · next PHASE-03
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -90,3 +90,8 @@ fresh-as-of: 2026-12-23 · PHASE-01 completed · next PHASE-02
 - PHASE-01 · migration 0006 comments drop `;` (pomo splits on it); SQL identical to §3 · editorial · decided
 - PHASE-01 · gate 28/28/27 s warm (baseline 27); within 30 s budget · no action · decided
 - PHASE-01 · `read-history` shows turn/rally notices as `stranded-notice` in tail history; owned by PHASE-09/EX-2 (tail history of both notice kinds) · deferred to that phase, no backlog item (in scope of this slice)
+- PHASE-02 · workers = 2× Sonnet capsule-worker (Lisp+examples; TS builders/readers) · close instruction-following · decided
+- PHASE-02 · local readings, scope unchanged: `limit` > 20 is `field-too-long` (as `thread`'s limit), 0/negative/non-integer `bad-message`; `referee` length bound 64 like `ref`/labels; all-or-none and `mine`≠`theirs` checked in the `rally-open-from` maker; stop-check `pending` example carries `rally`/`words` (readers treat optional); report-interrupt example state `paused` · decided
+- PHASE-02 · interim guard `*unlanded-request-types*` (broker/broker.lisp) + `*rally-matrix*` (broker/t/rally-test.lisp); PHASE-07/09 remove entries and flip rows · decided
+- PHASE-02 · gate 28/27 s warm; within 30 s budget · no action · decided
+- PHASE-02 · inbox notices render via `inbox-text.ts`'s unknown-entry fallback until PHASE-10/11 (§8) · deferred to those phases (in scope)

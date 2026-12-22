@@ -83,6 +83,23 @@
     ("message" . "\"unknown type: wake\""))
   "An error that answers a wake, as today's client sends it.")
 
+(defparameter *rally-id* "3f9a21c0-5d4e-4b7a-9c18-e6a0d2b4f813")
+(defparameter *attempt-id* "a41c7e92-0b3d-4f65-8d1a-7c9e2f5b6a30")
+
+(defparameter *rally-base-fields*
+  `((:rally-open ("type" . "\"rally-open\"") ("id" . ,(json-string *mail-id*))
+     ("with" . ,(json-string *peer-launch*)))
+    (:rally-close ("type" . "\"rally-close\"") ("id" . ,(json-string *mail-id*))
+     ("rally" . ,(json-string *rally-id*)))
+    (:rally-show ("type" . "\"rally-show\"") ("id" . ,(json-string *mail-id*)))
+    (:stop-check ("type" . "\"stop-check\"") ("id" . ,(json-string *mail-id*))
+     ("attempt" . ,(json-string *attempt-id*)))
+    (:report-interrupt ("type" . "\"report-interrupt\"") ("id" . ,(json-string *mail-id*))
+     ("turn" . ,(json-string *turn-uuid*)))
+    (:rally-stop ("type" . "\"rally-stop\"") ("id" . ,(json-string *mail-id*))
+     ("rally" . ,(json-string *rally-id*))))
+  "The valid fields of the smallest request of each rally kind.")
+
 (defun base-fields (kind)
   (ecase kind
     (:hello *hello-fields*)
@@ -94,7 +111,9 @@
     ((:list-agents :self-identify :send :inbox :reply :ack :status)
      (rest (assoc kind *mail-base-fields*)))
     ((:queues :thread :tail :cap)
-     (rest (assoc kind *new-request-base-fields*)))))
+     (rest (assoc kind *new-request-base-fields*)))
+    ((:rally-open :rally-close :rally-show :stop-check :report-interrupt :rally-stop)
+     (rest (assoc kind *rally-base-fields*)))))
 
 (defun base-id (kind)
   "The id of the request that READ-MESSAGE builds of KIND."
@@ -104,7 +123,9 @@
     ((:report-turn :report-notice) *report-id*)
     ((:wake-result :wake-error) *wake-id*)
     ((:list-agents :self-identify :send :inbox :reply :ack :status) *mail-id*)
-    ((:queues :thread :tail :cap) *mail-id*)))
+    ((:queues :thread :tail :cap) *mail-id*)
+    ((:rally-open :rally-close :rally-show :stop-check :report-interrupt :rally-stop)
+     *mail-id*)))
 
 (defun read-message (kind &key omit set (owner *launch-owner*)
                               (role (unless (eq kind :hello) :adapter)))
@@ -477,8 +498,15 @@ with changes from its base fields. OWNER is the socket's owner (a launch ID, :HU
                  (:sender-retired . nil)
                  (:request-conflict . nil)
                  (:field-too-long . nil)
-                 (:cap-reached . nil))))
-    (is (= 24 (length table)))
+                 (:cap-reached . nil)
+                 (:rally-busy . nil)
+                 (:jail-upwards . nil)
+                 (:no-such-referee . nil)
+                 (:worktree-differs . nil)
+                 (:other-project . nil)
+                 (:no-such-rally . nil)
+                 (:rally-ended . nil))))
+    (is (= 31 (length table)))
     (is (= (length postal-broker/core/protocol::*error-codes*) (length table))
         "the table lists every code that the protocol has")
     (dolist (entry table)
@@ -1287,7 +1315,13 @@ colon and a space, message, each control character replaced by a space, then the
     (:queues :human)
     (:thread :human)
     (:tail :human)
-    (:cap :admin))
+    (:cap :admin)
+    (:rally-open :adapter :hook)
+    (:rally-close :adapter :hook)
+    (:rally-show :adapter :hook :human)
+    (:stop-check :adapter :hook)
+    (:report-interrupt :adapter :hook)
+    (:rally-stop :human))
   "Each request kind and the roles that may send it (design §3).")
 
 (defun owner-for-role (role)
@@ -1587,3 +1621,188 @@ colon and a space, message, each control character replaced by a space, then the
         "the human hello with a run field is refused")
     (is (equal (list :hello-required *mail-id*) (answer-summary next))
         "after a refused hello, role NIL is still hello-required")))
+
+;;; Rally requests (SL-008 PHASE-02)
+
+(defun rally-open-fields (&rest names-and-raws)
+  "The raw fields that give rally-open a referee, with NAMES-AND-RAWS replacing its defaults."
+  (let ((fields (list (cons "referee" (json-string "doctrine-rv"))
+                      (cons "ref" (json-string "RV-042"))
+                      (cons "mine" (json-string "responder"))
+                      (cons "theirs" (json-string "raiser")))))
+    (loop for (name raw) on names-and-raws by #'cddr
+          do (setf (cdr (assoc name fields :test #'string=)) raw))
+    fields))
+
+(defun refused-as (code answer)
+  (and (typep answer 'protocol-error) (eq code (protocol-error-code answer))))
+
+(test rally-open-reads-its-fields-with-or-without-a-referee
+  (let ((answer (read-as-adapter :rally-open)))
+    (is (typep answer 'rally-open) "~S" (refusal answer))
+    (when (typep answer 'rally-open)
+      (is (equal *peer-launch* (launch-id-text (rally-open-with answer)))
+          "with is a launch ID")
+      (is (null (rally-open-limit answer)))
+      (is (null (rally-open-referee answer)))))
+  (let ((answer (read-as-adapter :rally-open
+                                 :set (append (raw-fields "limit" "20") (rally-open-fields)))))
+    (is (typep answer 'rally-open) "~S" (refusal answer))
+    (when (typep answer 'rally-open)
+      (is (eql 20 (rally-open-limit answer)))
+      (is (equal '("doctrine-rv" "RV-042" "responder" "raiser")
+                 (list (rally-open-referee answer) (rally-open-reference answer)
+                       (rally-open-mine answer) (rally-open-theirs answer)))))))
+
+(test rally-open-with-and-limit
+  (dolist (bad (list "\"postal\"" "\"human\"" "7" "null"))
+    (is (refused-as :bad-message
+                    (read-as-adapter :rally-open :set (raw-fields "with" bad)))
+        "with ~A" bad))
+  (is (refused-as :bad-message (read-as-adapter :rally-open :omit '("with"))))
+  (dolist (limit '(1 20))
+    (let ((answer (read-as-adapter :rally-open
+                                   :set (raw-fields "limit" (princ-to-string limit)))))
+      (is (and (typep answer 'rally-open) (eql limit (rally-open-limit answer)))
+          "limit ~D: ~S" limit (refusal answer))))
+  (is (refused-as :field-too-long (read-as-adapter :rally-open :set (raw-fields "limit" "21")))
+      "limit 21")
+  (dolist (bad '("0" "-1" "1.5" "\"5\"" "null"))
+    (is (refused-as :bad-message (read-as-adapter :rally-open :set (raw-fields "limit" bad)))
+        "limit ~A" bad)))
+
+(test the-referee-fields-come-all-four-or-none
+  (loop for omitted in '("referee" "ref" "mine" "theirs")
+        for fields = (remove omitted (rally-open-fields) :key #'car :test #'string=)
+        do (is (equal (list :bad-message *mail-id*)
+                      (answer-summary (read-as-adapter :rally-open :set fields)))
+               "without ~A" omitted)
+           (is (search "all four" (or (error-message
+                                       (read-as-adapter :rally-open :set fields))
+                                      ""))
+               "without ~A says why" omitted))
+  (is (typep (read-as-adapter :rally-open :set (rally-open-fields)) 'rally-open)))
+
+(test the-referee-ref-and-label-grammars
+  (flet ((open-with (&rest changes)
+           (read-as-adapter :rally-open :set (apply #'rally-open-fields changes))))
+    (dolist (good '("a" "0x" "doctrine-rv" "a-b-9"))
+      (is (typep (open-with "referee" (json-string good)) 'rally-open) "referee ~A" good))
+    (dolist (bad '("" "-a" "A" "a_b" "a.b" "a b" "é"))
+      (is (refused-as :bad-message (open-with "referee" (json-string bad)))
+          "referee ~S" bad))
+    (dolist (good '("R" "RV-042" "a.b:c_d-e" "9"))
+      (is (typep (open-with "ref" (json-string good)) 'rally-open) "ref ~A" good))
+    (dolist (bad '("" "-RV" ".x" ":x" "a b" "a/b" "é"))
+      (is (refused-as :bad-message (open-with "ref" (json-string bad))) "ref ~S" bad))
+    (dolist (field '("mine" "theirs"))
+      (let ((other (if (string= field "mine") "theirs" "mine")))
+        (dolist (good '("a" "r.e-s_p" "0x"))
+          (is (typep (open-with field (json-string good) other (json-string "zz"))
+                     'rally-open)
+              "~A ~A" field good))
+        (dolist (bad '("" "R" "-a" "_a" "a:b" "a b"))
+          (is (refused-as :bad-message (open-with field (json-string bad)))
+              "~A ~S" field bad))))))
+
+(test the-referee-ref-and-labels-at-and-over-64-characters
+  (flet ((open-with (&rest changes)
+           (read-as-adapter :rally-open :set (apply #'rally-open-fields changes))))
+    (dolist (field '("referee" "ref" "mine" "theirs"))
+      (is (typep (open-with field (json-string (filled-string 64 #\b))) 'rally-open)
+          "~A of 64" field)
+      (is (refused-as :field-too-long (open-with field (json-string (filled-string 65 #\b))))
+          "~A of 65" field))))
+
+(test equal-labels-are-refused
+  (is (equal (list :bad-message *mail-id*)
+             (answer-summary
+              (read-as-adapter :rally-open
+                               :set (rally-open-fields "mine" (json-string "same")
+                                                       "theirs" (json-string "same")))))))
+
+(test rally-open-refuses-an-unknown-field
+  (is (refused-as :bad-message
+                  (read-as-adapter :rally-open :set (raw-fields "conversation" "\"x\"")))))
+
+(test rally-close-reads-a-rally-and-an-optional-text
+  (let ((answer (read-as-adapter :rally-close)))
+    (is (typep answer 'rally-close) "~S" (refusal answer))
+    (when (typep answer 'rally-close)
+      (is (equal *rally-id* (rally-close-rally answer)))
+      (is (null (rally-close-text answer)))))
+  (let ((answer (read-as-adapter :rally-close :set (raw-fields "text" "\"Done.\\n\""))))
+    (is (and (typep answer 'rally-close) (equal (format nil "Done.~%") (rally-close-text answer)))
+        "~S" (refusal answer)))
+  (is (refused-as :bad-message (read-as-adapter :rally-close :set (raw-fields "text" "\"\""))))
+  (is (refused-as :bad-message (read-as-adapter :rally-close :set (raw-fields "text" "null"))))
+  (is (refused-as :bad-message (read-as-adapter :rally-close :omit '("rally"))))
+  (is (typep (read-as-adapter :rally-close
+                              :set (raw-fields "text" (json-string (filled-string 65536))))
+             'rally-close))
+  (is (refused-as :field-too-long
+                  (read-as-adapter :rally-close
+                                   :set (raw-fields "text" (json-string (filled-string 65537)))))))
+
+(test rally-close-takes-a-uuid-and-no-prefix
+  (dolist (bad (list (subseq *rally-id* 0 8) (string-upcase *rally-id*)))
+    (is (refused-as :bad-message
+                    (read-as-adapter :rally-close :set (raw-fields "rally" (json-string bad))))
+        "~A" bad)))
+
+(test rally-show-takes-a-uuid-on-a-launch-socket-and-a-prefix-or-uuid-for-the-human
+  (let ((prefix (subseq *rally-id* 0 6)))
+    (let ((answer (read-as-adapter :rally-show)))
+      (is (and (typep answer 'rally-show) (null (rally-show-rally answer))) "~S" (refusal answer)))
+    (is (refused-as :bad-message
+                    (read-as-adapter :rally-show :set (raw-fields "rally" (json-string prefix)))))
+    (is (equal *rally-id*
+               (rally-show-rally (read-as-adapter :rally-show
+                                                  :set (raw-fields "rally"
+                                                                   (json-string *rally-id*))))))
+    (dolist (good (list prefix (subseq *rally-id* 0 13) *rally-id*))
+      (let ((answer (read-as-human :rally-show :set (raw-fields "rally" (json-string good)))))
+        (is (and (typep answer 'rally-show) (equal good (rally-show-rally answer)))
+            "human ~A: ~S" good (refusal answer))))
+    (let ((answer (read-as-human :rally-show)))
+      (is (and (typep answer 'rally-show) (null (rally-show-rally answer)))
+          "~S" (refusal answer)))
+    (dolist (bad (list (subseq *rally-id* 0 5) (string-upcase prefix) "null"))
+      (is (refused-as :bad-message
+                      (read-as-human :rally-show :set (raw-fields "rally" (json-string bad))))
+          "human ~A" bad))))
+
+(test rally-stop-takes-a-uuid-or-a-prefix-from-the-human
+  (dolist (good (list (subseq *rally-id* 0 6) *rally-id*))
+    (let ((answer (read-as-human :rally-stop :set (raw-fields "rally" (json-string good)))))
+      (is (and (typep answer 'rally-stop) (equal good (rally-stop-rally answer)))
+          "~A: ~S" good (refusal answer))))
+  (dolist (bad (list (subseq *rally-id* 0 5) "zzzzzz"))
+    (is (refused-as :bad-message
+                    (read-as-human :rally-stop :set (raw-fields "rally" (json-string bad))))
+        "~A" bad))
+  (is (refused-as :bad-message (read-as-human :rally-stop :omit '("rally")))))
+
+(test stop-check-and-report-interrupt-read-their-field
+  (let ((answer (read-as-adapter :stop-check)))
+    (is (and (typep answer 'stop-check) (equal *attempt-id* (stop-check-attempt answer)))
+        "~S" (refusal answer)))
+  (dolist (bad (list (subseq *attempt-id* 0 8) (string-upcase *attempt-id*) "null"))
+    (is (refused-as :bad-message
+                    (read-as-adapter :stop-check :set (raw-fields "attempt" (json-string bad))))
+        "attempt ~A" bad))
+  (is (refused-as :bad-message (read-as-adapter :stop-check :omit '("attempt"))))
+  (let ((answer (read-as-adapter :report-interrupt)))
+    (is (and (typep answer 'report-interrupt) (equal *turn-uuid* (report-interrupt-turn answer)))
+        "~S" (refusal answer)))
+  (is (typep (read-as-adapter :report-interrupt
+                              :set (raw-fields "turn" (json-string (filled-string 200))))
+             'report-interrupt))
+  (is (refused-as :bad-message
+                  (read-as-adapter :report-interrupt
+                                   :set (raw-fields "turn" (json-string (filled-string 201))))))
+  (dolist (bad '("\"\"" "null" "7"))
+    (is (refused-as :bad-message (read-as-adapter :report-interrupt
+                                                   :set (raw-fields "turn" bad)))
+        "turn ~A" bad))
+  (is (refused-as :bad-message (read-as-adapter :report-interrupt :omit '("turn")))))

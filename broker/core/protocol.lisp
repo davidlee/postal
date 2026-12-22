@@ -6,7 +6,8 @@
   (:import-from #:postal-broker/core/json #:read-object)
   (:import-from #:postal-broker/core/fields
                 #:field-problem #:unknown-field-problem
-                #:uuid-p #:uuid-prefix-p #:uuid #:clean-string-p #:control-character-p)
+                #:uuid-p #:uuid-prefix-p #:uuid #:clean-string-p #:control-character-p
+                #:ascii-letter-p #:ascii-digit-p #:ascii-lower-case-p)
   (:import-from #:postal-broker/core/launch-id
                 #:launch-id #:launch-id-from #:name-p)
   (:export #:request #:request-id
@@ -29,6 +30,13 @@
            #:thread #:make-thread #:thread-address #:thread-limit #:thread-full
            #:tail #:make-tail #:tail-history #:tail-full
            #:cap #:make-cap #:cap-launch #:cap-set
+           #:rally-open #:make-rally-open #:rally-open-with #:rally-open-limit
+           #:rally-open-referee #:rally-open-reference #:rally-open-mine #:rally-open-theirs
+           #:rally-close #:make-rally-close #:rally-close-rally #:rally-close-text
+           #:rally-stop #:make-rally-stop #:rally-stop-rally
+           #:rally-show #:make-rally-show #:rally-show-rally
+           #:stop-check #:make-stop-check #:stop-check-attempt
+           #:report-interrupt #:make-report-interrupt #:report-interrupt-turn
            #:recorded-request #:recorded-request-content
            #:protocol-error #:make-protocol-error #:protocol-error-id
            #:protocol-error-code #:protocol-error-message
@@ -65,7 +73,14 @@
       (:sender-retired . nil)
       (:request-conflict . nil)
       (:field-too-long . nil)
-      (:cap-reached . nil))
+      (:cap-reached . nil)
+      (:rally-busy . nil)
+      (:jail-upwards . nil)
+      (:no-such-referee . nil)
+      (:worktree-differs . nil)
+      (:other-project . nil)
+      (:no-such-rally . nil)
+      (:rally-ended . nil))
     "Every code that an error can have, and whether it closes the connection."))
 
 (deftype error-code ()
@@ -217,6 +232,62 @@
   (launch nil :type string :read-only t)
   (set :absent :type (or null (integer 1 1000) (member :absent)) :read-only t))
 
+;;; Rallies (SL-008). The three that change something are recorded, to be replayed by request ID.
+
+(defstruct (rally-open
+            (:include recorded-request)
+            (:constructor make-rally-open
+                (id content with limit referee reference mine theirs))
+            (:predicate nil)
+            (:copier nil))
+  "WITH is the other launch's ID. LIMIT is NIL when omitted. The four slots after it are all
+NIL (no referee) or all strings: REFEREE is the registry name, REFERENCE what it is about, and
+MINE and THEIRS the labels of the opener and the other party."
+  (with nil :type launch-id :read-only t)
+  (limit nil :type (or null (integer 1 20)) :read-only t)
+  (referee nil :type (or null string) :read-only t)
+  (reference nil :type (or null string) :read-only t)
+  (mine nil :type (or null string) :read-only t)
+  (theirs nil :type (or null string) :read-only t))
+
+(defstruct (rally-close
+            (:include recorded-request)
+            (:constructor make-rally-close (id content rally text))
+            (:predicate nil)
+            (:copier nil))
+  (rally nil :type uuid :read-only t)
+  (text nil :type (or null string) :read-only t))
+
+(defstruct (rally-stop
+            (:include recorded-request)
+            (:constructor make-rally-stop (id content rally))
+            (:predicate nil)
+            (:copier nil))
+  "RALLY is a UUID or a prefix of one, as the human wrote it."
+  (rally nil :type string :read-only t))
+
+(defstruct (rally-show
+            (:include request)
+            (:constructor make-rally-show (id rally))
+            (:predicate nil)
+            (:copier nil))
+  "RALLY is NIL, a UUID, or on the human socket a prefix of one."
+  (rally nil :type (or null string) :read-only t))
+
+(defstruct (stop-check
+            (:include request)
+            (:constructor make-stop-check (id attempt))
+            (:predicate nil)
+            (:copier nil))
+  (attempt nil :type uuid :read-only t))
+
+(defstruct (report-interrupt
+            (:include request)
+            (:constructor make-report-interrupt (id turn))
+            (:predicate nil)
+            (:copier nil))
+  (turn nil :type string :read-only t))
+
 ;;; Answers, and the wake: what the broker sends
 
 (defstruct (protocol-error
@@ -334,6 +405,9 @@ line ending."
 (defconstant +text-limit-bytes+ 65536)
 (defconstant +deliveries-limit+ 100)
 (defconstant +reason-limit+ 200)
+(defconstant +rally-limit-max+ 20)
+(defconstant +rally-word-limit+ 64
+  "The length of a referee's name, a reference and a label.")
 
 (defun type-p (value)
   "True for any type, known or not. PostgreSQL cannot store U+0000, so no string
@@ -461,6 +535,46 @@ with another O and a reason R."
              (and outcome
                   (= (hash-table-count value) 2)
                   (reason-p (gethash "reason" value)))))))
+
+(defun rally-limit-p (value)
+  (and (integerp value) (<= 1 value)))
+
+(defun rally-limit-fits-p (value)
+  (<= value +rally-limit-max+))
+
+(defun word-p (value start-p rest-p)
+  "True for a non-empty string of characters that satisfy REST-P, the first also START-P."
+  (and (stringp value)
+       (plusp (length value))
+       (funcall start-p (char value 0))
+       (every rest-p value)))
+
+(defun alphanumeric-p (character)
+  (or (ascii-letter-p character) (ascii-digit-p character)))
+
+(defun lower-alphanumeric-p (character)
+  (or (ascii-lower-case-p character) (ascii-digit-p character)))
+
+(defun reference-p (value)
+  "True for [A-Za-z0-9._:-] that starts with a letter or digit."
+  (word-p value #'alphanumeric-p
+          (lambda (character) (or (alphanumeric-p character) (find character "._:-")))))
+
+(defun label-p (value)
+  "True for [a-z0-9._-] that starts with a letter or digit."
+  (word-p value #'lower-alphanumeric-p
+          (lambda (character) (or (lower-alphanumeric-p character) (find character "._-")))))
+
+(defun referee-name-p (value)
+  "True for [a-z0-9][a-z0-9-]*: the image of a registry name."
+  (word-p value #'lower-alphanumeric-p
+          (lambda (character) (or (lower-alphanumeric-p character) (char= character #\-)))))
+
+(defun rally-word-fits-p (value)
+  (<= (length value) +rally-word-limit+))
+
+(defun launch-id-text-p (value)
+  (and (stringp value) (not (null (launch-id-from value)))))
 
 (defun role-fits-p (value)
   (or (eq value 'null) (<= (length value) +role-limit+)))
@@ -610,6 +724,40 @@ with another O and a reason R."
           '(("launch" launch-name-or-id-p nil nil
              "a launch ID or name from list-agents (the human has no cap)")
             ("set" cap-set-p :optional cap-set-fits-p))))
+
+(defparameter *rally-open-rules*
+  (append *common-rules*
+          '(("with" launch-id-text-p)
+            ("limit" rally-limit-p :optional rally-limit-fits-p)
+            ("referee" referee-name-p :optional rally-word-fits-p)
+            ("ref" reference-p :optional rally-word-fits-p)
+            ("mine" label-p :optional rally-word-fits-p)
+            ("theirs" label-p :optional rally-word-fits-p))))
+
+(defparameter *rally-close-rules*
+  (append *common-rules*
+          '(("rally" uuid-p)
+            ("text" message-text-p :optional text-fits-p))))
+
+(defparameter *rally-stop-rules*
+  (append *common-rules*
+          '(("rally" uuid-prefix-p))))
+
+(defparameter *rally-show-rules*
+  (append *common-rules*
+          '(("rally" uuid-p :optional))))
+
+(defparameter *human-rally-show-rules*
+  (append *common-rules*
+          '(("rally" uuid-prefix-p :optional))))
+
+(defparameter *stop-check-rules*
+  (append *common-rules*
+          '(("attempt" uuid-p))))
+
+(defparameter *interrupt-rules*
+  (append *common-rules*
+          '(("turn" conversation-p))))
 
 ;;; Reading
 
@@ -784,6 +932,45 @@ or else a string, or a list for an array."
                     ((eq set 'null) nil)
                     (t set)))))
 
+(defun rally-open-from (object)
+  "The request, or the error when the referee's fields are not all four or none, or the labels
+are one."
+  (let ((referee (gethash "referee" object))
+        (reference (gethash "ref" object))
+        (mine (gethash "mine" object))
+        (theirs (gethash "theirs" object)))
+    (flet ((refuse (message)
+             (make-protocol-error :bad-message message (valid-id object))))
+      (cond ((not (member (count nil (list referee reference mine theirs)) '(0 4)))
+             (refuse "referee, ref, mine and theirs come all four or none"))
+            ((and mine (string= mine theirs))
+             (refuse "mine and theirs must differ"))
+            (t (make-rally-open (gethash "id" object)
+                                (recorded-content object)
+                                (launch-id-from (gethash "with" object))
+                                (gethash "limit" object)
+                                referee reference mine theirs))))))
+
+(defun rally-close-from (object)
+  (make-rally-close (gethash "id" object)
+                    (recorded-content object)
+                    (gethash "rally" object)
+                    (gethash "text" object)))
+
+(defun rally-stop-from (object)
+  (make-rally-stop (gethash "id" object)
+                   (recorded-content object)
+                   (gethash "rally" object)))
+
+(defun rally-show-from (object)
+  (make-rally-show (gethash "id" object) (gethash "rally" object)))
+
+(defun stop-check-from (object)
+  (make-stop-check (gethash "id" object) (gethash "attempt" object)))
+
+(defun report-interrupt-from (object)
+  (make-report-interrupt (gethash "id" object) (gethash "turn" object)))
+
 (defparameter *request-table*
   (list (list "report-conversation" '(:adapter :hook) *report-rules* #'report-from)
         (list "list-agents" '(:adapter :hook :human) *list-agents-rules* #'list-agents-from
@@ -805,7 +992,14 @@ or else a string, or a list for an array."
         (list "queues" '(:human) *queues-rules* #'queues-from)
         (list "thread" '(:human) *thread-rules* #'thread-from)
         (list "tail" '(:human) *tail-rules* #'tail-from)
-        (list "cap" '(:admin) *cap-rules* #'cap-from))
+        (list "cap" '(:admin) *cap-rules* #'cap-from)
+        (list "rally-open" '(:adapter :hook) *rally-open-rules* #'rally-open-from)
+        (list "rally-close" '(:adapter :hook) *rally-close-rules* #'rally-close-from)
+        (list "rally-show" '(:adapter :hook :human) *rally-show-rules* #'rally-show-from
+              :human-rules *human-rally-show-rules*)
+        (list "stop-check" '(:adapter :hook) *stop-check-rules* #'stop-check-from)
+        (list "report-interrupt" '(:adapter :hook) *interrupt-rules* #'report-interrupt-from)
+        (list "rally-stop" '(:human) *rally-stop-rules* #'rally-stop-from))
   "The types after hello: each name, the roles that may send it, its field rules and
 its maker, with optional :HUMAN-RULES and :HUMAN-MAKER overrides after them.")
 

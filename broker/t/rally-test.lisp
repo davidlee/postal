@@ -498,3 +498,52 @@ parties' last act and their launches' turn start, the notice's delivery and wake
                    (is (sent-at-p (get-field entry "sent_at")))))
         (is (equal '("unneeded" t) (wake-state (test-uuid 52))) "reading marks the wake seen")
         (is (null (wake-row (test-uuid 53))))))))
+
+;;; The socket matrix (SL-008 PHASE-02, RV-045 F-2). Each new request type is sent over the real
+;;; launch and human sockets, by each role. Where the role may send it, the answer is the row's
+;;; ANSWER: "unknown-type" while the handler has not landed, and PHASE-07 and PHASE-09 switch their
+;;; rows to :result. Where it may not, the answer is "wrong-socket" for good. Either way the next
+;;; request on the same connection is answered.
+
+(defparameter *matrix-rally* "3f9a21c0-5d4e-4b7a-9c18-e6a0d2b4f813")
+(defparameter *matrix-launch-roles* '(:adapter :hook))
+
+(defparameter *rally-matrix*
+  `(("rally-open" ("with" "worker@1707900-1797296400") (:adapter :hook) "unknown-type")
+    ("rally-close" ("rally" ,*matrix-rally*) (:adapter :hook) "unknown-type")
+    ("rally-show" () (:adapter :hook :human) "unknown-type")
+    ("stop-check" ("attempt" "a41c7e92-0b3d-4f65-8d1a-7c9e2f5b6a30") (:adapter :hook)
+                  "unknown-type")
+    ("report-interrupt" ("turn" "0199c201-3d4e-7f50-9a6b-1c2d3e4f5a6b") (:adapter :hook)
+                        "unknown-type")
+    ("rally-stop" ("rally" ,(subseq *matrix-rally* 0 8)) (:human) "unknown-type"))
+  "Each type, valid fields, the roles that may send it and the answer to them: a code, or :RESULT.")
+
+(defun matrix-answered-p (client)
+  "Whether the next request on CLIENT's connection is answered, with a result or an error."
+  (let ((line (request-line "inbox" '())))
+    (equal (line-id line) (get-field (exchange client line) "id"))))
+
+(defun matrix-row-holds-p (client role row)
+  "Whether the answer of CLIENT, which has ROLE, to the type of ROW is the one that the row says."
+  (destructuring-bind (type fields allowed answer) row
+    (let* ((line (request-line type fields))
+           (reply (exchange client line))
+           (expected (if (member role allowed) answer "wrong-socket")))
+      (and (equal (line-id line) (get-field reply "id"))
+           (if (eq expected :result)
+               (equal "result" (get-field reply "type"))
+               (equal expected (code-of reply)))
+           (matrix-answered-p client)))))
+
+(test the-rally-socket-matrix-over-the-real-launch-human-and-admin-sockets
+  (with-mail (broker directory (adapter id "a"))
+    (with-client (hook (socket-path id directory))
+      (is (greeted-p hook :role "hook"))
+      (with-owner-client (human :human directory)
+        (with-owner-client (admin :admin directory)
+          (loop for (role client) in `((:adapter ,adapter) (:hook ,hook) (:human ,human)
+                                       (:admin ,admin))
+                do (dolist (row *rally-matrix*)
+                     (is (matrix-row-holds-p client role row)
+                         "~A of ~A" (first row) role))))))))

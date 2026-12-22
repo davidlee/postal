@@ -39,6 +39,13 @@
                 #:thread #:make-thread #:thread-address #:thread-limit #:thread-full
                 #:tail #:make-tail #:tail-history #:tail-full
                 #:cap #:make-cap #:cap-launch #:cap-set
+                #:rally-open #:rally-open-with #:rally-open-limit #:rally-open-referee
+                #:rally-open-reference #:rally-open-mine #:rally-open-theirs
+                #:rally-close #:rally-close-rally #:rally-close-text
+                #:rally-stop #:rally-stop-rally
+                #:rally-show #:rally-show-rally
+                #:stop-check #:stop-check-attempt
+                #:report-interrupt #:report-interrupt-turn
                 #:recorded-request #:recorded-request-content #:make-result
                 #:protocol-error #:make-protocol-error #:protocol-error-id
                 #:protocol-error-code #:protocol-error-message

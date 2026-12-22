@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { inboxText } from "./inbox-text.ts";
 import {
   ackRequest,
   adapterHello,
@@ -12,23 +13,36 @@ import {
   hookHello,
   humanHello,
   inboxRequest,
+  interruptReport,
   isConversation,
+  isJsonArray,
   isJsonObject,
   listAgentsRequest,
   messageLine,
   noticeReport,
   queuesRequest,
+  rallyCloseRequest,
+  rallyOpenRequest,
+  rallyShowRequest,
+  rallyStopRequest,
+  readInterruptReport,
   readMessage,
   readPendingMail,
+  readRallyNotice,
+  readRallyOutcome,
+  readRallyShow,
+  readStopCheck,
   replyRequest,
   selfIdentifyRequest,
   sendRequest,
   statusRequest,
+  stopCheckRequest,
   tailRequest,
   threadRequest,
   turnReport,
   unknownTypeAnswer,
   wakeResult,
+  type RallyOutcome,
   type EventMessage,
   type Answer,
   type ClaimedConversation,
@@ -104,6 +118,10 @@ function parse(text: string): unknown {
 function report(conversation: string): object {
   return { type: "report-conversation", id: reportId, conversation };
 }
+
+const rally = "3f9a21c0-5d4e-4b7a-9c18-e6a0d2b4f813";
+const attempt = "a41c7e92-0b3d-4f65-8d1a-7c9e2f5b6a30";
+const referee = { referee: "doctrine-rv", ref: "RV-042", mine: "responder", theirs: "raiser" };
 
 const builders: Record<string, () => Request | Answer> = {
   "hello-adapter-never-woken": () => adapterHello(adapter),
@@ -252,6 +270,30 @@ const builders: Record<string, () => Request | Answer> = {
   "report-notice": () => noticeReport({ id: reportId, deliveries: [delivery, otherDelivery] }),
   "report-notice-of-none": () => noticeReport({ id: reportId, deliveries: [] }),
   "report-notice-of-100-deliveries": () => noticeReport({ id: reportId, deliveries: uuids(100) }),
+  "rally-open-without-a-referee": () => rallyOpenRequest({ id: mailId, with: peer }),
+  "rally-open-with-a-referee": () =>
+    rallyOpenRequest({ id: mailId, with: peer, limit: 12, ...referee }),
+  "rally-open-with-limit-1-and-names-of-64-characters": () =>
+    rallyOpenRequest({
+      id: mailId,
+      with: peer,
+      limit: 1,
+      referee: "r".repeat(64),
+      ref: "R".repeat(64),
+      mine: "m".repeat(64),
+      theirs: "t".repeat(64),
+    }),
+  "rally-close": () => rallyCloseRequest({ id: mailId, rally }),
+  "rally-close-with-text": () =>
+    rallyCloseRequest({ id: mailId, rally, text: "Done: RV-042 is closed.\nThanks." }),
+  "rally-show": () => rallyShowRequest({ id: mailId }),
+  "rally-show-of-a-rally": () => rallyShowRequest({ id: mailId, rally }),
+  "stop-check": () => stopCheckRequest({ id: mailId, attempt }),
+  "report-interrupt": () => interruptReport({ id: mailId, turn }),
+  "rally-show-of-a-prefix": () => rallyShowRequest({ id: mailId, rally: "3f9a21" }),
+  "rally-show-of-a-longer-prefix": () => rallyShowRequest({ id: mailId, rally: "3f9a21c0-5d4e" }),
+  "rally-stop": () => rallyStopRequest({ id: mailId, rally: "3f9a21c0" }),
+  "rally-stop-of-a-uuid": () => rallyStopRequest({ id: mailId, rally }),
   "wake-result-requested": () => wakeResult(wakeId, { outcome: "requested" }),
   "wake-result-no-effect": () =>
     wakeResult(wakeId, {
@@ -496,5 +538,205 @@ void test("builds no valid request that an example of invalid-requests holds", (
         `${code}/${file.name} is a valid request`,
       );
     }
+  }
+});
+
+/** The value of the shared answer example of that name. */
+function answerValue(name: string): unknown {
+  const file = kind("valid-answers").find((example) => example.name === name);
+  assert.ok(file !== undefined, `no answer example ${name}`);
+  const answer = parse(file.text);
+  assert.ok(isJsonObject(answer));
+  return answer["value"];
+}
+
+void test("rally-open cannot be built with part of the referee group", (): void => {
+  // @ts-expect-error a referee without ref, mine and theirs
+  rallyOpenRequest({ id: mailId, with: peer, referee: "doctrine-rv" });
+  // @ts-expect-error a ref without the others
+  rallyOpenRequest({ id: mailId, with: peer, ref: "RV-042", mine: "a", theirs: "b" });
+});
+
+void test("rally-close, rally-show and rally-stop leave out an undefined field", (): void => {
+  const keys = (request: Request): string[] => {
+    const sent = parse(messageLine(request));
+    assert.ok(isJsonObject(sent));
+    return Object.keys(sent);
+  };
+  assert.deepEqual(keys(rallyCloseRequest({ id: mailId, rally, text: undefined })), [
+    "type",
+    "id",
+    "rally",
+  ]);
+  assert.deepEqual(keys(rallyShowRequest({ id: mailId, rally: undefined })), ["type", "id"]);
+  assert.deepEqual(keys(rallyOpenRequest({ id: mailId, with: peer, limit: undefined })), [
+    "type",
+    "id",
+    "with",
+  ]);
+});
+
+void test("readStopCheck reads a hold, an allowance, a pending one and expired", (): void => {
+  const words = (value: unknown): string | undefined => {
+    assert.ok(isJsonObject(value));
+    const text = value["words"];
+    return typeof text === "string" ? text : undefined;
+  };
+  const hold = answerValue("result-of-stop-check-hold");
+  assert.deepEqual(readStopCheck(hold), {
+    expired: false,
+    hold: true,
+    pending: false,
+    rally,
+    words: words(hold),
+  });
+  assert.deepEqual(readStopCheck(answerValue("result-of-stop-check-allowed")), {
+    expired: false,
+    hold: false,
+    pending: false,
+  });
+  const inRally = answerValue("result-of-stop-check-allowed-in-a-rally");
+  assert.deepEqual(readStopCheck(inRally), {
+    expired: false,
+    hold: false,
+    pending: false,
+    rally,
+    words: words(inRally),
+  });
+  const pending = readStopCheck(answerValue("result-of-stop-check-pending"));
+  assert.ok(pending !== undefined && !pending.expired);
+  assert.equal(pending.pending, true);
+  assert.equal(pending.rally, rally);
+  assert.deepEqual(readStopCheck(answerValue("result-of-stop-check-expired")), { expired: true });
+});
+
+void test("readStopCheck rejects a malformed answer and ignores unknown fields", (): void => {
+  const hold = { hold: true, pending: false };
+  assert.deepEqual(readStopCheck({ ...hold, extra: 1 }), { expired: false, ...hold });
+  for (const bad of [
+    null,
+    [],
+    {},
+    { hold: "yes", pending: false },
+    { hold: true },
+    { hold: true, pending: 0 },
+    { ...hold, rally: 1 },
+    { ...hold, words: null },
+    { expired: false },
+  ]) {
+    assert.equal(readStopCheck(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+void test("report-interrupt is read with and without a rally", (): void => {
+  assert.deepEqual(readInterruptReport(answerValue("result-of-report-interrupt")), {
+    rally,
+    state: "paused",
+  });
+  assert.deepEqual(
+    readInterruptReport(answerValue("result-of-report-interrupt-outside-a-rally")),
+    {},
+  );
+  assert.deepEqual(readInterruptReport({ state: "paused", extra: 1 }), { state: "paused" });
+  for (const bad of [null, [], { rally: 1 }, { state: null }]) {
+    assert.equal(readInterruptReport(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+/** The array that a field of an answer example holds. */
+function arrayIn(value: unknown, field: string): unknown[] {
+  assert.ok(isJsonObject(value));
+  const array = value[field];
+  assert.ok(isJsonArray(array));
+  return array;
+}
+
+function objectAt(array: unknown[], index: number): Record<string, unknown> {
+  const entry = array[index];
+  assert.ok(isJsonObject(entry));
+  return entry;
+}
+
+void test("rally-show objects are read from the shared examples", (): void => {
+  const [open, ...others] = readRallyShow(answerValue("result-of-rally-show")) ?? [];
+  assert.ok(open !== undefined);
+  assert.equal(others.length, 0);
+  assert.deepEqual(
+    open.parties.map((party) => party.since_turn),
+    [42, null],
+  );
+  assert.equal(open.holder, "postal.15@1707990-1797296500");
+  assert.equal(open.fault, null);
+  const [ended] = readRallyShow(answerValue("result-of-rally-show-of-an-ended-rally")) ?? [];
+  assert.ok(ended !== undefined);
+  assert.equal(ended.state, "ended");
+  assert.equal(ended.holder, null);
+  assert.equal(ended.end_reason, "closed");
+  assert.deepEqual(readRallyShow(answerValue("result-of-rally-show-with-none")), []);
+});
+
+void test("rally-show readers reject a malformed rally and ignore unknown fields", (): void => {
+  const rallies = arrayIn(answerValue("result-of-rally-show"), "rallies");
+  const first = objectAt(rallies, 0);
+  const party = objectAt(arrayIn(first, "parties"), 0);
+  const wrap = (entry: unknown): unknown => ({ rallies: [entry], more: false });
+  const [read] = readRallyShow(wrap({ ...first, extra: 1 })) ?? [];
+  assert.deepEqual(read, first);
+  for (const bad of [
+    null,
+    { ...first, id: 1 },
+    { ...first, round: "4" },
+    { ...first, limit: -1 },
+    { ...first, holder: undefined },
+    { ...first, parties: "none" },
+    { ...first, parties: [{ ...party, opener: "yes" }] },
+    { ...first, parties: [{ ...party, since_turn: "1" }] },
+    { ...first, parties: [null] },
+  ]) {
+    assert.equal(readRallyShow(wrap(bad)), undefined, JSON.stringify(bad));
+  }
+  for (const bad of [null, {}, { rallies: {} }]) {
+    assert.equal(readRallyShow(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+void test("turn-notice and rally-notice entries of the inbox are read, other entries are not", (): void => {
+  const inbox = answerValue("result-of-inbox-with-rally-notices");
+  const entries = arrayIn(inbox, "deliveries");
+  assert.deepEqual(entries.map(readRallyNotice), entries);
+  assert.deepEqual(
+    entries.map((entry) => readRallyNotice(entry)?.kind),
+    ["turn-notice", "rally-notice"],
+  );
+  const notice = objectAt(entries, 0);
+  assert.equal(readRallyNotice({ ...notice, kind: "message" }), undefined);
+  assert.equal(readRallyNotice({ ...notice, rally: null }), undefined);
+  assert.equal(readRallyNotice(null), undefined);
+  // The inbox text of this client does not render them yet: it keeps them as unreadable entries.
+  assert.ok(isJsonObject(inbox));
+  assert.doesNotThrow(() => inboxText(inbox));
+});
+
+void test("readRallyOutcome reads the rally of a send answer", (): void => {
+  const cases: [string, RallyOutcome][] = [
+    ["result-of-send-in-a-rally-passed", { id: rally, turn: "passed", woken: "postal.17" }],
+    ["result-of-send-in-a-rally-ended", { id: rally, turn: "ended", reason: "limit" }],
+    ["result-of-send-in-a-rally-unchanged", { id: rally, turn: "unchanged" }],
+    ["result-of-send-in-a-rally-to-the-referee", { id: rally, turn: "referee" }],
+  ];
+  for (const [name, expected] of cases) {
+    assert.deepEqual(readRallyOutcome(answerValue(name)), expected, name);
+  }
+  const outside = { message, delivery, wake: "quiet" };
+  assert.equal(readRallyOutcome(outside), undefined);
+  for (const bad of [
+    { rally: null },
+    { rally: { id: rally } },
+    { rally: { id: rally, turn: "lost" } },
+    { rally: { id: 1, turn: "unchanged" } },
+    { rally: { id: rally, turn: "passed", woken: 1 } },
+    { rally: { id: rally, turn: "ended", reason: null } },
+  ]) {
+    assert.equal(readRallyOutcome(bad), undefined, JSON.stringify(bad));
   }
 });

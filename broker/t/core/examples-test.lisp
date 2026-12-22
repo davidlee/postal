@@ -251,6 +251,33 @@ object OBJECT says. A wake-result is read from a result or an error."
                                  ((json-null-p value) nil)
                                  (t value)))))
                 (equal set (cap-set request)))))
+        (rally-open
+         (and (same-type-and-id-p "rally-open")
+              (equal (field "with") (launch-id-text (rally-open-with request)))
+              (eql (field "limit") (rally-open-limit request))
+              (equal (field "referee") (rally-open-referee request))
+              (equal (field "ref") (rally-open-reference request))
+              (equal (field "mine") (rally-open-mine request))
+              (equal (field "theirs") (rally-open-theirs request))
+              (same-content-p)))
+        (rally-close
+         (and (same-type-and-id-p "rally-close")
+              (equal (field "rally") (rally-close-rally request))
+              (equal (field "text") (rally-close-text request))
+              (same-content-p)))
+        (rally-stop
+         (and (same-type-and-id-p "rally-stop")
+              (equal (field "rally") (rally-stop-rally request))
+              (same-content-p)))
+        (rally-show
+         (and (same-type-and-id-p "rally-show")
+              (equal (field "rally") (rally-show-rally request))))
+        (stop-check
+         (and (same-type-and-id-p "stop-check")
+              (equal (field "attempt") (stop-check-attempt request))))
+        (report-interrupt
+         (and (same-type-and-id-p "report-interrupt")
+              (equal (field "turn") (report-interrupt-turn request))))
         (protocol-error nil)))))
 
 (test every-valid-request-is-accepted
@@ -376,3 +403,45 @@ Those two are one request, so no slot tells them apart."
                               "~A with ~A changed" path key)
                           (setf (gethash key content) value)))
                (is (same-values-p object request) "~A restored" path))))
+
+;;; The rally examples (SL-008 PHASE-02)
+
+(defparameter *rally-request-types*
+  '("rally-open" "rally-close" "rally-show" "stop-check" "report-interrupt" "rally-stop"))
+
+(defun example-types (kind)
+  "The type of each request in the examples of KIND that is a JSON object, a list of strings."
+  (loop for (path) in (examples kind)
+        for object = (read-object (example-octets path))
+        when object collect (gethash "type" object)))
+
+(test each-rally-request-has-a-valid-and-an-invalid-example
+  (dolist (kind '(:valid-requests :invalid-requests))
+    (let ((types (example-types kind)))
+      (dolist (type *rally-request-types*)
+        (is (member type types :test #'equal) "~A has an example in ~A" type kind)))))
+
+(test an-inbox-answer-holds-a-turn-notice-and-a-rally-notice
+  (let* ((value (gethash "value"
+                         (read-object
+                          (example-octets
+                           "valid-answers/result-of-inbox-with-rally-notices.json"))))
+         (entries (coerce (gethash "deliveries" value) 'list)))
+    (is (equal '("turn-notice" "rally-notice")
+               (mapcar (lambda (entry) (gethash "kind" entry)) entries)))
+    (dolist (entry entries)
+      (is (null (set-exclusive-or '("kind" "delivery" "message" "rally" "text" "sent_at")
+                                  (loop for key being the hash-keys of entry collect key)
+                                  :test #'string=))
+          "an inbox notice has these fields and no sender"))))
+
+(test a-stop-check-answer-says-hold-pending-allowed-or-expired
+  (flet ((value (name)
+           (gethash "value" (read-object
+                             (example-octets (format nil "valid-answers/result-of-stop-check-~A.json"
+                                                     name))))))
+    (is (eq t (gethash "hold" (value "hold"))))
+    (is (eq t (gethash "pending" (value "pending"))))
+    (is (not (nth-value 1 (gethash "rally" (value "allowed")))) "no rally, no words")
+    (is (stringp (gethash "words" (value "allowed-in-a-rally"))))
+    (is (eq t (gethash "expired" (value "expired"))))))

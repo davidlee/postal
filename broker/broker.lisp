@@ -40,7 +40,9 @@
                 #:protocol-error #:make-protocol-error #:owner-hello-result
                 #:queues #:queues-name #:queues-project #:queues-stranded
                 #:thread #:thread-address #:thread-limit #:tail #:tail-history #:tail-full
-                #:cap #:cap-launch #:message-line)
+                #:cap #:cap-launch #:message-line
+                #:rally-open #:rally-close #:rally-show #:stop-check #:report-interrupt
+                #:rally-stop)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
   (:import-from #:postal-broker/store
@@ -608,6 +610,22 @@ is stopping and has not started on the request."
   "Whether REQUEST is the hello of the human or admin, which has no change to make."
   (and (typep request 'hello) (not (typep owner 'launch-id))))
 
+;;; A request that is parsed but has no handler yet is refused as an unknown type, so that no
+;;; request reaches a decision that does not exist. PHASE-07 and PHASE-09 of SL-008 take the types
+;;; they serve out of this list.
+
+(defparameter *unlanded-request-types*
+  '(rally-open rally-close rally-show stop-check report-interrupt rally-stop)
+  "The request types that the broker reads and does not yet decide.")
+
+(defun unlanded-p (request)
+  (typep request (cons 'or *unlanded-request-types*)))
+
+(defun unlanded-refusal (request)
+  (make-protocol-error :unknown-type
+                       (format nil "unknown type: ~(~A~)" (type-of request))
+                       (request-id request)))
+
 (defun serve-line (broker owner connection run line)
   "Answer LINE, and return RUN as it is for the next one."
   (let* ((request (handler-case
@@ -616,6 +634,7 @@ is stopping and has not started on the request."
                       (log-failed-request broker owner condition)
                       (internal-error))))
          (refusal (cond ((typep request 'protocol-error) request)
+                        ((unlanded-p request) (unlanded-refusal request))
                         ((owner-hello-p owner request)
                          (answer connection (owner-hello-result (request-id request) owner))
                          nil)
