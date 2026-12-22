@@ -1267,6 +1267,116 @@ broker has carried out so far, as CARRY-OUT saw it: (rally generation) for :ask-
                    (is (accepted-p alice (request-line "inbox" '()))
                        "the connection stays open")))))))))))
 
+;;; The tail's rally events (SL-008 PHASE-09, EX-3 and EX-4). The filters of `tail` are the client's
+;;; (cli/format.ts): the broker's part is the fields that they read, which these tests read back.
+
+(defparameter *third-rally* (test-uuid 803))
+
+(defparameter *rally-event-names*
+  '("rally-opened" "rally-refused" "turn-passed" "rally-nudged" "rally-paused" "rally-stalled"
+    "rally-resumed" "referee-faulted" "rally-ended"))
+
+(defun rally-events-of (events)
+  "The names of those of EVENTS that are rally events, sorted."
+  (sort (loop for event in events
+              for name = (get-field event "event")
+              when (member name *rally-event-names* :test #'equal) collect name)
+        #'string<))
+
+(defun events-named (name events)
+  "Those of EVENTS that are events NAME."
+  (remove name events :key (lambda (event) (get-field event "event")) :test-not #'equal))
+
+(defun rally-between (rally a b &rest changes)
+  "The fact that opens RALLY between the launches A and B, with CHANGES."
+  (apply #'rally-opened :rally rally :project "stored-project"
+         :parties (list (list :launch (id-text a) :opener t :label "raiser")
+                        (list :launch (id-text b) :opener nil :label "responder"))
+         changes))
+
+(defun expect-rally-fields (event rally a b)
+  "Check the fields that every rally EVENT of RALLY between A and B has, and the party names."
+  (is (equal (list rally "stored-project" "stub" "RV-042")
+             (mapcar (lambda (key) (get-field event key)) '("rally" "project" "referee" "reference")))
+      "the rally, its stored project, the referee and the reference")
+  (is (equal (list (list (id-text a) (name-of a)) (list (id-text b) (name-of b)))
+             (map 'list (lambda (party) (list (get-field party "launch") (get-field party "name")))
+                  (get-field event "parties")))
+      "both parties as full launch ID and name"))
+
+(test tail-streams-rally-events-and-builds-history-from-stored-rows-RV-042-F-27-F-28-RV-045-F-35
+  "tail: --project and the parties' IDs and names are fields of each rally event, with the stored
+project even after a launch changed project (RV-045 F-12, RV-042 F-27: --project matches the
+rally's). History has rally-opened, rally-refused and rally-ended from their rows, and a transition
+before a subscription is absent from it while one after it is streamed (RV-042 F-28). A live
+referee-faulted frame is committed by commit-change after a stub rally is seeded, and a later
+history lacks it (RV-045 F-35)."
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (flet ((commit (&rest facts)
+             (multiple-value-bind (failures changed-p)
+                 (postal-broker/broker::commit-change broker nil
+                                                      (lambda () (values facts nil nil)))
+               (is (null failures))
+               (is (not (null changed-p))))))
+      ;; Before the subscription: one rally that passes, nudges and ends, one that is refused.
+      (store-facts pomo:*database*
+                   (rally-between *rally* a b :referee "stub" :reference "RV-042" :state :open
+                                              :holder (id-text a))
+                   (list :turn-passed :rally *rally* :holder (id-text b) :passes 1
+                                      :from (id-text a))
+                   (list :rally-nudged :rally *rally* :nudges 1)
+                   (list :rally-ended :rally *rally* :reason :limit :refusal nil :passes 40)
+                   (rally-between *next-rally* a b :referee "stub" :reference "RV-042")
+                   (list :rally-ended :rally *next-rally* :reason :refused :refusal :roles-differ
+                                      :passes 0))
+      (pomo:execute "update launches set project = 'moved' where id = any($1::text[])"
+                    (vector (id-text a) (id-text b)))
+      (with-owner-client (human :human directory)
+        (let ((history (items-of (get-field (tail-answer-value human 50) "events"))))
+          (is (equal '("rally-ended" "rally-opened" "rally-opened" "rally-refused")
+                     (rally-events-of history))
+              "history: opened, refused and ended only; the pass and the nudge are live-only")
+          (let ((opened (first (events-named "rally-opened" history))))
+            (expect-rally-fields opened *rally* a b)
+            (is (equal "stored-project" (get-field opened "project"))
+                "the rally's project, not the moved launches'")
+            (is (equal "limit" (get-field (first (events-named "rally-ended" history)) "reason"))))
+          (is (equal *next-rally* (get-field (first (events-named "rally-refused" history)) "rally"))))
+        ;; The stub rally is seeded after the subscription: no frame. The one commit then gives one.
+        (store-facts pomo:*database*
+                     (rally-between *third-rally* a b :referee "stub" :reference "RV-042")
+                     (list :referee-asked :rally *third-rally* :generation 1))
+        (commit (list :referee-faulted :rally *third-rally* :generation 1 :code "bad-json"))
+        (let ((faulted (tail-receive-event human :name "referee-faulted" :label "live fault")))
+          (when faulted
+            (expect-rally-fields faulted *third-rally* a b)
+            (is (equal "bad-json" (get-field faulted "code")))))
+        ;; A pass is directional; the other events have both parties; each frame is its rally's.
+        (commit (list :rally-bound :rally *third-rally* :holder (id-text a))
+                (list :turn-passed :rally *third-rally* :holder (id-text b) :passes 3
+                                   :from (id-text a))
+                (list :rally-nudged :rally *third-rally* :nudges 1)
+                (list :rally-paused :rally *third-rally* :delivery nil)
+                (list :rally-state-changed :rally *third-rally* :state :stalled)
+                (list :rally-state-changed :rally *third-rally* :state :open)
+                (list :rally-ended :rally *third-rally* :reason :stopped :refusal nil :passes 3))
+        (dolist (name '("turn-passed" "rally-nudged" "rally-paused" "rally-stalled" "rally-resumed"
+                        "rally-ended"))
+          (let ((event (tail-receive-event human :name name :label name)))
+            (when event
+              (expect-rally-fields event *third-rally* a b)
+              (when (equal name "turn-passed")
+                (is (equal (list (id-text a) (id-text b) 2 20)
+                           (mapcar (lambda (key) (get-field event key)) '("from" "to" "round" "limit")))
+                    "from the old holder to the new, in round 2 of 20"))))))
+      ;; A later history has the rally's opening and end, and none of the intermediates.
+      (with-owner-client (later :human directory)
+        (let ((history (items-of (get-field (tail-answer-value later 50) "events"))))
+          (is (equal '("rally-ended" "rally-ended" "rally-opened" "rally-opened" "rally-opened"
+                       "rally-refused")
+                     (rally-events-of history))
+              "a later history lacks the live-only events, referee-faulted included"))))))
+
 ;;; The referee registry (PHASE-06): POSTAL_REFEREE_<NAME> read once at start
 
 (defun registry-error-text (environment)

@@ -102,7 +102,7 @@
                 #:view-address #:view-address-kind
                 #:thread-answer #:queues-answer)
   (:import-from #:postal-broker/core/events
-                #:make-event-launch #:make-event-delivery #:make-event-context
+                #:make-event-launch #:make-event-delivery #:make-event-context #:make-event-rally
                 #:fact-events #:event-from-row #:tail-answer)
   (:import-from #:postal-broker/core/notification
                 #:notification-text #:notification #:notify-arguments #:+preview-limit+)

@@ -18,9 +18,12 @@
            #:event-delivery-id #:event-delivery-message
            #:event-delivery-sender #:event-delivery-recipient
            #:event-delivery-retired
+           #:event-rally #:make-event-rally
+           #:event-rally-id #:event-rally-project #:event-rally-referee
+           #:event-rally-reference #:event-rally-round-limit #:event-rally-parties
            #:event-context #:make-event-context
            #:event-context-at #:event-context-launches
-           #:event-context-deliveries
+           #:event-context-deliveries #:event-context-rallies
            #:field-key #:fact-events #:event-from-row #:tail-answer))
 
 (in-package #:postal-broker/core/events)
@@ -44,18 +47,36 @@
   (recipient (error "RECIPIENT is required.") :type string :read-only t)
   (retired nil :type (or null string) :read-only t))
 
+(defstruct (event-rally
+            (:predicate nil)
+            (:copier nil))
+  "A rally as an event sees it, from its stored row: its project, referee, reference and round limit,
+and its two parties as launch ID texts, the opener first."
+  (id (error "ID is required.") :type string :read-only t)
+  (project nil :type (or null string) :read-only t)
+  (referee nil :type (or null string) :read-only t)
+  (reference nil :type (or null string) :read-only t)
+  (round-limit 1 :type (integer 1) :read-only t)
+  (parties nil :type list :read-only t))
+
 (defstruct (event-context
             (:predicate nil)
             (:copier nil))
-  "What facts need besides themselves: the time, launches and deliveries named."
+  "What facts need besides themselves: the time, launches, deliveries and rallies named."
   (at (error "AT is required.") :type string :read-only t)
   (launches nil :type list :read-only t)
-  (deliveries nil :type list :read-only t))
+  (deliveries nil :type list :read-only t)
+  (rallies nil :type list :read-only t))
 
 ;;; The fields of each event, in the order that the wire shows them.
 
+(defparameter *rally-event-fields*
+  '("rally" "project" "referee" "reference" "parties")
+  "The fields of every rally event: the rally, its stored project, referee and reference, and its
+two parties, each a launch ID and name.")
+
 (defparameter *event-fields*
-  '(("message" . ("message" "delivery" "from" "from_project" "to" "to_project"
+  `(("message" . ("message" "delivery" "from" "from_project" "to" "to_project"
                   "follows" "reply_to" "quiet" "wake" "bytes" "text"))
     ("turn-notice" . ("message" "delivery" "rally" "to" "to_project" "wake" "bytes" "text"))
     ("rally-notice" . ("message" "delivery" "rally" "to" "to_project" "wake" "bytes" "text"))
@@ -67,7 +88,16 @@
     ("wake" . ("launch" "project" "status" "hint" "count" "deliveries" "truncated"))
     ("wake-result" . ("launch" "project" "hint" "outcome" "reason"))
     ("launch" . ("launch" "project" "change" "harness" "confinement"))
-    ("cap" . ("launch" "project" "cap")))
+    ("cap" . ("launch" "project" "cap"))
+    ("rally-opened" . ,*rally-event-fields*)
+    ("rally-refused" . ,*rally-event-fields*)
+    ("turn-passed" . (,@*rally-event-fields* "from" "to" "round" "limit"))
+    ("rally-nudged" . ,*rally-event-fields*)
+    ("rally-paused" . ,*rally-event-fields*)
+    ("rally-stalled" . ,*rally-event-fields*)
+    ("rally-resumed" . ,*rally-event-fields*)
+    ("referee-faulted" . (,@*rally-event-fields* "code"))
+    ("rally-ended" . (,@*rally-event-fields* "reason")))
   "The wire fields of each event name, in order; row keys replace _ with -.")
 
 (defun event-field-names (event-name)
@@ -277,6 +307,59 @@ its kind for its name and no sender."
                   (cons "project" (party-project context launch))
                   (cons "cap" (getf fields :cap))))))
 
+;;; The facts of a rally. Each event reads its rally from the context, never from a launch.
+
+(defun rally-by-id (context id)
+  "The rally of CONTEXT with ID text ID, or NIL."
+  (find id (event-context-rallies context) :key #'event-rally-id :test #'equal))
+
+(defun launch-name (launch)
+  "The name of the launch with the ID text LAUNCH."
+  (subseq launch 0 (position #\@ launch)))
+
+(defun party-object (launch)
+  "The JSON object of the party LAUNCH: its full launch ID and its name."
+  (json-object "launch" launch "name" (launch-name launch)))
+
+(defun rally-values (fields context)
+  "The values every rally event has, of the rally that the fact FIELDS name."
+  (let ((rally (rally-by-id context (getf fields :rally))))
+    (list (cons "rally" (getf fields :rally))
+          (cons "project" (and rally (event-rally-project rally)))
+          (cons "referee" (and rally (event-rally-referee rally)))
+          (cons "reference" (and rally (event-rally-reference rally)))
+          (cons "parties" (and rally
+                               (map 'simple-vector #'party-object (event-rally-parties rally)))))))
+
+(defun rally-event (name fields context &rest extra)
+  "The event name and values of a fact of a rally: the rally's values, then EXTRA."
+  (values name (append (rally-values fields context) (loop for (key value) on extra by #'cddr
+                                                           collect (cons key value)))))
+
+(defun turn-passed-event (fields context)
+  "The event name and values of a :TURN-PASSED fact: the old and the new holder, and the round that
+the pass reaches."
+  (let ((rally (rally-by-id context (getf fields :rally))))
+    (rally-event "turn-passed" fields context
+                 "from" (getf fields :from)
+                 "to" (getf fields :holder)
+                 "round" (1+ (floor (getf fields :passes) 2))
+                 "limit" (and rally (event-rally-round-limit rally)))))
+
+(defun rally-ended-event (fields context)
+  "The event name and values of a :RALLY-ENDED fact: a refusal, or an end with its reason."
+  (let ((reason (string-downcase (string (getf fields :reason)))))
+    (if (string= reason "refused")
+        (rally-event "rally-refused" fields context)
+        (rally-event "rally-ended" fields context "reason" reason))))
+
+(defun rally-state-event (fields context)
+  "The event name and values of a :RALLY-STATE-CHANGED fact, when it is a stall or a resumption."
+  (let ((name (case (getf fields :state)
+                (:stalled "rally-stalled")
+                (:open "rally-resumed"))))
+    (and name (rally-event name fields context))))
+
 (defun fact-event (fact context)
   "The event name and row values of FACT, or NIL when FACT has no event."
   (let ((kind (first fact))
@@ -291,6 +374,13 @@ its kind for its name and no sender."
       ((:launch-registered :run-started :launch-retired)
        (launch-event kind fields context))
       (:cap-set (cap-event fields context))
+      (:rally-opened (rally-event "rally-opened" fields context))
+      (:turn-passed (turn-passed-event fields context))
+      (:rally-nudged (rally-event "rally-nudged" fields context))
+      (:rally-paused (rally-event "rally-paused" fields context))
+      (:rally-state-changed (rally-state-event fields context))
+      (:referee-faulted (rally-event "referee-faulted" fields context "code" (getf fields :code)))
+      (:rally-ended (rally-ended-event fields context))
       (t nil))))
 
 (defun fact-events (facts context &key full)

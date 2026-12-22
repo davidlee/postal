@@ -12,14 +12,14 @@
                 #:make-request-record #:make-stored-delivery #:make-status-delivery
                 #:make-original
                 #:make-letter #:make-notice #:make-rally-notice #:make-agent #:make-undelivered
-                #:make-candidate #:wake-word)
+                #:make-candidate #:wake-word #:json-object)
   (:import-from #:postal-broker/core/rally
                 #:make-stop-attempt #:make-rally-party #:make-rally-view #:make-open-launch
                 #:make-rally-reads #:make-hook-reads #:rally-view-id #:rally-view-state
                 #:rally-view-holder)
   (:import-from #:postal-broker/core/views #:make-view-row #:make-queue-line)
   (:import-from #:postal-broker/core/events
-                #:make-event-context #:make-event-launch #:make-event-delivery
+                #:make-event-context #:make-event-launch #:make-event-delivery #:make-event-rally
                 #:field-key)
   (:export #:connect #:open-store #:close-store #:usable-p #:database-in-use
            #:migrate #:newer-database
@@ -856,10 +856,28 @@ the stop attempt that LAUNCH stored under the ID ATTEMPT, if any, with the ID of
 
 ;;; Events. The context of a change's facts and the history before a subscription.
 
+(defun read-event-rallies (facts)
+  "The EVENT-RALLYs that FACTS name, from their stored rows: the project is the rally's own."
+  (let ((rallies (remove-duplicates
+                  (loop for fact in facts
+                        for rally = (getf (rest fact) :rally)
+                        when (stringp rally) collect rally)
+                  :test #'equal)))
+    (when rallies
+      (loop for (id project referee reference round-limit parties)
+              in (pomo:query "select r.id::text, r.project, r.referee, r.reference, r.round_limit,
+                                     array_agg(p.launch order by p.opener desc, p.launch)
+                              from rallies r join rally_parties p on p.rally = r.id
+                              where r.id = any($1::uuid[]) group by r.id"
+                             (coerce rallies 'simple-vector))
+            collect (make-event-rally :id id :project (known project) :referee (known referee)
+                                      :reference (known reference) :round-limit round-limit
+                                      :parties (coerce parties 'list))))))
+
 (defun read-event-context (facts)
-  "The event context of FACTS: the transaction's time, every launch the facts name and every
-delivery an acknowledgement or stranding fact names. One statement, with the deliveries' parties
-added to the launches."
+  "The event context of FACTS: the transaction's time, every launch the facts name, every delivery
+an acknowledgement or stranding fact names and every rally. One statement, with the deliveries'
+parties added to the launches, and one for the rallies, when there are any."
   (let ((parties (loop for fact in facts
                        append (loop for key in '(:launch :recipient)
                                     for value = (getf (rest fact) key)
@@ -928,7 +946,8 @@ added to the launches."
                               context-deliveries))))))
     (make-event-context :at at
                         :launches (nreverse launches)
-                        :deliveries (nreverse context-deliveries))))
+                        :deliveries (nreverse context-deliveries)
+                        :rallies (read-event-rallies facts))))
 
 (defun history-row (json-text)
   "The plist history row that JSON-TEXT holds, ready for EVENT-FROM-ROW."
@@ -940,10 +959,24 @@ added to the launches."
     (let ((event (getf row :event)))
       (when (equal event "wake")
         (setf (getf row :deliveries) :unknown))
+      (when (getf row :parties)
+        (setf (getf row :parties)
+              (map 'simple-vector (lambda (party)
+                                    (json-object "launch" (gethash "launch" party)
+                                                 "name" (gethash "name" party)))
+                   (getf row :parties))))
       (when (member event '("message" "turn-notice" "rally-notice") :test #'equal)
         (setf (getf row :wake)
               (wake-word (keyword-of (getf row :wake))))))
     row))
+
+(defparameter *rally-history-fields*
+  "'rally', r.id::text, 'project', r.project, 'referee', r.referee, 'reference', r.reference,
+   'parties', (select jsonb_agg(jsonb_build_object('launch', p.launch,
+                                                    'name', split_part(p.launch, '@', 1))
+                                order by p.opener desc, p.launch)
+               from rally_parties p where p.rally = r.id)"
+  "The SQL of the fields that every rally event of the history has, of the rally row R.")
 
 (defun read-history (n)
   "At most N history rows, oldest first: the newest N of each source, merged, then the newest
@@ -1088,6 +1121,31 @@ N of those. A row is a plist for EVENT-FROM-ROW."
                       order by h.ended_at desc, h.id desc
                       limit $1
                     ),
+                    rally_opened_history as (
+                      select r.opened_at as at_ts, 'rally-opened' as source, r.id::text as id,
+                             jsonb_build_object(
+                               'event', 'rally-opened',
+                               'at', ~A,
+                               ~A
+                             ) as row
+                      from rallies r
+                      order by r.opened_at desc, r.id desc
+                      limit $1
+                    ),
+                    rally_ended_history as (
+                      select r.ended_at as at_ts, 'rally-ended' as source, r.id::text as id,
+                             jsonb_build_object(
+                               'event', case when r.end_reason = 'refused' then 'rally-refused'
+                                             else 'rally-ended' end,
+                               'at', ~A,
+                               ~A,
+                               'reason', case when r.end_reason <> 'refused' then r.end_reason end
+                             ) as row
+                      from rallies r
+                      where r.ended_at is not null
+                      order by r.ended_at desc, r.id desc
+                      limit $1
+                    ),
                     merged as (
                       select * from message_history
                       union all select * from ack_history
@@ -1096,6 +1154,8 @@ N of those. A row is a plist for EVENT-FROM-ROW."
                       union all select * from retired_history
                       union all select * from wake_history
                       union all select * from wake_result_history
+                      union all select * from rally_opened_history
+                      union all select * from rally_ended_history
                     )
                     select newest.row::text
                     from (
@@ -1113,7 +1173,9 @@ N of those. A row is a plist for EVENT-FROM-ROW."
                    (sent-at-sql "l.registered_at")
                    (sent-at-sql "l.retired_at")
                    (sent-at-sql "h.started_at")
-                   (sent-at-sql "h.ended_at"))
+                   (sent-at-sql "h.ended_at")
+                   (sent-at-sql "r.opened_at") *rally-history-fields*
+                   (sent-at-sql "r.ended_at") *rally-history-fields*)
            n)
           collect (history-row row-text))))
 
@@ -1249,7 +1311,8 @@ have, and the body."
      (update-rally "state = 'open', holder = $2, hold_started_at = now(), notice = null,
                     notice_at = now(), stop_allowed_at = null, refusals = 0, nudges = 0"
                    rally holder))
-    (:turn-passed (rally holder passes)
+    (:turn-passed (rally holder passes from)
+     (declare (ignore from))            ; the old holder is only for the event
      (update-rally "holder = $2, passes = $3" rally holder passes)
      (reset-hold rally t))
     (:rally-noticed (rally delivery)

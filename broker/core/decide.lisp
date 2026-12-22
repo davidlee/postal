@@ -662,7 +662,7 @@ and the facts of a rally (SL-008), of which those without :LAUNCH are made by no
   (:rally-opened :rally :state :referee :reference :worktree :project :round-limit :holder
                  :parties)
   (:rally-bound :rally :holder)
-  (:turn-passed :rally :holder :passes)
+  (:turn-passed :rally :holder :passes :from)
   (:rally-noticed :rally :delivery)
   (:rally-nudged :rally :nudges)
   (:rally-state-changed :rally :state)

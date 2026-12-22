@@ -360,6 +360,11 @@ minted notices."
 
 ;;; Passes and ends (EX-3, EX-4, VT-3)
 
+(test a-pass-names-the-old-holder-for-the-event-of-the-human-s-tail ; PHASE-09 EX-3
+  (let ((bodies (turn-pass-bodies (referee-rally :passes 2) *bob* (reads-fixture))))
+    (is (equal *alice* (fact-value :turn-passed :from bodies)) "the old holder")
+    (is (equal *bob* (fact-value :turn-passed :holder bodies)) "the new holder")))
+
 (test turn-pass-bodies-settle-the-old-notice-with-see ; EX-3, VT-3, RV-042 F-13
   (let* ((reads (reads-fixture :pending t :wakes (list (waiting-wake "d-notice"))))
          (bodies (turn-pass-bodies (referee-rally :passes 2) *bob* reads)))

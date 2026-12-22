@@ -428,7 +428,7 @@ with no turn notice. A paused or a stalled rally opens again."
       (let* ((to (party-of view to-launch))
              (passes (1+ (rally-view-passes view))))
         (append (list (list :turn-passed :rally (rally-view-id view) :holder to-launch
-                                         :passes passes))
+                                         :passes passes :from (rally-view-holder view)))
                 (and (not (eq (rally-view-state view) :open))
                      (list (state-changed-body view :open)))
                 (turn-notice-bodies view :turn to (other-party view to) (minted-notice reads 0)

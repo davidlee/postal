@@ -38,9 +38,9 @@
                                         :id *events-retired* :project "old"
                                         :harness "retired-harness"
                                         :confinement "retired-confinement")))
-                            (deliveries nil))
+                            (deliveries nil) (rallies nil))
   "An event context with three launches, or the ones given."
-  (make-event-context :at at :launches launches :deliveries deliveries))
+  (make-event-context :at at :launches launches :deliveries deliveries :rallies rallies))
 
 (defun events-of (fact &key (context (events-context)) full)
   "The events of FACT alone, from FACT-EVENTS."
@@ -574,3 +574,93 @@
              (cons "wake" "waiting")
              (cons "bytes" (events-bytes text))
              (cons "text" text))))))
+
+;;; The facts of a rally (SL-008 PHASE-09, EX-3, VT-3). The rally's project is the one stored in its
+;;; row, which is not the project of either launch.
+
+(defparameter *events-rally* (events-uuid #x4000 1))
+(defparameter *events-rally-project* "stored-project")
+
+(defun events-rally-context (&key (rally-id *events-rally*) (limit 20))
+  "A context that knows the rally RALLY-ID between *EVENTS-LAUNCH* and *EVENTS-PEER*."
+  (events-context
+   :rallies (list (make-event-rally :id rally-id :project *events-rally-project*
+                                    :referee "doctrine-rv" :reference "RV-042"
+                                    :round-limit limit
+                                    :parties (list *events-launch* *events-peer*)))))
+
+(defun events-rally-events (fact &key (context (events-rally-context)))
+  "The events of the rally FACT alone."
+  (events-of fact :context context))
+
+(defun events-rally-expect (event name &rest extra)
+  "Check that EVENT is the rally event NAME with the rally's fields, then the pairs EXTRA, in order."
+  (let* ((parsed (events-json event))
+         (pairs (view-json-object-pairs parsed)))
+    (is (equal (append '("type" "event" "at" "rally" "project" "referee" "reference" "parties")
+                       (loop for (key) on extra by #'cddr collect key))
+               (mapcar #'car pairs))
+        "the ~A event's fields in order" name)
+    (is (equal name (view-json-get parsed "event")))
+    (is (equal (list *events-rally* *events-rally-project* "doctrine-rv" "RV-042")
+               (mapcar (lambda (key) (view-json-get parsed key))
+                       '("rally" "project" "referee" "reference")))
+        "the rally, its stored project, referee and reference")
+    (is (equal (list (list *events-launch* "postal.2") (list *events-peer* "postal.14"))
+               (map 'list (lambda (party)
+                            (list (view-json-get party "launch") (view-json-get party "name")))
+                    (view-json-get parsed "parties")))
+        "both parties as full launch ID and name, the opener first")
+    (loop for (key value) on extra by #'cddr
+          do (is (equal value (view-json-get parsed key)) "~A of ~A" key name))
+    parsed))
+
+(test rally-opened-turn-passed-rally-stalled-referee-faulted-and-rally-ended-carry-their-fields
+  ;; A wrong implementation that reads the project from a launch, gives a pass no round or limit or
+  ;; direction, or lets a refusal pass as an end fails.
+  (flet ((one (fact name &rest extra)
+           (let ((events (events-rally-events fact)))
+             (is (= 1 (length events)) "~S: one event" (first fact))
+             (apply #'events-rally-expect (first events) name extra))))
+    (one (list :rally-opened :rally *events-rally* :state :binding :referee "doctrine-rv"
+                             :reference "RV-042" :worktree "/w" :project "postal" :round-limit 20
+                             :holder nil :parties '())
+         "rally-opened")
+    (one (list :turn-passed :rally *events-rally* :from *events-launch* :holder *events-peer*
+                            :passes 5)
+         "turn-passed" "from" *events-launch* "to" *events-peer* "round" 3 "limit" 20)
+    (one (list :rally-nudged :rally *events-rally* :nudges 1) "rally-nudged")
+    (one (list :rally-paused :rally *events-rally* :delivery (events-uuid #x1000 3))
+         "rally-paused")
+    (one (list :rally-state-changed :rally *events-rally* :state :stalled) "rally-stalled")
+    (one (list :rally-state-changed :rally *events-rally* :state :open) "rally-resumed")
+    (one (list :referee-faulted :rally *events-rally* :generation 2 :code "bad-json")
+         "referee-faulted" "code" "bad-json")
+    (one (list :rally-ended :rally *events-rally* :reason :limit :refusal nil :passes 40)
+         "rally-ended" "reason" "limit")
+    (one (list :rally-ended :rally *events-rally* :reason :refused :refusal :worktree :passes 0)
+         "rally-refused")))
+
+(test the-facts-of-a-rally-that-are-not-the-human-s-give-no-event
+  ;; A wrong implementation that shows the referee's questions, an answer without a change, a stop
+  ;; fact or a party's act fails.
+  (let ((silent (list (list :referee-asked :rally *events-rally* :generation 1)
+                      (list :referee-again :rally *events-rally*)
+                      (list :referee-answered :rally *events-rally* :generation 1)
+                      (list :rally-bound :rally *events-rally* :holder *events-launch*)
+                      (list :rally-noticed :rally *events-rally* :delivery (events-uuid #x1000 4))
+                      (list :stop-attempted :rally *events-rally* :launch *events-launch*
+                            :attempt (events-uuid #x7000 1) :hold 0 :generation nil)
+                      (list :stop-resolved :launch *events-launch* :attempt (events-uuid #x7000 1)
+                                           :outcome :allowed)
+                      (list :stop-refused :rally *events-rally* :refusals 1)
+                      (list :stop-allowed :rally *events-rally*)
+                      (list :party-acted :rally *events-rally* :launch *events-launch*))))
+    (dolist (fact silent)
+      (is (null (events-rally-events fact)) "~S gives no event" (first fact)))))
+
+(test a-rally-fact-with-the-rally-missing-from-the-context-gives-null-fields-not-an-error
+  ;; A rally that the context lacks must not break the stream of the other events.
+  (let ((event (first (events-rally-events (list :rally-nudged :rally *events-rally* :nudges 1)
+                                           :context (events-context)))))
+    (is (eq 'null (view-json-get (events-json event) "project")))))
