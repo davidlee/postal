@@ -1,0 +1,385 @@
+# Implementation plan for SL-008: the phases, their criteria and their links.
+# Runtime status lives under .doctrine/state/, never here.
+# `commitment-ledger.toml` links each criterion to the design text behind it.
+# Phase ids and criterion ids are immutable and never reused.
+# Paths without a prefix are in postal. `~/flakes` and the host's broker are the user's: change them only with consent.
+# "§n" is a section of the locked design (run dr-01a29b57, revision 77, commit a67a176). "rule n" is a row of §2's transition table.
+# "test-rally" is the new broker suite `:rally` (`just test-rally`). A VT keyword "RV-042 F-n" is a comment that the test author
+# writes beside the test that witnesses that finding (design §10), so the VT gate finds each witness by its citation.
+schema  = "doctrine.plan.overview"
+version = 1
+slice   = "SL-008"
+
+[specs]
+primary       = []
+collaborators = []
+
+[requirements]
+targets      = []
+dependencies = []
+
+[[phase]]
+id        = "PHASE-01"
+name      = "Storage: migration 0006, the rally view, its facts and reads, the suite :rally"
+objective = "Give rallies their tables and the store its rally facts and reads, so that later phases decide against real rows; open the parallel suite :rally so that the gate's time with it is measured first."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked (run dr-01a29b57, revision 77, commit a67a176). SL-007 has landed: the human socket, `tail` and the notifier's process routine exist (DEC-045). `just gate` is green; its time is in the phase sheet (28 s of 30 on 2026-12-22, `test-broker` 23 s the critical path)." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`broker/migrations/0006-rallies.sql` is §3's SQL in one transaction: `rallies` with its five checks; `rally_parties` with `one_live_rally_per_launch` (partial on `live`) and `one_opener_per_rally`; `stop_attempts` keyed `(launch, id)` with `stop_attempts_by_rally`; `messages` kinds `turn-notice` and `rally-notice`, the `rally` column, the rewritten `messages_check` and `messages_by_rally`; `launches.turn_at`. On a schema-5 database holding mail, a recorded request and a stranded notice, the migration succeeds and the stranded notice still satisfies the new check. A broker that knows only `0005` refuses a database at `0006` (`newer-database`). `store-test.lisp`'s `*migration-numbers*` is `(1 2 3 4 5 6)`." },
+  { id = "EX-2", text = "The store's guards hold on their own: a second live party row for a launch is refused by `one_live_rally_per_launch`, a second opener by `one_opener_per_rally`; a rally with a referee but no worktree, a holder in `binding` or `ended`, no holder in `open`, `paused` or `stalled`, an `ended` row without `end_reason`, a `refused` end without `refusal`, and `answered_generation > asked_generation` are each refused by `rallies`' checks." },
+  { id = "EX-3", text = "A new pure file `broker/core/rally.lisp`, a component of `postal-broker/core` that uses neither `core/mail.lisp` nor `core/wakes.lisp`, defines §4's `rally-party`, `stop-attempt` and `rally-view` structures, read-only, with their slot types. It holds no rules yet." },
+  { id = "EX-4", text = "`store-fact` applies every fact of §3's table: `:rally-opened` (one `rallies` row, two `rally_parties` rows), `:rally-bound`, `:turn-passed` (hold columns cleared), `:rally-noticed`, `:rally-nudged`, `:rally-state-changed`, `:rally-ended` (state, `ended_at`, reason, refusal, passes, holder and hold cleared, every party row `live = false` in one statement), `:referee-asked`, `:referee-again`, `:referee-answered`, `:referee-faulted`, `:stop-attempted`, `:stop-resolved` (by `(launch, attempt)`), `:stop-refused`, `:stop-allowed`, `:rally-paused`, `:party-acted`. `:message-sent` takes `:rally` and the kinds `turn-notice` (with its wake row) and `rally-notice` (no wake row). `:turn-started` sets `turn_at`; `:run-started` clears `turn_at` with `turn`." },
+  { id = "EX-5", text = "`read-rally-view` (by rally ID) and `read-launch-rally` (a launch's live rally, or NIL) are one query each over `rallies`, `rally_parties`, `launches`, `stop_attempts` and the notice's wake and acknowledgement, and build a `rally-view` with every slot of §4: ages computed by PostgreSQL as `now() - timestamp`; `notice-seen-p` true when the notice's wake has `seen_at` or the delivery is acknowledged; `holder-attempt` the holder's latest attempt in the current hold (its `hold` equal to `passes`), or NIL. A test helper `age-rally` moves a rally's, its parties', its notice's and its attempts' timestamps back by a number of seconds, like `age-hint`." },
+  { id = "EX-6", text = "`read-inbox` (`broker/store.lisp:378`) gains a third branch: kinds `turn-notice` and `rally-notice` give a new rally-notice view (in `core/mail.lisp`) with delivery and message IDs, kind, rally ID, the stored text and `sent_at`, and no sender, whose inbox object is `{kind, delivery, message, rally, text, sent_at}`; a stranded notice and a letter read as before. A stored turn notice read through `read-inbox` gives its stored text unchanged (RV-042 F-26, the store half)." },
+  { id = "EX-7", text = "The suite `:rally` exists (`broker/t/package.lisp`); `just test-rally` runs it; `test-parts` runs it beside the other broker suites, so `just test` and the gate both do; `run-suites`' defaults include it. `broker/t/rally-test.lisp` is a component of `postal-broker/tests` after its helpers, and `broker/t/core/rally-test.lisp` of `postal-broker/core/tests`, so the runners list their tests. Every later broker test of this slice that needs the database goes to `:rally` unless its criterion names another suite." },
+  { id = "EX-8", text = "`just gate` is green; its time and each broker suite's are in the phase sheet. Over 30 s goes to `/consult` before PHASE-02 (POL-001): no test is dropped to meet it." },
+]
+verification = [
+  { id = "VT-1", expects = "Migration 6 on a schema-5 database with mail and a stranded notice; the refusal by an older broker; each store guard of EX-2 refuses its row", test_file = "broker/t/rally-test.lisp", keywords = ["(in-suite :rally)", "newer-database", "one_live_rally_per_launch", "one_opener_per_rally", "stranded-notice", "turn_at"], waived = false },
+  { id = "VT-2", expects = "Each fact of EX-4 stored and read back through read-rally-view and read-launch-rally; ages moved by age-rally; notice-seen-p from a seen wake and from an acknowledgement; holder-attempt only from the current hold", test_file = "broker/t/rally-test.lisp", keywords = ["read-rally-view", "read-launch-rally", "age-rally", ":rally-ended", ":stop-attempted", ":stop-resolved", ":rally-paused", "notice-seen-p", "holder-attempt"], waived = false },
+  { id = "VT-3", expects = "The migration numbers the existing store tests assert", test_file = "broker/t/store-test.lisp", keywords = ["*migration-numbers*", "(1 2 3 4 5 6)"], waived = false },
+  { id = "VT-4", expects = "read-inbox of a stored turn notice and rally notice gives the rally-notice view with the stored text and no sender; letters and stranded notices unchanged", test_file = "broker/t/rally-test.lisp", keywords = ["read-inbox", "\"turn-notice\"", "\"rally-notice\"", "RV-042 F-26"], waived = false },
+  { id = "VT-5", expects = "The rally view structures exist in the pure core with the slots of §4", test_file = "broker/core/rally.lisp", keywords = ["(defstruct (rally-view", "(defstruct (rally-party", "(defstruct (stop-attempt", "notice-seen-p", "stop-allowed-since-notice-p", "ask-again-p"], waived = false },
+  { id = "VA-1", expects = "EX-7, EX-8: the justfile runs test-rally in test-parts; both runners list the new files' tests; the gate is green and its time is recorded against 30 s." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-02"
+name      = "Protocol: the six new request types (seven socket rows), their fields and errors, in both languages"
+objective = "Read and write every new request and answer of §6 in Lisp and TypeScript, proved by shared examples; refuse each new type at the dispatch until its handler lands."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-01 is done. `just gate` is green." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`*request-table*` gains §6's seven rows with their roles: `rally-open`, `rally-close`, `rally-show`, `stop-check` and `report-interrupt` for `adapter` and `hook` on a launch socket; `rally-stop` and `rally-show` for `human` on the human socket. The admin socket gains nothing. A new type sent on another socket or by another role is `wrong-socket` (SL-007's rule)." },
+  { id = "EX-2", text = "Field rules of §6: `with` a launch ID; `limit` an integer 1 to 20; `referee`, `ref`, `mine` and `theirs` all four or none (`bad-message`); `ref` 1 to 64 characters of `[A-Za-z0-9._:-]` starting with a letter or digit; `mine` and `theirs` 1 to 64 of `[a-z0-9._-]` starting likewise, and different; `referee` a registry-name form; `rally` a UUID on a launch socket and a UUID or a prefix of 6 or more on the human socket (DEC-039); `attempt` a UUID; `report-interrupt`'s `turn` as `report-turn`'s; `rally-close`'s `text` as `send`'s. A value over its length bound is `field-too-long`, as today." },
+  { id = "EX-3", text = "The error codes `rally-busy`, `jail-upwards`, `no-such-referee`, `worktree-differs`, `other-project`, `no-such-rally` and `rally-ended` exist, and none closes the connection (`each-error-code-closes-or-not`)." },
+  { id = "EX-4", text = "Until a later phase lands its handler, the broker answers each new request type with `unknown-type`, connection open, never `internal`: the parse is in place, the decision is not. Each later phase removes the interim refusal of the types it serves." },
+  { id = "EX-5", text = "`protocol/examples/` gains a valid and an invalid example of each new request; valid answers of `rally-open` (binding and open), `rally-close` (with and without the final message), `rally-stop`, `rally-show`, `stop-check` (hold, pending, allowed with no rally, `expired`), `report-interrupt`, a `send` answer with its `rally` field (each `turn` value) and an `inbox` answer with both notice kinds; and an error example per new code. The example tests of both languages read them all." },
+  { id = "EX-6", text = "`client/protocol.ts` builds each new request and reads each new answer (`stop-check`'s `hold`, `pending`, `expired`, `rally`, `words`; the inbox notice object; the `send` answer's `rally`). The protocol version stays 1 (DEC-007, DEC-022). `just gate` is green; its time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "Each new type per role and socket; each field at and over its bound; the referee fields all-or-none; both grammars; equal labels refused; each new error code keeps the connection", test_file = "broker/t/core/protocol-test.lisp", keywords = ["rally-open", "rally-close", "rally-stop", "stop-check", "report-interrupt", "rally-busy", "jail-upwards", "worktree-differs", "no-such-rally", "each-error-code-closes-or-not"], waived = false },
+  { id = "VT-2", expects = "Every new example passes the shared example tests in Lisp", test_file = "broker/t/core/examples-test.lisp", keywords = ["rally-open", "stop-check", "turn-notice"], waived = false },
+  { id = "VT-3", expects = "The TypeScript side builds each new request and reads each new answer example", test_file = "client/protocol.test.ts", keywords = ["rally-open", "rally-close", "rally-show", "stop-check", "report-interrupt", "expired", "turn-notice"], waived = false },
+  { id = "VT-4", expects = "Over a real launch socket, a new type before its handler is unknown-type and the next request is answered", test_file = "broker/t/rally-test.lisp", keywords = ["(in-suite :rally)", "unknown-type"], waived = false },
+  { id = "VA-1", expects = "EX-6: `just gate` is green; its time is in the phase sheet." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-03"
+name      = "Core: opening, passes, notices, the referee's answer and the ends (rally.lisp, part 1)"
+objective = "Write §2's rules that do not depend on time in the pure `rally.lisp`, each once: the open's refusals, the transition table for answers, passes and ends, the pass and ask bodies, the notice words and the answer parser."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-01 is done: the rally view exists (PHASE-01/EX-3) and the facts are storable (PHASE-01/EX-4), so the bodies written here are the stored ones." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`open-answer` refuses in §4's order, each with its code: (1) a referee field without the other three, a reference or label outside its grammar, two equal labels, a limit outside 1 to 20 (`bad-message`); (2) `with` naming no live launch (`no-such-launch`), the caller (`bad-message`), or a launch of another project (`other-project`), with a referee and without one (RV-042 F-7); (3) either launch in a live rally (`rally-busy`, RV-042 F-6); (4) a jailed caller naming an unjailed launch (`jail-upwards`); (5) an unregistered referee (`no-such-referee`); (6) with a referee, different worktrees (`worktree-differs`). A retired caller is refused `retired`, as today. `limit` defaults to 20 when the opener gives none. Otherwise without a referee: `:rally-opened` state `open`, holder the opener, `passes` 0, `notice_at` the open, no turn notice; with one: state `binding`, the opener's worktree, labels `mine` and `theirs` on the parties, and an ask of generation 1. The answer is `{rally, state}`. The other party is sent nothing at open: its first turn notice is its first word of the rally." },
+  { id = "EX-2", text = "One pure transition function applies §2's table in its order to a view and an event, rules 1 to 10 and 15 here (11 to 14 in PHASE-04): party-gone, stopped, closed, faulted, `already-over`, `roles-differ`, bound, over, limit, pass, unchanged. An answer with `over` that is also a pass ends `over`, not `limit`. An answer naming the current holder is no pass (unchanged). Rule 7 gives `open`, the holder from the answer's `turn`, a turn notice to it, and a `bound` rally notice to the opener. A referee's pass moves a paused or a stalled rally to `open` for the other party (rule 10, RV-042 F-3)." },
+  { id = "EX-3", text = "`turn-pass-bodies (view to-launch)` is the one function for a pass: `:turn-passed` (holder, `passes + 1`), the turn notice as `:message-sent` kind `turn-notice` with `:rally` and a waiting wake, `:rally-noticed`, and, when the old holder's notice is pending, its `:delivery-acknowledged` (launch the old holder) with `:mail-seen` and `:wakes-changed` from `wakes:see` over the old holder's open wakes. The pass that makes `passes = 2 × limit` is instead `(:rally-ended :reason limit :passes 2L)` with the end notices and no turn notice (RV-042 F-9)." },
+  { id = "EX-4", text = "Every end body (`:rally-ended`) clears holder and hold, gives each party a quiet `rally-notice` saying how it ended (the opener only, for `refused`), and settles the pending turn notice with the acknowledgement and `see` of EX-3 (except on `:gone`, where PHASE-05/EX-5 strands it), so nothing of an ended rally can wake (RV-042 F-13). `ended` is final: any event on an ended rally gives no bodies." },
+  { id = "EX-5", text = "`ask-bodies`: with no run outstanding (`asked = answered`), `:referee-asked asked+1` and `(:ask-referee rally asked+1)`; with one, `:referee-again` unless `ask-again-p`; without a referee, nothing. Activity adds `:party-acted` for the acting party." },
+  { id = "EX-6", text = "`parse-answer` turns `{exit, stdout}` or `{failure}` into an answer `(turn over parties)` or one of the fault codes `start-failed`, `timeout`, `exit-nonzero`, `too-long`, `bad-json` (invalid UTF-8 included), `bad-shape` (not the three fields, or `turn` null with `over` false), `not-a-party`, `roles-differ` after binding; unknown fields are ignored. An answer is applied only for the outstanding generation (`generation = asked > answered`); another, a duplicate, or one for an ended rally gives no bodies. A fault gives `:referee-faulted` and holds the turn; the third in a row ends `faulted` (rule 4); a good answer gives `:referee-answered`, resetting the count. With `ask-again-p` the bodies end with the next ask." },
+  { id = "EX-7", text = "`notice-text (kind view holder other)` builds the words of `turn`, `nudge`, `bound`, `refused`, `ended`, `stalled` and the `stop-check` words from fixed text and view values only: the short rally ID, the other party's name, the referee and reference or `no referee`, the holder's label, the round as `n/limit`, and the next action, as §4's and §7's examples. The `stop-check` words also say that the turn passes when the referee says so (or on the next message, without one), that after 3 refusals in a turn postal lets the agent stop, that saying so and stopping reaches the human, and name `postal_rally_close`. No peer or referee text reaches them (DEC-032)." },
+  { id = "EX-8", text = "`rally-close` and `rally-stop` as pure answers: a party's close of a live rally ends `closed` in one call, its `text` a final quiet message (no wake, no pass, no ask, no turn notice) that a cap refusal makes refuse the whole close (`cap-reached`, nothing changes); a close at the final pass gives one end, `closed` (RV-042 F-14). Membership is read from the party rows, live or not: a non-party is `no-such-rally`; a party to an ended rally is `rally-ended`. The human's `rally-stop` sees every rally, with the same two codes. Both answer `{rally, state: ended, reason}`, and a close with text adds the final message's `message` and `delivery`. A binding rally's close text is ordinary quiet mail." },
+  { id = "EX-9", text = "`just test-core` and `just gate` are green; the gate's time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "Each refusal of open-answer in its order, other-project with and without a referee, busy on either side, and both accepted shapes", test_file = "broker/t/core/rally-test.lisp", keywords = ["open-answer", "other-project", "rally-busy", "jail-upwards", "no-such-referee", "worktree-differs", "RV-042 F-7", "RV-042 F-6"], waived = false },
+  { id = "VT-2", expects = "One test per rule 1 to 10 and 15; over-and-pass ends over; a referee pass reopens paused and stalled rallies", test_file = "broker/t/core/rally-test.lisp", keywords = ["party-gone", "already-over", "roles-differ", ":limit", "RV-042 F-3", ":over"], waived = false },
+  { id = "VT-3", expects = "turn-pass-bodies settles the old notice with see; the final pass ends limit with no turn notice; every end settles the pending notice and gives the end notices", test_file = "broker/t/core/rally-test.lisp", keywords = ["turn-pass-bodies", ":delivery-acknowledged", ":wakes-changed", "RV-042 F-9", "RV-042 F-13"], waived = false },
+  { id = "VT-4", expects = "ask-bodies with and without a run outstanding and with ask-again set; parse-answer gives each fault code; a late, duplicate or ended-rally answer gives nothing; three faults end faulted; a good answer resets", test_file = "broker/t/core/rally-test.lisp", keywords = ["ask-bodies", "parse-answer", "start-failed", "exit-nonzero", "too-long", "bad-json", "bad-shape", "not-a-party", ":faulted", "RV-042 F-22"], waived = false },
+  { id = "VT-5", expects = "Notice words for each kind hold only fixed text and view values, as the design's examples", test_file = "broker/t/core/rally-test.lisp", keywords = ["notice-text", "your turn in rally", "No referee", "you hold the turn"], waived = false },
+  { id = "VT-6", expects = "Close with text at the cap refuses the whole close; at the final pass ends closed once; no-such-rally and rally-ended", test_file = "broker/t/core/rally-test.lisp", keywords = ["cap-reached", ":closed", "no-such-rally", "rally-ended", "RV-042 F-14", "RV-042 F-24"], waived = false },
+  { id = "VA-1", expects = "EX-9: test-core and the gate are green; the gate's time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-04"
+name      = "Core: the dropped ball, the tick, stop attempts and interrupts (rally.lisp, part 2)"
+objective = "Write §2's rules that depend on ages and on the stop guard, pure and with ages as numbers: conditions a, b and c, rules 11 to 14, the tick's four steps and §7's stop-attempt and interrupt rules."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-03 is done: the transition function, `turn-pass-bodies`, `ask-bodies` and `notice-text` exist for the rules here to call." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The dropped ball, measured from `N` (the latest turn notice of the hold, or the open itself for the opener's first hold without a referee, counted as seen): (a) a stop attempt of `H` resolved `allowed` since `N` while `H` held the turn (its refusal bound spent, or still pending at the hook's 3 s deadline, which the broker records at the tick's 5 s stop deadline); (b) `N` unseen and no turn start of `H` since `N`, for 5 min after `N`; (c) `H` engaged with `N` (seen, acknowledged, or a turn start since `N`) and no rally message, `report-turn` or stop attempt of `H` for 30 min since the later of `N` and its last such act. A notice seen by `inbox` mid-turn with no later turn start is caught by (c) (RV-042 F-2)." },
+  { id = "EX-2", text = "Rule 13: in `open`, a drop with fewer than 2 nudges in the hold, the last at least 5 min ago, gives a nudge: a turn notice in nudge words, `:rally-noticed` (it becomes `N`), `:rally-nudged`, and the superseded notice settled as in PHASE-03/EX-3. Rule 14: a drop with 2 nudges gives `stalled` and a rally notice to `human`. Because a nudge is `N`, a drop that held before the second nudge stalls only if it holds again after it (RV-042 F-4)." },
+  { id = "EX-3", text = "A stalled rally stays stalled for the rest of its hold: acks, polls, stop attempts and turn starts of the holder change no state and restart no budget; only a pass or an end leaves it (RV-042 F-3). Nudge and refusal counts reset only at a pass; a pause keeps them, and leaving it resumes the same hold. A pause or a stall changes neither `passes` nor the limit." },
+  { id = "EX-4", text = "The tick, in order: (1) restart: a run outstanding with no claim in the given claims gives `(:ask-referee rally asked)` again; a rally in the `fresh` set is asked once (`ask-bodies`) unless step 1 just restarted it; (2) the timer: any live rally with a referee, binding, open, paused or stalled, nothing outstanding, `answered-age` 60 s or more, gives `ask-bodies` (RV-042 F-11); (3) the stop deadline: open, the holder's attempt in this hold unresolved and 5 s old or more, gives `:stop-resolved` (`allowed`) and `:stop-allowed`; (4) the dropped ball: rules 13 and 14. A tick that changes nothing gives no bodies." },
+  { id = "EX-5", text = "`stop-check {attempt}` from launch L follows §7's rules 1 to 6: an old run gets `{hold: false, pending: false}` and nothing stored; no live rally and an unknown ID, the same; a known ID of an ended rally, `hold: false`; of another hold, `{expired: true}` and nothing stored; resolved, its stored outcome again; an unknown ID in a live rally is stored with its hold and, with a referee, the target generation of an ask made now; a target above `answered` is `{pending: true}` whoever the stored holder is; otherwise it resolves once: `refused` (with `:stop-refused`) when the rally is open, L holds and `refusals < 3`, else `allowed`, and only an `allowed` of the holder of an open rally adds `:stop-allowed`. Only the first request of an attempt asks the referee (RV-042 F-1); the other party's stop and any stop while paused, stalled or binding resolve `allowed` and leave the holder's marker alone (RV-042 F-17). The answer carries `rally` and `words` (from `notice-text`) while L is in a live rally, and neither when `hold` is false and L is in none." },
+  { id = "EX-6", text = "`report-interrupt {turn}` pauses (rule 11) only from L's current run naming L's stored current turn, with L the holder of an open rally; it stands the pending notice's wake down with `see` (seen, `unneeded` if waiting) and leaves the notice unacknowledged. Anything else, such as T1's report after T2 began, is answered and changes nothing (RV-042 F-18). Rule 12: the holder's turn start leaves `paused` for `open`. The answer is `{rally?, state?}`." },
+  { id = "EX-7", text = "`just test-core` and `just gate` are green; the gate's time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "b: unseen notice aged 300 s nudges, 299 s does not; c: seen by inbox mid-turn, 30 min, nudges; a: three refusals then allowed, nudge at the next tick with 5-minute spacing; the opener's first hold with a failed hook nudges at 30 min", test_file = "broker/t/core/rally-test.lisp", keywords = ["dropped", "notice-age", "RV-042 F-2", "RV-042 F-8"], waived = false },
+  { id = "VT-2", expects = "A nudge restarts every condition: a drop before the second nudge stalls only after it holds again; after two nudges a drop stalls with a notice to human", test_file = "broker/t/core/rally-test.lisp", keywords = [":rally-nudged", ":stalled", "\"human\"", "RV-042 F-4"], waived = false },
+  { id = "VT-3", expects = "A stalled holder's acks, polls and turn starts change nothing; pauses and stalls do not count toward the limit", test_file = "broker/t/core/rally-test.lisp", keywords = [":stalled", ":paused", "RV-042 F-3"], waived = false },
+  { id = "VT-4", expects = "The tick's four steps in order: restart without a claim, the fresh set, the 60 s timer in binding, open, paused and stalled, the 5 s stop deadline, the drop rules; an idle tick gives nothing", test_file = "broker/t/core/rally-test.lisp", keywords = ["rally-tick", "fresh", ":ask-referee", "answered-age", "RV-042 F-11"], waived = false },
+  { id = "VT-5", expects = "Stop attempts: fast referee asks once and ten polls charge one refusal; slow referee polls never ask; an earlier run does not resolve a later attempt; stored holder other but fresh answer makes caller holder refuses; no referee resolves at once; replay; expired after a pass; three refusals then allowed; the other party and paused, stalled, binding stops", test_file = "broker/t/core/rally-test.lisp", keywords = ["stop-check", "expired", ":pending", ":stop-refused", ":stop-allowed", "RV-042 F-1", "RV-042 F-16", "RV-042 F-17"], waived = false },
+  { id = "VT-6", expects = "Interrupts: only the current run and turn of the open holder pause; the pending wake is stood down but the notice stays unacknowledged; T1 after T2 changes nothing; the turn start resumes", test_file = "broker/t/core/rally-test.lisp", keywords = ["report-interrupt", ":paused", "RV-042 F-18", "RV-042 F-19"], waived = false },
+  { id = "VT-7", expects = "One test per rule 11, 12, 13 and 14 of §2's table, each citing its rule", test_file = "broker/t/core/rally-test.lisp", keywords = ["rule 11", "rule 12", "rule 13", "rule 14"], waived = false },
+  { id = "VA-1", expects = "EX-7: test-core and the gate are green; the gate's time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-05"
+name      = "Core wiring: rally mail in mail.lisp, decide-rally and the launch inputs in decide.lisp"
+objective = "Route every input of §4's table to the rally rules through the existing pure entry points: send and reply take the pair's rally, `decide` serves the launch requests and retirement, a new `decide-rally` serves the human's stop, the referee's answer and the tick."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-03 and PHASE-04 are done: every rule of `rally.lisp` that the inputs reach exists." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`send-reads` and `reply-reads` gain `rally` (a `rally-view` or NIL), and only an open, paused or stalled rally of the caller and the recipient counts. With one: the message's wake is NIL whatever its type and `quiet`, and `reply-wakes-p` is not consulted (DEC-050); `:message-sent` carries `:rally`; without a referee the holder's first message in the hold passes the turn through `turn-pass-bodies`, free of the cap (`cap-refusal`'s exception, DEC-057), while a second message in the hold and the other party's message are activity only and pass nothing, and a pass that completes the last round ends `limit`; with a referee it is activity (`ask-bodies`). Mail during binding keeps the ordinary rules, Q16 included, and a rally refused afterwards leaves a wake already made as it is (RV-042 F-5)." },
+  { id = "EX-2", text = "The `send` and `reply` answers gain `rally: {id, turn}` with `turn` one of `passed` (and `woken`, the other's name), `ended` (and `reason: limit`, no `woken`, RV-042 F-20), `unchanged`, `referee`; their `wake` reads `quiet`. A reply to a turn notice or a rally notice is `not-replyable`." },
+  { id = "EX-3", text = "`decide` serves `rally-open` (reads: both launches' standing, project, confinement and worktree, each one's live rally, the registered referee names, a new rally ID), `rally-close`, `stop-check`, `report-interrupt`, and adds rally activity to `ack` and `report-turn` (with `:party-acted` and, for `report-turn`, rule 12). `rally-open`, `rally-close` and (in `decide-rally`) `rally-stop` resolve their request record first, as `answer-mail` does: the same ID and content replay the stored result whatever has happened since; other content is `request-conflict` (RV-042 F-24)." },
+  { id = "EX-4", text = "A new `decide-rally` decides, per rally and with no memory key, the human's `rally-stop` (with its replay, as EX-3), `referee-answered` and `rally-tick`, through the rules of PHASE-03 and PHASE-04. At a stall it passes the facts through `notify-effects` (`core/decide.lisp:214`) with broker words as title and no sender, so the change carries one `:notify` effect (RV-042 F-15)." },
+  { id = "EX-5", text = "`decide-check`'s `:gone` clause and both new-run paths (`decide-check`'s new-run clause and `decide-hello`) add `rally-retirement-bodies`: `:rally-ended` (party-gone) with the end notice to the other party, in the same change. The pending turn notice is settled with acknowledgement and `see`, whichever party holds it, except that on `:gone` a notice held by the retiring launch is stranded with its other mail, silently, since `notice-due-p` sends a stranded notice only for kind `message`. A new run of the holder settles its own notice, and its ordinary mail stays pending for the new run, as today (RV-042 F-13)." },
+  { id = "EX-6", text = "`decide`'s docstring lists the new facts and the effect `(:ask-referee RALLY GENERATION)`. `just test-core` and `just gate` are green; the gate's time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "Rally mail: no wake by type; no-referee pass free of the cap at the cap; second message and the other's message pass nothing; with a referee an ask; binding mail keeps Q16; the answer's rally field for each turn value; final pass answers ended limit with no wake", test_file = "broker/t/core/mail-test.lisp", keywords = ["reply-wakes-p", "cap-refusal", "\"passed\"", "\"ended\"", "\"referee\"", "not-replyable", "RV-042 F-5", "RV-042 F-20"], waived = false },
+  { id = "VT-2", expects = "decide for rally-open, rally-close, stop-check, report-interrupt, ack and report-turn; replay of a close after the rally ended and after another opened; request-conflict", test_file = "broker/t/core/decide-test.lisp", keywords = ["rally-open", "rally-close", "request-conflict", "RV-042 F-24"], waived = false },
+  { id = "VT-3", expects = "decide-rally for rally-stop, referee-answered and rally-tick; a stall carries one :notify", test_file = "broker/t/core/decide-test.lisp", keywords = ["decide-rally", "rally-tick", "referee-answered", ":notify", "RV-042 F-15"], waived = false },
+  { id = "VT-4", expects = "Retirement and both new-run paths end party-gone in the same change and settle the pending notice; on :gone the retiring holder's notice strands silently", test_file = "broker/t/core/decide-test.lisp", keywords = ["rally-retirement-bodies", "party-gone", "decide-hello", "RV-042 F-13"], waived = false },
+  { id = "VA-1", expects = "EX-6: test-core and the gate are green; the gate's time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-06"
+name      = "The process runner and the referee registry"
+objective = "Move the notifier's process code into one bounded whole-run runner that both the notifier and the referee use, and read the referee registry at start."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked. `just gate` is green. This phase needs no earlier phase of this slice; it may run beside PHASE-02 to PHASE-05." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "A new `broker/process-runner.lisp`, a component of `postal-broker` before `notifier`, defines `run-program-with-deadline (program arguments &key directory limit capture stop-p)`: no shell; the child the leader of a new process group; both pipes drained without blocking (`serve-event` on their descriptors) on every pass; the deadline covering the whole run, capture included, with no read waiting for an end of file; at most 64 KiB of stdout kept and more is `:too-long` with the group killed at once; the first 200 characters of stderr kept; at the end, whatever happened, SIGKILL to the whole group, the leader reaped and both pipes closed. It returns the outcome (an exit code, `:timeout`, `:stopped`, `:start-failed` or `:too-long`), stdout as octets and stderr's head." },
+  { id = "EX-2", text = "`notifier.lisp` calls it with `:capture nil` and no directory, and keeps its behaviour, plus the whole-group kill; its `wait-for-process` and `reap-process` are gone. The existing notifier tests pass unchanged." },
+  { id = "EX-3", text = "`main.lisp` gains `referees`, reading the whole environment once at start beside `notify-command`: every `POSTAL_REFEREE_<NAME>` with a non-blank value registers `<NAME>` lower-cased with `_` as `-`; `<NAME>` must be `[A-Z0-9][A-Z0-9_]*`; a value that is not an absolute path, or a `<NAME>` outside the form, stops the broker with the variable named, as `POSTAL_NOTIFY` does (RV-042 F-21). The broker logs the registered names. `run-broker` takes the registry as a list of `(name . path)` and passes it to `make-broker`, with a referee limit key (10 s by default)." },
+  { id = "EX-4", text = "`just gate` is green; its time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "The runner: stdout over 64 KiB, a stderr flood with idle stdout, a child that forks and exits leaving a pipe open, a sleeper past the deadline, a stop during a run: each ends within its deadline with the whole group killed and reaped; directory and arguments reach the child exactly", test_file = "broker/t/process-runner-test.lisp", keywords = ["run-program-with-deadline", ":too-long", ":timeout", ":stopped", ":start-failed", "RV-042 F-22"], waived = false },
+  { id = "VT-2", expects = "The registry: names mapped one to one; a relative path and POSTAL_REFEREE_foo stop the broker naming the variable; blank values ignored", test_file = "broker/t/rally-test.lisp", keywords = ["POSTAL_REFEREE_", "referees", "RV-042 F-21"], waived = false },
+  { id = "VA-1", expects = "EX-2, EX-4: the notifier's tests pass unchanged; `broker/t/process-runner-test.lisp` runs in a parallel suite named in the phase sheet; the gate is green and its time recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-07"
+name      = "Broker: rally requests, rally mail and the tick over the store, without a referee run"
+objective = "Serve every rally request on its socket, carry rally mail through the store and the wakes, and run `check-rallies` in the check loop, all proved over the database; the referee effect is still a no-op here."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-05 is done: `decide` and `decide-rally` serve every rally input. `just gate` is green." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The broker dispatches `rally-open`, `rally-close`, `stop-check` and `report-interrupt` on a launch socket through `change-launch`, and `rally-stop` on the human socket through a per-rally change with no memory key (as `decide-cap` and the human's requests are); their interim `unknown-type` refusals are gone. The reads of PHASE-05 are filled from the store: `send-reads` and `reply-reads` carry the pair's rally view, IDs minted before `decide`. The tick's and the referee answer's changes mint their turn-notice message and delivery IDs before `decide-rally` and pass them in the reads. Facts are stored, answers sent, and for each `turn` value (`passed`, `ended`, `unchanged`, `referee`) the `send` and `reply` answer agrees with the stored wake rows (RV-042 F-20: a final-pass send stores no wake row)." },
+  { id = "EX-2", text = "Wakes over the store: a turn notice's wake wakes the holder on the existing wake path; a superseded notice whose wake is waiting is never woken; one whose wake is attempting ends `unneeded` and is not retried, including after a `no-effect` result (RV-042 F-10). A pause stands down the pending notice's waiting wake to `unneeded`, a `no-effect` retry does not wake the paused session, ordinary mail still wakes, and the notice stays readable (RV-042 F-19)." },
+  { id = "EX-3", text = "`check-launches` runs `check-rallies` after the launches: one per-rally change with a `rally-tick` input for each live rally, reading the rally view and the holder's open wakes. Tests call the tick directly and age rallies with `age-rally`; no test sleeps to pass a rally timer. A stall's change carries one `:notify` that a stub notifier records (RV-042 F-15)." },
+  { id = "EX-4", text = "Retirement (check `:gone`) and a new run (check or hello) of either party end the rally `party-gone` in the same transaction as the retirement or run, with the end notices, over the store (RV-042 F-13)." },
+  { id = "EX-5", text = "Over the store: the no-referee rally end to end (open, the holder's first message passes and wakes, the second does not, the limit ends it); `rally-close` with text stores one quiet final message and the end; a close replayed after the rally ended and after a new rally opened returns its first result (RV-042 F-24); `rally-stop` by short ID finds a rally of any pair, and of an ended one is `rally-ended`; `stop-check` attempts by both parties with the same UUID are two rows, and the tick's deadline resolves only the holder's (RV-042 F-16); the dropped-ball rules over aged rows, the opener's first hold included (RV-042 F-8); a notice seen by `inbox` mid-turn with no later turn start nudges at 30 min (RV-042 F-2)." },
+  { id = "EX-6", text = "`(:ask-referee …)` is accepted by `carry-out` and does nothing yet; a rally with a referee opens `binding` and stays so. `just gate` is green; its time is in the phase sheet. Over 30 s goes to `/consult` before PHASE-08." },
+]
+verification = [
+  { id = "VT-1", expects = "Each rally request over a real socket with stored facts matching its answer; a final-pass send has no wake row", test_file = "broker/t/rally-test.lisp", keywords = ["rally-open", "rally-close", "rally-stop", "stop-check", "report-interrupt", "RV-042 F-20"], waived = false },
+  { id = "VT-2", expects = "Superseded waiting and attempting notices, the no-effect result, the pause's stand-down and ordinary mail still waking", test_file = "broker/t/rally-test.lisp", keywords = ["no-effect", "unneeded", "RV-042 F-10", "RV-042 F-19"], waived = false },
+  { id = "VT-3", expects = "check-rallies called directly over aged rallies: nudges, a stall with one recorded notification, an idle tick writes nothing", test_file = "broker/t/rally-test.lisp", keywords = ["check-rallies", "age-rally", "RV-042 F-15", "RV-042 F-8", "RV-042 F-2"], waived = false },
+  { id = "VT-4", expects = "Retirement and new runs end party-gone in the same transaction; close replay; short-ID stop; the same attempt UUID from both parties", test_file = "broker/t/rally-test.lisp", keywords = ["party-gone", "RV-042 F-13", "RV-042 F-24", "RV-042 F-16"], waived = false },
+  { id = "VA-1", expects = "EX-6: the gate is green and its time is recorded against 30 s." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-08"
+name      = "Broker: referee runs, claims and restart"
+objective = "Carry out `:ask-referee`: claim the generation under the lock, run the referee on its own thread through the runner, and feed its answer back as a change; restart outstanding runs; stop cleanly."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-06 and PHASE-07 are done: the runner and the registry exist, and the effect has its no-op clause to replace." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "A change that yields `(:ask-referee rally g)` records the claim `rally → g` in the broker's memory inside `commit-change`, under the lock; the claim is removed when its `referee-answered` change commits. Taking and removing a claim are each matched to its generation under the lock. The requesting party's answer is sent before the run starts, so no request waits on a referee run (ADR-001); the referee's answer is an ordinary `referee-answered` change. A tick run between the commit and the effect starts no second run, and a duplicate answer for the same generation is dropped (RV-042 F-12)." },
+  { id = "EX-2", text = "A new `broker/referee.lisp`, a component of `postal-broker` after `process-runner` and before `broker`, owns the effect: `carry-out` starts one thread per run, named `postal referee <short ID>`, which runs the referee with exactly two arguments (its own path and the reference), no shell, in the rally's worktree, with the broker's environment, `:limit` the broker's referee limit (0.5 s in tests) and `:capture t`, then commits `referee-answered {rally, generation, exit, stdout}` or `{failure}` through `decide-rally`. Stderr goes only to the broker log." },
+  { id = "EX-3", text = "A referee name no longer registered after a restart, and a thread that cannot be created, make `carry-out` commit `referee-answered` with `start-failed` itself: a fault that releases the claim (RV-042 F-21). A failure of the answer's own change is logged, the claim dropped, and the tick's restart asks again." },
+  { id = "EX-4", text = "After a broker start every live rally with a referee is asked once (the `fresh` set), and a generation outstanding in the store with no claim is asked again (DEC-061). `stop-broker` sets the stop flag, which kills running referees within one poll, and joins their threads with the notifier's join limit; a killed run answers nothing." },
+  { id = "EX-5", text = "Over the store with a stub referee script in the test's temporary directory: each fault code (start failure, timeout with the group reaped, non-zero exit, over 64 KiB, bad JSON, bad shape, not a party, roles changed); three in a row end `faulted`; binding refused `already-over` and `roles-differ`, the other party never woken (DEC-049); a good binding opens and notifies the opener; the 60 s timer finds a silent pass and a silent `over` in open, paused and stalled rallies and retries a faulted binding (RV-042 F-11); the referee receives exactly its path and the reference, in the worktree; a fast referee resolves a stop attempt on the next poll and charges one refusal over ten polls; a slow referee (longer than the 250 ms poll) is asked once and the polls answer pending until that run answers; a run started before an attempt does not resolve it (RV-042 F-1)." },
+  { id = "EX-6", text = "`just gate` is green; its time is in the phase sheet. Over 30 s goes to `/consult` before PHASE-09." },
+]
+verification = [
+  { id = "VT-1", expects = "Claims: the tick before the effect starts one run; a duplicate answer is dropped; a late answer for another generation is dropped", test_file = "broker/t/rally-test.lisp", keywords = ["claim", ":ask-referee", "RV-042 F-12"], waived = false },
+  { id = "VT-2", expects = "Every fault code from the stub referee, faulted after three, reset by a good answer; start-failed for an unregistered name and a failed thread", test_file = "broker/t/rally-test.lisp", keywords = ["stub", "timeout", "exit-nonzero", "too-long", "start-failed", "RV-042 F-21"], waived = false },
+  { id = "VT-3", expects = "Binding refusals and the good binding; the 60 s timer in each live state; restart and the fresh set; the referee's exact argv and directory", test_file = "broker/t/rally-test.lisp", keywords = ["already-over", "roles-differ", "fresh", "RV-042 F-11"], waived = false },
+  { id = "VT-4", expects = "Stop attempts against a real referee run: fast and slow referees, a run started before the attempt", test_file = "broker/t/rally-test.lisp", keywords = ["stop-check", "pending", "RV-042 F-1"], waived = false },
+  { id = "VT-5", expects = "The referee module's thread name and the stop's join", test_file = "broker/referee.lisp", keywords = ["postal referee", "run-program-with-deadline", "referee-answered"], waived = false },
+  { id = "VA-1", expects = "EX-6: the gate is green and its time is recorded against 30 s." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-09"
+name      = "Views: rally-show, the notice kinds in the human's views, and tail's rally events"
+objective = "Let the human and the agents see rallies: `rally-show` on both sockets, the two notice kinds in every mail view, and the rally events of `tail` with their filters and history."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-07 is done: rallies, their notices and their facts exist over the store." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`rally-show` is a view (`read-under-lock`): on a launch socket only the caller's live rally, and with `rally` an ended one it was a party to; on the human socket every live rally, or one by UUID or prefix, ended or not. The answer is `{rallies: [...]}` with §6's object (`round` = `floor(passes / 2) + 1` while live; `since_turn` per party, or null), and the human's list is fitted under the 960 KiB answer bound, oldest live first, with `more` when some were left out (RV-042 F-33). A `rally` naming no rally the caller may see is `no-such-rally`." },
+  { id = "EX-2", text = "The human's views read both notice kinds: `inbox` on both sockets, `thread`, `queues`, `ack` and `tail` history give a stored turn notice and rally notice with their kind and stored text and no sender; the project of a notice in `*other-project-sql*` is the rally's stored project. Proved on stored rows, not a client mock (RV-042 F-26). `status` by message ID is unchanged (RV-042 F-25)." },
+  { id = "EX-3", text = "`core/events.lisp` gains the events `rally-opened`, `rally-refused`, `turn-passed` (round and limit), `rally-nudged`, `rally-paused`, `rally-stalled`, `rally-resumed`, `referee-faulted` (code) and `rally-ended` (reason), each with the rally ID, both parties as launch ID and name, the rally's project read from its stored row (never from the launches, so a later new run cannot change it), the referee and the reference. `referee-asked`, an answer without change, `stop-*` and `party-acted` give none." },
+  { id = "EX-4", text = "Filters: `--project` matches the rally's project; `turn-passed` is directional (`from` the old holder, `to` the new), by launch ID or name; every other rally event matches `--from` or `--to` when either party matches, a reused name included (RV-042 F-27). History builds `rally-opened` from `opened_at` and `rally-refused` and `rally-ended` from `ended_at`; the intermediate events are live-only, and a transition before a subscription is absent from history while one after it is streamed (RV-042 F-28). The history/live boundary and the 960 KiB fit are unchanged, and the existing tail tests pass unchanged." },
+  { id = "EX-5", text = "`just gate` is green; its time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "rally-show on both sockets sees only what it may; a large synthetic list is fitted with more", test_file = "broker/t/rally-test.lisp", keywords = ["rally-show", "more", "since_turn", "RV-042 F-33"], waived = false },
+  { id = "VT-2", expects = "Stored notices through inbox on both sockets, thread, queues, ack and tail history; status unchanged", test_file = "broker/t/rally-test.lisp", keywords = ["thread", "queues", "*other-project-sql*", "RV-042 F-26", "RV-042 F-25"], waived = false },
+  { id = "VT-3", expects = "Each rally event built with its fields; none for the silent facts", test_file = "broker/t/core/events-test.lisp", keywords = ["rally-opened", "turn-passed", "rally-stalled", "referee-faulted", "rally-ended"], waived = false },
+  { id = "VT-4", expects = "Tail filters with and without from, to and project, a reused name, and history against live", test_file = "broker/t/rally-test.lisp", keywords = ["tail", "--project", "RV-042 F-27", "RV-042 F-28"], waived = false },
+  { id = "VA-1", expects = "EX-5: the gate is green and its time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-10"
+name      = "Agent tools, inbox text and the human's CLI"
+objective = "Give agents the three rally tools and the two notice kinds in their inbox, and the human `postal rally show` and `postal rally stop`."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-02 is done (the TypeScript protocol). Its tests use the stub broker, so it may run beside PHASE-03 to PHASE-09; PHASE-14 runs it against the real broker." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`client/tools.ts`'s `TOOLS` gains `postal_rally_open` (`with`, `limit?`, `referee?`, `ref?`, `mine?`, `theirs?`), `postal_rally_close` (`rally`, `text?`) and `postal_rally_show` (`rally?`), which the MCP server and pi register from that one list. `postal_rally_open`'s description is §8's text; the other two point to it; `postal_send`'s and `postal_reply`'s descriptions gain §8's one sentence. Result texts as §8's table: for binding, that the outcome comes as a notice. A test asserts the description's load-bearing phrases: the turn decides who is woken, three refusals, `limit` 20 at most, fresh sessions." },
+  { id = "EX-2", text = "`client/inbox-text.ts` renders `turn-notice` and `rally-notice` with their stored text as it is, between the usual begin and end lines, marked as from postal, and says to acknowledge them with `postal_ack`, not to reply." },
+  { id = "EX-3", text = "`cli/commands.ts` and `cli/format.ts`: `postal rally show [R]` prints one block per rally as §8's example (state, round, each party's label, holder mark and time since its turn start, referee and reference or `no referee`, `fault <code>`) and says when `more` was set; `--json` prints the answer as it is; `postal rally stop R` takes a short ID and prints how the rally ended. `thread`, `queues` and `tail` render the two notice kinds and the rally events; `tail`'s existing `--from`, `--to` and `--project` reach rally events through the broker's filters, unchanged in the CLI." },
+  { id = "EX-4", text = "`just gate` is green; its time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "The three tools' schemas, descriptions and result texts; send and reply descriptions name the rally rule", test_file = "client/tools.test.ts", keywords = ["postal_rally_open", "postal_rally_close", "postal_rally_show", "the turn, not the message type"], waived = false },
+  { id = "VT-2", expects = "Inbox text of both notice kinds", test_file = "client/inbox-text.test.ts", keywords = ["turn-notice", "rally-notice", "postal_ack"], waived = false },
+  { id = "VT-3", expects = "postal rally show and stop, with --json and more, and the notice kinds and rally events in thread, queues and tail", test_file = "cli/commands-more.test.ts", keywords = ["rally show", "rally stop", "no referee", "more"], waived = false },
+  { id = "VA-1", expects = "EX-4: the gate is green and its time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-11"
+name      = "Hooks: the stop guard and the interrupt report in Claude, Codex and pi"
+objective = "Make each harness's end-of-turn hook ask `stop-check` and refuse the holder's stop with the broker's words, and report an interrupt, within each harness's limits."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-02 is done (the TypeScript protocol). Its tests use the stub broker, so it may run beside PHASE-03 to PHASE-10." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`client/main-session.ts`'s `readMainEvent` learns `Stop` and `Interrupt` of the main session; events of sub-agents are still ignored." },
+  { id = "EX-2", text = "`hook/postal-hook.ts` on `Stop` runs the stop attempt of §7: it mints an attempt UUID at the start of the firing and sends it with every `stop-check`, polling every 250 ms up to a 3 s deadline within its own 4 s limit; on `expired` it mints a new ID and goes on within the same deadline; on `hold: true` it prints `{\"decision\": \"block\", \"reason\": words}`; on anything else, a broker error, no answer or the deadline, it prints nothing and lets the harness stop. It does not consult `stop_hook_active`. The poll interval and deadline are parameters of the tested function." },
+  { id = "EX-3", text = "On `Interrupt` the hook sends `report-interrupt {turn}` with the interrupted turn's ID from the event, within the 1 s limit, and prints nothing." },
+  { id = "EX-4", text = "`harness/claude/settings.json` and `harness/codex/hooks.json` register `Stop` (hook timeout 5 s) and `Interrupt` (2 s, inside Codex's 1 to 3 s, RV-042 F-23) running the same `hook/postal-hook.ts`." },
+  { id = "EX-5", text = "`harness/pi/postal.ts` gains `agent_before_settle`, running the stop attempt and, to block, returning `{entries: [custom message with words], continue: true}`, each continuation settling again as a new attempt with a new ID; an aborted settle runs no stop attempt; and `agent_settled` with `aborted: true`, sending `report-interrupt` with the turn ID that `before_agent_start` reported, kept in its own variable for the whole turn (not `unseen`), so a turn whose notice was already seen is still reported (RV-042 F-18)." },
+  { id = "EX-6", text = "`just gate` is green; its time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "readMainEvent reads Stop and Interrupt of the main session and ignores sub-agents'", test_file = "client/main-session.test.ts", keywords = ["Stop", "Interrupt", "agent_id"], waived = false },
+  { id = "VT-2", expects = "The hook against the stub broker: block with words, pending then hold, expired then a new attempt ID, broker down, error answer and the deadline each allow; interrupt reported with the event's turn", test_file = "hook/postal-hook.test.ts", keywords = ["stop-check", "\"block\"", "expired", "report-interrupt", "attempt"], waived = false },
+  { id = "VT-3", expects = "pi: agent_before_settle blocks with continue; agent_settled aborted reports the turn from before_agent_start, also after the notice was seen", test_file = "harness/pi/postal.test.ts", keywords = ["agent_before_settle", "agent_settled", "aborted", "report-interrupt", "RV-042 F-18"], waived = false },
+  { id = "VT-4", expects = "The shipped Codex hook settings carry Stop at 5 s and Interrupt at 2 s", test_file = "harness/codex/hooks.json", keywords = ["\"Stop\"", "\"Interrupt\"", "postal-hook.ts"], waived = false },
+  { id = "VT-5", expects = "The shipped Claude settings carry Stop and Interrupt", test_file = "harness/claude/settings.json", keywords = ["\"Stop\"", "\"Interrupt\"", "postal-hook.ts"], waived = false },
+  { id = "VA-1", expects = "EX-4 (RV-042 F-23): the Interrupt timeout in both settings files is 2 s and the Stop timeout 5 s. EX-6: the gate is green and its time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-12"
+name      = "The doctrine referee: doctrine-rv, its fixtures and its package"
+objective = "Ship `postal-referee-doctrine-rv`: a small TypeScript program that maps `doctrine show --json` to the referee contract, tested in the gate on recorded ledgers and checked against the installed doctrine outside it."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked. This phase needs no earlier phase of this slice; it may run beside any of PHASE-02 to PHASE-11." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`referee/doctrine-rv.ts` exports `mapReview(show)`: `review.awaiting` `responder` gives `{turn: responder, over: false}`, `raiser` gives `{turn: raiser, over: false}`, `none` gives `{turn: null, over: true}`; `parties` is `[raiser, responder]`; raiser and responder must be non-empty strings; anything else is `{error}`. It reads `concluded` nowhere (DEC-056)." },
+  { id = "EX-2", text = "Its `main` checks `argv[2]` against `^RV-[0-9]+$`, runs `doctrine show --json -- <ref>` with `execFile` (no shell), prints the mapped answer and exits 0, or prints the error to stderr and exits 1. It only reads: `doctrine show --json` is its one command (DEC-062)." },
+  { id = "EX-3", text = "`referee/fixtures/` holds recorded `doctrine show --json` output: awaiting responder, awaiting raiser, concluded with nothing outstanding, concluded with open findings (from RV-042), and malformed shapes. `referee/doctrine-rv.test.ts` runs `mapReview` over each, and a test asserts each fixture is present." },
+  { id = "EX-4", text = "The gate runs it: `referee/*.test.ts` joins `test-client`'s file list; `tsconfig.json`'s `include` and the linters cover `referee` (RV-042 F-31)." },
+  { id = "EX-5", text = "`flake.nix` builds `postal-referee-doctrine-rv` beside `postal-launch`: a wrapper that runs Node on `referee/doctrine-rv.ts`. `just check-doctrine-contract` runs `main` against the installed `doctrine` and a live ledger, outside the gate." },
+  { id = "EX-6", text = "`just gate` is green; its time is in the phase sheet. `nix build .#postal-referee-doctrine-rv` succeeds." },
+]
+verification = [
+  { id = "VT-1", expects = "mapReview over every fixture, the malformed ones giving error; each fixture present", test_file = "referee/doctrine-rv.test.ts", keywords = ["mapReview", "awaiting", "responder", "raiser", "fixtures", "RV-042 F-31"], waived = false },
+  { id = "VT-2", expects = "The gate's client file list names referee tests", test_file = "justfile", keywords = ["referee/*.test.ts", "check-doctrine-contract"], waived = false },
+  { id = "VT-3", expects = "The flake builds the doctrine referee", test_file = "flake.nix", keywords = ["postal-referee-doctrine-rv", "doctrine-rv.ts"], waived = false },
+  { id = "VH-1", expects = "EX-5: `just check-doctrine-contract` passes against the installed doctrine; the result is in the phase sheet." },
+  { id = "VA-1", expects = "EX-6: the gate is green, its time recorded; the nix build succeeds." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-13"
+name      = "The launcher: jj workspace roots"
+objective = "Record the workspace root an agent works in for non-colocated jj workspaces, so that the referee runs there and the open's worktree check is right (DEC-055)."
+entrance_criteria = [
+  { id = "EN-1", text = "The design is locked. This phase needs no earlier phase of this slice; it may run beside any of PHASE-02 to PHASE-12." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`projectAndWorktree` (`launcher/postal-launch.ts`) tries, in one function: (1) `git rev-parse --show-toplevel --git-common-dir`, as now; (2) when git finds no repository, `jj workspace root`, the worktree being its output and the project the basename of the main workspace, found from `<root>/.jj/repo` (a directory in the main workspace; in a secondary one a file whose path, maybe relative, is resolved against `<root>/.jj`, made canonical, and must be a directory; the main workspace is its grandparent) (RV-042 F-30); (3) when `jj` is absent (`ENOENT`) or reports no jj repo, the current directory for both, as now." },
+  { id = "EX-2", text = "Every other outcome refuses the registration: a `jj` that times out, ends on a signal, exits with another error, or prints no single absolute path, and a `.jj/repo` pointer that is unreadable or resolves to no directory (RV-042 F-29). `jj` runs with git's time limit and clean environment." },
+  { id = "EX-3", text = "`flake.nix` puts `jj` on the launcher wrapper's `PATH` and in the development shell; the launcher runs it on the host, before any jail." },
+  { id = "EX-4", text = "`just gate` is green; its time is in the phase sheet." },
+]
+verification = [
+  { id = "VT-1", expects = "A throwaway jj repository with a secondary non-colocated workspace: both values from root and subdirectory, main and secondary (same project), and a colocated one; a stub jj for absent, outside, other error, hang, signal, malformed output and a pointer to nothing, only the first two falling back", test_file = "tests/launcher.test.ts", keywords = ["jj workspace root", ".jj/repo", "non-colocated", "RV-042 F-29", "RV-042 F-30"], waived = false },
+  { id = "VT-2", expects = "jj is on the launcher's PATH and in the development shell", test_file = "flake.nix", keywords = ["jujutsu"], waived = false },
+  { id = "VA-1", expects = "EX-4: the gate is green and its time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-14"
+name      = "End to end, documents and the gate's budget"
+objective = "Prove the whole sequence once, through real processes, and bring the documents up to date."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-08 to PHASE-12 are done: the broker, the tools, the hooks and the referee contract exist." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`tests/end-to-end.test.ts` replays the RV-037 sequence with two stub launches and a stub referee through the broker, the real hook process and the wire: a rally opens binding, binds, the turn passes on the referee's answers and wakes each holder, the holder's stop is refused with the broker's words, and the rally ends when the stub reports `over`, with no stall and no human input. A no-referee rally between the same launches passes on each message and ends at its limit." },
+  { id = "EX-2", text = "The end-to-end rally test stays in the gate. If the gate goes over 30 s, it moves to a named recipe that is a required check before close and its result is recorded as evidence; it is never dropped (RV-042 F-32). The gate's measured time is in the phase sheet." },
+  { id = "EX-3", text = "`docs/`: the brief's §5 tool table, §6 What wakes, and Q16 with the rally exception; referee registration (`POSTAL_REFEREE_<NAME>`, an absolute path) and the read-only rule (DEC-062: a referee only reads and runs nothing taken from the worktree; `doctrine` must be on the broker's `PATH`, and `doctrine show` starts no child) in `docs/install.md`; `docs/development.md` names `test-rally` and `check-doctrine-contract`." },
+]
+verification = [
+  { id = "VT-1", expects = "The RV-037 sequence end to end with a stub referee ends over with no stall; the no-referee rally ends at its limit", test_file = "tests/end-to-end.test.ts", keywords = ["rally", "stub referee", "RV-037", "over", "RV-042 F-32"], waived = false },
+  { id = "VA-1", expects = "EX-2: the gate's time is recorded; if over 30 s, the recipe exists, is listed as required in `plan.md` notes, and its result is recorded." },
+  { id = "VA-2", expects = "EX-3: the documents say what the design says (§8, §5's registry, DEC-062)." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-15"
+name      = "The host and the real run"
+objective = "Install on the host with consent, register the doctrine referee, and run a real doctrine review between a Claude and a Codex session to its end with no human input after the opening prompt."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-13 and PHASE-14 are done. The user consents to changing `~/flakes` (the broker's unit: `POSTAL_REFEREE_DOCTRINE_RV`) and to restarting the host's broker." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The host's broker runs this slice's build with `POSTAL_REFEREE_DOCTRINE_RV` set to the installed `postal-referee-doctrine-rv`; its log lists `doctrine-rv` at start; the shipped Claude and Codex settings carry the `Stop` and `Interrupt` entries." },
+  { id = "EX-2", text = "A doctrine review between a Claude and a Codex session, opened with `doctrine-rv`, runs to its end with no human input after the opening prompt; `postal rally show` and `postal tail` show its course. The phase sheet records the run, any stall, and nudges." },
+  { id = "EX-3", text = "Two observations are recorded: whether a `Stop`-hook continuation starts a new turn ID in Claude and Codex, and so resets the send cap (inq-20); and how often DEC-056's early handover passed a turn." },
+]
+verification = [
+  { id = "VH-1", expects = "EX-1, EX-2: the user watches or reviews the real run's record and confirms it ended without input after the opening prompt." },
+  { id = "VA-1", expects = "EX-3: both observations are in the phase sheet and in `notes.md`." },
+]
+specs        = []
+requirements = []
