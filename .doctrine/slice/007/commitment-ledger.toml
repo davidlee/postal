@@ -778,7 +778,7 @@ quote = '''
 (defun commit-change (broker memory-key decide-in-transaction) …)  ; lock, transaction, store, log, publish (§5), effects
 (defun change-launch (broker launch-id make-input) …)              ; as today: read-launch, attachments, decide
 (defun change-as-human (broker make-input) …)                      ; no row, no memory: decide-human'''
-satisfied_by = ["PHASE-15/EX-2"]
+satisfied_by = ["PHASE-15/EX-2", "PHASE-05/EX-3"]
 how = "commit-change, change-launch, change-as-human"
 gated_by = ["PHASE-09/EN-1"]
 verdict = "proportionate"
@@ -805,7 +805,7 @@ quote = '''
 the agents. The admin socket's `cap` goes through `change-launch` for its target launch (§7). The three new reads, `queues`,
 `thread` and `tail`'s history, go through `read-under-lock`: the state lock and one transaction, no `decide`. They take the lock
 because the store has one connection (DEC-011).'''
-satisfied_by = ["PHASE-03/EX-3", "PHASE-05/EX-3", "PHASE-06/EX-1", "PHASE-08/EX-1"]
+satisfied_by = ["PHASE-05/EX-3", "PHASE-06/EX-1", "PHASE-08/EX-1"]
 how = "human mail requests via change-as-human; cap via change-launch; reads under the lock"
 needs = ["C-59"]
 gated_by = ["PHASE-05/EN-1"]

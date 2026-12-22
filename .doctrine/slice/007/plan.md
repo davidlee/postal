@@ -29,6 +29,7 @@ flowchart TD
     P11["11 CLI: commands"]
     P12["12 CLI: tail"]
   end
+  P1 --> P2
   P1 --> P3
   P2 --> P3
   P3 --> P4
@@ -54,7 +55,7 @@ An arrow means "needs". The order of work is the order in `plan.toml`: 1 to 4, 1
 
 - **Writers and the wire first (1, 2),** as in SL-005 and SL-006. Migration 5 and the store's reads are tested directly; the
   protocol is tested by shared examples in both languages. Neither changes behaviour, so the gate stays green. Phase 1 also opens
-  the suite `:human`, so the gate's time with a fifth broker suite is known before any test is written for it.
+  the suite `:human`, so the gate's time with a fifth broker suite is known early; phase 2 puts its socket witness there.
 - **The pure core next (3, 4).** The human as a caller, the resolution rules, the notification text and `decide-cap` need only
   `stored-launch` and the reads' shapes. Phase 3 retires `human-unavailable`: from then on an agent's mail to `human` is accepted
   over the existing launch socket, which the store of phase 1 allows. Phase 4 adds the `:notify` effect and, in the same phase,
