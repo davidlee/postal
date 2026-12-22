@@ -22,6 +22,11 @@ act = "conclude"
 role = "raiser"
 note = "Re-review of revision 1443686 (plan.toml, plan.md, commitment-ledger.toml): checked each F-1..F-8 response against the committed criteria; mechanically checked no dangling satisfied_by/gated_by/proof ids after the PHASE-16/17 split, every EX proved and claimed, and every RV-042 F-n witness carried as a VT keyword (F-31 missing). Verified F-1..F-5, F-7, F-8; contested F-6 (c); raised F-9 on the ack variance class."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Round 2 on b0a752c. Verified F-6(c): the RV-042 F-31 keyword is on PHASE-12/VT-4, and the new PHASE-12/VT-5 covers biome.json. Verified F-9: intent variances on C-154 and C-164, pending the user. Re-ran the mechanical checks after the ids were restored: no dangling satisfied_by, gated_by or proof ids; every EX proved and claimed; every VT proves something; RV-042 F-1 to F-33 all cited as VT keywords. Checked C-543's relinked criteria (PHASE-07/EX-5, PHASE-07/EX-7, PHASE-08/EX-7): they carry the rally-stop and referee-pass settling. No new findings."
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
@@ -149,7 +154,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Keyword floors stand in for behaviour on three rows marked proportionate"
 detail = """
@@ -181,6 +186,10 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Part (c) fixed: PHASE-12/VT-4 carries the keyword RV-042 F-31 again; PHASE-12/EX-4 adds biome.json's files.includes; new PHASE-12/VT-5 on biome.json, keyword referee/**."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
 
 [[finding]]
 id = "F-7"
@@ -238,7 +247,7 @@ role = "raiser"
 
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "The ack/:party-acted change is recorded as a realisation variance on C-164 only; it changes intent and also contradicts C-154"
 detail = "The fix for RV-044 F-4(2) makes an ack ask the referee but record no :party-acted (PHASE-05/EX-3). That changes what the design says must be true. C-164 says 'Activity also records :party-acted for the acting party'. C-154, §4's input-table row for ack, says 'as today, plus :party-acted, ask'. Per the commitment-ledger rules, a change to what must be true is an intent variance, which needs the user or a design revision first, with basis citing that act. The response says the choice was flagged to the user, but the variance on C-164 is class 'realisation', and C-154 has no variance at all, so C-154 still claims a behaviour that PHASE-05/EX-3 now forbids. Fix: reclass the C-164 variance as 'intent', with basis the user's answer (until it comes, mark the row pending and keep PHASE-05/EX-3 conditional on it). Add the same intent variance on C-154. If the user picks §4 instead, revert PHASE-05/EX-3 and PHASE-04/VT-1's 'an ack after N does not restart c', and put an intent or realisation variance on C-085."
@@ -254,6 +263,11 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Accepted. Both C-164 and C-154 now carry intent variances marked PENDING the user's answer (proposed: follow §2). PHASE-05/EX-3 and PHASE-04/VT-1 are conditional on that answer. The question goes to the user before the plan is handed off."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Intent variances on C-154 and C-164 are pending the user's answer. PHASE-05/EX-3 and PHASE-04/VT-1 depend on that answer. The answer must be recorded as the variances' basis before PHASE-05 is executed."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

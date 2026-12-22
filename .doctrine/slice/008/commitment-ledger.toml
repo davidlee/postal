@@ -1864,8 +1864,6 @@ quote = '''
 | `rally-open` | `decide`, launch | caller's and other's launch (live, project, confinement, worktree), each one's live rally, registered referee names, new rally ID | `open-answer` (below) | `:rally-opened`; with a referee `:referee-asked` 1 | `:answer`; `(:ask-referee rally 1)` |'''
 satisfied_by = ["PHASE-03/EX-1", "PHASE-05/EX-3", "PHASE-07/EX-1", "PHASE-07/EX-7"]
 how = "open-answer, decide reads and facts, broker dispatch."
-needs = ["C-249"]
-gated_by = ["PHASE-07/EN-1"]
 verdict = "proportionate"
 note = ""
 
@@ -5418,7 +5416,7 @@ kind = "explicit"
 source = { section = "sec-10", heading = "Where the tests go" }
 quote = '''
 `broker/t/rally-test.lisp` is a new gate part, `test-rally`, beside `test-wakes`, so it runs in parallel with the others.'''
-satisfied_by = ["PHASE-01/EX-7", "PHASE-16/EX-6", "PHASE-08/EX-10"]
+satisfied_by = ["PHASE-01/EX-7"]
 how = "EX-7 creates suite :rally, just test-rally, and has test-parts run it beside the other suites."
 verdict = "proportionate"
 note = ""
@@ -6438,6 +6436,18 @@ how = "Every input that may pass or end reads the holder's open wakes and pre-mi
 verdict = "proportionate"
 note = "Added for RV-044 F-1."
 
+[[commitment]]
+id = "C-544"
+kind = "implicit"
+source = { section = "sec-4", heading = "4. Core" }
+quote = "registered referee names"
+satisfied_by = ["PHASE-07/EX-1"]
+how = "The broker's dispatch of `rally-open` fills this read from the registry `make-broker` holds (PHASE-06/EX-3), and the cutover of the socket-matrix rows (PHASE-02/EX-4) to success happens in the same tests. The pure decision (C-150, PHASE-03 and PHASE-05) takes the names as input and needs neither."
+needs = ["C-249", "C-542"]
+gated_by = ["PHASE-07/EN-1"]
+verdict = "proportionate"
+note = "Implicit: the dispatch-only part of C-150, split out so the needs edges point backward (RV-045 F-1)."
+
 [[proof]]
 criterion = "PHASE-01/VT-1"
 proves = ["PHASE-01/EX-1", "PHASE-01/EX-2"]
@@ -6773,6 +6783,10 @@ proves = ["PHASE-08/EX-9"]
 [[proof]]
 criterion = "PHASE-08/VA-1"
 proves = ["PHASE-08/EX-2", "PHASE-08/EX-6", "PHASE-08/EX-10"]
+
+[[proof]]
+criterion = "PHASE-05/VT-5"
+proves = ["PHASE-05/EX-3"]
 
 [[variance]]
 commitment = "C-461"

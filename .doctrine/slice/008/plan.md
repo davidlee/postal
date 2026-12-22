@@ -9,6 +9,17 @@ PHASE-17 out of PHASE-08 (RV-045 F-24). Ids are never renumbered, so the order o
 1 to 7, 16, 8, 17, 9 to 15. PHASE-07 and PHASE-08 keep the criterion ids of their surviving criteria; a criterion that moved says
 where it went, and new criteria take new ids (RV-045 F-30).
 
+Criteria moved by the split, old id (at f8348f9) to new (RV-045 F-30):
+
+| Old | New |
+|---|---|
+| PHASE-07/EX-2 (wake stand-down) | PHASE-16/EX-2 |
+| PHASE-07/EX-3 (tick execution) | PHASE-16/EX-1 |
+| PHASE-07/EX-5, dropped-ball scenarios | PHASE-16/EX-3 |
+| PHASE-08/EX-3 (start-failed path) | PHASE-17/EX-2 |
+| PHASE-08/EX-4 (restart and shutdown) | PHASE-17/EX-3; run cleanup PHASE-08/EX-9 |
+| PHASE-08/EX-5 (fault matrix and timer) | PHASE-17/EX-1; binding and argv witnesses PHASE-08/EX-7; slow referee PHASE-08/EX-8 |
+
 **Execution: serial, in plan order, not `/dispatch`.** Doctrine's dispatch projects phase refs in numeric id order
 (`doctrine` `src/dispatch.rs`, reviewable phase refs), which would put PHASE-08's cut before PHASE-16's and PHASE-17's after
 PHASE-15. Run this slice with `/execute` (or a seat that drives phases serially in plan order) and do not use dispatch phase-ref
@@ -173,7 +184,7 @@ Each is a variance or a note in the commitment ledger.
 - **An `ack` and condition c — the user's choice, pending.** §2's condition c and §3's `last_act_at` count only a rally message, a
   `report-turn` and a stop attempt as the holder's acts; §4 says activity, which includes an `ack`, records `:party-acted`. One side
   must give, which changes what the design requires: intent variances on C-164 and C-154 are marked pending. Proposed: follow §2 (an
-  `ack` asks the referee but does not restart c's 30-minute clock). PHASE-05/EX-3 and PHASE-04/VT-1 follow the answer (RV-044 F-9).
+  `ack` asks the referee but does not restart c's 30-minute clock). PHASE-05/EN-2 requires the answer before PHASE-05 starts; PHASE-05/EX-3 wires it and PHASE-05/VT-5 and PHASE-16/EX-3 witness it. PHASE-04 tests only the pure age boundary (RV-044 F-9, RV-045 F-31).
 - **`:rally-opened` gains `:holder`,** since an open without a referee is stored `open` with a holder (variance on C-117).
 - **Reads for every input that passes or ends.** §4's Each-input table lists only "the rally" for `referee-answered` and
   `rally-stop`, but settling a notice needs the holder's open wakes "which the reads carry" (§4 Turn passing). Every such input reads

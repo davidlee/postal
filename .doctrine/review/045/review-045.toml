@@ -26,6 +26,13 @@ note = """
 Replayed all 25 repair responses against committed SL-008 plan revision 1443686, the locked design, commitment mappings, existing broker and fixture code, and the read-only Doctrine planner plus dispatch projection source. Checked phase entry/exit handoffs, stable criterion IDs, cross-phase witnesses, suite registration and merge order for the split 07, 16, 08, 17. Nineteen original findings verified at plan level, six contested, five split regressions raised. No suites or gate ran.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Round 3 reviewed all eleven answered findings against committed revision b0a752c, the locked design, the current fixture paths and Doctrine source. Replayed dependency placement, socket and no-op cutovers, historical fixture state, ASDF registration, stop cleanup, and phase and criterion order. Eight verified at plan level, three contested and one newly introduced sequencing finding raised. No suites or gate ran.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
@@ -38,7 +45,7 @@ detail = """
 Observed: all 542 commitment rows omit `needs`, and the only `gated_by` rows point to PHASE-01/EN-1 (C-025 and C-461). PHASE-07/EN-1 names only PHASE-05, but EX-1 consumes the PHASE-02 parsed requests, PHASE-01 store facts and views, and PHASE-06 registry. `broker/broker.lisp:131-142,318-321,445-465` separates the broker configuration, launch change and typed input boundaries. Inference: a worker admitted on the written EN can have working pure decisions yet lack the broker fields or parsed or persisted inputs. Fix: populate `needs` on consumers of cross-phase artifacts and bind each to a concrete entrance criterion on the relying phase. At minimum name the registered schema/store/test component, parsed types, pure decisions and registry in PHASE-07, require PHASE-02 alongside PHASE-03/04 at PHASE-05, and draw these edges in plan.md.
 """
 disposition = "fix-now"
-response = "Sparse artifact-specific needs edges added, each with gated_by on the relying EN: C-249 (registry) needs C-454 (suite :rally), gated by PHASE-06/EN-1; C-150 (rally-open dispatch) needs C-249, gated by PHASE-07/EN-1; C-265 (referee module) needs C-256 (runner) and C-249, gated by PHASE-08/EN-1. Whole-phase dependencies stay implicit. plan.md says so."
+response = "C-454 narrowed to PHASE-01/EX-7 (suite and recipe creation; later registrations stay on C-455). C-150 has no needs any more: its pure decision takes the names as input. New implicit C-544 (the dispatch-only read of 'registered referee names', PHASE-07/EX-1) needs C-249 (registry) and C-542 (the interim socket-matrix refusal being cut over), gated by PHASE-07/EN-1. A script checks that no needs edge points to a later phase: none does."
 
 [[finding.turn]]
 act = "raise"
@@ -63,9 +70,22 @@ role = "responder"
 disposition = "fix-now"
 response = "Sparse artifact-specific needs edges added, each with gated_by on the relying EN: C-249 (registry) needs C-454 (suite :rally), gated by PHASE-06/EN-1; C-150 (rally-open dispatch) needs C-249, gated by PHASE-07/EN-1; C-265 (referee module) needs C-256 (runner) and C-249, gated by PHASE-08/EN-1. Whole-phase dependencies stay implicit. plan.md says so."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+b0a752c adds genuine edges and gates, but two of the new edges are forward as written when expanded through satisfied_by. In commitment-ledger.toml:1860-1868, C-150 starts at PHASE-03/EX-1 and PHASE-05/EX-3 but now needs C-249, which is satisfied only at PHASE-06/EX-3. The pure open and decide tests take names as input and do not need the broker registry at that time. C-249 in turn needs C-454, whose satisfaction currently lists PHASE-01/EX-7 plus PHASE-16/EX-6 and PHASE-08/EX-10 (5415-5424); the PHASE-06 fixture needs only the PHASE-01 suite creation, not its future members. Under the commitment-ledger method at lines 137-140,162-166,182-184, narrow C-454 to its quoted PHASE-01 suite/recipe and attach the registry edge to a distinct PHASE-07 dispatch-only commitment, or represent the specific satisfaction-site dependency explicitly. Include the PHASE-02 socket-matrix dependency at that PHASE-07 cutover. PHASE-07/EN-1 already names these prerequisites correctly.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "C-454 narrowed to PHASE-01/EX-7 (suite and recipe creation; later registrations stay on C-455). C-150 has no needs any more: its pure decision takes the names as input. New implicit C-544 (the dispatch-only read of 'registered referee names', PHASE-07/EX-1) needs C-249 (registry) and C-542 (the interim socket-matrix refusal being cut over), gated by PHASE-07/EN-1. A script checks that no needs edge points to a later phase: none does."
+
 [[finding]]
 id = "F-2"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-02 has no executable cutover for both sockets"
 detail = """
@@ -96,6 +116,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-09/EX-1 now switches both rally-show rows' socket-matrix cases to success, keeping wrong-socket and next-request cases. PHASE-02/VT-4 is anchored on the persistent socket matrix (keywords 'socket matrix', wrong-socket), not on unknown-type; PHASE-02/EX-6 records the interim refusal in the phase sheet as phase-local evidence."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-02/EX-4, EX-6 and VT-4 separate the interim refusal record from the persistent socket matrix. PHASE-07/EX-1 and PHASE-09/EX-1 explicitly switch their respective cases, including both show sockets, and retain wrong-socket and the same-connection follow-on. This reaches broker/broker.lisp:611-631 and no longer depends on the retired unknown-type keyword.
+"""
 
 [[finding]]
 id = "F-3"
@@ -246,7 +273,7 @@ detail = """
 Observed: PHASE-07/EX-6 says a registered-referee open remains binding with `:ask-referee` accepted. None of PHASE-07/VT-1–4 requires that result and VA-1 checks only gate timing. `broker/broker.lisp:287-303` catches unknown effects as failures, and 591-605 closes the client for an effect failure after commit. Inference: the no-referee tests can go green if every referee open commits binding but closes the client. Fix: have PHASE-07 open with a registered stub whose invocation would leave a marker, assert committed binding and generation, an ensuing request on the same socket, absence of the marker through a direct outstanding tick, and no effect failure. In PHASE-08 switch that witness to one real invocation and a committed bind, including a tick before the initial effect starts.
 """
 disposition = "fix-now"
-response = "New PHASE-16/EX-5 (VT-3): a binding rally with an outstanding generation ticked directly asks again through the no-op effect; marker absent, no effect failure, still binding. PHASE-07/VT-6 is the stable anchor: its expects text says the marker is absent at PHASE-07 and one invocation and a bind after PHASE-08 (PHASE-08/EX-7)."
+response = "PHASE-16/EX-5: the direct tick yields exactly one (:ask-referee rally g) for the outstanding generation, observed reaching carry-out through test-broker.lisp's call observation, with no process invoked; phase-local observations go in the phase sheet. PHASE-16/VT-3 states both outcomes (PHASE-16: no invocation; after PHASE-08: one invocation and a bind), keywords :ask-referee and carry-out. PHASE-08/EX-7 cuts over both the request and tick parts."
 
 [[finding.turn]]
 act = "raise"
@@ -270,6 +297,19 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "New PHASE-16/EX-5 (VT-3): a binding rally with an outstanding generation ticked directly asks again through the no-op effect; marker absent, no effect failure, still binding. PHASE-07/VT-6 is the stable anchor: its expects text says the marker is absent at PHASE-07 and one invocation and a bind after PHASE-08 (PHASE-08/EX-7)."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+PHASE-16/EX-5 now gives the requested direct tick scenario, and PHASE-07/VT-6 records both phases of the marker test. But the new PHASE-16/VT-3 still expects only marker absent, no failure and still binding, even though PHASE-08/EN-1 requires switching that same case. Those observations also pass if the tick drops the effect before reaching carry-out. At broker/broker.lisp:269-274 the effect call is a distinct observable; broker/t/test-broker.lisp:175-184 already offers call observation. Require one :ask-referee for the outstanding generation through carry-out in PHASE-16, with no process invocation, record the phase-local observations, and state the permanent VT-3 outcome after PHASE-08. In PHASE-08/EX-7 explicitly cut both the request and tick parts of the marker test to the one-invocation bind.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-16/EX-5: the direct tick yields exactly one (:ask-referee rally g) for the outstanding generation, observed reaching carry-out through test-broker.lisp's call observation, with no process invoked; phase-local observations go in the phase sheet. PHASE-16/VT-3 states both outcomes (PHASE-16: no invocation; after PHASE-08: one invocation and a bind), keywords :ask-referee and carry-out. PHASE-08/EX-7 cuts over both the request and tick parts."
 
 [[finding]]
 id = "F-9"
@@ -497,7 +537,7 @@ PHASE-13/EX-3 explicitly refreshes the dev tool environment, links the real jj i
 
 [[finding]]
 id = "F-17"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Parallel candidates need merge order and shared-interface gates"
 detail = """
@@ -528,6 +568,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-12/EN-1: merges after PHASE-01 (justfile) and before PHASE-13 (flake.nix). plan.md draws P1 -. merge before .-> P12 and a solid P12 --> P14."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-12/EN-1 now orders the justfile integration after PHASE-01 and the flake integration before PHASE-13. plan.md draws both merge edges and the PHASE-12 to PHASE-14 dependency, and it prescribes serial execution. This resolves the concurrent test-parts/test-client surfaces in justfile:39-47,110-120.
+"""
 
 [[finding]]
 id = "F-18"
@@ -615,7 +662,7 @@ PHASE-08/EX-4 and VT-3 use a readiness marker, explicit latch and generous bound
 
 [[finding]]
 id = "F-21"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-12 needs a historical fixture revision and a package-level contract witness"
 detail = """
@@ -646,6 +693,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-12/EX-3 now records RV-042 from d8292a9 (concluded, one contested finding), asserting concluded: true, awaiting: responder and the responder label as turn; bfd6087's snapshot may serve as a second awaiting-raiser case. Checked: d8292a9 has 1 contested, 3 answered, 29 verified; bfd6087 1 answered, 32 verified."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+I parsed RV-042 at d8292a9: concluded=true, one contested, three answered, 29 verified. Doctrine src/review_ledger/derive.rs:31-37,56-66 derives responder. PHASE-12/EX-3 asserts that fixture's concluded flag, awaiting role and mapped turn, and EX-5 retains invocation of the built wrapper from the ledger worktree.
+"""
 
 [[finding]]
 id = "F-22"
@@ -733,7 +787,7 @@ The scope of work is now divided into separate gated rows for requests/retiremen
 
 [[finding]]
 id = "F-25"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-02's shared answer examples can pass before either consumer or producer implements their fields"
 detail = """
@@ -765,9 +819,16 @@ role = "responder"
 disposition = "fix-now"
 response = "Producer binding moved into the Lisp socket tests: PHASE-07/EX-1 and PHASE-09/EX-1 compare each real answer's JSON fields and value types (rally-show and inbox notice objects in PHASE-09) with its shared example under protocol/examples/, field by field. The TS readers are exercised on the same examples in PHASE-02/EX-6. No TS subprocess is needed."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-02/EX-6 exercises the typed TypeScript readers on shared examples. PHASE-07/EX-1 and VT-1 compare real decoded Lisp socket results and field types to those examples, and PHASE-09/EX-1 does the same for show and inbox notices. Both socket and JSON fixture paths already exist (broker/t/test-broker.lisp:284-303, broker/t/core/examples-test.lisp:62-79), without a new TS subprocess requirement.
+"""
+
 [[finding]]
 id = "F-26"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The split order survives plan-next but can be reversed by dispatch projection"
 detail = """
@@ -786,9 +847,16 @@ role = "responder"
 disposition = "fix-now"
 response = "plan.md now states execution is serial in plan order via /execute (or a seat that drives phases serially), and dispatch phase-ref projection is not used for this slice until the engine honours plan order, citing src/dispatch.rs. Ids kept immutable. To be raised to the user as a doctrine issue."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+plan.md:7-15 pins serial /execute in plan array order and explicitly excludes dispatch phase-ref projection. I rechecked the installed plan-next output (07,16,08,17,09) and Doctrine src/dispatch.rs:3983-4025, which still projects numeric ordinals. The chosen execution route avoids that conflicting projection.
+"""
+
 [[finding]]
 id = "F-27"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The split creates test files without an ASDF registration exit"
 detail = """
@@ -807,9 +875,16 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-16/EX-6 registers broker/t/rally-tick-test.lisp and PHASE-08/EX-10 broker/t/referee-test.lisp in postal-broker/tests after their helpers, in :rally, with just test-rally listing their tests (VA-1 of each). PHASE-17/EN-1 pins the loaded referee-test.lisp and its stub fixture."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-16/EX-6 and PHASE-08/EX-10 register each file after helpers in postal-broker/tests, with :rally membership and observed just test-rally execution in each VA-1. PHASE-17/EN-1 pins the already loaded referee fixture. This closes the explicit-component gap in broker/postal-broker.asd:60-92.
+"""
+
 [[finding]]
 id = "F-28"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-16 reads claim state a later phase owns"
 detail = """
@@ -828,9 +903,16 @@ role = "responder"
 disposition = "fix-now"
 response = "PHASE-16/EX-1: the tick's claims and fresh inputs are an explicitly initialized, always-empty set in that phase. PHASE-08/EN-1 and EX-1 own the handoff to real claims (VT-1: a tick with a claim taken before its effect); PHASE-17/EX-3 the fresh set (restart with an outstanding unclaimed generation)."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-16/EX-1 supplies empty claims and fresh inputs without depending on a new broker slot. PHASE-08/EN-1 and EX-1 replace the empty claim input with real memory and VT-1 covers the tick before the effect. PHASE-17/EX-3 and VT-3 own fresh initialization and restart. The existing broker struct at broker/broker.lisp:78-96 is sufficient to enter PHASE-16.
+"""
+
 [[finding]]
 id = "F-29"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-08 starts referee threads a phase before their fixtures can safely clean them up"
 detail = """
@@ -849,6 +931,13 @@ role = "responder"
 disposition = "fix-now"
 response = "New PHASE-08/EX-9 (VT-7): stop-broker's stop flag and bounded joins for runs, and the fixture releases latches and stops the broker in unwind-protect, so a test failing before release leaves no child or answer thread. Full restart and shutdown scenarios stay in PHASE-17."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-08/EX-9 and VT-7 put bounded stop/join and the failing-before-release fixture witness in the first phase that starts referee threads. PHASE-17/EN-1 gates its restart work on that cleanup. That covers the previous listener-only unwind at broker/t/test-broker.lisp:17-29 and the stop seam at broker/broker.lisp:794-808.
+"""
+
 [[finding]]
 id = "F-30"
 status = "answered"
@@ -858,7 +947,7 @@ detail = """
 Observed: plan.toml:4 and .agents/skills/plan/SKILL.md:61-69 make criterion IDs immutable. Comparing f8348f9 with 1443686, PHASE-07/EX-2 changed from wake stand-down to request reads and PHASE-07/EX-3 changed from tick execution to retirement. PHASE-08/VT-3 changed from binding/timer/restart/argv to the stop guard. The ledger still has a concrete stale reference at commitment-ledger.toml:1707-1714, where C-140's explanation identifies the reused PHASE-07/EX-3 for aged tick tests, while its structured link correctly points to PHASE-16. Inference: phase sheets, handoffs and review references can silently resolve the old IDs to unrelated checks. Fix: keep IDs for surviving criteria, allocate unused IDs for new criteria, explicitly mark moved obligations with their new phase/criterion and old source, and recheck both structured and prose links across the plan and ledger.
 """
 disposition = "fix-now"
-response = "Ids restored: PHASE-07 keeps EX-1, EX-4 (retirement), EX-5 (scenarios, noting the dropped-ball part moved to PHASE-16/EX-3), EX-6 (no-op); its new reads criterion is EX-7; VT-1, VT-4 kept, VT-5 and VT-6 new. PHASE-08 keeps EX-1, EX-2, EX-6 (gate, noting what moved to PHASE-17/EX-1..3); new EX-7..EX-10; VT-1, VT-4 kept, VT-6, VT-7 new. Ledger links and proofs remapped; C-140's prose now cites PHASE-16/EX-1; a script found no dangling or stale criterion refs in plan.toml, plan.md or the ledger."
+response = "The false EX-6 attribution is removed from PHASE-08/EX-6; plan.md has an old-to-new table: 07/EX-2 to 16/EX-2, 07/EX-3 to 16/EX-1, 07/EX-5's dropped-ball part to 16/EX-3, 08/EX-3 to 17/EX-2, 08/EX-4 to 17/EX-3 plus 08/EX-9, 08/EX-5 to 17/EX-1 with witnesses at 08/EX-7 and 08/EX-8."
 
 [[finding.turn]]
 act = "raise"
@@ -869,6 +958,42 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Ids restored: PHASE-07 keeps EX-1, EX-4 (retirement), EX-5 (scenarios, noting the dropped-ball part moved to PHASE-16/EX-3), EX-6 (no-op); its new reads criterion is EX-7; VT-1, VT-4 kept, VT-5 and VT-6 new. PHASE-08 keeps EX-1, EX-2, EX-6 (gate, noting what moved to PHASE-17/EX-1..3); new EX-7..EX-10; VT-1, VT-4 kept, VT-6, VT-7 new. Ledger links and proofs remapped; C-140's prose now cites PHASE-16/EX-1; a script found no dangling or stale criterion refs in plan.toml, plan.md or the ledger."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+Comparing f8348f9 and b0a752c confirms surviving PHASE-07/08 IDs are restored, new rows use unused IDs, C-140 now points to PHASE-16/EX-1, and all 198 live full-form criterion references resolve. The movement record promised by the repair is still misleading: plan.toml:238 says PHASE-08/EX-6's first version contained the start-failed, restart/shutdown and fault/timer criteria. In f8348f9 those were PHASE-08/EX-3, EX-4 and EX-5 respectively; EX-6 was already the gate. The removed PHASE-07/EX-2 and EX-3 also have no explicit old-to-new redirect. Put the actual old-to-new mapping in plan.md (07/EX-2 to 16/EX-2, 07/EX-3 to 16/EX-1, 08/EX-3 to 17/EX-2, 08/EX-4 to 17/EX-3 plus 08/EX-9, 08/EX-5 split by witness) and remove the false EX-6 attribution.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "The false EX-6 attribution is removed from PHASE-08/EX-6; plan.md has an old-to-new table: 07/EX-2 to 16/EX-2, 07/EX-3 to 16/EX-1, 07/EX-5's dropped-ball part to 16/EX-3, 08/EX-3 to 17/EX-2, 08/EX-4 to 17/EX-3 plus 08/EX-9, 08/EX-5 to 17/EX-1 with witnesses at 08/EX-7 and 08/EX-8."
+
+[[finding]]
+id = "F-31"
+status = "answered"
+severity = "major"
+title = "PHASE-04 requires an acknowledgement outcome before its decision and wiring"
+detail = """
+Observed: b0a752c newly makes PHASE-04/VT-1 depend on the user's pending choice about whether ack restarts condition c (plan.toml:121, plan.md:173-176). PHASE-04/EN-1 at plan.toml:109 only requires PHASE-03; EX-1 at line 112 still enumerates the no-ack activity set. The choice is recorded and its ack-to-:party-acted wiring is assigned to PHASE-05/EX-3 at line 143. In the tree, acknowledgement processing is in broker/core/mail.lisp:444-461,710-725, outside the pure tick, and the proposed tick reads ages rather than an ack event.
+Inference: a PHASE-04 executor can enter without a decision or a real ack path. If the user selects the clock reset, a fabricated last-act age can produce a green pure tick test even when the later acknowledgement fails to update the clock.
+Fix: keep PHASE-04/VT-1 about the pure age boundary. Require the recorded choice at the earliest affected entrance, align PHASE-04/EX-1 with it, and put the real ack-to-clock witness at PHASE-05 after ack is wired (and over the persisted path in PHASE-16 if needed). Assert the chosen effect on :party-acted and on a subsequent tick, with source evidence from both call paths.
+"""
+disposition = "fix-now"
+response = "PHASE-04/VT-1 now tests only the pure age boundary (30 min from the later of N and the last act; 29 min does not). New PHASE-05/EN-2 requires the user's answer to be recorded as the variances' basis before PHASE-05 starts. New PHASE-05/VT-5 (decide-test.lisp) witnesses ack's :party-acted, or its absence, as chosen, and a tick after it; PHASE-16/EX-3 adds the same over the store."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-04/VT-1 now tests only the pure age boundary (30 min from the later of N and the last act; 29 min does not). New PHASE-05/EN-2 requires the user's answer to be recorded as the variances' basis before PHASE-05 starts. New PHASE-05/VT-5 (decide-test.lisp) witnesses ack's :party-acted, or its absence, as chosen, and a tick after it; PHASE-16/EX-3 adds the same over the store."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
