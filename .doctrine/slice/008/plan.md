@@ -5,9 +5,27 @@ dr-01a29b57, revision 77, commit a67a176) beside the criteria that meet it. No d
 (RV-041, RV-042 and RV-043 carry no `route`), so the ledger has no review rows. This file explains the order.
 
 The plan review (RV-044 commitments, RV-045 sequencing, RV-046 seams) split two broker phases: PHASE-16 came out of PHASE-07 and
-PHASE-17 out of PHASE-08 (RV-045 F-24). Ids are never renumbered, so the order of work is the order in `plan.toml`:
-1 to 7, 16, 8, 17, 9 to 15. PHASE-07 and PHASE-08 keep the criterion ids of their surviving criteria; a criterion that moved says
-where it went, and new criteria take new ids (RV-045 F-30).
+PHASE-17 out of PHASE-08 (RV-045 F-24). PHASE-07 and PHASE-08 keep the criterion ids of their surviving criteria; a criterion that
+moved says where it went, and new criteria take new ids (RV-045 F-30).
+
+**Re-sequenced for a trial (human, 2026-12-23).** Rallies without a referee come first and are trialled on the host before any
+referee work, so that the remaining phases, and the design decisions they rest on, are reviewed with the experience of real use.
+Ids are never renumbered, so the order of work is the order in `plan.toml`:
+
+  1–7, 16, 9, 10, 11, 13, **18**, 8, 17, 12, 14, 15
+
+- **Milestone (after 13):** rallies without a referee work end to end — broker, tick, `rally-show` and `tail`, tools and CLI, the
+  stop guard and interrupt hooks, the launcher's jj roots — proved by PHASE-13/EX-5's end-to-end test with the real hook process.
+- **Stop (18):** PHASE-18 installs that build on the host with consent (schema 6, no referee registered, hooks in the session homes),
+  runs a real rally between a Claude and a Codex session, records inq-20, and ends with the user's review of the remaining work
+  written in `notes.md`. Its consent entry criterion halts an unattended run. PHASE-18/EX-4 meets no design commitment: it is scope
+  by the user's direction, not an extraction gap.
+- **After the review:** PHASE-08/EN-2 reads that outcome. The referee work (8, 17, 12), the end to end with a referee (14) and
+  the real referee run (15) proceed as planned, or after the plan or the design is revised. Phase 6 (runner and registry) stays
+  early: phase 7 needs the registry, and the notifier cutover is independent.
+- **Cost of the re-sequence:** one phase (18) and one exit criterion (PHASE-13/EX-5); the no-op referee effect stays in place
+  through phases 9 to 13, already green. PHASE-09 renders fault events from stored facts, not real runs. PHASE-15 shrinks to the
+  referee's registration and the real referee run.
 
 Criteria moved by the split, old id (at f8348f9) to new (RV-045 F-30):
 
@@ -21,36 +39,34 @@ Criteria moved by the split, old id (at f8348f9) to new (RV-045 F-30):
 | PHASE-08/EX-5 (fault matrix and timer) | PHASE-17/EX-1; binding and argv witnesses PHASE-08/EX-7; slow referee PHASE-08/EX-8 |
 
 **Execution: serial, in plan order, not `/dispatch`.** Doctrine's dispatch projects phase refs in numeric id order
-(`doctrine` `src/dispatch.rs`, reviewable phase refs), which would put PHASE-08's cut before PHASE-16's and PHASE-17's after
-PHASE-15. Run this slice with `/execute` (or a seat that drives phases serially in plan order) and do not use dispatch phase-ref
+(`doctrine` `src/dispatch.rs`, reviewable phase refs), which would put PHASE-08's cut before PHASE-16's and PHASE-18's last. Run this slice with `/execute` (or a seat that drives phases serially in plan order) and do not use dispatch phase-ref
 projection for it until the engine honours plan order (RV-045 F-26).
 
 ## Overview
 
 ```mermaid
 flowchart TD
-  subgraph store ["store and wire"]
+  subgraph A ["no-referee milestone"]
     P1["1 storage: migration 6,<br/>rally view, inbox entry, :rally"]
     P2["2 protocol: six types,<br/>typed readers, interim guard"]
-  end
-  subgraph core ["pure core"]
     P3["3 rally.lisp: open, passes,<br/>notices, answers, ends"]
     P4["4 rally.lisp: dropped ball,<br/>tick, stop attempts, interrupts"]
     P5["5 mail.lisp, decide.lisp:<br/>rally mail, decide-rally"]
-  end
-  subgraph broker ["broker"]
     P6["6 process runner,<br/>referee registry"]
     P7["7 requests, mail,<br/>retirement over the store"]
     P16["16 tick, wake lifecycle"]
-    P8["8 claims, referee run,<br/>binding, stop guard"]
-    P17["17 faults, timer,<br/>restart, shutdown"]
     P9["9 rally-show, notice views,<br/>tail events"]
-  end
-  subgraph ts ["TypeScript and packaging"]
     P10["10 tools, inbox text, CLI"]
     P11["11 hooks: stop guard,<br/>interrupt"]
+    P13["13 launcher jj roots,<br/>no-referee end to end"]
+  end
+  P18{{"18 STOP: host install,<br/>real rally, review"}}
+  subgraph B ["referee"]
+    P8["8 claims, referee run,<br/>binding, stop guard"]
+    P17["17 faults, timer,<br/>restart, shutdown"]
     P12["12 doctrine-rv referee"]
-    P13["13 launcher: jj roots"]
+    P14["14 end to end with a referee,<br/>documents"]
+    P15["15 register doctrine-rv,<br/>the real referee run"]
   end
   P1 --> P2
   P1 --> P3
@@ -59,31 +75,33 @@ flowchart TD
   P4 --> P5
   P1 --> P6
   P2 -. "merge before" .-> P6
-  P1 -. "merge before" .-> P12
   P5 --> P7
   P6 --> P7
   P7 --> P16
-  P16 --> P8
-  P6 --> P8
-  P8 --> P17
-  P17 --> P9
+  P16 --> P9
   P2 --> P10
   P9 --> P10
   P2 --> P11
-  P12 -. "merge before" .-> P13
-  P10 & P11 & P12 & P13 & P17 --> P14["14 end to end,<br/>documents"]
-  P14 --> P15["15 the host,<br/>the real run"]
+  P9 & P10 & P11 & P16 --> P13
+  P13 --> P18
+  P18 --> P8
+  P16 --> P8
+  P8 --> P17
+  P1 -. "merge before" .-> P12
+  P13 -. "merge before" .-> P12
+  P17 & P12 --> P14
+  P14 --> P15
 ```
 
 A solid arrow means "needs". A dotted arrow is a merge order: the two phases touch the same files (`broker/broker.lisp`,
-`postal-broker.asd` and the `justfile` for 2 and 6; the `justfile` for 1 and 12; `flake.nix` for 12 and 13), so the later one
+`postal-broker.asd` and the `justfile` for 2 and 6; the `justfile` for 1 and 12; `flake.nix` for 13 and 12), so the later one
 merges after the earlier, and the gate runs on the merged tree (RV-045 F-17). Each phase's entry criteria name the artifacts it uses, not only the phase (RV-045
 F-1). The commitment ledger carries sparse `needs` edges only where a phase needs one artifact of another phase rather than all of
 it (the registry needs the suite; `rally-open`'s dispatch needs the registry; the referee module needs the runner and the registry),
 each with `gated_by` on the relying entry criterion.
 
-Writing in parallel is possible for PHASE-06 (after 1), PHASE-11 (after 2), PHASE-12 and PHASE-13 (any time); merging follows the
-order above. Run serially by default.
+Writing in parallel is possible for PHASE-06 (after 1), PHASE-11 (after 2), PHASE-13's launcher part and PHASE-12 (any time);
+merging follows the order above. Run serially by default.
 
 ## Why this order
 
@@ -104,16 +122,17 @@ order above. Run serially by default.
 - **The runner apart (6).** Moving the notifier's process code and widening it is a refactor with its own risk (pipes, groups,
   reaping, signal identity) and needs only the suite of phase 1. The notifier's existing tests prove the move, including its
   `killed by signal` log line (RV-045 F-5).
-- **Over the store in four steps (7, 16, 8, 17).** Phase 7 serves every request with the referee effect a no-op, proved by a
+- **Over the store in four steps (7, 16, then after the trial 8, 17).** Phase 7 serves every request with the referee effect a no-op, proved by a
   registered stub that must not run. Phase 16 adds the tick and every wake rule (RV-042 F-10, F-19) without threads. Phase 8 adds
   claims and the real run, switching phase 7's no-op witness to a real bind. Phase 17 adds the fault matrix, the timer, restart and
   shutdown. Each ends green, so a failure is found at a known-green boundary (RV-045 F-24).
-- **Views after every fact exists (9),** fault events included, with the event context read in the change's transaction
+- **Views after the tick (9),** fault events built from stored facts, with the event context read in the change's transaction
   (RV-045 F-12).
-- **TypeScript (10 to 13).** Tools, inbox text and the CLI after phase 9, so the CLI renders the broker's real event and notice
-  shapes; the hooks against the stub broker; the doctrine referee and the launcher independent of the broker.
-- **End to end and documents (14),** then **the host (15),** which changes the user's broker unit, database schema and session
-  homes, and so asks first and keeps a rollback.
+- **TypeScript (10, 11, 13).** Tools, inbox text and the CLI after phase 9, so the CLI renders the broker's real event and notice
+  shapes; the hooks against the stub broker; the launcher independent of the broker, and the no-referee end to end last.
+- **The trial (18),** then **the referee (8, 17, 12).**
+- **End to end with a referee and documents (14),** then **the referee on the host (15).** PHASE-18 and PHASE-15 both change the
+  user's broker unit, so each asks first; PHASE-18 also advances the schema and the session homes, and keeps a rollback.
 
 ## RV-042's witnesses
 
@@ -159,6 +178,7 @@ times on a warm database, with each part's time, and records them; a repeatable 
 responsible is found and a remedy is agreed with the user at `/consult`. No test is dropped to meet the budget, and the
 deterministic designs stay: aged rows, latches, injected limits (PHASE-01/EX-8, RV-045 F-19). The end-to-end rally test is
 separately runnable; it leaves the gate only with the user's assent, then as a required check before close (PHASE-14/EX-2).
+It joins the gate at PHASE-13 (no referee), so its cost is measured before the trial.
 
 ## Test fixtures the phases build
 
@@ -168,7 +188,7 @@ referee that leaves a marker (PHASE-07/EX-6, PHASE-16/EX-5, PHASE-08/EX-7); a la
 `unwind-protect` cleanup (PHASE-08/EX-8, EX-9); a thread starter as a
 `make-broker` key, and `call-with-next-broker` with registry, limits and joined teardown (PHASE-17/EX-2, EX-4); the streaming tail
 stub (PHASE-10/VT-4); the installed-home hook driver for the new events (PHASE-11/EX-4); `jj` in `TestHost`'s private bin and its
-`replaceProgram` (PHASE-13/EX-3); a referee registry for `TestHost.startBroker` and a real hook child helper (PHASE-14/EX-1).
+`replaceProgram` (PHASE-13/EX-3); a real hook child helper (PHASE-13/EX-5) and a referee registry for `TestHost.startBroker` (PHASE-14/EX-1).
 Broker test files, each registered in the phase that creates it: `broker/t/rally-test.lisp` (1, 2, 6, 7; PHASE-01/EX-7),
 `rally-tick-test.lisp` (16; PHASE-16/EX-6), `referee-test.lisp` (8, 17; PHASE-08/EX-10),
 `process-runner-test.lisp` (6), all in `:rally`; `broker/t/core/rally-test.lisp` for the pure core. §10 names only the first
@@ -211,12 +231,12 @@ Each is a variance or a note in the commitment ledger.
 
 ## Open items carried
 
-- **RV-041 is not concluded.** Its nine findings are answered but not verified, and its status is `active` (await raiser), though
-  `notes.md` says concluded. F-7 (stale framing in the scope and DEC-045) is refreshed at close-out as design §11 says. Its
-  verification is the user's or its raiser's act; this plan does not depend on it, but an unverified blocker refuses the close.
+- **RV-041** was verified and concluded at plan (3a9ec19). Its F-7 (stale framing in the scope and DEC-045) is refreshed at
+  close-out as design §11 says.
 - **inq-20** (does a `Stop`-hook continuation start a new turn ID, and so reset the send cap) and **DEC-056's early handover**: the
-  real run records both (PHASE-15/EX-3). DEC-057 makes the design independent of the first.
-- **Tuning** (DEC-059's nudge spacing, stall clock and refusal budget) is the user's, after watching real rallies.
+  trial records the first (PHASE-18/EX-3) and the real referee run the second (PHASE-15/EX-3). DEC-057 makes the design independent of the first.
+- **Tuning** (DEC-059's nudge spacing, stall clock and refusal budget) is the user's, after watching real rallies: first at the
+  PHASE-18 review.
 - **The research baseline** reports drift (the scope changed and the design was added since research). The design supersedes the
   research's open questions; no research section is load-bearing for a criterion here.
 - **Records at reconcile:** DEC-038 and DEC-040 extended by DEC-063; RSK-001 amended; the scope's Risks section and DEC-045's

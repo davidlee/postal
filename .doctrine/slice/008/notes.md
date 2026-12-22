@@ -41,13 +41,13 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · plan reviewed, slice ready · after 62a2726
+fresh-as-of: 2026-12-23 · plan re-sequenced for a no-referee trial · slice ready
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
 - backlog: ISS-005, IDE-001, IDE-002, RSK-004; RSK-001 amended; doctrine IMP-538 (a267bbb59)
 - DEC-043..063 (5a147aa, 37809db); RV-041 (concluded, 3a9ec19); RV-042 (37809db, d8292a9); `design.md` §1–§11 (run rev 66)
-- plan: `plan.toml` 17 phases (order 1–7, 16, 8, 17, 9–15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
+- plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
 - broker sees turn start only; wakes exist only per delivery (research.md Thread 2)
@@ -57,6 +57,8 @@ fresh-as-of: 2026-12-22 · plan reviewed, slice ready · after 62a2726
 - doctrine dispatch projects phase refs in numeric id order (dispatch.rs), unsafe for a nonmonotonic plan (RV-045 F-26)
 
 ### Open
+- re-sequenced (human, 2026-12-23): 1–7, 16, 9, 10, 11, 13, then STOP at PHASE-18 (host trial without a referee and a review of
+  the remaining work; outcome to be written here), then 8, 17, 12, 14, 15
 - execute serially in plan order (`/execute`), not `/dispatch` (RV-045 F-26); a doctrine backlog item for dispatch order is not yet filed
 - design editorial drift for reconcile (RV-046 F-11; plan.md readings)
 - gate budget measured 28 s of 30 before any rally suite (plan.md gate-time policy)

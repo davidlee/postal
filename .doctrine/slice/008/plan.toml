@@ -228,61 +228,11 @@ specs        = []
 requirements = []
 
 [[phase]]
-id        = "PHASE-08"
-name      = "Broker: claims, the referee run and its answer"
-objective = "Carry out `:ask-referee`: claim the generation under the lock, run the referee on its own thread through the runner, and feed its answer back as a change; prove binding and the stop guard against real runs, with every run cleaned up."
-entrance_criteria = [
-  { id = "EN-1", text = "PHASE-06 and PHASE-16 are done: the runner, its signal-aware result and the registry exist; the effect has its no-op clause and the stub-referee marker test (PHASE-07/EX-6, PHASE-16/EX-5) to switch; the tick reads a claims set that is still always empty (PHASE-16/EX-1)." },
-]
-exit_criteria = [
-  { id = "EX-1", text = "A change that yields `(:ask-referee rally g)` records the claim `rally → g` in the broker's memory inside `commit-change`, under the lock; the claim is removed when its `referee-answered` change commits. Taking and removing a claim are each matched to its generation under the lock. The tick's claims input (empty until now, PHASE-16/EX-1) is this memory. The requesting party's answer is sent before the run starts, so no request waits on a referee run (ADR-001); the referee's answer is an ordinary `referee-answered` change. A tick run between the commit and the effect, with the claim taken and the run not yet started, starts no second run, and a duplicate answer for the same generation is dropped (RV-042 F-12)." },
-  { id = "EX-2", text = "A new `broker/referee.lisp`, a component of `postal-broker` after `process-runner` and before `broker`, owns the run. It does not use the broker package: `broker.lisp` passes it the resolved path, the directory, a stop predicate and an answer callback that commits `referee-answered` through `decide-rally`; claims, thread registration and broker state stay in `broker.lisp`. Each run is one thread named `postal referee <short ID>`, running the referee with exactly two arguments (its own path and the reference), no shell, in the rally's worktree, with the broker's environment, `:limit` the broker's referee limit and `:capture t`, then answering `{rally, generation, exit, stdout}` or `{failure}`. Stderr goes only to the broker log. `just lint-lisp` is clean." },
-  { id = "EX-6", text = "`just gate` is green; its time is in the phase sheet; over 30 s goes to `/consult` before PHASE-17. (Criteria removed from this phase by the split are listed, old to new, in plan.md, RV-045 F-30.)" },
-  { id = "EX-7", text = "Both parts of the stub-referee marker test, the request part (PHASE-07/EX-6) and the direct-tick part (PHASE-16/EX-5), now expect one real invocation and a committed bind; the request part also with a tick run before the first effect starts (RV-045 F-8). Over the store with a stub referee: binding refused `already-over` and `roles-differ`, the other party never woken (DEC-049); a good binding opens and notifies the opener; a referee pass settles the old holder's waiting notice (`unneeded`, never woken) (RV-044 F-1, RV-042 F-10); the referee receives exactly its path and the reference, in the worktree." },
-  { id = "EX-8", text = "The stop guard against real runs: a fast referee resolves an attempt on the next poll and charges one refusal over ten polls; a slow referee is asked once and the polls answer pending until that run answers; a run started before an attempt does not resolve it (RV-042 F-1). The slow case holds its stub on a release latch, with a readiness marker and a generous limit, and releases it only after observing the generation and invocation count; the 0.5 s limit is kept for the timeout case of PHASE-17 (RV-045 F-20)." },
-  { id = "EX-9", text = "Every run started in this phase is cleaned up: `stop-broker` sets the stop flag that the runs' stop predicate reads and joins their threads within a bounded limit, and the test fixture releases any latch and stops the broker in an `unwind-protect`, so a test that fails before its latch is released leaves no child process and no answer thread. Full restart and shutdown scenarios stay in PHASE-17 (RV-045 F-29)." },
-  { id = "EX-10", text = "`broker/t/referee-test.lisp` is a component of `postal-broker/tests` after its helpers and runs in `:rally`; `just test-rally` lists and runs its tests (RV-045 F-27)." },
-]
-verification = [
-  { id = "VT-1", expects = "Claims: the tick with a claim taken before its effect starts one run; a duplicate answer is dropped; a late answer for another generation is dropped", test_file = "broker/t/referee-test.lisp", keywords = ["(in-suite :rally)", "claim", ":ask-referee", "RV-042 F-12"], waived = false },
-  { id = "VT-4", expects = "Stop attempts against real runs: fast and latched slow referees, a run started before the attempt", test_file = "broker/t/referee-test.lisp", keywords = ["stop-check", "pending", "latch", "RV-042 F-1"], waived = false },
-  { id = "VT-6", expects = "Binding refusals and the good binding; a referee pass settling the waiting notice; the referee's exact argv and directory", test_file = "broker/t/referee-test.lisp", keywords = ["already-over", "roles-differ", "unneeded", "RV-042 F-10", "RV-044 F-1"], waived = false },
-  { id = "VT-7", expects = "A test unwound before its latch is released leaves no child process and no answer thread", test_file = "broker/t/referee-test.lisp", keywords = ["unwind-protect", "latch", "RV-045 F-29"], waived = false },
-  { id = "VA-1", expects = "EX-2, EX-6, EX-10: lint-lisp is clean; the runner lists the file's tests; the gate is green and its time is recorded against 30 s." },
-]
-specs        = []
-requirements = []
-
-[[phase]]
-id        = "PHASE-17"
-name      = "Broker: referee faults, the timer, restart and shutdown"
-objective = "Make the referee path survive every fault, restart and stop: each fault code, the 60 s timer in every live state, the restart of outstanding runs, and a clean shutdown."
-entrance_criteria = [
-  { id = "EN-1", text = "PHASE-08 is done and green: one real referee round trip works, runs are cleaned up (PHASE-08/EX-9), and `broker/t/referee-test.lisp` is loaded with its stub-referee fixture (PHASE-08/EX-10)." },
-]
-exit_criteria = [
-  { id = "EX-1", text = "Over the store with a stub referee: each fault code (start failure, timeout at the 0.5 s limit with the group reaped, non-zero exit, a signal, over 64 KiB, bad JSON, bad shape, not a party, roles changed); three in a row end `faulted`; a good answer resets the count; the 60 s timer finds a silent pass and a silent `over` in open, paused and stalled rallies and retries a faulted binding (RV-042 F-11)." },
-  { id = "EX-2", text = "A referee name no longer registered after a restart, and a thread that cannot be created, make `carry-out` commit `referee-answered` with `start-failed` itself: a fault that releases the claim (RV-042 F-21). Thread creation goes through a thread starter that is a `make-broker` key, which the test replaces with one that signals. A failure of the answer's own change is logged, the claim dropped, and the tick's restart asks again." },
-  { id = "EX-3", text = "After a broker start every live rally with a referee is asked once (the `fresh` set, empty until now, PHASE-16/EX-1), and a generation outstanding in the store with no claim is asked again (DEC-061). `stop-broker` sets the stop flag, which kills running referees within one poll, and joins their threads with the notifier's join limit; a killed run answers nothing and its generation is asked again at the next start. Proved by stopping a broker during a latched stub run: the stop returns within the join limit, no `referee-answered` is stored, and the next start asks that generation." },
-  { id = "EX-4", text = "The restart fixture: `call-with-next-broker` (`broker/t/test-broker.lisp`) gains the registry, limits and thread starter, installed before its first check, so a test can restart with the name kept or removed; teardown stops and joins both brokers before releasing their stores." },
-  { id = "EX-5", text = "`just gate` is green; its time is in the phase sheet; over 30 s goes to `/consult` before PHASE-09." },
-]
-verification = [
-  { id = "VT-1", expects = "Every fault code from the stub referee, faulted after three, reset by a good answer; a faulted binding is retried; the timer in each live state", test_file = "broker/t/referee-test.lisp", keywords = ["timeout", "exit-nonzero", "too-long", "bad-shape", "not-a-party", ":faulted", "RV-042 F-11"], waived = false },
-  { id = "VT-2", expects = "start-failed for an unregistered name after restart and for a thread starter that signals; the claim released", test_file = "broker/t/referee-test.lisp", keywords = ["start-failed", "thread starter", "RV-042 F-21"], waived = false },
-  { id = "VT-3", expects = "Restart asks outstanding and fresh rallies; a stop during a latched run returns in time, stores no answer, and the next start asks again", test_file = "broker/t/referee-test.lisp", keywords = ["fresh", "stop-broker", "call-with-next-broker"], waived = false },
-  { id = "VA-1", expects = "EX-5: the gate is green and its time is recorded against 30 s." },
-]
-specs        = []
-requirements = []
-
-
-[[phase]]
 id        = "PHASE-09"
 name      = "Views: rally-show, the notice kinds in the human's views, and tail's rally events"
 objective = "Let the human and the agents see rallies: `rally-show` on both sockets, the two notice kinds in every mail view, and the rally events of `tail` with their filters and history."
 entrance_criteria = [
-  { id = "EN-1", text = "PHASE-17 is done: rallies, their notices and every fact a rally event reports, referee faults included, exist over the store." },
+  { id = "EN-1", text = "PHASE-16 is done: rallies and their notices work over the store, and every fact a rally event reports, `:referee-faulted` included, is storable (PHASE-01/EX-4), so fault events are built and tested from stored facts before any real referee run exists (re-sequenced for the no-referee trial)." },
 ]
 exit_criteria = [
   { id = "EX-1", text = "`rally-show` is a view (`read-under-lock`): on a launch socket only the caller's live rally, and with `rally` an ended one it was a party to; on the human socket every live rally, or one by UUID or prefix, ended or not. The answer is `{rallies: [...]}` with §6's object (`round` = `floor(passes / 2) + 1` while live; `since_turn` per party, or null), and the human's list is fitted under the 960 KiB answer bound, oldest live first, with `more` when some were left out (RV-042 F-33). A `rally` naming no rally the caller may see is `no-such-rally`. Both `rally-show` rows' socket-matrix cases (PHASE-02/EX-4) now expect success, keeping their `wrong-socket` and next-request cases, and the real `rally-show` answer and inbox notice objects are compared with their shared examples field by field (RV-045 F-2, F-25)." },
@@ -351,11 +301,109 @@ specs        = []
 requirements = []
 
 [[phase]]
+id        = "PHASE-13"
+name      = "The launcher's jj workspace roots, and the no-referee end to end"
+objective = "Record the workspace root an agent works in for non-colocated jj workspaces, so that the referee runs there and the open's worktree check is right (DEC-055)."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-16, PHASE-09, PHASE-10 and PHASE-11 are done, for EX-5's end-to-end test. EX-1 to EX-3 need no other phase and may be written beside any; this phase merges before PHASE-12 (both edit `flake.nix`), and the gate runs on the merged tree (RV-045 F-17)." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "`projectAndWorktree` (`launcher/postal-launch.ts`) tries, in one function: (1) `git rev-parse --show-toplevel --git-common-dir`, as now; (2) when git finds no repository, `jj workspace root`, the worktree being its output and the project the basename of the main workspace, found from `<root>/.jj/repo` (a directory in the main workspace; in a secondary one a file whose path, maybe relative, is resolved against `<root>/.jj`, made canonical, and must be a directory; the main workspace is its grandparent) (RV-042 F-30); (3) when `jj` is absent (`ENOENT`) or reports no jj repo, the current directory for both, as now." },
+  { id = "EX-2", text = "Every other outcome refuses the registration: a `jj` that times out, ends on a signal, exits with another error, or prints no single absolute path, and a `.jj/repo` pointer that is unreadable or resolves to no directory (RV-042 F-29). `jj` runs with git's time limit and clean environment." },
+  { id = "EX-3", text = "`flake.nix` puts `jj` on the launcher wrapper's `PATH` and in the development shell; the launcher runs it on the host, before any jail. The gate runs in a development shell refreshed after this change. `TestHost` (`tests/testing.ts`) links the real `jj` into its private bin for the jj cases, and its `replaceProgram` accepts `jj` for the stub and absent cases (RV-045 F-16)." },
+  { id = "EX-4", text = "`just gate` is green; its time is in the phase sheet." },
+  { id = "EX-5", text = "The no-referee milestone, end to end: `tests/end-to-end.test.ts` runs a rally without a referee between two stub launches through the broker, the real hook process and the wire: the opener's first hold, each message passing the turn and waking the new holder, a real `node hook/postal-hook.ts` child's `Stop` refused with the broker's words (its block output asserted) and allowed after three refusals, an interrupt pausing the rally and the next turn start resuming it, and the rally ending at its limit with no stall. The fixture: a helper runs the real hook with the launch's environment, event JSON on stdin and stdout captured, and `TestHost.startBroker` with no referee registry. PHASE-14 extends the same file and fixture with a referee." },
+]
+verification = [
+  { id = "VT-1", expects = "A throwaway jj repository with a secondary non-colocated workspace: both values from root and subdirectory, main and secondary (same project), and a colocated one; a stub jj for absent, outside, other error, hang, signal, malformed output and a pointer to nothing, only the first two falling back", test_file = "tests/launcher.test.ts", keywords = ["jj workspace root", ".jj/repo", "non-colocated", "RV-042 F-29", "RV-042 F-30"], waived = false },
+  { id = "VT-2", expects = "jj is on the launcher's PATH and in the development shell", test_file = "flake.nix", keywords = ["jujutsu"], waived = false },
+  { id = "VA-2", expects = "EX-3: the built Linux launcher, run with a host PATH that lacks jj, finds jj through its wrapper in a non-colocated workspace (RV-044 F-6, RV-045 F-16)." },
+  { id = "VT-3", expects = "A no-referee rally end to end through the real hook child: first hold, passes and wakes, Stop refused with words then allowed, pause and resume, ended at its limit", test_file = "tests/end-to-end.test.ts", keywords = ["postal-hook.ts", "\"block\"", "report-interrupt", "limit"], waived = false },
+  { id = "VA-1", expects = "EX-4: the gate is green and its time is recorded." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-18"
+name      = "Trial without a referee: host install, a real rally, and a review"
+objective = "Stop after the no-referee milestone: install it on the host with consent, run a real rally without a referee between a Claude and a Codex session, and review the remaining work in the light of that trial before any referee phase starts."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-13 is done. The user consents to changing `~/flakes` (the broker's unit runs this slice's build, with no referee registered), to restarting the host's broker, and to advancing the host's database to schema 6, which the old broker then refuses. An unattended run halts here." },
+  { id = "EN-2", text = "Before the restart: a restorable backup of the host's database is taken with the existing database tools, and the rollback (restore the backup, return to the old unit) is written in the phase sheet (RV-045 F-23)." },
+  { id = "EN-3", text = "Before the opening prompt: with the user's assent to any change of an active session home, the `Stop` and `Interrupt` entries are merged into the Claude and Codex homes the two sessions use, Codex has approved them, and a check shows each harness actually runs each new hook (RV-045 F-22)." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "The host's broker runs this slice's build at schema 6, ready, with no referee registered; the shipped Claude and Codex settings carry the `Stop` and `Interrupt` entries." },
+  { id = "EX-2", text = "A rally without a referee between a Claude and a Codex session runs from its opening prompt to its end (its limit, or a close) with no further human input; `postal rally show` and `postal tail` show its course. The phase sheet records the run, any refused stop, nudge, pause or stall, and what was awkward." },
+  { id = "EX-3", text = "Whether a `Stop`-hook continuation starts a new turn ID in Claude and Codex, and so resets the send cap, is recorded (inq-20)." },
+  { id = "EX-4", text = "The user reviews the remaining phases (8, 17, 12, 14, 15) and the design decisions they rest on with the trial's record, and the outcome is written in `notes.md`: proceed as planned, revise the plan, or reopen the design (`/design`). PHASE-08/EN-2 reads it." },
+]
+verification = [
+  { id = "VH-1", expects = "EX-1, EX-2: the user watches or reviews the trial's record and confirms the rally ran without input after the opening prompt." },
+  { id = "VA-1", expects = "EX-3: the observation is in the phase sheet and in `notes.md`." },
+  { id = "VH-2", expects = "EX-4: the user's review outcome is in `notes.md`." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-08"
+name      = "Broker: claims, the referee run and its answer"
+objective = "Carry out `:ask-referee`: claim the generation under the lock, run the referee on its own thread through the runner, and feed its answer back as a change; prove binding and the stop guard against real runs, with every run cleaned up."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-06 and PHASE-16 are done: the runner, its signal-aware result and the registry exist; the effect has its no-op clause and the stub-referee marker test (PHASE-07/EX-6, PHASE-16/EX-5) to switch; the tick reads a claims set that is still always empty (PHASE-16/EX-1)." },
+  { id = "EN-2", text = "PHASE-18 is done and its review is recorded: the user has trialled rallies without a referee and decided that the referee work proceeds as planned, or the plan (and the design, if reopened) was revised first and this criterion re-read against it." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "A change that yields `(:ask-referee rally g)` records the claim `rally → g` in the broker's memory inside `commit-change`, under the lock; the claim is removed when its `referee-answered` change commits. Taking and removing a claim are each matched to its generation under the lock. The tick's claims input (empty until now, PHASE-16/EX-1) is this memory. The requesting party's answer is sent before the run starts, so no request waits on a referee run (ADR-001); the referee's answer is an ordinary `referee-answered` change. A tick run between the commit and the effect, with the claim taken and the run not yet started, starts no second run, and a duplicate answer for the same generation is dropped (RV-042 F-12)." },
+  { id = "EX-2", text = "A new `broker/referee.lisp`, a component of `postal-broker` after `process-runner` and before `broker`, owns the run. It does not use the broker package: `broker.lisp` passes it the resolved path, the directory, a stop predicate and an answer callback that commits `referee-answered` through `decide-rally`; claims, thread registration and broker state stay in `broker.lisp`. Each run is one thread named `postal referee <short ID>`, running the referee with exactly two arguments (its own path and the reference), no shell, in the rally's worktree, with the broker's environment, `:limit` the broker's referee limit and `:capture t`, then answering `{rally, generation, exit, stdout}` or `{failure}`. Stderr goes only to the broker log. `just lint-lisp` is clean." },
+  { id = "EX-6", text = "`just gate` is green; its time is in the phase sheet; over 30 s goes to `/consult` before PHASE-17. (Criteria removed from this phase by the split are listed, old to new, in plan.md, RV-045 F-30.)" },
+  { id = "EX-7", text = "Both parts of the stub-referee marker test, the request part (PHASE-07/EX-6) and the direct-tick part (PHASE-16/EX-5), now expect one real invocation and a committed bind; the request part also with a tick run before the first effect starts (RV-045 F-8). Over the store with a stub referee: binding refused `already-over` and `roles-differ`, the other party never woken (DEC-049); a good binding opens and notifies the opener; a referee pass settles the old holder's waiting notice (`unneeded`, never woken) (RV-044 F-1, RV-042 F-10); the referee receives exactly its path and the reference, in the worktree." },
+  { id = "EX-8", text = "The stop guard against real runs: a fast referee resolves an attempt on the next poll and charges one refusal over ten polls; a slow referee is asked once and the polls answer pending until that run answers; a run started before an attempt does not resolve it (RV-042 F-1). The slow case holds its stub on a release latch, with a readiness marker and a generous limit, and releases it only after observing the generation and invocation count; the 0.5 s limit is kept for the timeout case of PHASE-17 (RV-045 F-20)." },
+  { id = "EX-9", text = "Every run started in this phase is cleaned up: `stop-broker` sets the stop flag that the runs' stop predicate reads and joins their threads within a bounded limit, and the test fixture releases any latch and stops the broker in an `unwind-protect`, so a test that fails before its latch is released leaves no child process and no answer thread. Full restart and shutdown scenarios stay in PHASE-17 (RV-045 F-29)." },
+  { id = "EX-10", text = "`broker/t/referee-test.lisp` is a component of `postal-broker/tests` after its helpers and runs in `:rally`; `just test-rally` lists and runs its tests (RV-045 F-27)." },
+]
+verification = [
+  { id = "VT-1", expects = "Claims: the tick with a claim taken before its effect starts one run; a duplicate answer is dropped; a late answer for another generation is dropped", test_file = "broker/t/referee-test.lisp", keywords = ["(in-suite :rally)", "claim", ":ask-referee", "RV-042 F-12"], waived = false },
+  { id = "VT-4", expects = "Stop attempts against real runs: fast and latched slow referees, a run started before the attempt", test_file = "broker/t/referee-test.lisp", keywords = ["stop-check", "pending", "latch", "RV-042 F-1"], waived = false },
+  { id = "VT-6", expects = "Binding refusals and the good binding; a referee pass settling the waiting notice; the referee's exact argv and directory", test_file = "broker/t/referee-test.lisp", keywords = ["already-over", "roles-differ", "unneeded", "RV-042 F-10", "RV-044 F-1"], waived = false },
+  { id = "VT-7", expects = "A test unwound before its latch is released leaves no child process and no answer thread", test_file = "broker/t/referee-test.lisp", keywords = ["unwind-protect", "latch", "RV-045 F-29"], waived = false },
+  { id = "VA-1", expects = "EX-2, EX-6, EX-10: lint-lisp is clean; the runner lists the file's tests; the gate is green and its time is recorded against 30 s." },
+]
+specs        = []
+requirements = []
+
+[[phase]]
+id        = "PHASE-17"
+name      = "Broker: referee faults, the timer, restart and shutdown"
+objective = "Make the referee path survive every fault, restart and stop: each fault code, the 60 s timer in every live state, the restart of outstanding runs, and a clean shutdown."
+entrance_criteria = [
+  { id = "EN-1", text = "PHASE-08 is done and green: one real referee round trip works, runs are cleaned up (PHASE-08/EX-9), and `broker/t/referee-test.lisp` is loaded with its stub-referee fixture (PHASE-08/EX-10)." },
+]
+exit_criteria = [
+  { id = "EX-1", text = "Over the store with a stub referee: each fault code (start failure, timeout at the 0.5 s limit with the group reaped, non-zero exit, a signal, over 64 KiB, bad JSON, bad shape, not a party, roles changed); three in a row end `faulted`; a good answer resets the count; the 60 s timer finds a silent pass and a silent `over` in open, paused and stalled rallies and retries a faulted binding (RV-042 F-11)." },
+  { id = "EX-2", text = "A referee name no longer registered after a restart, and a thread that cannot be created, make `carry-out` commit `referee-answered` with `start-failed` itself: a fault that releases the claim (RV-042 F-21). Thread creation goes through a thread starter that is a `make-broker` key, which the test replaces with one that signals. A failure of the answer's own change is logged, the claim dropped, and the tick's restart asks again." },
+  { id = "EX-3", text = "After a broker start every live rally with a referee is asked once (the `fresh` set, empty until now, PHASE-16/EX-1), and a generation outstanding in the store with no claim is asked again (DEC-061). `stop-broker` sets the stop flag, which kills running referees within one poll, and joins their threads with the notifier's join limit; a killed run answers nothing and its generation is asked again at the next start. Proved by stopping a broker during a latched stub run: the stop returns within the join limit, no `referee-answered` is stored, and the next start asks that generation." },
+  { id = "EX-4", text = "The restart fixture: `call-with-next-broker` (`broker/t/test-broker.lisp`) gains the registry, limits and thread starter, installed before its first check, so a test can restart with the name kept or removed; teardown stops and joins both brokers before releasing their stores." },
+  { id = "EX-5", text = "`just gate` is green; its time is in the phase sheet; over 30 s goes to `/consult` before PHASE-09." },
+]
+verification = [
+  { id = "VT-1", expects = "Every fault code from the stub referee, faulted after three, reset by a good answer; a faulted binding is retried; the timer in each live state", test_file = "broker/t/referee-test.lisp", keywords = ["timeout", "exit-nonzero", "too-long", "bad-shape", "not-a-party", ":faulted", "RV-042 F-11"], waived = false },
+  { id = "VT-2", expects = "start-failed for an unregistered name after restart and for a thread starter that signals; the claim released", test_file = "broker/t/referee-test.lisp", keywords = ["start-failed", "thread starter", "RV-042 F-21"], waived = false },
+  { id = "VT-3", expects = "Restart asks outstanding and fresh rallies; a stop during a latched run returns in time, stores no answer, and the next start asks again", test_file = "broker/t/referee-test.lisp", keywords = ["fresh", "stop-broker", "call-with-next-broker"], waived = false },
+  { id = "VA-1", expects = "EX-5: the gate is green and its time is recorded against 30 s." },
+]
+specs        = []
+requirements = []
+
+
+[[phase]]
 id        = "PHASE-12"
 name      = "The doctrine referee: doctrine-rv, its fixtures and its package"
 objective = "Ship `postal-referee-doctrine-rv`: a small TypeScript program that maps `doctrine show --json` to the referee contract, tested in the gate on recorded ledgers and checked against the installed doctrine outside it."
 entrance_criteria = [
-  { id = "EN-1", text = "The design is locked. This phase needs no earlier phase of this slice and may be written beside any of them, but merges after PHASE-01 (both edit the `justfile`) and before PHASE-13 (both edit `flake.nix`); the gate runs on the merged tree (RV-045 F-17)." },
+  { id = "EN-1", text = "The design is locked. This phase needs no earlier phase of this slice and may be written beside any of them, but merges after PHASE-01 (both edit the `justfile`) and after PHASE-13 (both edit `flake.nix`); the gate runs on the merged tree (RV-045 F-17)." },
 ]
 exit_criteria = [
   { id = "EX-1", text = "`referee/doctrine-rv.ts` exports `mapReview(show)`: `review.awaiting` `responder` gives `{turn: responder, over: false}`, `raiser` gives `{turn: raiser, over: false}`, `none` gives `{turn: null, over: true}`; `parties` is `[raiser, responder]`; raiser and responder must be non-empty strings; anything else is `{error}`. It reads `concluded` nowhere (DEC-056)." },
@@ -378,41 +426,19 @@ specs        = []
 requirements = []
 
 [[phase]]
-id        = "PHASE-13"
-name      = "The launcher: jj workspace roots"
-objective = "Record the workspace root an agent works in for non-colocated jj workspaces, so that the referee runs there and the open's worktree check is right (DEC-055)."
-entrance_criteria = [
-  { id = "EN-1", text = "PHASE-12 is merged (both edit `flake.nix`). This phase needs no other phase of this slice and may be written beside any of them; the gate runs on the merged tree (RV-045 F-17)." },
-]
-exit_criteria = [
-  { id = "EX-1", text = "`projectAndWorktree` (`launcher/postal-launch.ts`) tries, in one function: (1) `git rev-parse --show-toplevel --git-common-dir`, as now; (2) when git finds no repository, `jj workspace root`, the worktree being its output and the project the basename of the main workspace, found from `<root>/.jj/repo` (a directory in the main workspace; in a secondary one a file whose path, maybe relative, is resolved against `<root>/.jj`, made canonical, and must be a directory; the main workspace is its grandparent) (RV-042 F-30); (3) when `jj` is absent (`ENOENT`) or reports no jj repo, the current directory for both, as now." },
-  { id = "EX-2", text = "Every other outcome refuses the registration: a `jj` that times out, ends on a signal, exits with another error, or prints no single absolute path, and a `.jj/repo` pointer that is unreadable or resolves to no directory (RV-042 F-29). `jj` runs with git's time limit and clean environment." },
-  { id = "EX-3", text = "`flake.nix` puts `jj` on the launcher wrapper's `PATH` and in the development shell; the launcher runs it on the host, before any jail. The gate runs in a development shell refreshed after this change. `TestHost` (`tests/testing.ts`) links the real `jj` into its private bin for the jj cases, and its `replaceProgram` accepts `jj` for the stub and absent cases (RV-045 F-16)." },
-  { id = "EX-4", text = "`just gate` is green; its time is in the phase sheet." },
-]
-verification = [
-  { id = "VT-1", expects = "A throwaway jj repository with a secondary non-colocated workspace: both values from root and subdirectory, main and secondary (same project), and a colocated one; a stub jj for absent, outside, other error, hang, signal, malformed output and a pointer to nothing, only the first two falling back", test_file = "tests/launcher.test.ts", keywords = ["jj workspace root", ".jj/repo", "non-colocated", "RV-042 F-29", "RV-042 F-30"], waived = false },
-  { id = "VT-2", expects = "jj is on the launcher's PATH and in the development shell", test_file = "flake.nix", keywords = ["jujutsu"], waived = false },
-  { id = "VA-2", expects = "EX-3: the built Linux launcher, run with a host PATH that lacks jj, finds jj through its wrapper in a non-colocated workspace (RV-044 F-6, RV-045 F-16)." },
-  { id = "VA-1", expects = "EX-4: the gate is green and its time is recorded." },
-]
-specs        = []
-requirements = []
-
-[[phase]]
 id        = "PHASE-14"
 name      = "End to end, documents and the gate's budget"
 objective = "Prove the whole sequence once, through real processes, and bring the documents up to date."
 entrance_criteria = [
-  { id = "EN-1", text = "PHASE-07 to PHASE-13 and PHASE-16, PHASE-17 are done: the broker, the tools, the hooks, the referee contract (PHASE-12) and the launcher exist." },
+  { id = "EN-1", text = "PHASE-07 to PHASE-13 and PHASE-16 to PHASE-18 are done: the broker, the tools, the hooks, the referee contract (PHASE-12), the launcher and the no-referee end to end (PHASE-13/EX-5) exist." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "`tests/end-to-end.test.ts` replays the RV-037 sequence with two stub launches and a stub referee through the broker, the real hook process and the wire: a rally opens binding, binds, the turn passes on the referee's answers and wakes each holder, a real `node hook/postal-hook.ts` child's `Stop` is refused with the broker's words (its block output asserted), and the rally ends when the stub reports `over`, with no stall and no human input. A no-referee rally between the same launches passes on each message and ends at its limit. The fixture: `TestHost.startBroker` gains a referee registry option; a helper runs the real hook with the launch's environment, event JSON on stdin and stdout captured; the test advances the stub only after observing the binding, the holder change and the wake (RV-045 F-18)." },
+  { id = "EX-1", text = "`tests/end-to-end.test.ts` replays the RV-037 sequence with two stub launches and a stub referee through the broker, the real hook process and the wire: a rally opens binding, binds, the turn passes on the referee's answers and wakes each holder, a real `node hook/postal-hook.ts` child's `Stop` is refused with the broker's words (its block output asserted), and the rally ends when the stub reports `over`, with no stall and no human input. The fixture is PHASE-13/EX-5's, and `TestHost.startBroker` gains a referee registry option; the test advances the stub only after observing the binding, the holder change and the wake (RV-045 F-18)." },
   { id = "EX-2", text = "The end-to-end rally test stays in the gate. It is separately runnable as a named recipe within the existing `tests/*.test.ts` glob, which `docs/development.md` names with when to run it. It leaves the gate only with the user's assent under POL-001, then as a required check before close whose result is recorded as evidence; it is never dropped (RV-042 F-32, RV-045 F-19). The gate's measured time is in the phase sheet." },
   { id = "EX-3", text = "`docs/`: the brief's §5 tool table, §6 What wakes, and Q16 with the rally exception; referee registration (`POSTAL_REFEREE_<NAME>`, an absolute path) and the read-only rule (DEC-062: a referee only reads and runs nothing taken from the worktree; `doctrine` must be on the broker's `PATH`, and `doctrine show` starts no child) in `docs/install.md`; `docs/development.md` names `test-rally` and `check-doctrine-contract`." },
 ]
 verification = [
-  { id = "VT-1", expects = "The RV-037 sequence end to end with a stub referee ends over with no stall; the no-referee rally ends at its limit", test_file = "tests/end-to-end.test.ts", keywords = ["rally", "stub referee", "RV-037", "over", "RV-042 F-32"], waived = false },
+  { id = "VT-1", expects = "The RV-037 sequence end to end with a stub referee ends over with no stall (the no-referee rally is PHASE-13/VT-3)", test_file = "tests/end-to-end.test.ts", keywords = ["rally", "stub referee", "RV-037", "over", "RV-042 F-32"], waived = false },
   { id = "VA-1", expects = "EX-2: the gate's time is recorded; if over 30 s, the recipe exists, is listed as required in `plan.md` notes, and its result is recorded." },
   { id = "VA-2", expects = "EX-3: the documents say what the design says (§8, §5's registry, DEC-062)." },
 ]
@@ -422,20 +448,20 @@ requirements = []
 [[phase]]
 id        = "PHASE-15"
 name      = "The host and the real run"
-objective = "Install on the host with consent, register the doctrine referee, and run a real doctrine review between a Claude and a Codex session to its end with no human input after the opening prompt."
+objective = "With consent, register the doctrine referee on the host where PHASE-18 installed the rest, and run a real doctrine review between a Claude and a Codex session to its end with no human input after the opening prompt."
 entrance_criteria = [
-  { id = "EN-1", text = "PHASE-13 and PHASE-14 are done. The user consents to changing `~/flakes` (the broker's unit: `POSTAL_REFEREE_DOCTRINE_RV`), to restarting the host's broker, and to advancing the host's database to schema 6, which the old broker then refuses." },
+  { id = "EN-1", text = "PHASE-14 and PHASE-18 are done. The user consents to changing `~/flakes` (the broker's unit gains `POSTAL_REFEREE_DOCTRINE_RV`) and to restarting the host's broker with the full build; the schema is already 6 (PHASE-18)." },
   { id = "EN-2", text = "Before the restart: a restorable backup of the host's database is taken with the existing database tools, and the rollback (restore the backup, return to the old unit) is written in the phase sheet (RV-045 F-23)." },
-  { id = "EN-3", text = "Before the opening prompt: with the user's assent to any change of an active session home, the `Stop` and `Interrupt` entries are merged into the Claude and Codex homes the two sessions use, Codex has approved them, and a check shows each harness actually runs each new hook (RV-045 F-22)." },
+  { id = "EN-3", text = "Before the opening prompt: the `Stop` and `Interrupt` entries PHASE-18 merged into the Claude and Codex homes are still present and approved, and a check shows each harness runs each new hook (RV-045 F-22)." },
 ]
 exit_criteria = [
-  { id = "EX-1", text = "The host's broker runs this slice's build at schema 6, ready, with `POSTAL_REFEREE_DOCTRINE_RV` set to the installed `postal-referee-doctrine-rv`; its log lists `doctrine-rv` at start; the shipped Claude and Codex settings carry the `Stop` and `Interrupt` entries." },
+  { id = "EX-1", text = "The host's broker runs this slice's full build at schema 6, ready, with `POSTAL_REFEREE_DOCTRINE_RV` set to the installed `postal-referee-doctrine-rv`; its log lists `doctrine-rv` at start. (The shipped hook settings are checked by PHASE-18/EX-1.)" },
   { id = "EX-2", text = "A doctrine review between a Claude and a Codex session, opened with `doctrine-rv`, runs to its end with no human input after the opening prompt; `postal rally show` and `postal tail` show its course. The phase sheet records the run, any stall, and nudges." },
-  { id = "EX-3", text = "Two observations are recorded: whether a `Stop`-hook continuation starts a new turn ID in Claude and Codex, and so resets the send cap (inq-20); and how often DEC-056's early handover passed a turn." },
+  { id = "EX-3", text = "How often DEC-056's early handover passed a turn is recorded. (The inq-20 observation moved to PHASE-18/EX-3.)" },
 ]
 verification = [
   { id = "VH-1", expects = "EX-1, EX-2: the user watches or reviews the real run's record and confirms it ended without input after the opening prompt." },
-  { id = "VA-1", expects = "EX-3: both observations are in the phase sheet and in `notes.md`." },
+  { id = "VA-1", expects = "EX-3: the observation is in the phase sheet and in `notes.md`." },
 ]
 specs        = []
 requirements = []

@@ -4465,7 +4465,7 @@ source = { section = "sec-7", heading = "Claude and Codex" }
 quote = '''
 `Stop` gets a hook timeout of 5 s; `Interrupt` gets 2 s, inside Codex's documented range of 1–3 s for that
 event (`codex-2026-10-26/hooks.md:183-184`), and the hook's own 1 s limit applies. The shipped settings are checked in the real run. `client/main-session.ts`'s `readMainEvent` learns the two events (it ignores'''
-satisfied_by = ["PHASE-11/EX-2", "PHASE-11/EX-3", "PHASE-11/EX-4", "PHASE-15/EX-1"]
+satisfied_by = ["PHASE-11/EX-2", "PHASE-11/EX-3", "PHASE-11/EX-4", "PHASE-18/EX-1"]
 how = "Stop 5 s hook timeout, 4 s own limit, Interrupt 2 s within Codex 1-3 s, 1 s report limit; shipped entries checked in the host run."
 verdict = "proportionate"
 note = ""
@@ -4476,7 +4476,7 @@ kind = "explicit"
 source = { section = "sec-7", heading = "Claude and Codex" }
 quote = '''
 The shipped settings are checked in the real run. `client/main-session.ts`'s `readMainEvent` learns the two events (it ignores'''
-satisfied_by = ["PHASE-15/EX-1"]
+satisfied_by = ["PHASE-18/EX-1", "PHASE-18/EX-2"]
 how = "Host run checks the shipped Claude and Codex settings carry the entries."
 verdict = "proportionate"
 note = ""
@@ -4534,7 +4534,7 @@ source = { section = "sec-7", heading = "Claude and Codex" }
 quote = '''
 Whether a blocked stop starts a new turn ID, and so resets the send cap, is a plan verification item
 (inq-20); DEC-057 makes the design independent of the answer.'''
-satisfied_by = ["PHASE-15/EX-3"]
+satisfied_by = ["PHASE-18/EX-3"]
 how = "Records whether a Stop continuation starts a new turn ID in Claude and Codex (inq-20)."
 verdict = "proportionate"
 note = ""
@@ -5282,7 +5282,7 @@ kind = "explicit"
 source = { section = "sec-11", heading = "11. Code impact" }
 quote = '''
 | `tests/` | end-to-end rally, launcher jj tests (§10) |'''
-satisfied_by = ["PHASE-14/EX-1", "PHASE-13/EX-1", "PHASE-13/EX-2"]
+satisfied_by = ["PHASE-14/EX-1", "PHASE-13/EX-1", "PHASE-13/EX-2", "PHASE-13/EX-5"]
 how = "End-to-end test in P14; jj launcher tests proved by P13 VT-1."
 verdict = "proportionate"
 note = "Launcher tests are in P13 VT, not an EX."
@@ -5549,7 +5549,7 @@ source = { section = "sec-10", heading = "Budget" }
 quote = '''
 The end-to-end rally test (broker, real adapter or hook process, wire, wake, stub referee) is required: it is the only test of the
 whole sequence, which store tests do not exercise. It stays in the gate.'''
-satisfied_by = ["PHASE-14/EX-1", "PHASE-14/EX-2"]
+satisfied_by = ["PHASE-14/EX-1", "PHASE-14/EX-2", "PHASE-13/EX-5"]
 how = "EX-1 the end-to-end test; EX-2 it stays in the gate."
 verdict = "proportionate"
 note = ""
@@ -6398,8 +6398,8 @@ kind = "explicit"
 source = { section = "sec-10", heading = "The real run" }
 quote = '''
 whether a `Stop`-hook continuation starts a new turn ID in Claude and Codex (inq-20), and so resets the send cap;'''
-satisfied_by = ["PHASE-15/EX-3"]
-how = "EX-3: records whether a Stop-hook continuation starts a new turn ID and resets the cap (inq-20; 15/VA-1)."
+satisfied_by = ["PHASE-18/EX-3"]
+how = "EX-3: records whether a Stop-hook continuation starts a new turn ID and resets the cap (inq-20; 18/VA-1)."
 verdict = "proportionate"
 note = ""
 
@@ -6787,6 +6787,22 @@ proves = ["PHASE-08/EX-2", "PHASE-08/EX-6", "PHASE-08/EX-10"]
 [[proof]]
 criterion = "PHASE-05/VT-5"
 proves = ["PHASE-05/EX-3"]
+
+[[proof]]
+criterion = "PHASE-13/VT-3"
+proves = ["PHASE-13/EX-5"]
+
+[[proof]]
+criterion = "PHASE-18/VH-1"
+proves = ["PHASE-18/EX-1", "PHASE-18/EX-2"]
+
+[[proof]]
+criterion = "PHASE-18/VA-1"
+proves = ["PHASE-18/EX-3"]
+
+[[proof]]
+criterion = "PHASE-18/VH-2"
+proves = ["PHASE-18/EX-4"]
 
 [[variance]]
 commitment = "C-156"
