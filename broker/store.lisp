@@ -9,7 +9,8 @@
   (:import-from #:postal-broker/core/decide
                 #:make-stored-launch #:stored-launch-retired-p #:make-turn-reads)
   (:import-from #:postal-broker/core/mail
-                #:make-request-record #:make-stored-delivery #:make-original
+                #:make-request-record #:make-stored-delivery #:make-status-delivery
+                #:make-original
                 #:make-letter #:make-notice #:make-agent #:make-undelivered
                 #:make-candidate #:wake-word)
   (:import-from #:postal-broker/core/views #:make-view-row #:make-queue-line)
@@ -21,8 +22,9 @@
            #:with-store-transaction #:live-launches #:read-launch #:store-fact
            #:new-id #:read-request-record #:read-standing #:read-name-holder
            #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes #:message-known-p
-           #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
-           #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-human-agents
+           #:read-original #:read-deliveries #:read-sender
+           #:read-status-deliveries #:read-inbox #:read-turn-reads #:read-agent
+           #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
            #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
            #:read-event-context #:read-history))
@@ -348,8 +350,23 @@ KEYWORD-OF.")
   "The deliveries for those of IDS that are stored."
   (deliveries-where "d.id = any($1::uuid[])" (coerce ids 'simple-vector)))
 
-(defun read-deliveries-of-message (message)
-  (deliveries-where "d.message = $1" message))
+(defun read-status-deliveries (message)
+  "The deliveries of MESSAGE, with each recipient's project and whether it has retired, in ID order."
+  (loop for (id recipient acknowledged-p stranded-p wake recipient-project recipient-retired-p)
+          in (pomo:query (format nil "select ~A, rl.project,
+                                           coalesce(rl.retired_at is not null, false)
+                                    from deliveries d
+                                    left join launches rl on rl.id = d.recipient
+                                    where d.message = $1
+                                    order by d.id"
+                                 *delivery-columns*)
+                         message)
+        collect (make-status-delivery
+                 :id id :recipient recipient
+                 :state (delivery-state acknowledged-p stranded-p)
+                 :wake (keyword-of wake)
+                 :recipient-project (known recipient-project)
+                 :recipient-retired-p (and recipient-retired-p t))))
 
 (defun read-sender (message)
   "The sender of MESSAGE, or NIL for a notice or an unknown one."
@@ -362,7 +379,7 @@ KEYWORD-OF.")
   "The oldest pending letters and notices of LAUNCH, at most LIMIT. Those of one instant are in the
 order of their delivery IDs. A message has one delivery, so a notice names the one recipient."
   (loop for (delivery message kind sent-at sender confinement follows text about recipient
-             sender-project recipient-project)
+             sender-project sender-retired-p recipient-project)
           in (pomo:query "select d.id, m.id, m.kind,
                                  to_char(m.sent_at at time zone 'UTC',
                                          'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
@@ -370,7 +387,8 @@ order of their delivery IDs. A message has one delivery, so a notice names the o
                                  case when m.sender = 'human' then 'human' else l.confinement end,
                                  m.follows, m.text,
                                  m.notice_of, stranded.recipient,
-                                 l.project, retired.project
+                                 l.project, coalesce(l.retired_at is not null, false),
+                                 retired.project
                           from pending_deliveries d
                           join messages m on m.id = d.message
                           left join launches l on l.id = m.sender
@@ -383,6 +401,7 @@ order of their delivery IDs. A message has one delivery, so a notice names the o
                     (make-letter :delivery delivery :message message :sent-at sent-at
                                  :sender sender :sender-confinement confinement
                                  :sender-project (known sender-project)
+                                 :sender-retired-p (and sender-retired-p t)
                                  :follows (known follows) :text text)
                     (make-notice :delivery delivery :message message :sent-at sent-at
                                  :about about :recipient recipient

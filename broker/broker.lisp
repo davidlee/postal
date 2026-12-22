@@ -47,7 +47,8 @@
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
-                #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
+                #:read-status-deliveries #:read-inbox
+                #:read-turn-reads #:read-agent
                 #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
@@ -376,7 +377,7 @@ committed all the same: the connection can end before the reply to a COMMIT arri
                              :open-wakes (read-open-wakes launch)))
         (status (let ((message (status-message request)))
                   (make-status-reads :sender (read-sender message)
-                                     :deliveries (read-deliveries-of-message message))))
+                                     :deliveries (read-status-deliveries message))))
         (inbox (inbox-reads launch))
         (list-agents (make-list-agents-reads (read-project-agents launch attached-p)))
         (self-identify (make-self-identify-reads :record (record)
@@ -436,7 +437,7 @@ committed all the same: the connection can end before the reply to a COMMIT arri
                      (id (only-candidate-id candidates)))
                 (make-status-reads :candidates candidates
                                    :sender (and id (read-sender id))
-                                   :deliveries (and id (read-deliveries-of-message id)))))
+                                   :deliveries (and id (read-status-deliveries id)))))
       (inbox (inbox-reads "human"))
       (list-agents (make-list-agents-reads
                     (read-human-agents (list-agents-retired request) (attached-p-in broker)))))))

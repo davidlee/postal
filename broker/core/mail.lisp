@@ -20,6 +20,7 @@
                 #:inbox #:list-agents #:list-agents-all #:list-agents-retired
                 #:make-result #:message-line)
   (:export #:make-caller #:make-request-record #:make-send-reads #:make-stored-delivery
+           #:make-status-delivery
            #:make-reply-reads #:make-original #:make-ack-reads #:make-status-reads
            #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
            #:make-agent #:agent-launch #:make-self-identify-reads #:make-undelivered #:make-candidate
@@ -102,6 +103,17 @@ status of its row in wakes, NIL without one."
          :type (member :pending :acknowledged :stranded) :read-only t)
   (wake (error "WAKE is required.") :type (or null wake-status) :read-only t))
 
+(defstruct (status-delivery
+            (:include stored-delivery)
+            (:constructor make-status-delivery)
+            (:predicate nil)
+            (:copier nil))
+  "A delivery of a message, with the recipient's project and whether it has retired."
+  (recipient-project (error "RECIPIENT-PROJECT is required.")
+                     :type (or null string) :read-only t)
+  (recipient-retired-p (error "RECIPIENT-RETIRED-P is required.")
+                       :type boolean :read-only t))
+
 (defstruct (original
             (:include stored-delivery)
             (:predicate nil)
@@ -161,6 +173,8 @@ caller's open wakes."
   (sender-confinement (error "SENDER-CONFINEMENT is required.") :type string :read-only t)
   (sender-project (error "SENDER-PROJECT is required.")
                   :type (or null string) :read-only t)
+  (sender-retired-p (error "SENDER-RETIRED-P is required.")
+                    :type boolean :read-only t)
   (follows (error "FOLLOWS is required.") :type (or null uuid) :read-only t)
   (text (error "TEXT is required.") :type string :read-only t))
 
@@ -451,9 +465,12 @@ nothing would ever start a new count."
         (refusal :not-yours *not-yours-message*)
         (let ((entries
                 (mapcar (lambda (delivery)
-                          (json-object "recipient" (stored-delivery-recipient delivery)
-                                       "state" (state-name (stored-delivery-state delivery))
-                                       "wake" (wake-word (stored-delivery-wake delivery))))
+                          (json-object
+                           "recipient" (stored-delivery-recipient delivery)
+                           "to_project" (json-null (status-delivery-recipient-project delivery))
+                           "to_retired" (status-delivery-recipient-retired-p delivery)
+                           "state" (state-name (stored-delivery-state delivery))
+                           "wake" (wake-word (stored-delivery-wake delivery))))
                         (status-reads-deliveries reads))))
           (acceptance '() (json-object "message" (status-message request)
                                        "deliveries" (json-array entries)))))))
@@ -497,6 +514,7 @@ nothing would ever start a new count."
                   "from_name" (sender-name (letter-sender entry))
                   "from_confinement" (letter-sender-confinement entry)
                   "from_project" (json-null (letter-sender-project entry))
+                  "from_retired" (letter-sender-retired-p entry)
                   "sent_at" (letter-sent-at entry)
                   "follows" (json-null (letter-follows entry))
                   "text" (letter-text entry)))

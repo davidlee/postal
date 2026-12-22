@@ -169,7 +169,7 @@ export function recordInbox(delivery: BrokerObject, options: { full: boolean }):
     idField("d", readString(delivery, "delivery")),
     idField("m", readString(delivery, "message")),
     "from",
-    partyField(readString(delivery, "from"), undefined),
+    partyField(readString(delivery, "from"), readBoolean(delivery, "from_retired")),
     field(readString(delivery, "from_project")),
     reField(readString(delivery, "follows")),
   ];
@@ -205,7 +205,7 @@ export function recordStatusDelivery(
 ): string {
   return [
     idField("m", options.message),
-    partyField(readString(delivery, "recipient"), undefined),
+    partyField(readString(delivery, "recipient"), readBoolean(delivery, "to_retired")),
     field(readString(delivery, "to_project")),
     field(readString(delivery, "state")),
     wakeField(delivery),

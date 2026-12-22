@@ -2854,15 +2854,6 @@ criterion = "PHASE-15/VA-1"
 proves = ["PHASE-15/EX-3"]
 
 [[variance]]
-commitment = "C-143"
-class = "realisation"
-change = "sec-8 F-7 shows a party by name while live and by full launch ID once retired. The human's inbox letters (from) and status deliveries (recipient) carry no retired flag, so PHASE-11 prints those parties by full launch ID always; thread, queues and list use the flags. A name never stands for an old launch (F-7's aim); the line is longer."
-basis = "PHASE-11: the broker objects lack the flag (ISS-007); the CLI must not guess liveness."
-phase = "PHASE-11"
-retires = false
-successor = ""
-
-[[variance]]
 commitment = "C-144"
 class = "realisation"
 change = "sec-8's inbox row shows [`re m:`…] as optional. PHASE-11 always writes the slot: `re m:<8>`, or `-` when the letter follows nothing, as thread does, so a record splits into fixed fields before its free text (F-12)."

@@ -47,7 +47,7 @@
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
-                #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
+                #:read-inbox #:read-turn-reads #:read-agent
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads)
   (:import-from #:postal-broker/broker

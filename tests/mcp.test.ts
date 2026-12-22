@@ -1,7 +1,7 @@
 /** The MCP server as a child process, `node mcp/postal-mcp.ts`, on the socket of a launch of the real broker. */
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, test } from "node:test";
 import { HINT } from "../client/notice-text.ts";
 import { isJsonObject } from "../client/protocol.ts";
@@ -59,7 +59,15 @@ void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
     assert.equal(await codex.call("postal_inbox"), "No mail is waiting.");
     assert.deepEqual(parsed(await claude.call("postal_status", { message })), {
       message,
-      deliveries: [{ recipient: b.id, state: "acknowledged", wake: "unneeded" }],
+      deliveries: [
+        {
+          recipient: b.id,
+          to_project: basename(host.directory),
+          to_retired: false,
+          state: "acknowledged",
+          wake: "unneeded",
+        },
+      ],
     });
     const answers = await mailOf(claude);
     assert.deepEqual(
@@ -71,7 +79,15 @@ void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
     assert.equal(typeof toHuman["message"], "string");
     assert.deepEqual(parsed(await claude.call("postal_status", { message: toHuman["message"] })), {
       message: toHuman["message"],
-      deliveries: [{ recipient: "human", state: "pending", wake: "quiet" }],
+      deliveries: [
+        {
+          recipient: "human",
+          to_project: null,
+          to_retired: false,
+          state: "pending",
+          wake: "quiet",
+        },
+      ],
     });
     assert.deepEqual([await claude.finish(), await codex.finish()], [0, 0]);
   });

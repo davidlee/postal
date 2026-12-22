@@ -209,6 +209,7 @@ result. Return the error's message."
               (cons "from_name" (name-of from))
               (cons "from_confinement" confinement)
               (cons "from_project" (or from-project 'null))
+              (cons "from_retired" nil)
               (cons "follows" (or follows 'null))
               (cons "text" text))
         #'string< :key #'car))
@@ -216,10 +217,12 @@ result. Return the error's message."
 (defun entry-plain (entry)
   (without '("sent_at") (plain entry)))
 
-(defun status-plain (recipient state wake message)
+(defun status-plain (recipient state wake message &key (to-project "postal") (retired nil))
   "What PLAIN gives for the value of a status with one delivery."
   (list (list "deliveries" :array (list (cons "recipient" (id-text recipient))
                                         (cons "state" state)
+                                        (cons "to_project" (or to-project 'null))
+                                        (cons "to_retired" retired)
                                         (cons "wake" wake)))
         (cons "message" message)))
 
@@ -398,7 +401,8 @@ is done by the new broker."
           (retire broker end b)
           (is (equal '(5 5 1 2 0 4) (mailbox-counts)))
           (loop for (sent state) in `((,one "stranded") (,two "stranded") (,three "acknowledged"))
-                do (is (equal (status-plain b state "unneeded" (get-field sent "message"))
+                do (is (equal (status-plain b state "unneeded" (get-field sent "message")
+                                            :retired t)
                               (plain (value-of (ask alice "status" "message"
                                                     (get-field sent "message")))))
                        "the state of ~A" (get-field sent "message")))
@@ -825,11 +829,11 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
         (is (equal '("delivery" "message" "wake") (keys-of one)))
         (is (equal '("deliveries" "more") (keys-of (value-of (ask bob "inbox")))))
         (is (equal '("delivery" "follows" "from" "from_confinement" "from_name" "from_project"
-                     "kind" "message" "sent_at" "text")
+                     "from_retired" "kind" "message" "sent_at" "text")
                    (keys-of entry)))
         (let ((status (value-of (ask alice "status" "message" (get-field one "message")))))
           (is (equal '("deliveries" "message") (keys-of status)))
-          (is (equal '("recipient" "state" "wake")
+          (is (equal '("recipient" "state" "to_project" "to_retired" "wake")
                      (keys-of (first (items-of (get-field status "deliveries")))))))
         (is (equal '("message" "wake")
                    (keys-of (value-of (ask bob "reply" "delivery" (get-field one "delivery")
@@ -945,7 +949,8 @@ check that it called each with the state lock held and inside a transaction."
                     read-request-record read-original read-open-wakes new-id new-id)
                    ("ack" ("deliveries" ,(vector delivery))
                     read-request-record read-deliveries read-open-wakes)
-                   ("status" ("message" ,message) read-sender read-deliveries-of-message)
+                   ("status" ("message" ,message) read-sender
+                    postal-broker/store:read-status-deliveries)
                    ("inbox" () read-inbox read-open-wakes)
                    ("list-agents" () read-project-agents)
                    ("self-identify" ("conversation" ,(object-of "id" "c"))
@@ -958,7 +963,8 @@ check that it called each with the state lock held and inside a transaction."
                            broker
                            '(read-request-record read-standing read-name-holder message-known-p
                              new-id read-original read-deliveries read-sender
-                             read-deliveries-of-message read-inbox read-turn-reads read-agent
+                             postal-broker/store:read-status-deliveries
+                             read-inbox read-turn-reads read-agent
                              read-project-agents read-open-wakes read-wake-reads)
                            (lambda ()
                              (is (accepted-p alice (request-line type fields)) "~A" type))))
@@ -1033,7 +1039,8 @@ check that it called each with the state lock held and inside a transaction."
         (is (equal '("delivery" "message" "wake") (keys-of value)) "the send succeeds")
         (is (equal "waiting" (get-field value "wake")))
         (is (retired-p b))
-        (is (equal (status-plain b "stranded" "unneeded" (get-field value "message"))
+        (is (equal (status-plain b "stranded" "unneeded" (get-field value "message")
+                                :retired t)
                    (plain (value-of (ask alice "status" "message" (get-field value "message"))))))
         (is (equal (list (get-field value "message"))
                    (mapcar (lambda (entry) (get-field entry "about")) (inbox-entries alice)))

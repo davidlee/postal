@@ -256,6 +256,19 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   now?)`, `serveOne`, `acceptHello`. `runNode`/`runScript` take a watchdog `limit`. `runtimeDirectory` lives in
   `client/runtime-directory.ts`.
 
+### ISS-007 fix
+
+- Gate green, 27 s of 30 (test-broker 21 s, test-program 18 s, test-human 14 s, test-client 10 s). Checks: core 11577, human 1384,
+  broker 1354, mail 751, wakes 969, program 84; client 613 tests; e2e 147.
+- Fix (additive, every caller): `status` deliveries gain `to_project` and `to_retired` (`status-delivery` struct, `read-status-deliveries`,
+  which replaces the now-unused `read-deliveries-of-message`); inbox letters gain `from_retired` (`letter-sender-retired-p`). `cli/format.ts`
+  `recordStatusDelivery`/`recordInbox` pass the flags to `party`, so a live party prints by name. Examples updated
+  (`result-of-inbox.json` also gained the `from_project`/`recipient_project` it lacked).
+- Workers: pi `implement` x2 (T1 tests; T2 code), about $0.22; no Claude spawn. pi's T1 wrote `(is present-p ...)` (not a FiveAM form);
+  T2 fixed it. The gate caught one expectation outside both briefs: `tests/mcp.test.ts`'s exact status object (updated, both new keys asserted).
+- Negative control: `status-answer` without `to_project` fails `a-human-status-and-inbox-mark-a-retired-party` (6 checks).
+- C-143's realisation variance (full IDs in inbox/status) removed from the ledger: the flags now exist and the CLI uses them.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -348,3 +361,8 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - Seat, after PHASE-11: ISS-007 (C-77 unmet: `status` deliveries lack `to_project`; no retired flags for the CLI's party names) is a gap in this
   slice's own explicit commitment, additive and in scope. Fix it as the first commit of the PHASE-12 charter (broker + examples + CLI), with a test
   that would have caught it; then close ISS-007. Tier: decided.
+- ISS-007 fix: the flags are added for every caller (launches' inbox and status too), not only the human's: one `entry-object` and one
+  `status-answer` path; additive under protocol version 1 (DEC-007). Why: one code path; C-143 says "the broker's objects carry". Tier: decided.
+- ISS-007 fix: C-143's realisation variance removed from `commitment-ledger.toml` (no longer true); ISS-007 resolved (fixed). Flag for
+  audit. Tier: decided.
+- ISS-007 fix: gate 27 s, under 30 s; no test dropped. Tier: decided (recorded).

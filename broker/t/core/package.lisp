@@ -55,7 +55,7 @@
                 #:see #:end-hint #:settle-retired #:take-result #:next-step)
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:make-request-record #:make-send-reads
-                #:make-stored-delivery #:make-reply-reads #:make-original
+                #:make-stored-delivery #:make-status-delivery #:make-reply-reads #:make-original
                 #:make-ack-reads #:make-status-reads #:make-inbox-reads
                 #:make-letter #:make-notice #:make-list-agents-reads #:make-agent #:agent-launch
                 #:make-self-identify-reads #:make-undelivered #:make-candidate

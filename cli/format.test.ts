@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { age, field, launchName, oneLine, party, PREVIEW, shortId, time } from "./format.ts";
+import {
+  age,
+  field,
+  launchName,
+  oneLine,
+  PREVIEW,
+  party,
+  recordInbox,
+  recordStatusDelivery,
+  shortId,
+  time,
+} from "./format.ts";
 
 function unfield(encoded: string): string {
   if (encoded === "-") {
@@ -157,6 +168,48 @@ void test("party describes a human, a live launch name or a full launch ID", () 
   assert.equal(party(id, true), id);
   assert.equal(party(id, undefined), id);
   assert.equal(party(id, null), id);
+});
+
+void test("recordStatusDelivery prints a live recipient by name and a retired or unknown one by full ID", () => {
+  const message = "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02";
+  const recipient = "postal.14@3095203-1797897172";
+  const delivery = {
+    recipient,
+    to_project: "postal",
+    state: "pending",
+    wake: "waiting",
+  };
+  assert.equal(
+    recordStatusDelivery({ ...delivery, to_retired: false }, { message }),
+    "m:e2d94c18 postal.14 postal pending wake=waiting",
+  );
+  assert.equal(
+    recordStatusDelivery({ ...delivery, to_retired: true }, { message }),
+    `m:e2d94c18 ${recipient} postal pending wake=waiting`,
+  );
+  assert.equal(
+    recordStatusDelivery(delivery, { message }),
+    `m:e2d94c18 ${recipient} postal pending wake=waiting`,
+  );
+});
+
+void test("recordInbox prints a live sender by name and a retired or unknown one by full ID", () => {
+  const sender = "worker@1707900-1797296400";
+  const delivery = {
+    delivery: "b7a1f0e2-9c34-4d58-8e21-6f5a3c9d0b47",
+    message: "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02",
+    kind: "message",
+    from: sender,
+    from_project: "postal",
+    sent_at: "2026-12-20T09:15:00.123Z",
+    follows: null,
+    text: "hi",
+  };
+  const line = (from: string): string =>
+    `2026-12-20T09:15:00Z d:b7a1f0e2 m:e2d94c18 from ${from} postal - hi`;
+  assert.equal(recordInbox({ ...delivery, from_retired: false }, { full: false }), line("worker"));
+  assert.equal(recordInbox({ ...delivery, from_retired: true }, { full: false }), line(sender));
+  assert.equal(recordInbox(delivery, { full: false }), line(sender));
 });
 
 void test("PREVIEW is the 200-code-point preview limit", () => {

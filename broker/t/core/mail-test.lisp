@@ -591,14 +591,22 @@ value.")
      `(("three states"
         :status ,request
         (:sender ,*caller-launch*
-         :deliveries (,(make-stored-delivery (numbered-uuid 3) *peer-launch* :pending nil)
-                      ,(make-stored-delivery (numbered-uuid 1) *other-launch* :acknowledged nil)
-                      ,(make-stored-delivery (numbered-uuid 2) *ghost-launch* :stranded nil)))
+         :deliveries (,(make-status-delivery
+                        :id (numbered-uuid 3) :recipient *peer-launch* :state :pending
+                        :wake nil :recipient-project "postal" :recipient-retired-p nil)
+                      ,(make-status-delivery
+                        :id (numbered-uuid 1) :recipient *other-launch* :state :acknowledged
+                        :wake nil :recipient-project "scout" :recipient-retired-p nil)
+                      ,(make-status-delivery
+                        :id (numbered-uuid 2) :recipient *ghost-launch* :state :stranded
+                        :wake nil :recipient-project nil :recipient-retired-p t)))
         ()
         ,(format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
-  \"state\":\"pending\",\"wake\":\"quiet\"},
-  {\"recipient\":\"scout@1707950-1797296450\",\"state\":\"acknowledged\",\"wake\":\"quiet\"},
-  {\"recipient\":\"ghost@1-2\",\"state\":\"stranded\",\"wake\":\"quiet\"}]}"
+  \"to_project\":\"postal\",\"to_retired\":false,\"state\":\"pending\",\"wake\":\"quiet\"},
+  {\"recipient\":\"scout@1707950-1797296450\",\"to_project\":\"scout\",\"to_retired\":false,
+  \"state\":\"acknowledged\",\"wake\":\"quiet\"},
+  {\"recipient\":\"ghost@1-2\",\"to_project\":null,\"to_retired\":true,
+  \"state\":\"stranded\",\"wake\":\"quiet\"}]}"
                 *message-uuid*))
        ("none" :status ,request (:sender ,*caller-launch* :deliveries ()) ()
         ,(format nil "{\"message\":\"~A\",\"deliveries\":[]}" *message-uuid*))))))
@@ -609,8 +617,11 @@ value.")
                                  ("a notice or a message that is not stored" nil))
          collect `(,label :status ,(mail-request :status)
                           (:sender ,sender
-                           :deliveries (,(make-stored-delivery (numbered-uuid 1) *caller-launch*
-                                                               :pending nil)))
+                           :deliveries (,(make-status-delivery
+                                          :id (numbered-uuid 1) :recipient *caller-launch*
+                                          :state :pending :wake nil
+                                          :recipient-project "postal"
+                                          :recipient-retired-p nil)))
                           :not-yours ,*not-yours-message*))))
 
 ;; Each delivery has a state and a wake. They are read in an order that no sort gives.
@@ -632,17 +643,49 @@ value.")
       :sender *caller-launch*
       :deliveries (loop for (state nil wake nil) in cells
                         for number from 1
-                        collect (make-stored-delivery (numbered-uuid number)
-                                                      (format nil "r~D@1-~D" number number)
-                                                      state wake)))
+                        collect (make-status-delivery
+                                 :id (numbered-uuid number)
+                                 :recipient (format nil "r~D@1-~D" number number)
+                                 :state state :wake wake
+                                 :recipient-project "postal"
+                                 :recipient-retired-p nil)))
      ()
      (format nil "{\"message\":\"~A\",\"deliveries\":[~{~A~^,~}]}"
              *message-uuid*
              (loop for (nil state-word nil word) in cells
                    for number from 1
-                   collect (format nil "{\"recipient\":\"r~D@1-~D\",\"state\":\"~A\",
-  \"wake\":\"~A\"}" number number state-word word)))
+                   collect (format nil "{\"recipient\":\"r~D@1-~D\",
+  \"to_project\":\"postal\",\"to_retired\":false,\"state\":\"~A\",\"wake\":\"~A\"}"
+                                   number number state-word word)))
      "three states, each with every wake")))
+
+(test a-status-names-a-human-recipient-with-no-project-and-not-retired
+  (expect-accepted
+   (mail-caller) (mail-request :status)
+   (make-status-reads
+    :sender *caller-launch*
+    :deliveries (list (make-status-delivery
+                       :id *delivery-uuid* :recipient "human" :state :pending :wake nil
+                       :recipient-project nil :recipient-retired-p nil)))
+   ()
+   (format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"human\",
+  \"to_project\":null,\"to_retired\":false,\"state\":\"pending\",\"wake\":\"quiet\"}]}"
+           *message-uuid*)
+   "a message to the human"))
+
+(test a-status-names-a-retired-recipient
+  (expect-accepted
+   (mail-caller) (mail-request :status)
+   (make-status-reads
+    :sender *caller-launch*
+    :deliveries (list (make-status-delivery
+                       :id *delivery-uuid* :recipient *peer-launch* :state :stranded :wake nil
+                       :recipient-project "postal" :recipient-retired-p t)))
+   ()
+   (format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"~A\",
+  \"to_project\":\"postal\",\"to_retired\":true,\"state\":\"stranded\",\"wake\":\"quiet\"}]}"
+           *message-uuid* *peer-launch*)
+   "a message to a retired launch"))
 
 ;;; self-identify
 
@@ -790,12 +833,14 @@ refuse the request if it had no record."
 
 (defun letter-plist (number &key (text "Please review.") follows (sender *peer-launch*)
                               (confinement "jailed") (sender-project "postal")
+                              (sender-retired-p nil)
                               (sent-at (format nil "2026-12-20T09:~2,'0D:00.000Z"
                                                (mod number 60))))
   "The keywords of a letter that has the NUMBERth delivery."
   (list :delivery (numbered-uuid number) :message (numbered-uuid (+ 100 number))
         :sent-at sent-at :sender sender :sender-confinement confinement
-        :sender-project sender-project :follows follows :text text))
+        :sender-project sender-project :sender-retired-p sender-retired-p
+        :follows follows :text text))
 
 (defun notice-plist (number &key (about (numbered-uuid (+ 200 number)))
                               (recipient *other-launch*) (recipient-project "postal")
@@ -813,12 +858,13 @@ refuse the request if it had no record."
       (ecase kind
         (:letter
          (format nil "{\"delivery\":~A,\"message\":~A,\"kind\":\"message\",\"from\":~A,
-  \"from_name\":~A,\"from_confinement\":~A,\"from_project\":~A,\"sent_at\":~A,
-  \"follows\":~A,\"text\":~A}"
+  \"from_name\":~A,\"from_confinement\":~A,\"from_project\":~A,\"from_retired\":~A,
+  \"sent_at\":~A,\"follows\":~A,\"text\":~A}"
                  (field :delivery) (field :message) (field :sender)
                  (json-string (subseq (getf plist :sender) 0 (position #\@ (getf plist :sender))))
                  (field :sender-confinement)
                  (if (getf plist :sender-project) (field :sender-project) "null")
+                 (if (getf plist :sender-retired-p) "true" "false")
                  (field :sent-at)
                  (if (getf plist :follows) (field :follows) "null") (field :text)))
         (:notice
@@ -863,6 +909,13 @@ With the caller's OPEN-WAKES it also gives BODIES."
                                  :sender *other-launch* :text (format nil "a~%b~Cc" #\Tab))
                        (letter 4 :sent-at "2026-12-20T08:00:00.000Z"))))
     (expect-inbox entries 4 nil "letters and notices, with sent_at not sorted")))
+
+(test an-inbox-letter-names-a-retired-sender
+  (let ((entries (list (letter 1 :sender-retired-p t)
+                       (human-letter 2))))
+    (expect-inbox entries 2 nil "a retired launch and the human")
+    (is (search "\"from_retired\":true" (entry-json (first entries))))
+    (is (search "\"from_retired\":false" (entry-json (second entries))))))
 
 (defun inbox-entries (count)
   (loop for number from 1 to count
@@ -1544,6 +1597,9 @@ difference shows only over a socket, because no rule here is told of it."
                               :reply-p nil :replied-p nil)
                (make-ack-reads :record nil :deliveries () :open-wakes ())
                (make-status-reads :sender nil :deliveries ())
+               (make-status-delivery :id ,(numbered-uuid 1) :recipient ,*peer-launch*
+                                     :state :pending :wake nil
+                                     :recipient-project "postal" :recipient-retired-p nil)
                (make-letter ,@(letter-plist 1))
                (make-notice ,@(notice-plist 1))
                (make-agent :launch ,*caller-launch* :harness "claude" :worktree "/tmp"

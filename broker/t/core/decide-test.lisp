@@ -536,11 +536,14 @@ conversation is *CONVERSATION*: each type accepted, four refused, and four repla
         (:accepted ,(inbox-value-text (list (letter 1)) nil)))
        ("status" :status ,(mail-request :status)
         (:sender ,*caller-launch*
-         :deliveries (,(make-stored-delivery (numbered-uuid 1) *peer-launch* :pending nil)))
+         :deliveries (,(make-status-delivery
+                        :id (numbered-uuid 1) :recipient *peer-launch* :state :pending
+                        :wake nil :recipient-project "postal" :recipient-retired-p nil)))
         ()
         (:accepted
          ,(format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
-  \"state\":\"pending\",\"wake\":\"quiet\"}]}" *message-uuid*)))
+  \"to_project\":\"postal\",\"to_retired\":false,\"state\":\"pending\",\"wake\":\"quiet\"}]}"
+                  *message-uuid*)))
        ("send" :send ,send (:recipient :live)
         ((:message-sent :launch "postal.2@1707857-1797296380" :message ,*new-message*
                         :kind "message" :text "Please review." :quiet nil :follows nil
@@ -1079,12 +1082,15 @@ conversation is *CONVERSATION*: each type accepted, four refused, and four repla
          (request (human-mail-request :status "message" (json-string prefix)))
          (reads (make-status-reads
                  :sender "human"
-                 :deliveries (list (make-stored-delivery *delivery-uuid* *peer-launch*
-                                                         :pending nil))
+                 :deliveries (list (make-status-delivery
+                                    :id *delivery-uuid* :recipient *peer-launch*
+                                    :state :pending :wake nil
+                                    :recipient-project "postal"
+                                    :recipient-retired-p nil))
                  :candidates (list (candidate :id *message-uuid* :direction :to
                                               :party *peer-launch*)))))
     (expect-accepted +human-caller+ request reads ()
-                     (format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"~A\",~%  \"state\":\"pending\",\"wake\":\"quiet\"}]}"
+                     (format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"~A\",~%  \"to_project\":\"postal\",\"to_retired\":false,\"state\":\"pending\",\"wake\":\"quiet\"}]}"
                              *message-uuid* *peer-launch*)
                      "a status by prefix names its full message")
     (multiple-value-bind (code message)
