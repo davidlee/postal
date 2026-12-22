@@ -26,6 +26,7 @@ import {
   isJsonObject,
   messageLine,
   readRallyShow,
+  type RallyView,
   type WakeOutcome,
 } from "../client/protocol.ts";
 import { reportConversation } from "../client/report.ts";
@@ -43,6 +44,36 @@ import {
   type Place,
   type Session,
 } from "./testing.ts";
+
+/**
+ * The two launches of a rally, connected, and the hook children of a turn start and of a stop. Each hook child starts the
+ * turn that it names, as a prompt does. A hook's report of a turn cannot fail the test's wake.
+ */
+async function startRallyPair(host: TestHost): Promise<{
+  opener: Launched;
+  other: Launched;
+  hold: (launch: Launched, conversation: string, turn: string) => Promise<string>;
+  stop: (launch: Launched, conversation: string) => Promise<string>;
+}> {
+  const opener = await startLaunch(host, { name: "opener", needs: "any" });
+  const other = await startLaunch(host, { name: "other", needs: "any" });
+  await opener.session.connected();
+  await other.session.connected();
+  return {
+    opener,
+    other,
+    hold: (launch, conversation, turn) =>
+      runHook(launch, hookEvent(conversation, "UserPromptSubmit", turn)),
+    stop: (launch, conversation) => runHook(launch, hookEvent(conversation, "Stop")),
+  };
+}
+
+/** The rally as `rally-show` tells of it. */
+async function showRally(adapter: Adapter, rally: string): Promise<RallyView> {
+  const [view] = readRallyShow(await adapter.request("rally-show", { rally })) ?? [];
+  assert.ok(view !== undefined);
+  return view;
+}
 
 /** Reports as a hook does, but with time enough for a busy machine. */
 function hookReports(place: Place, conversation: string): Promise<boolean> {
@@ -541,15 +572,7 @@ void describe("end to end", { concurrency: 8 }, () => {
   void test("a rally without a referee passes the turn, guards the stop and ends at its limit", async (t) => {
     const host = new TestHost(t);
     await host.startBroker(); // No referee is registered: the opener holds the first turn, and a send passes it.
-    const opener = await startLaunch(host, { name: "opener", needs: "any" });
-    const other = await startLaunch(host, { name: "other", needs: "any" });
-    await opener.session.connected();
-    await other.session.connected();
-    // Each hook child starts the turn that it names, as a prompt does. A hook's report of a turn cannot fail the test's wake.
-    const hold = async (launch: Launched, conversation: string, turn: string): Promise<string> =>
-      runHook(launch, hookEvent(conversation, "UserPromptSubmit", turn));
-    const stop = (launch: Launched, conversation: string): Promise<string> =>
-      runHook(launch, hookEvent(conversation, "Stop"));
+    const { opener, other, hold, stop } = await startRallyPair(host);
     assert.equal(await opener.session.report("of-opener"), null);
     assert.equal(await other.session.report("of-other"), null);
     assert.equal(await hold(opener, "of-opener", "opener-1"), "");
@@ -562,9 +585,8 @@ void describe("end to end", { concurrency: 8 }, () => {
     const rally = opened["rally"];
     const [rallyId = ""] = rally.split("-");
     const show = async (): Promise<{ state: string; holder: string | null }> => {
-      const [view] = readRallyShow(await adapter.request("rally-show", { rally })) ?? [];
-      assert.ok(view !== undefined);
-      return { state: view.state, holder: view.holder };
+      const { state, holder } = await showRally(adapter, rally);
+      return { state, holder };
     };
     assert.deepEqual(await show(), { state: "open", holder: opener.id }); // The first hold: no message yet.
 
@@ -622,5 +644,121 @@ void describe("end to end", { concurrency: 8 }, () => {
         .turnNoticeWakes(rally)
         .some((status) => status === "waiting" || status === "attempting"),
     );
+  });
+
+  // RV-037 (ISS-005): two agents in a doctrine review stalled, because nothing woke the holder. RV-042 F-32: the sequence
+  // is proved whole, from the broker to a real hook process, with a referee that is a program.
+  void test("a rally with a stub referee replays RV-037: binds, passes on the referee's answers, guards the stop and ends over", async (t) => {
+    const host = new TestHost(t);
+    const referee = host.stubReferee();
+    await host.startBroker({ referees: { stub: referee.path } });
+    const { opener, other, hold, stop } = await startRallyPair(host);
+    const parties = ["raiser", "responder"];
+    // The test moves the referee only after it has seen a run answer, so that no earlier run reads the new answer (RV-045 F-18).
+    const answers = (turn: string | null, over: boolean): void => {
+      referee.answer({ turn, over, parties });
+    };
+    const answered = (runs: number): Promise<void> =>
+      until(
+        () => referee.calls().length === runs,
+        `the referee has answered ${String(runs)} times`,
+      );
+    answers("raiser", false);
+    assert.equal(await opener.session.report("of-opener"), null);
+    assert.equal(await other.session.report("of-other"), null);
+    assert.equal(await hold(opener, "of-opener", "opener-1"), "");
+
+    const { adapter } = connectHere(t, opener);
+    const opened = await adapter.request("rally-open", {
+      with: other.id,
+      referee: "stub",
+      ref: "RV-037",
+      mine: "raiser",
+      theirs: "responder",
+    });
+    assert.ok(isJsonObject(opened) && typeof opened["rally"] === "string");
+    assert.equal(opened["state"], "binding");
+    const rally = opened["rally"];
+    const [rallyId = ""] = rally.split("-");
+    const states = new Set<string>();
+    const holds = async (holder: string, round: number): Promise<RallyView> => {
+      let view = await showRally(adapter, rally);
+      await until(
+        async () => {
+          view = await showRally(adapter, rally);
+          states.add(view.state);
+          return view.holder === holder && view.round === round;
+        },
+        `${holder} holds the turn in round ${String(round)}`,
+      );
+      return view;
+    };
+
+    // It binds on the referee's first answer, and the holder it names is woken.
+    await answered(1);
+    assert.deepEqual(
+      await holds(opener.id, 1).then(({ state, referee: name, reference }) => ({
+        state,
+        name,
+        reference,
+      })),
+      {
+        state: "open",
+        name: "stub",
+        reference: "RV-037",
+      },
+    );
+    assert.equal(await opener.session.wake(), "of-opener");
+    assert.equal(host.turnNoticeWakes(rally).length, 1);
+
+    // Each pass follows the referee: the message is only rally activity that has it asked, and the new holder is woken.
+    const passes = [
+      { from: opener, to: other, turn: "responder", conversation: "of-other", round: 1, runs: 2 },
+      { from: other, to: opener, turn: "raiser", conversation: "of-opener", round: 2, runs: 3 },
+    ];
+    for (const { from, to, turn, conversation, round, runs } of passes) {
+      answers(turn, false);
+      const sent = await from.session.send(to.id, `your turn, ${turn}`);
+      assert.deepEqual(sent["rally"], { id: rally, turn: "referee" });
+      await answered(runs);
+      await holds(to.id, round);
+      assert.equal(await to.session.wake(), conversation);
+      assert.equal(host.turnNoticeWakes(rally).length, runs);
+    }
+
+    // The holder's stop is refused with the broker's words, and the stop attempt has the referee asked once more.
+    const view = await showRally(adapter, rally);
+    const words = `postal: you hold the turn in rally ${rallyId} with other (round 2/${String(view.limit)}). Referee stub RV-037: you are the raiser.`;
+    const output = await stop(opener, "of-opener");
+    const block: unknown = JSON.parse(output);
+    assert.ok(isJsonObject(block) && String(block["reason"]).startsWith(words), output);
+    assert.equal(output, JSON.stringify({ decision: "block", reason: block["reason"] }));
+    assert.deepEqual(Object.keys(block), ["decision", "reason"]);
+    assert.equal(block["decision"], "block");
+    await answered(4);
+
+    // The referee says that the review is over: the next rally activity ends the rally, with no stall and no human.
+    answers(null, true);
+    await opener.session.send(other.id, "the review is closed");
+    await answered(5);
+    await until(async () => {
+      const { state } = await showRally(adapter, rally);
+      states.add(state);
+      return state === "ended";
+    }, "the rally ends");
+    const ended = await showRally(adapter, rally);
+    assert.equal(ended.end_reason, "over");
+    assert.equal(ended.holder, null);
+    assert.equal(ended.fault, null);
+    assert.ok(
+      ![...states].some((state) => state === "stalled" || state === "paused"),
+      [...states].join(),
+    );
+    assert.equal(await stop(opener, "of-opener"), "");
+    assert.deepEqual(
+      referee.calls().map(({ reference }) => reference),
+      Array.from({ length: 5 }, () => "RV-037"),
+    );
+    assert.equal(new Set(referee.calls().map(({ directory }) => directory)).size, 1);
   });
 });

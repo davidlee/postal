@@ -14,6 +14,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -631,9 +632,12 @@ export class TestHost {
   async startBroker({
     checkInterval = 50,
     notify,
+    referees = {},
   }: {
     checkInterval?: number;
     notify?: string;
+    /** The referee registry: each name with the absolute path of its program. */
+    referees?: Record<string, string>;
   } = {}): Promise<Broker> {
     this.#ensureDatabase();
     // PostgreSQL may hold the lock of a killed broker for a moment.
@@ -655,6 +659,12 @@ export class TestHost {
       POSTAL_RUNTIME_DIR: this.runtime,
       POSTAL_CHECK_INTERVAL_MS: String(checkInterval),
       POSTAL_NOTIFY: notify ?? "",
+      ...Object.fromEntries(
+        Object.entries(referees).map(([name, path]) => [
+          `POSTAL_REFEREE_${name.toUpperCase().replaceAll("-", "_")}`,
+          path,
+        ]),
+      ),
     });
     this.#cleanups.push(() => broker.kill());
     await until(() => broker.errors.includes("the broker has started"), "the broker starts");
@@ -732,6 +742,43 @@ printf '\\036' >> ${shellWord(callsPath)}
       });
     };
     return { path, calls };
+  }
+
+  /**
+   * A stub referee under `host.bin`, for `startBroker({ referees: { name: path } })`. It prints what `answer` last set
+   * and then records the call, so `calls()` has only the runs that have answered. Without an answer it fails.
+   */
+  stubReferee(): {
+    path: string;
+    answer(answer: object): void;
+    calls(): { reference: string; directory: string }[];
+  } {
+    const name = `referee-${randomUUID()}`;
+    const path = join(this.bin, name);
+    const answerPath = join(this.directory, `${name}.answer`);
+    const callsPath = join(this.directory, `${name}.calls`);
+    const script = `#!/bin/sh
+cat ${shellWord(answerPath)} || exit 1
+printf '%s\\t%s\\n' "$1" "$(pwd)" >> ${shellWord(callsPath)}
+`;
+    writeFileSync(path, script, { mode: 0o755 });
+    chmodSync(path, 0o755);
+    const answer = (value: object): void => {
+      // A rename, so that a run never reads half an answer.
+      writeFileSync(`${answerPath}.new`, JSON.stringify(value));
+      renameSync(`${answerPath}.new`, answerPath);
+    };
+    const calls = (): { reference: string; directory: string }[] =>
+      existsSync(callsPath)
+        ? readFileSync(callsPath, "utf8")
+            .split("\n")
+            .filter((entry) => entry !== "")
+            .map((entry) => {
+              const [reference = "", directory = ""] = entry.split("\t");
+              return { reference, directory };
+            })
+        : [];
+    return { path, answer, calls };
   }
 
   /** Every public table's rows as one stable string, compared before and after read-only commands. */

@@ -124,10 +124,10 @@ test-client:
 test-e2e: db-up compile
   @eval "$(dev-db env)" && shopt -s failglob && node --test --test-timeout=60000 tests/*.test.ts
 
-# Run only the no-referee rally's end-to-end test. It is also part of test-e2e.
+# Run only the rally end-to-end tests, without and with a stub referee. They are also part of test-e2e.
 [group('check')]
 test-rally-e2e: db-up compile
-  @eval "$(dev-db env)" && node --test --test-timeout=60000 --test-name-pattern='rally without a referee' tests/end-to-end.test.ts
+  @eval "$(dev-db env)" && node --test --test-timeout=60000 --test-name-pattern='^a rally (without a referee|with a stub referee)' tests/end-to-end.test.ts
 
 # Prove the doctrine referee against the installed doctrine (RV-045 F-21, IMP-538): the fixtures are recordings, so a
 # change in `doctrine show --json` shows here and not in the gate. Not part of the gate: it needs the host's doctrine
