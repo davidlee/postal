@@ -956,17 +956,23 @@ none."
     (sb-posix:chmod path #o755)
     path))
 
-(defun call-noting-referee-asks (work)
-  "Call WORK with a function that gives the (rally generation) of each :ask-referee that the broker has
-carried out so far, as CARRY-OUT saw it."
+(defun call-noting-effects (kind work)
+  "Call WORK with a function that gives the arguments after KIND of each effect of that KIND that the
+broker has carried out so far, as CARRY-OUT saw it: (rally generation) for :ask-referee."
   (let ((notes (make-notes)))
     (call-with-notes-of-calls
      '(postal-broker/broker::carry-out)
      (lambda (name broker owner effect)
        (declare (ignore name broker owner))
-       (when (eq :ask-referee (first effect))
+       (when (eq kind (first effect))
          (note (rest effect) notes)))
      (lambda () (funcall work (lambda () (reverse (car notes))))))))
+
+(defun tick-rallies (broker)
+  "Call CHECK-RALLIES once. Give what it noted: nothing when every tick went well."
+  (let ((noted '()))
+    (check-rallies broker (lambda (key text) (push (list key text) noted)))
+    (reverse noted)))
 
 (test a-registered-referee-opens-a-binding-rally-and-the-interim-ask-does-nothing-RV-045-F-32
   "A registered stub referee (the marker, :ask-referee) and an unregistered one (RV-045 F-32)."
@@ -976,7 +982,8 @@ carried out so far, as CARRY-OUT saw it."
       (with-broker (broker directory log :limits (list :referees referees))
         (let ((a (make-live broker directory "alice")) (b (make-live broker directory "bob")))
           (with-greeted (directory (alice a) (bob b))
-            (call-noting-referee-asks
+            (call-noting-effects
+             :ask-referee
              (lambda (asks)
                (flet ((open-with (referee)
                         (ask alice "rally-open" "with" (id-text b) "referee" referee
@@ -997,6 +1004,15 @@ carried out so far, as CARRY-OUT saw it."
                    (is (accepted-p alice (request-line "inbox" '())) "the next request is answered")
                    (is (not (probe-file marker)) "no process ran")
                    (is (no-failure-p))
+                   ;; The tick restarts the outstanding generation: one more :ask-referee for it
+                   ;; reaches carry-out and still no process runs (RV-045 F-8). PHASE-08 makes this
+                   ;; one invocation and a bind.
+                   (is (null (tick-rallies broker)) "the rally-tick of a binding rally goes well")
+                   (is (equal `((,rally 1) (,rally 1)) (funcall asks))
+                       "the tick asks again for generation 1, once")
+                   (is (not (probe-file marker)) "the tick ran no process")
+                   (is (no-failure-p))
+                   (is (view-shows-p (read-rally-view rally) :state :binding :asked 1 :answered 0))
                    ;; While it binds, mail is ordinary.
                    (let ((ordinary (posted alice b "hello")))
                      (is (equal "waiting" (get-field ordinary "wake")))
@@ -1010,13 +1026,15 @@ carried out so far, as CARRY-OUT saw it."
                                      :key (lambda (entry) (get-field entry "text")) :test #'equal)))
                      (is (accepted-p alice (request-line "ack" (list "deliveries"
                                                                      (vector (get-field back "delivery")))))))
-                   (is (equal `((,rally 1) (,rally 2)) (funcall asks)) "an ack asks the referee")
+                   (is (equal `((,rally 1) (,rally 1) (,rally 2)) (funcall asks))
+                       "an ack asks the referee")
                    (is (view-shows-p (read-rally-view rally) :asked 2 :ask-again-p nil))
                    (let ((to-referee (ask alice "send" "to" (id-text b) "text" "done?")))
                      (is (like-example-p to-referee "result-of-send-in-a-rally-to-the-referee"))
                      (is (equal '("referee" nil nil) (rally-turn to-referee)))
                      (is (null (delivery-wake "done?")) "the message wakes no one")
-                     (is (equal `((,rally 1) (,rally 2)) (funcall asks)) "a run is outstanding")
+                     (is (equal `((,rally 1) (,rally 1) (,rally 2)) (funcall asks))
+                         "a run is outstanding")
                      (is (view-shows-p (read-rally-view rally) :ask-again-p t :passes 0
                                                                :holder (id-text a))))
                    (let ((pending (ask alice "stop-check" "attempt" (next-request-id))))

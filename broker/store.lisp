@@ -30,7 +30,7 @@
            #:read-status-deliveries #:read-inbox #:read-turn-reads #:read-agent
            #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
-           #:read-rally-view #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
+           #:read-rally-view #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
            #:read-open-launch
            #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
            #:read-event-context #:read-history))
@@ -772,6 +772,10 @@ NIL when none. One query."
                                    order by id limit $2"
                                    prefix +prefix-read-limit+)
         collect (make-candidate :id id :at at)))
+
+(defun read-live-rally-ids ()
+  "The IDs of the rallies that have not ended, in order."
+  (pomo:query "select id::text from rallies where state <> 'ended' order by id" :column))
 
 (defun read-launch-rally (launch)
   "The RALLY-VIEW of the live rally that LAUNCH is a party to, or NIL."

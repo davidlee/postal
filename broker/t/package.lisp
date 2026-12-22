@@ -64,7 +64,7 @@
                 #:stop-attempt-id #:stop-attempt-hold #:stop-attempt-generation
                 #:stop-attempt-age #:stop-attempt-outcome)
   (:import-from #:postal-broker/broker
-                #:make-broker #:check-launches #:change-launch #:fact-line
+                #:make-broker #:check-launches #:check-rallies #:change-launch #:fact-line
                 #:request-stop #:stopping-p #:stop-broker)
   (:import-from #:postal-broker/main #:write-log #:run-broker #:notify-command)
   (:import-from #:postal-broker/notifier

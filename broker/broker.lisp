@@ -21,7 +21,7 @@
                 #:make-hello-received #:make-report-received #:make-mail-received
                 #:make-wake-result-received #:make-connection-closed
                 #:make-human-mail-received #:decide-human #:decide-rally
-                #:make-cap-received #:cap-target)
+                #:make-cap-received #:cap-target #:make-rally-ticked)
   (:import-from #:postal-broker/core/attachments #:connected-p)
   (:import-from #:postal-broker/core/mail
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
@@ -29,7 +29,7 @@
                 #:make-open-request-reads #:make-close-request-reads #:make-stop-request-reads
                 #:+inbox-limit+ #:candidate-id)
   (:import-from #:postal-broker/core/rally
-                #:make-open-reads #:make-rally-reads #:rally-other-launch)
+                #:make-open-reads #:make-rally-reads #:rally-other-launch #:rally-live-p)
   (:import-from #:postal-broker/core/views
                 #:view-address-kind #:view-address #:thread-answer #:queues-answer
                 #:make-queues-reads #:+queues-shown-limit+)
@@ -60,7 +60,7 @@
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
                 #:read-strandings #:read-event-context #:read-history
-                #:read-rally-view #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
+                #:read-rally-view #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
                 #:read-open-launch)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
@@ -71,7 +71,7 @@
                 #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
                 #:listener-owners #:owner-text #:socket-server-answer-limit
                 #:next-line #:answer #:post #:end-connection #:cut-off #:connection-role)
-  (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
+  (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches #:check-rallies
            #:request-stop #:stopping-p #:stop-broker #:broker-notifier
            #:broker-referees #:broker-referee-limit))
 
@@ -640,13 +640,17 @@ shape the answer outside it. Return NIL, or the error that is still to be sent."
         (remove-subscriber broker connection))
       (failed-request broker owner connection request condition))))
 
-(defun change-as-human (broker decide make-input)
-  "A change for the human, who has no memory: the result of COMMIT-CHANGE. MAKE-INPUT is called
-in the transaction, with no arguments, and DECIDE is called with what it makes."
+(defun change-memoryless (broker decide make-input)
+  "A change that has no memory to set (the human's, a rally's): the result of COMMIT-CHANGE.
+MAKE-INPUT is called in the transaction, with no arguments, and DECIDE is called with what it makes.
+When MAKE-INPUT gives NIL there is nothing to change."
   (commit-change broker nil
                  (lambda ()
-                   (multiple-value-bind (facts effects) (funcall decide (funcall make-input))
-                     (values facts nil effects)))))
+                   (let ((input (funcall make-input)))
+                     (if input
+                         (multiple-value-bind (facts effects) (funcall decide input)
+                           (values facts nil effects))
+                         (values '() nil '()))))))
 
 (defun change-as-admin (broker connection request)
   "A change for the admin, who has no memory: the result of COMMIT-CHANGE."
@@ -667,7 +671,7 @@ in the transaction, with no arguments, and DECIDE is called with what it makes."
     (launch-id
      (change-launch broker owner (request-input broker owner connection run request)))
     ((eql :human)
-     (change-as-human broker
+     (change-memoryless broker
                       ;; A rally-stop belongs to a rally, not to the human's mail.
                       (if (typep request 'rally-stop) #'decide-rally #'decide-human)
                       (lambda ()
@@ -862,11 +866,40 @@ error goes on."
         (note-bad-file note bad-file))
       launch-ids)))
 
+(defun rally-tick-input (rally)
+  "The input of one tick of the live rally with the ID RALLY, read in the transaction, or NIL when it
+has ended since the check listed it."
+  (let ((view (read-rally-view rally)))
+    (when (rally-live-p view)
+      ;; Claims and fresh are always empty until a referee run exists: PHASE-08 makes the claims real
+      ;; and PHASE-17 the fresh set (RV-045 F-28).
+      (make-rally-ticked view (read-rally-reads view) :claims '() :fresh '()))))
+
+(defun check-rally (broker rally note)
+  "One tick of the live rally with the ID RALLY, one change. A failure of this rally alone is noted.
+Without the store no rally can be ticked, so then the error goes on."
+  (handler-case
+      (loop for (effect . reason) in (change-memoryless broker #'decide-rally
+                                                        (lambda () (rally-tick-input rally)))
+            do (note-launch note effect rally reason))
+    (error (condition)
+      (unless (store-usable-p broker)
+        (error condition))
+      (note-launch note :check rally (condition-text condition)))))
+
+(defun check-rallies (broker note)
+  "Tick each live rally, one change for each. A tick that changes nothing writes nothing."
+  (dolist (rally (with-turn (broker)
+                   (with-store-transaction ((broker-store broker))
+                     (read-live-rally-ids))))
+    (check-rally broker rally note)))
+
 (defun check-launches (broker)
   "Check each launch that is live or has a registration file. Only one thread may do this, again
 and again: it alone opens and closes the launches' sockets. Each detach
 that failed is done again too. A problem is logged when the last check did not find it, so one that
-lasts is logged once, and again after it was repaired. An error leaves this function when the
+lasts is logged once, and again after it was repaired. After the launches it ticks the live rallies
+(CHECK-RALLIES). An error leaves this function when the
 store can no longer be used. A check that a stop overtakes leaves the rest undone."
   (let ((problems (make-table)))
     (flet ((note (key text)
@@ -881,7 +914,8 @@ store can no longer be used. A check that a stop overtakes leaves the rest undon
       (dolist (launch-id (remove-duplicates (append (live-launch-ids broker #'note)
                                                     (registered-launch-ids broker #'note))
                                             :key #'launch-id-text :test #'string=))
-        (check-launch broker launch-id #'note)))
+        (check-launch broker launch-id #'note))
+      (check-rallies broker #'note))
     (setf (broker-problems broker) problems)
     nil))
 

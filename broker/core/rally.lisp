@@ -14,7 +14,7 @@
                 #:rally-open-with #:rally-open-limit #:rally-open-referee
                 #:rally-open-reference #:rally-open-mine #:rally-open-theirs
                 #:rally-open-problem)
-  (:export #:refusal #:acceptance #:rally-view #:rally-reads #:open-reads
+  (:export #:rally-live-p #:refusal #:acceptance #:rally-view #:rally-reads #:open-reads
            #:make-stop-attempt #:stop-attempt-id #:stop-attempt-hold #:stop-attempt-generation
            #:stop-attempt-age #:stop-attempt-outcome
            #:make-rally-party #:rally-party-launch #:rally-party-name #:rally-party-opener-p

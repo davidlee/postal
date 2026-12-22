@@ -93,5 +93,6 @@
                (:file "views-test")
                (:file "notifier-test")
                (:file "tail-test")
-               (:file "rally-test"))
+               (:file "rally-test")
+               (:file "rally-tick-test"))
   :perform (test-op (o c) (symbol-call :postal-broker/tests :run-suites)))

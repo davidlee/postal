@@ -547,7 +547,8 @@
         (destructuring-bind (committed late leaving) clients
           (is (greeted-p committed))
           (is (greeted-p leaving))
-          (is (= 2 (call-noting-transactions broker (lambda () (check-launches broker)))))
+          ;; The list of live launches, the launch's check, and (PHASE-16) the list of live rallies.
+          (is (= 3 (call-noting-transactions broker (lambda () (check-launches broker)))))
           (register directory "a" :run *new-run*)
           (with-held-call (line 'read-request :before t)
             (send-line late (hello-line :run *new-run*))
