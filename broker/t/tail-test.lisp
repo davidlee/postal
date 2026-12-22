@@ -917,6 +917,9 @@
                                        (launch-id-text alice) "alpha"
                                        (launch-id-text bob) "beta"
                                        "live notice ack"))
+                    (is (hash-table-p live-message)
+                        "the live message arrived before the ack: ~S"
+                        (mapcar #'plain live-events))
                     (when live-message
                       (tail-expect-message live-message message
                                            (launch-id-text alice) "alpha"

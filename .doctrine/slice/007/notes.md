@@ -317,6 +317,22 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - For PHASE-14: zsh `fpath` for `share/zsh/site-functions` is unchecked (install.md §2 says how to check). ASM-001, ISS-004 and
   tail's SIGINT on a stalled pipe (C-104 variance) stay open.
 
+### Cleanup before audit
+
+- Gate green, 27 s of 30. Checks: core 11577, human 1385, broker 1354, mail 751, wakes 969, program 84; client and e2e pass.
+  `doctrine slice verify-vt 7`: no FAIL (the four UNATTRIBUTABLE of PHASE-06/07 are unchanged and not in this charter).
+- VT keywords fixed (the behaviour was tested under other names): PHASE-05 VT-1 `listeners` -> `listener-owners`; PHASE-05 VT-3
+  `read-name-holders` -> the test's name `two-live-holders` and its control note `read-name-holder (limit 1)`; PHASE-11 VT-1 the
+  keyword now matches the source text `critical\\sreviewer\\sA` (the TS literal escapes its backslash); PHASE-11 VT-2 `test_file`
+  -> `cli/commands-more.test.ts` (the thread/queues/cap tests, with `no-answer` and the not-resent cap test), `retransmit` ->
+  `is not resent`; PHASE-11 VT-4 `spawn` -> `runNode`, the two command keywords -> the late-broker test names.
+- Test added: PHASE-11 VT-4 had no late-broker case for `postal send` (EX-6 names both). pi `implement` added
+  `send waits for a broker that starts late` in `cli/postal.test.ts` (about $0.01). Negative control: its broker in another runtime
+  directory fails it ("waited too long: a connection").
+- ISS-006 fixed: `history-and-live-ack-of-a-notice-...` asserts the live message arrived before its `when`. Wait is already bounded
+  (`tail-collect-until`, 2 s a line, stops on the ack, which follows the message in stream order). Negative control: the live
+  message predicate matching nothing fails the new check (1 check) where it used to skip 6. `:human` green three runs, 1385 checks.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -431,3 +447,10 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   break that connection); `TestHost` gained `postal`, `postalChild`, `recorder`, `snapshot`; `retires` moved to `tests/testing.ts`.
   Tier: decided (fixtures).
 - PHASE-13: gate 26 s, under 30 s; no test dropped. Tier: decided (recorded).
+- Cleanup: five verify-vt failures. Four were keyword or test_file drift (PHASE-05 VT-1, VT-3; PHASE-11 VT-1, VT-2): keywords and
+  test_file now name what the tests hold; no `expects` changed. PHASE-11 VT-2's `expects` spans `commands.test.ts` (list..status)
+  and `commands-more.test.ts` (thread, queues, cap); the VT names the second. Flag for audit. Tier: decided.
+- Cleanup: PHASE-11 VT-4 lacked `postal send` against a late broker: test added (pi), with a negative control. Flag for audit.
+  Tier: decided.
+- Cleanup: ISS-006's one-line assertion written by me, not pi (a brief would cost more than the edit). Tier: decided.
+- Cleanup: gate 27 s, under 30 s; no test dropped. Tier: decided (recorded).
