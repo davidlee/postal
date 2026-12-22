@@ -20,3 +20,5 @@ that mail is not from the user (DEC-032). Nothing enforces the warning.
 - Gate wakes on the recipient's permission mode.
 
 **Related:** RV-001 (F-8), RFC-001, zmux RFC-001 (R6), zmux DEC-021.
+
+**Rallies (SL-008), decided by the human, 2026-12-22: downwards only.** An unjailed agent may open a rally with a jailed agent; a jailed agent may not open one with an unjailed agent (the broker refuses). In a rally the unjailed agent opened, the jailed party's turns wake it repeatedly, up to the round limit (20 round trips by default). The unjailed opener accepted that by opening. This widens the exposure from one wake per send to one per turn, for rallies the unjailed side chose.

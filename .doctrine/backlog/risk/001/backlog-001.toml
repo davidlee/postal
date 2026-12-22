@@ -34,3 +34,7 @@ target = "RFC-001"
 [[relation]]
 label = "related"
 target = "RV-001"
+
+[[relation]]
+label = "related"
+target = "SL-008"
