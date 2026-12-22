@@ -32,6 +32,13 @@ act = "conclude"
 role = "raiser"
 note = "Review of newly materialised §§8–11 at revision 54 (rev53 sections plus selectors), with current client tools/status, launcher, mailbox views, tail event/history/filter paths, tests, ASDF and gate recipes checked. All 11 sections now covered incrementally; F-25–F-33 raised. Outstanding F-16–F-33 require disposition and independent verification; subsequent test witnesses and full-draft reconciliation remain."
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Final design pass over SL-008 revision 68, including all eleven sections and repair verification of all 33 findings against the original counterexamples. F-25 reflects the user's direct approved scope change. All findings are terminal at design level; implementation and runtime witnesses are for the subsequent plan and execution.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
@@ -419,7 +426,7 @@ note = "Verified rev47 §4 tick step 3: stall facts explicitly produce :notify t
 
 [[finding]]
 id = "F-16"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "A stop-attempt ID can be resurrected after a different attempt or turn pass"
 detail = "§7 rule 2 treats any ID different from the single stored current attempt as new, including an ID voided by a pass. §6 promises replay by attempt, §7 promises every later request with the same ID gets the same decision. Trace: A refuses stop attempt X; Y subsequently replaces X (another stop firing); delayed retry X reaches broker, looks new, re-arms referee, and can debit another refusal. After turn passes A→B→A, a delayed X can similarly debit the next hold. A pass clearing attempt columns destroys the tombstone rather than invalidating that ID. Define a replay-safe attempt lifetime, tied to run and hold (e.g. explicit begin with request-id replay and polling an attempt/hold token; unknown or expired polls resolve harmlessly). Preserve deliberate new attempt after a pass without treating old polls as new. Test interleaved attempts, late poll after two passes, and replay after a subsequent attempt."
@@ -461,6 +468,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = ":stop-resolved now carries launch and attempt and updates the row keyed (launch, attempt) (§3, §7 rule 6); the tick's deadline resolves the holder's launch and attempt (§4). §10 witness: the same UUID used by both parties makes two independent attempts, and the deadline resolves only the holder's. Run revision 68."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified rev68 §§3,4,7,10. stop_attempts uses (launch,id); both hook resolution and the tick now carry launch plus attempt, and store-fact updates exactly that composite key. A and B using the same UUID can therefore have distinct outcomes, and the deadline witness resolves only the holder's row. Earlier expired-ID handshake and retained attempt rows close the resurrection and pass-into-caller traces. Verified at design level, with explicit implementation witness in §10.
+"""
 
 [[finding]]
 id = "F-17"
