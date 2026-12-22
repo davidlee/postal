@@ -185,19 +185,21 @@ arguments."
 
 ;;; The next broker
 
-(defun call-with-next-broker (broker directory work)
-  "Call WORK with a new broker on the database and the runtime directory of BROKER, which has
-lost its database connection. BROKER's sockets and store are closed first, and the new broker has
-checked the launches, so that its sockets are open."
+(defun call-with-next-broker (broker directory work &key limits (log #'identity))
+  "Call WORK with a new broker on the database and the runtime directory of BROKER, as after a
+restart. BROKER is stopped, which joins its referee runs, and its store is closed first. The new
+broker has LIMITS, the keys of MAKE-BROKER (the registry, the referee limit, the thread starter),
+and LOG, all in place before its first check, which it has done, so that its sockets are open.
+However WORK ends, the new broker is stopped and its threads have ended before its store is
+closed."
   (stop-broker broker)
   (ignore-errors (close-store (postal-broker/broker::broker-store broker)))
   (let* ((store (open-store (connection-arguments (pomo:query "select current_database()"
                                                               :single))))
-         (next (make-broker store directory #'identity)))
+         (next (apply #'make-broker store directory log limits)))
     (unwind-protect (progn (check-launches next)
                            (funcall work next))
-      (dolist (owner (listener-owners (server next)))
-        (close-launch-socket (server next) owner))
+      (stop-broker next)
       (wait-until (lambda () (null (threads-of ""))))
       (ignore-errors (close-store store)))))
 

@@ -275,3 +275,136 @@ thread and no process of the run are left, and the run has answered nothing (RV-
                                    (search "did not stop" line)))
                 (car log))
         "the run answered nothing")))
+
+;;; Restart and stop (VT-2 and VT-3: EX-2, EX-3, EX-4). The next broker is a restart: it reads the
+;;; store that the first one left, and has none of its claims.
+
+(defun claim-of (broker rally)
+  "The generation of RALLY that BROKER has claimed, or NIL."
+  (sb-thread:with-mutex ((postal-broker/broker::broker-lock broker))
+    (values (gethash rally (postal-broker/broker::broker-claims broker)))))
+
+(defun refereed-rally (broker directory stub &key (bind t))
+  "The ID of a rally of two new launches refereed by STUB, which its first run has bound, or, with
+BIND NIL, whose first run is ready and held on its latch. The launches' clients have gone."
+  (let ((a (make-refereed-live broker directory stub "alice"))
+        (b (make-refereed-live broker directory stub "bob")))
+    (prog1 (with-greeted (directory (alice a))
+             (if bind
+                 (open-and-bind stub alice b)
+                 (prog1 (rally-of (open-refereed alice b))
+                   (await-referee-run stub 1))))
+      (await-no-connection))))
+
+(defun rally-fault (rally)
+  "The code of the last fault of RALLY, or NIL."
+  (pomo:query "select fault from rallies where id = $1" rally :single))
+
+(defun answered-nothing-p (log)
+  "Whether the lines of LOG show no answer of a run, and no run that outlived the stop."
+  (notany (lambda (line) (or (search "referee-answered" line) (search "referee-faulted" line)
+                             (search "did not stop" line)))
+          (car log)))
+
+(defun check-restart-answers-start-failed (label &key (registered t) start-thread)
+  "Bind a rally, then restart with the stub REGISTERED or not and with START-THREAD, a thread
+starter, if given. The fresh rally is asked by the next broker's first check, and its run cannot
+start: CARRY-OUT commits the start-failed fault itself, which releases the claim (RV-042 F-21), and
+the next tick asks nothing. Return the lines that the next broker logged."
+  (with-referee-broker (broker directory log stub)
+    (let ((rally (refereed-rally broker directory stub))
+          (next-log (make-notes)))
+      (call-with-next-broker
+       broker directory
+       (lambda (next)
+         (is (view-shows-p (read-rally-view rally) :state :open :asked 2 :answered 2 :faults 1)
+             "~A: the fresh ask is answered by its fault" label)
+         (is (equal "start-failed" (rally-fault rally)) "~A: start-failed" label)
+         (is (null (claim-of next rally)) "~A: the claim is released" label)
+         (is (null (tick-rallies next)))
+         (is (view-shows-p (read-rally-view rally) :asked 2) "~A: no tick asks again" label)
+         (is (= 1 (length (referee-invocations stub))) "~A: the stub never ran again" label))
+       :limits (append (stub-limits stub :registered registered)
+                       (and start-thread (list :start-thread start-thread)))
+       :log (lambda (line) (note line next-log)))
+      (car next-log))))
+
+(test a-referee-unregistered-after-a-restart-answers-start-failed-and-releases-the-claim-RV-042-F-21
+  "start-failed: a referee name no longer registered after a restart makes CARRY-OUT commit
+referee-answered with start-failed itself, a fault that releases the claim (RV-042 F-21)."
+  (check-restart-answers-start-failed "unregistered" :registered nil))
+
+(define-condition no-thread (error) ()
+  (:documentation "What a thread starter of the tests signals: no thread can be made.")
+  (:report "no thread can be made for this run"))
+
+(test a-thread-starter-that-signals-answers-start-failed-and-releases-the-claim-RV-042-F-21
+  "start-failed: a thread starter, the MAKE-BROKER key that makes each run's thread, that signals
+makes CARRY-OUT commit referee-answered with start-failed itself, which releases the claim
+(RV-042 F-21). The log says why."
+  (let ((lines (check-restart-answers-start-failed
+                "thread starter"
+                :start-thread (lambda (function name)
+                                (declare (ignore function name))
+                                (error 'no-thread)))))
+    (is (some (lambda (line) (search "no thread can be made for this run" line)) lines)
+        "the log says why: ~S" lines)))
+
+(test a-failed-answer-change-is-logged-drops-the-claim-and-the-tick-restarts-the-run
+  "When the change of a run's answer fails, the failure is logged and the claim dropped, so the
+outstanding generation has no claim, and the tick's restart asks it again (DEC-061)."
+  (with-referee-broker (broker directory log stub :latched t)
+    (let ((rally (refereed-rally broker directory stub :bind nil)))
+      (call-with-failure 'postal-broker/broker::referee-answered-input
+                         (lambda ()
+                           (release-referee-run stub 1)
+                           (wait-until (lambda () (null (claim-of broker rally))))))
+      (is (some (lambda (line) (logged-p line rally "referee-answer failed" *failure*)) (car log)))
+      (is (view-shows-p (read-rally-view rally) :state :binding :asked 1 :answered 0))
+      (is (null (tick-rallies broker)))
+      (await-referee-run stub 2)
+      (is (view-shows-p (read-rally-view rally) :asked 1) "the same generation, asked again")
+      (release-referee-run stub 2)
+      (wait-until (lambda () (view-shows-p (read-rally-view rally) :state :open :answered 1))))))
+
+(test after-a-restart-each-fresh-rally-is-asked-once
+  "fresh: the next broker's first check asks each live rally with a referee, which leaves the fresh
+set at that tick. The next ticks ask nothing, while the run lasts or after it has answered."
+  (with-referee-broker (broker directory log stub :latched t)
+    (let ((rally (refereed-rally broker directory stub)))
+      (call-with-next-broker
+       broker directory
+       (lambda (next)
+         (await-referee-run stub 2)
+         (is (view-shows-p (read-rally-view rally) :asked 2 :answered 1) "the fresh rally is asked")
+         (is (null (tick-rallies next)))
+         (is (view-shows-p (read-rally-view rally) :asked 2 :ask-again-p nil)
+             "a tick while the run lasts asks nothing")
+         (release-referee-run stub 2)
+         (wait-until (lambda () (view-shows-p (read-rally-view rally) :answered 2)))
+         (is (null (tick-rallies next)))
+         (is (view-shows-p (read-rally-view rally) :asked 2) "nor a tick after its answer")
+         (is (= 2 (length (referee-invocations stub)))))
+       :limits (stub-limits stub)))))
+
+(test a-stop-broker-during-a-latched-run-stores-no-answer-and-call-with-next-broker-asks-it-again
+  "stop-broker during a run held on its latch returns within the join limit and stores no answer.
+The generation is outstanding with no claim, so the next start, call-with-next-broker, asks that
+same generation again (DEC-061), and that run's answer binds the rally."
+  (with-referee-broker (broker directory log stub :latched t)
+    (let ((rally (refereed-rally broker directory stub :bind nil))
+          (start (get-internal-real-time)))
+      (stop-broker broker)
+      (is (< (- (get-internal-real-time) start) (* +join-limit+ internal-time-units-per-second))
+          "the stop returns within the join limit")
+      (is (view-shows-p (read-rally-view rally) :state :binding :asked 1 :answered 0))
+      (is (answered-nothing-p log) "the killed run answered nothing")
+      (call-with-next-broker
+       broker directory
+       (lambda (next)
+         (declare (ignore next))
+         (await-referee-run stub 2)
+         (is (view-shows-p (read-rally-view rally) :asked 1) "the same generation, asked again")
+         (release-referee-run stub 2)
+         (wait-until (lambda () (view-shows-p (read-rally-view rally) :state :open :answered 1))))
+       :limits (stub-limits stub)))))

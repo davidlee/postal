@@ -89,6 +89,12 @@ and its working directory."
   (handler-case (progn (sb-posix:kill (- pid) 0) nil)
     (sb-posix:syscall-error () t)))
 
+(defun stub-limits (stub &key (limit 5) (registered t))
+  "The keys of MAKE-BROKER that register STUB as \"stub\", with LIMIT seconds for each run. With
+REGISTERED NIL, the registry is empty, as after a restart that dropped the name."
+  (list :referees (and registered (list (cons "stub" (stub-referee-path stub))))
+        :referee-limit limit))
+
 (defun call-with-referee-broker (work &key latched (limit 5))
   "Call WORK with a broker on which the stub referee of a new directory is registered as \"stub\",
 with LIMIT seconds for each run, and with the stub. However WORK ends, the broker is stopped first,
@@ -97,8 +103,7 @@ answer while the broker stops."
   (with-temporary-directory (scripts)
     (let ((stub (make-stub-referee scripts :latched latched)))
       (with-broker (broker directory log
-                           :limits (list :referees (list (cons "stub" (stub-referee-path stub)))
-                                         :referee-limit limit))
+                           :limits (stub-limits stub :limit limit))
         (unwind-protect (funcall work broker directory log stub)
           (stop-broker broker)
           (release-referee-runs stub))))))

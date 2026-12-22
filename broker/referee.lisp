@@ -32,13 +32,14 @@ to LOG."
       (funcall log (format nil "referee of rally ~A: stderr: ~A" (short-id rally) stderr)))
     (run-answer outcome stdout)))
 
-(defun start-referee-run (rally path reference worktree &key limit stop-p answer log)
-  "Start the thread `postal referee <short ID of RALLY>`, and return it. It runs the program at PATH,
-with no shell, with argv PATH and REFERENCE only, in the directory WORKTREE, with the broker's
-environment, for at most LIMIT seconds or until STOP-P returns true. Then it calls ANSWER with the
-run's answer, or with NIL when it has none: the stop ended it, or the run failed, which LOG, a
-function of one line, is told."
-  (sb-thread:make-thread
+(defun start-referee-run (rally path reference worktree &key limit stop-p answer log start-thread)
+  "Start the thread `postal referee <short ID of RALLY>` with START-THREAD, a function of a function
+and a name, and return it. It runs the program at PATH, with no shell, with argv PATH and REFERENCE
+only, in the directory WORKTREE, with the broker's environment, for at most LIMIT seconds or until
+STOP-P returns true. Then it calls ANSWER with the run's answer, or with NIL when it has none: the
+stop ended it, or the run failed, which LOG, a function of one line, is told."
+  (funcall
+   start-thread
    (lambda ()
      (funcall answer
               (handler-case (run-referee rally path reference worktree limit stop-p log)
@@ -46,4 +47,4 @@ function of one line, is told."
                   (funcall log (format nil "referee of rally ~A: the run failed: ~A"
                                        (short-id rally) (condition-text condition)))
                   nil))))
-   :name (format nil "postal referee ~A" (short-id rally))))
+   (format nil "postal referee ~A" (short-id rally))))

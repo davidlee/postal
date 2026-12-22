@@ -10,7 +10,7 @@
 
 (defpackage #:postal-broker/broker
   (:use #:cl)
-  (:import-from #:postal-broker/core/fields #:control-character-p)
+  (:import-from #:postal-broker/core/fields #:control-character-p #:short-id)
   (:import-from #:postal-broker/core/launch-id
                 #:launch-id #:launch-id-text #:launch-id-name #:launch-id-from #:parse-launch-id)
   (:import-from #:postal-broker/core/process #:process-identity-pid #:conclude)
@@ -88,27 +88,32 @@
   (connection (error "CONNECTION is required.") :read-only t)
   (full nil :type boolean :read-only t))
 
-(defstruct (broker (:constructor %make-broker (store directory log referees referee-limit))
+(defstruct (broker (:constructor %make-broker
+                       (store directory log referees referee-limit start-thread fresh))
                    (:predicate nil) (:copier nil))
   "MEMORY maps the text of a launch ID to the launch's attachments, if it has any. PROBLEMS holds
 the keys of what the last check found wrong; only the check uses it. UNDETACHED lists the launch ID
 and the connection of each detach that failed. SUBSCRIBERS lists the tail connections, guarded by
 the state lock. UNFINISHED counts the changes that have committed and still have effects to carry
 out. REFEREES is the registry, a list of (name . path), and REFEREE-LIMIT the seconds that a
-referee may run. CLAIMS maps a rally ID to the generation whose run has been started or is about to
-be, and RUNS lists the threads of the runs that may still be running; both are guarded by the state
-lock."
+referee may run, and START-THREAD makes the thread of each run (START-REFEREE-RUN). CLAIMS maps a
+rally ID to the generation whose run has been started or is about to be, RUNS lists the threads of
+the runs that may still be running, and FRESH holds the IDs of the rallies that were live when the
+broker was made and that no tick has changed since (design section 4, The tick); all three are
+guarded by the state lock."
   (store nil :read-only t)
   (directory nil :type string :read-only t)
   (log nil :type function :read-only t)
   (notifier nil)
   (referees '() :type list :read-only t)
   (referee-limit 10 :read-only t)
+  (start-thread nil :type function :read-only t)
   (server nil)
   (lock (sb-thread:make-mutex :name "postal state") :read-only t)
   (log-lock (sb-thread:make-mutex :name "postal log") :read-only t)
   (memory (make-table) :type hash-table :read-only t)
   (claims (make-table) :type hash-table :read-only t)
+  (fresh (make-table) :type hash-table :read-only t)
   (runs '() :type list)
   (problems (make-table) :type hash-table)
   (subscribers '() :type list)
@@ -155,15 +160,30 @@ lock."
         unless (member key keys)
           collect key and collect value))
 
+(defun make-named-thread (function name)
+  "A new thread named NAME that calls FUNCTION: the thread starter of a broker unless it is given
+another."
+  (sb-thread:make-thread function :name name))
+
+(defun live-rally-set (store)
+  "A set of the IDs of the rallies in STORE that have not ended."
+  (let ((set (make-table)))
+    (dolist (rally (with-store-transaction (store) (read-live-rally-ids)) set)
+      (setf (gethash rally set) t))))
+
 (defun make-broker (store directory log &rest limits &key referees (referee-limit 10)
+                                                          (start-thread #'make-named-thread)
                     &allow-other-keys)
   "A broker on STORE and the runtime directory DIRECTORY, without any open socket. LOG is called
 with one line of text, from any thread, but never twice at once. A change that logs a fact calls
 it with the state lock held, so it should not wait. REFEREES is the registry, a list of
-(name . path), and REFEREE-LIMIT the seconds that a referee may run. The other keys, LIMITS, are
-those of MAKE-SOCKET-SERVER."
-  (let ((broker (%make-broker store directory log referees referee-limit))
-        (limits (without-keys '(:referees :referee-limit) limits)))
+(name . path), and REFEREE-LIMIT the seconds that a referee may run. START-THREAD, the thread
+starter, is called with a function and a name, and returns a thread that calls it, or signals when
+there can be none. The rallies live in STORE now are fresh: the first tick of each asks it. The
+other keys, LIMITS, are those of MAKE-SOCKET-SERVER."
+  (let ((broker (%make-broker store directory log referees referee-limit start-thread
+                              (live-rally-set store)))
+        (limits (without-keys '(:referees :referee-limit :start-thread) limits)))
     (setf (broker-server broker)
           (apply #'make-socket-server directory
                  (lambda (owner connection)
@@ -898,20 +918,30 @@ error goes on."
 (defun rally-tick-input (broker rally)
   "The input of one tick of the live rally with the ID RALLY, read in the transaction, or NIL when it
 has ended since the check listed it. Its claims hold RALLY when its outstanding generation is
-claimed."
+claimed, and its fresh set when RALLY is fresh."
   (let ((view (read-rally-view rally)))
     (when (rally-live-p view)
-      ;; The fresh set stays empty until PHASE-17 (RV-045 F-28).
       (make-rally-ticked view (read-rally-reads view)
-                         :claims (and (claimed-p broker view) (list rally)) :fresh '()))))
+                         :claims (and (claimed-p broker view) (list rally))
+                         :fresh (and (gethash rally (broker-fresh broker)) (list rally))))))
+
+(defun leave-fresh (broker rally)
+  "RALLY is no longer fresh: a tick of it has committed."
+  (with-state-lock (broker)
+    (remhash rally (broker-fresh broker))))
 
 (defun check-rally (broker rally note)
-  "One tick of the live rally with the ID RALLY, one change. A failure of this rally alone is noted.
-Without the store no rally can be ticked, so then the error goes on."
+  "One tick of the live rally with the ID RALLY, one change. Once it has committed, the rally is no
+longer fresh, whether the tick asked it, restarted its run or did neither. A failure of this rally
+alone is noted, and leaves it fresh. Without the store no rally can be ticked, so then the error
+goes on."
   (handler-case
-      (loop for (effect . reason) in (change-memoryless broker #'decide-rally
-                                                        (lambda () (rally-tick-input broker rally)))
-            do (note-launch note effect rally reason))
+      (multiple-value-bind (failures changed-p)
+          (change-memoryless broker #'decide-rally (lambda () (rally-tick-input broker rally)))
+        (when changed-p
+          (leave-fresh broker rally))
+        (loop for (effect . reason) in failures
+              do (note-launch note effect rally reason)))
     (error (condition)
       (unless (store-usable-p broker)
         (error condition))
@@ -979,23 +1009,37 @@ the run's claim. A run with no answer, RESULT NIL, only drops it. A failure is l
     (setf (broker-runs broker)
           (cons thread (remove-if-not #'sb-thread:thread-alive-p (broker-runs broker))))))
 
+(defun start-run-thread (broker rally name reference worktree answer)
+  "The thread of a run of the referee NAME for the rally with the ID RALLY, which calls ANSWER, or
+NIL when the run cannot start, which is logged: NAME is not registered, or the thread starter
+signals."
+  (let ((path (cdr (assoc name (broker-referees broker) :test #'string=))))
+    (flet ((cannot-start (reason)
+             (log-line broker (format nil "referee of rally ~A: the run cannot start: ~A"
+                                      (short-id rally) reason))
+             nil))
+      (if (null path)
+          (cannot-start (format nil "~A is not registered" name))
+          (handler-case
+              (start-referee-run rally path reference worktree
+                                 :limit (broker-referee-limit broker)
+                                 :stop-p (lambda () (stopping-p broker))
+                                 :answer answer
+                                 :log (lambda (text) (log-line broker text))
+                                 :start-thread (broker-start-thread broker))
+            (error (condition)
+              (cannot-start (condition-text condition))))))))
+
 (defun start-run (broker rally generation)
   "Start the run of GENERATION of the rally with the ID RALLY, on a thread of its own, unless the
-rally has ended or the broker is stopping. A run that cannot start, because its referee is no longer
-registered or the thread cannot be made, answers start-failed at once. Return NIL."
+rally has ended or the broker is stopping. A run that cannot start answers start-failed at once: the
+change of that answer drops the claim (RV-042 F-21). Return NIL."
   (let ((run (read-under-lock broker (lambda () (read-referee-run rally))))
         (answer (lambda (result) (answer-run broker rally generation result))))
     (if (null run)
         (drop-claim broker rally generation)
         (destructuring-bind (name reference worktree) run
-          (let* ((path (cdr (assoc name (broker-referees broker) :test #'string=)))
-                 (thread (and path
-                              (ignore-errors
-                               (start-referee-run rally path reference worktree
-                                                  :limit (broker-referee-limit broker)
-                                                  :stop-p (lambda () (stopping-p broker))
-                                                  :answer answer
-                                                  :log (lambda (text) (log-line broker text)))))))
+          (let ((thread (start-run-thread broker rally name reference worktree answer)))
             (if thread
                 (remember-run broker thread)
                 (funcall answer '(:failure :start-failed))))))
