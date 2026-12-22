@@ -308,3 +308,31 @@ one is given. REVERSED puts the keys in the opposite order."
 (defun greeted-p (client &rest fields)
   "Whether the hello with FIELDS, those of HELLO-LINE, is accepted."
   (accepted-p client (apply #'hello-line fields)))
+
+;;; The human's and admin's sockets and their hellos
+
+(defun owner-socket-path (owner directory)
+  "The path of OWNER's socket: a launch ID's socket, or the human's or admin's."
+  (if (keywordp owner)
+      (multiple-value-bind (socket-directory name) (socket-place owner directory)
+        (path socket-directory name))
+      (socket-path owner directory)))
+
+(defun owner-hello-line (owner &key (id *request-id*))
+  "The hello line of the human or admin OWNER, with only type, id, version and role."
+  (json-line (list "type" "hello" "id" id "version" 1 "role"
+                   (ecase owner
+                     (:human "human")
+                     (:admin "admin")))))
+
+(defun owner-greeted-p (client owner)
+  "Whether CLIENT, on OWNER's socket, is accepted after the hello of OWNER."
+  (if (keywordp owner)
+      (accepted-p client (owner-hello-line owner))
+      (greeted-p client)))
+
+(defmacro with-owner-client ((client owner directory) &body body)
+  "Evaluate BODY with CLIENT, greeted as OWNER (:human or :admin), on OWNER's socket."
+  `(with-client (,client (owner-socket-path ,owner ,directory))
+     (is (owner-greeted-p ,client ,owner))
+     ,@body))

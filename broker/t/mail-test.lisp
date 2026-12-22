@@ -151,7 +151,7 @@ keys, an array is (:ARRAY . items), false is NIL, and null stays NULL."
 (defun stored-result (launch id)
   "The result that the launch's request ID has in the table of requests, parsed, or NIL."
   (let ((text (pomo:query "select result::text from requests where address = $1 and id = $2"
-                          (id-text launch) id :single)))
+                          (if (eq launch :human) "human" (id-text launch)) id :single)))
     (and (stringp text) (com.inuoe.jzon:parse text))))
 
 (defun pending-for-retired-count ()
@@ -333,8 +333,8 @@ is done by the new broker."
     (destructuring-bind (launch type fields delta) (first stages)
       (let ((line (request-line type fields))
             (before (mailbox-counts)))
-        (with-client (client (socket-path launch directory))
-          (is (greeted-p client))
+        (with-client (client (owner-socket-path launch directory))
+          (is (owner-greeted-p client launch))
           (call-losing-the-reply-to-commit
            broker
            (lambda ()
@@ -347,8 +347,8 @@ is done by the new broker."
            broker directory
            (lambda (next)
              (let ((content (mailbox-content)))
-               (with-client (client (socket-path launch directory))
-                 (is (greeted-p client))
+               (with-client (client (owner-socket-path launch directory))
+                 (is (owner-greeted-p client launch))
                  (is (equal (plain committed) (plain (value-of (exchange client line))))
                      "~A: the retry has the committed result" type))
                (is (equal content (mailbox-content)) "~A: the retry stores nothing" type))

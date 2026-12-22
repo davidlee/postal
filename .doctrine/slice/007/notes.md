@@ -109,6 +109,29 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   `change-as-human` passes NIL and its effects must need no owner (`:answer`, `:notify`), or PHASE-05 widens the signature.
   `owner-text` and `listener-owners` are exported from `socket-server`.
 
+### PHASE-05 result
+
+- Gate green, 25 s of 30 (test-broker 21 s, test-human 7 s). Checks: core 11337, human 294, broker 1354, mail 751, wakes 969,
+  program 63; e2e and client pass.
+- Workers: pi `implement` x2 (T1 store candidates, `read-human-agents`, `socket-place`; T2 contract tests VT-1..VT-5), about
+  $0.29. pi's third run (T3, broker code) failed at once: the deepseek-flash gateway answered 402 Insufficient Balance (friction
+  recorded). T3 went to a Sonnet `capsule-worker` (reason: pi unavailable; close adherence to spec and contract tests). Opus
+  `capsule-worker` reviewed the trust boundary (reason: new sockets and the human's authority; charter asked for it): no
+  blocker or major; 5 minor.
+- Misses: pi's T2 test passed `'()` to `ask` (`null:null` JSON); opening human/admin before the launches broke two helpers that
+  counted every `open-launch-socket` (`check-test` `steps-of-check`, `requests-test` `a-stop-waits-for-every-change`): I fixed
+  the call, gave `with-held-call` a `:when` argument filter, and made `steps-of-check` skip keyword owners. I made
+  `change-request` an `etypecase` (admin never reaches the human path).
+- Review findings settled: reply/ack `not-yours` on the human socket untested → test added; runtime directory owner/mode not
+  checked (pre-existing) → RSK-005; "a launch can have 64 connections" on human/admin → IMP-005; interim `wrong-socket` is the
+  plan's (EX-2, RV-040 F-18) → accepted; `change-as-human`'s NIL effect owner is safe while the human's effects are
+  `:answer`/`:notify` → accepted, watch at PHASE-06/08/09.
+- Negative controls: resolving a name with `read-name-holder` (limit 1) fails VT-3 (5 checks); the interim refusal answered as
+  `internal` fails both interim tests (1 + 2 checks).
+- For PHASE-06: `not-served-yet` (`broker/broker.lisp`) lists `queues thread tail cap`; remove `cap` and replace its test
+  `cap-on-the-admin-socket-is-wrong-socket-for-now-and-keeps-the-connection`. `change-request` has no admin branch yet. For
+  PHASE-08/09: remove `queues`/`thread`/`tail` and replace `queues-and-cap-on-the-human-socket-...`. `socket-place` is exported.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -129,3 +152,14 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - PHASE-15: an owner's key text is `launch-id-text`, or `"human"`/`"admin"` (`owner-text`); `listener-owners` is the new export the
   teardowns and `stop-broker` loop over; the `launch-socket` struct became `listener` (`owner`, `socket`). Why: §3 names the table
   and the key text, not the rest. Tier: decided.
+- PHASE-05: the prefix reads return `candidate` structs (time, direction, party) instead of IDs; `human-store-test` compares
+  `candidate-id`s. `agents-where` takes a parameter list and runs through `cl-postgres` (Postmodern's `query` cannot take a list).
+  Why: carry-forward from PHASE-03; one read per prefix. Tier: decided.
+- PHASE-05: T3 moved from pi to a Sonnet capsule-worker. Why: the pi gateway answered 402 (no balance). Tier: decided (worker
+  upgrade).
+- PHASE-05: `with-held-call` gained `:when` and `steps-of-check` skips human/admin opens (`broker/t/test-threads.lisp`,
+  `requests-test.lisp`, `check-test.lisp`). Why: every check now opens human.sock and admin.sock first (EX-1); the assertions are
+  unchanged. Tier: decided.
+- PHASE-05: `change-as-human` passes memory-key NIL; `commit-change` is not widened. Why: the human's effects need no owner
+  (`:answer`, `:notify`). Tier: decided.
+- PHASE-05: RSK-005 and IMP-005 opened from the Opus review (pre-existing / out of scope). Tier: deferred.

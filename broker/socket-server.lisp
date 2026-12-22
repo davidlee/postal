@@ -33,7 +33,7 @@
   (:export #:make-socket-server #:open-launch-socket #:close-launch-socket
            #:socket-open-p #:open-launches #:listener-owners #:owner-text
            #:next-line #:answer #:post #:end-connection
-           #:connection-role #:socket-server-answer-limit))
+           #:connection-role #:socket-server-answer-limit #:socket-place))
 
 (in-package #:postal-broker/socket-server)
 
@@ -457,10 +457,18 @@ must not look open: the next check opens it again."
       (unless (= (sb-posix:syscall-errno condition) sb-posix:enoent)
         (error condition)))))
 
-(defun listen-in (directory-descriptor)
-  "A listening socket in the open directory. Each path leads through the descriptor, so a link
-in place of the directory is never followed."
-  (let ((path (format nil "/proc/self/fd/~D/~A" directory-descriptor *socket-name*))
+(defun socket-place (owner runtime-directory)
+  "The directory and file name of OWNER's socket."
+  (if (typep owner 'launch-id)
+      (values (launch-directory owner runtime-directory) *socket-name*)
+      (ecase owner
+        (:human (values runtime-directory "human.sock"))
+        (:admin (values runtime-directory "admin.sock")))))
+
+(defun listen-in (directory-descriptor name)
+  "A listening socket named NAME in the open directory. Each path leads through the descriptor,
+so a link in place of the directory is never followed."
+  (let ((path (format nil "/proc/self/fd/~D/~A" directory-descriptor name))
         (socket (make-instance 'local-socket :type :stream))
         (listening nil))
     (unwind-protect
@@ -478,9 +486,9 @@ in place of the directory is never followed."
       (unless listening
         (close-descriptor socket)))))
 
-(defun open-listener (directory)
+(defun open-listener (directory name)
   (let ((descriptor (sb-posix:open directory (logior sb-posix:o-directory sb-posix:o-nofollow))))
-    (unwind-protect (listen-in descriptor)
+    (unwind-protect (listen-in descriptor name)
       (sb-posix:close descriptor))))
 
 (defun register-listener (server owner socket)
@@ -500,11 +508,10 @@ registered."
 already stays as it is. A stale socket is replaced, but a missing directory is not created."
   (with-lock (server)
     (unless (find-listener server owner)
-      (reason-of
-        (register-listener server owner
-                           (open-listener (launch-directory
-                                           owner
-                                           (socket-server-runtime-directory server))))))))
+      (multiple-value-bind (directory name)
+          (socket-place owner (socket-server-runtime-directory server))
+        (reason-of
+          (register-listener server owner (open-listener directory name)))))))
 
 (defun close-launch-socket (server owner)
   "Wake and end the threads that wait on the owner's sockets, without waiting for them. Whatever

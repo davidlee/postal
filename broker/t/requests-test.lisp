@@ -651,7 +651,10 @@
           (send-line client (hello-line))
           (await-held answer)
           (register directory "b")
-          (with-held-call (opening 'open-launch-socket :before t)
+          (with-held-call (opening 'open-launch-socket :before t
+                                   :when (lambda (server owner)
+                                           (declare (ignore server))
+                                           (not (keywordp owner))))
             (let ((check (start-check broker)))
               (await-held opening)
               (let ((stop (start-stop broker)))

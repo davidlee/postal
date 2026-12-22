@@ -64,14 +64,15 @@ arguments instead."
 (defun release (hold)
   (sb-thread:signal-semaphore (hold-released hold)))
 
-(defun call-with-held-call (name before work)
+(defun call-with-held-call (name before work &optional (when (constantly t)))
   (let ((hold (make-hold)) (calls (list 0)))
     (flet ((wait ()
              (sb-thread:signal-semaphore (hold-reached hold))
              (await-semaphore (hold-released hold))))
       (call-with-wrapper name
                          (lambda (function &rest arguments)
-                           (let ((first-p (zerop (sb-ext:atomic-incf (car calls)))))
+                           (let ((first-p (and (apply when arguments)
+                                               (zerop (sb-ext:atomic-incf (car calls))))))
                              (when (and first-p before)
                                (wait))
                              (multiple-value-prog1 (apply function arguments)
@@ -81,7 +82,8 @@ arguments instead."
                            (unwind-protect (funcall work hold)
                              (release hold)))))))
 
-(defmacro with-held-call ((hold name &key before) &body body)
-  "Evaluate BODY while the first call of the function NAME, from any thread, waits for RELEASE after
-it has done its work, or BEFORE it. It ends with BODY at the latest."
-  `(call-with-held-call ,name ,before (lambda (,hold) ,@body)))
+(defmacro with-held-call ((hold name &key before (when '(constantly t))) &body body)
+  "Evaluate BODY while the first call of the function NAME, from any thread, whose arguments
+satisfy WHEN waits for RELEASE after it has done its work, or BEFORE it. It ends with BODY at the
+latest."
+  `(call-with-held-call ,name ,before (lambda (,hold) ,@body) ,when))

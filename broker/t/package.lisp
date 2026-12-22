@@ -14,13 +14,15 @@
                 #:read-request #:make-wake-request)
   (:import-from #:postal-broker/core/mail
                 #:letter-sender #:letter-sender-confinement
+                #:candidate-id #:candidate-at #:candidate-direction #:candidate-party
+                #:agent-launch
                 #:request-record-type #:request-record-content #:request-record-result)
   (:import-from #:postal-broker/core/attachments #:attachment-connection #:hint-carrier)
   (:import-from #:postal-broker/core/wakes #:make-wake)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:open-launch-socket #:close-launch-socket
-                #:socket-open-p #:open-launches #:listener-owners
+                #:socket-open-p #:open-launches #:listener-owners #:socket-place
                 #:next-line #:answer #:post)
   (:import-from #:postal-broker/runtime-files
                 #:runtime-directory #:create-runtime-directories
@@ -46,7 +48,8 @@
                 #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
                 #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
-                #:read-project-agents #:read-undelivered #:read-open-wakes #:read-wake-reads)
+                #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
+                #:read-wake-reads)
   (:import-from #:postal-broker/broker
                 #:make-broker #:check-launches #:change-launch #:fact-line
                 #:request-stop #:stopping-p #:stop-broker)

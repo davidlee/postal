@@ -10,15 +10,16 @@
                 #:make-stored-launch #:stored-launch-retired-p #:make-turn-reads)
   (:import-from #:postal-broker/core/mail
                 #:make-request-record #:make-stored-delivery #:make-original
-                #:make-letter #:make-notice #:make-agent #:make-undelivered)
+                #:make-letter #:make-notice #:make-agent #:make-undelivered
+                #:make-candidate)
   (:export #:connect #:open-store #:close-store #:usable-p #:database-in-use
            #:migrate #:newer-database
            #:with-store-transaction #:live-launches #:read-launch #:store-fact
            #:new-id #:read-request-record #:read-standing #:read-name-holder
            #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes #:message-known-p
            #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
-           #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-undelivered
-           #:read-open-wakes #:read-wake-reads))
+           #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-human-agents
+           #:read-undelivered #:read-open-wakes #:read-wake-reads))
 
 (in-package #:postal-broker/store)
 
@@ -226,28 +227,60 @@ of SQL, in which VALUES are $2 and up. Repeated IDs count once."
   "The most IDs that a prefix read returns for one prefix.")
 
 (defun read-delivery-prefixes (address prefixes)
-  "For each of PREFIXES, in order, the IDs of the deliveries of ADDRESS whose ID begins with it,
-ordered by ID, at most +PREFIX-READ-LIMIT+."
+  "For each of PREFIXES, in order, the candidates of the deliveries of ADDRESS whose ID begins
+with it, ordered by ID, at most +PREFIX-READ-LIMIT+."
   (loop for prefix in prefixes
-        collect (pomo:query "select id::text from deliveries
-                             where recipient = $1 and left(id::text, length($2)) = $2
-                             order by id limit $3"
-                            address prefix +prefix-read-limit+ :column)))
+        collect (loop for (id at party)
+                          in (pomo:query "select d.id::text,
+                                                 to_char(m.sent_at at time zone 'UTC',
+                                                         'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+                                                 coalesce(m.sender, stranded.recipient)
+                                          from deliveries d
+                                          join messages m on m.id = d.message
+                                          left join deliveries stranded
+                                            on stranded.message = m.notice_of
+                                          where d.recipient = $1
+                                            and left(d.id::text, length($2)) = $2
+                                          order by d.id limit $3"
+                                         address prefix +prefix-read-limit+)
+                      collect (make-candidate :id id :at at :direction :from :party party))))
 
 (defun read-message-prefixes (address prefix scope)
-  "The IDs of the messages that ADDRESS sent, or sent or received when SCOPE is :SENT-OR-RECEIVED,
-whose ID begins with PREFIX, ordered by ID, at most +PREFIX-READ-LIMIT+."
-  (pomo:query (ecase scope
-                (:sent "select id::text from messages
-                        where sender = $1 and left(id::text, length($2)) = $2
-                        order by id limit $3")
-                (:sent-or-received
-                 "select id::text from messages m
-                  where (m.sender = $1 or exists (select 1 from deliveries d
-                                                  where d.message = m.id and d.recipient = $1))
-                    and left(m.id::text, length($2)) = $2
-                  order by m.id limit $3"))
-              address prefix +prefix-read-limit+ :column))
+  "The candidates of the messages that ADDRESS sent, or sent or received when SCOPE is
+:SENT-OR-RECEIVED, whose ID begins with PREFIX, ordered by ID, at most +PREFIX-READ-LIMIT+."
+  (loop for (id at direction party)
+            in (pomo:query (ecase scope
+                             (:sent "select m.id::text,
+                                            to_char(m.sent_at at time zone 'UTC',
+                                                    'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+                                            'to', d.recipient
+                                     from messages m join deliveries d on d.message = m.id
+                                     where m.sender = $1
+                                       and left(m.id::text, length($2)) = $2
+                                     order by m.id limit $3")
+                             (:sent-or-received
+                              "select m.id::text,
+                                      to_char(m.sent_at at time zone 'UTC',
+                                              'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+                                      case when m.sender = $1 then 'to' else 'from' end,
+                                      case when m.sender = $1
+                                           then (select d.recipient from deliveries d
+                                                 where d.message = m.id
+                                                 order by d.id limit 1)
+                                           else coalesce(m.sender, stranded.recipient)
+                                      end
+                               from messages m
+                               left join deliveries stranded
+                                 on stranded.message = m.notice_of
+                               where (m.sender = $1 or exists (select 1 from deliveries d
+                                                               where d.message = m.id
+                                                                 and d.recipient = $1))
+                                 and left(m.id::text, length($2)) = $2
+                               order by m.id limit $3"))
+                           address prefix +prefix-read-limit+)
+        collect (make-candidate :id id :at at
+                                :direction (if (string= direction "to") :to :from)
+                                :party party)))
 
 (defun message-known-p (launch message)
   "Whether LAUNCH sent or received MESSAGE."
@@ -361,34 +394,52 @@ READ-INBOX."
     (make-turn-reads (or (second (first rows)) 0) ; counted before the limit
                      (mapcar #'first rows))))
 
-(defun agents-where (condition launch connected-p)
-  "The agents whose launch L meets CONDITION, a piece of SQL in which LAUNCH is $1. CONNECTED-P
-tells from a launch's text whether an adapter is connected. A clock set back makes no negative age."
-  (loop for (id harness worktree confinement role refs summary claim-age project retired-p)
-          in (pomo:query (format nil "select l.id, l.harness, l.worktree, l.confinement, c.role,
-                                             coalesce(c.refs, '{}'), c.summary,
-                                             case when c.launch is not null then
-                                               greatest(0, floor(extract(epoch from
-                                                                         now() - c.claimed_at)))
-                                             end::bigint,
-                                             l.project, l.retired_at is not null
-                                      from launches l left join claims c on c.launch = l.id
-                                      where ~A order by l.id"
-                                 condition)
-                         launch)
-        collect (make-agent :launch id :harness harness :worktree worktree
-                            :confinement confinement :connected-p (funcall connected-p id)
-                            :role (known role) :refs (coerce refs 'list) :summary (known summary)
-                            :claim-age (known claim-age) :project project :retired-p retired-p)))
+(defun agents-where (condition parameters connected-p &key (order "l.id") limit)
+  "The agents whose launch L meets CONDITION, a piece of SQL in which PARAMETERS are $1 and up.
+CONNECTED-P tells from a launch's text whether an adapter is connected. A clock set back makes no
+negative age. ORDER is the SQL of the order, and LIMIT, when given, the most agents."
+  (let ((query (format nil "select l.id, l.harness, l.worktree, l.confinement, c.role,
+                                 coalesce(c.refs, '{}'), c.summary,
+                                 case when c.launch is not null then
+                                   greatest(0, floor(extract(epoch from
+                                                             now() - c.claimed_at)))
+                                 end::bigint,
+                                 l.project, l.retired_at is not null
+                          from launches l left join claims c on c.launch = l.id
+                          where ~A order by ~A~@[ limit ~D~]"
+                      condition order limit)))
+    (loop for (id harness worktree confinement role refs summary claim-age project retired-p)
+            in (if parameters
+                   (progn
+                     (cl-postgres:prepare-query pomo:*database* "" query parameters)
+                     (cl-postgres:exec-prepared pomo:*database* "" parameters
+                                                'cl-postgres:list-row-reader))
+                   (cl-postgres:exec-query pomo:*database* query
+                                           'cl-postgres:list-row-reader))
+          collect (make-agent :launch id :harness harness :worktree worktree
+                              :confinement confinement :connected-p (funcall connected-p id)
+                              :role (known role) :refs (coerce refs 'list) :summary (known summary)
+                              :claim-age (known claim-age) :project project :retired-p retired-p))))
 
 (defun read-agent (launch connected-p)
-  (first (agents-where "l.id = $1" launch connected-p)))
+  (first (agents-where "l.id = $1" (list launch) connected-p)))
 
 (defun read-project-agents (launch connected-p)
   "The live launches of the project of LAUNCH, itself included."
   (agents-where "l.retired_at is null
                  and l.project = (select project from launches where id = $1)"
-                launch connected-p))
+                (list launch) connected-p))
+
+(defun read-human-agents (retired-p connected-p)
+  "The live launches of every project, in the order of READ-PROJECT-AGENTS, then when RETIRED-P
+the retired launches, newest retired_at first, at most 500."
+  (let ((live (agents-where "l.retired_at is null" '() connected-p)))
+    (if retired-p
+        (append live
+                (agents-where "l.retired_at is not null" '() connected-p
+                              :order "l.retired_at desc, l.id"
+                              :limit 500))
+        live)))
 
 (defun read-undelivered (launch)
   "The pending deliveries of LAUNCH, which is about to retire, with new IDs for their notices."

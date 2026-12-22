@@ -174,42 +174,138 @@
           (other-delivery (uuid-with-prefix "aaaaaaaa" 8))
           (human-sent (loop for number from 1 to 7
                             collect (uuid-with-prefix "bbbbbbbb" number)))
+          (sent-deliveries (loop for number from 1 to 7
+                                 collect (uuid-with-prefix "eeeeeeee" number)))
           (other-sent (uuid-with-prefix "bbbbbbbb" 8))
           (received (uuid-with-prefix "cccccccc" 1))
-          (received-delivery (uuid-with-prefix "dddddddd" 1)))
-      (loop for number from 1 to 7
-            for delivery in human-deliveries
-            for message = (test-uuid number)
-            do (insert-message message :sender *launch-text*
-                                      :text (format nil "letter ~D" number))
-               (insert-delivery delivery message "human"))
-      (insert-message (test-uuid 8) :sender *launch-text* :text "not for the human")
-      (insert-delivery other-delivery (test-uuid 8) *other-launch-text*)
-      (loop for message in human-sent
-            do (insert-message message :sender "human" :text "from the human"))
-      (insert-message other-sent :sender *launch-text* :text "not from the human")
-      (insert-message received :sender *launch-text* :text "to the human")
-      (insert-delivery received-delivery received "human")
-      (let ((prefixes (read-delivery-prefixes "human" (list "aaaaaaaa"))))
-        (is (= 1 (length prefixes)))
-        (let ((ids (first prefixes)))
-          (is (= 6 (length ids)))
-          (is (every (lambda (id) (member id human-deliveries :test #'equal)) ids))
-          (is (not (member other-delivery ids :test #'equal)))))
-      (is (equal (list (list (first human-deliveries)))
-                 (read-delivery-prefixes "human" (list (first human-deliveries)))))
-      (is (equal (list nil)
-                 (read-delivery-prefixes "human" (list other-delivery))))
-      (is (equal (list (list received-delivery) nil (list (second human-deliveries)))
-                 (read-delivery-prefixes "human" (list "dddddd" other-delivery
-                                                       (second human-deliveries))))
-          "one list for each prefix, in their order")
-      (let ((sent (read-message-prefixes "human" "bbbbbb" :sent)))
-        (is (= 6 (length sent)))
-        (is (every (lambda (id) (member id human-sent :test #'equal)) sent))
-        (is (not (member other-sent sent :test #'equal))))
-      (is (equal (list received)
-                 (read-message-prefixes "human" "cccccc" :sent-or-received)))
-      (is (null (read-message-prefixes "human" "cccccc" :sent)))
-      (is (null (read-message-prefixes "human" other-sent :sent-or-received))
-          "a message the human neither sent nor received"))))
+          (received-delivery (uuid-with-prefix "dddddddd" 1))
+          (noticed-message (uuid-with-prefix "88888888" 1))
+          (noticed-delivery (uuid-with-prefix "77777777" 1))
+          (notice (uuid-with-prefix "99999999" 1))
+          (notice-delivery (uuid-with-prefix "66666666" 1)))
+      (flet ((candidate-ids (candidates)
+               (mapcar #'candidate-id candidates)))
+        (loop for number from 1 to 7
+              for delivery in human-deliveries
+              for message = (test-uuid number)
+              do (insert-message message :sender *launch-text*
+                                        :text (format nil "letter ~D" number))
+                 (insert-delivery delivery message "human"))
+        (insert-message (test-uuid 8) :sender *launch-text* :text "not for the human")
+        (insert-delivery other-delivery (test-uuid 8) *other-launch-text*)
+        (loop for message in human-sent
+              for delivery in sent-deliveries
+              do (insert-message message :sender "human" :text "from the human")
+                 (insert-delivery delivery message *other-launch-text*))
+        (insert-message other-sent :sender *launch-text* :text "not from the human")
+        (insert-message received :sender *launch-text* :text "to the human")
+        (insert-delivery received-delivery received "human")
+        (insert-message noticed-message :sender *launch-text* :text "will be stranded")
+        (insert-delivery noticed-delivery noticed-message *other-launch-text*)
+        (insert-notice notice noticed-message)
+        (insert-delivery notice-delivery notice "human")
+        (pomo:execute "update messages set sent_at = $1::timestamptz where id = $2"
+                      "2026-12-20 09:15:00.120+00" (test-uuid 1))
+        (pomo:execute "update messages set sent_at = $1::timestamptz where id = $2"
+                      "2026-12-21 10:16:01.005+00" notice)
+        (pomo:execute "update messages set sent_at = $1::timestamptz where id = $2"
+                      "2026-12-22 11:17:02.007+00" (first human-sent))
+        (let ((prefixes (read-delivery-prefixes "human" (list "aaaaaaaa"))))
+          (is (= 1 (length prefixes)))
+          (let ((candidates (first prefixes)))
+            (is (= 6 (length candidates)))
+            (let ((ids (candidate-ids candidates)))
+              (is (every (lambda (id) (member id human-deliveries :test #'equal)) ids))
+              (is (not (member other-delivery ids :test #'equal))))
+            (let ((letter (find (first human-deliveries) candidates
+                                :key #'candidate-id :test #'equal)))
+              (is (equal "2026-12-20T09:15:00.120Z" (candidate-at letter)))
+              (is (eq :from (candidate-direction letter)))
+              (is (equal *launch-text* (candidate-party letter))))))
+        (let ((notice-candidates (read-delivery-prefixes "human" (list "666666"))))
+          (is (= 1 (length notice-candidates)))
+          (let ((candidate (first (first notice-candidates))))
+            (is (equal notice-delivery (candidate-id candidate)))
+            (is (equal "2026-12-21T10:16:01.005Z" (candidate-at candidate)))
+            (is (eq :from (candidate-direction candidate)))
+            (is (equal *other-launch-text* (candidate-party candidate)))))
+        (is (equal (list (list (first human-deliveries)))
+                   (mapcar #'candidate-ids
+                           (read-delivery-prefixes "human" (list (first human-deliveries))))))
+        (is (equal (list nil)
+                   (mapcar #'candidate-ids
+                           (read-delivery-prefixes "human" (list other-delivery)))))
+        (is (equal (list (list received-delivery) nil (list (second human-deliveries)))
+                   (mapcar #'candidate-ids
+                           (read-delivery-prefixes "human" (list "dddddd" other-delivery
+                                                                 (second human-deliveries)))))
+            "one list for each prefix, in their order")
+        (let ((sent (read-message-prefixes "human" "bbbbbb" :sent)))
+          (is (= 6 (length sent)))
+          (let ((ids (candidate-ids sent)))
+            (is (every (lambda (id) (member id human-sent :test #'equal)) ids))
+            (is (not (member other-sent ids :test #'equal))))
+          (let ((candidate (find (first human-sent) sent
+                                 :key #'candidate-id :test #'equal)))
+            (is (equal "2026-12-22T11:17:02.007Z" (candidate-at candidate)))
+            (is (eq :to (candidate-direction candidate)))
+            (is (equal *other-launch-text* (candidate-party candidate)))))
+        (let ((candidate (first (read-message-prefixes "human" "999999"
+                                                       :sent-or-received))))
+          (is (equal notice (candidate-id candidate)))
+          (is (equal "2026-12-21T10:16:01.005Z" (candidate-at candidate)))
+          (is (eq :from (candidate-direction candidate)))
+          (is (equal *other-launch-text* (candidate-party candidate))))
+        (is (equal (list received)
+                   (mapcar #'candidate-id
+                           (read-message-prefixes "human" "cccccc" :sent-or-received))))
+        (is (null (read-message-prefixes "human" "cccccc" :sent)))
+        (is (null (read-message-prefixes "human" other-sent :sent-or-received))
+            "a message the human neither sent nor received")))))
+
+(test read-human-agents-lists-live-then-retired-newest-and-caps-retired
+  (with-test-database (store)
+    (flet ((launch-fact (id project)
+             (let ((values (copy-list (list* :launch id (cdddr *registered*)))))
+               (setf (getf values :project) project)
+               (cons :launch-registered values))))
+      (store-facts store (launch-fact "live-b@1-1" "beta")
+                           (launch-fact "live-a@1-1" "alpha")
+                           (launch-fact "retired-old@1-1" "alpha")
+                           (launch-fact "retired-new@1-1" "beta"))
+      (pomo:execute "update launches set retired_at = $1::timestamptz where id = $2"
+                    "2026-01-01 00:00:00+00" "retired-old@1-1")
+      (pomo:execute "update launches set retired_at = $1::timestamptz where id = $2"
+                    "2026-02-01 00:00:00+00" "retired-new@1-1")
+      (is (equal '("live-a@1-1" "live-b@1-1")
+                 (mapcar #'agent-launch
+                         (read-human-agents nil (constantly nil))))
+          "every project's live launches, retired excluded")
+      (is (equal '("live-a@1-1" "live-b@1-1" "retired-new@1-1" "retired-old@1-1")
+                 (mapcar #'agent-launch
+                         (read-human-agents t (constantly nil))))
+          "retired after live, newest first")))
+  (with-test-database (store)
+    (store-facts store *registered*)
+    (pomo:execute "with ids as (
+                     select format('bulk.%s@1707857-1797296380', g.n) as id, g.n
+                     from generate_series(1, 501) as g(n)
+                   ), inserted as (
+                     insert into addresses (id) select id from ids returning id
+                   )
+                   insert into launches (id, boot, pid_namespace, start_ticks, run,
+                                         project, worktree, harness, confinement, retired_at)
+                   select i.id, '00000000-0000-4000-8000-000000000001', 4026531836,
+                          48211734, '5f0c6a52-8f0e-4b7e-9a55-0d5b7c1f2f5e',
+                          'bulk', '/tmp/bulk', 'claude', 'jailed',
+                          timestamptz '2026-03-01 00:00:00+00' - i.n * interval '1 second'
+                   from ids i join inserted a on a.id = i.id")
+    (let* ((agents (read-human-agents t (constantly nil)))
+           (retired (mapcar #'agent-launch (rest agents))))
+      (is (= 501 (length agents)) "the live launch and 500 retired ones")
+      (is (equal *launch-text* (agent-launch (first agents))))
+      (is (= 500 (length retired)))
+      (is (equal "bulk.1@1707857-1797296380" (first retired)) "newest first")
+      (is (equal "bulk.500@1707857-1797296380" (car (last retired))) "the oldest kept")
+      (is (not (member "bulk.501@1707857-1797296380" retired :test #'equal))
+          "over the cap"))))

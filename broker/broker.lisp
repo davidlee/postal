@@ -11,32 +11,38 @@
 (defpackage #:postal-broker/broker
   (:use #:cl)
   (:import-from #:postal-broker/core/fields #:control-character-p)
-  (:import-from #:postal-broker/core/launch-id #:launch-id-text #:launch-id-name #:parse-launch-id)
+  (:import-from #:postal-broker/core/launch-id
+                #:launch-id #:launch-id-text #:launch-id-name #:launch-id-from #:parse-launch-id)
   (:import-from #:postal-broker/core/process #:process-identity-pid #:conclude)
   (:import-from #:postal-broker/core/decide
                 #:make-state #:make-check #:decide #:process-to-check #:names-another-process-p
                 #:state-stored #:stored-launch-retired-p
                 #:make-hello-received #:make-report-received #:make-mail-received
-                #:make-wake-result-received #:make-connection-closed)
+                #:make-wake-result-received #:make-connection-closed
+                #:make-human-mail-received #:decide-human)
   (:import-from #:postal-broker/core/attachments #:connected-p)
   (:import-from #:postal-broker/core/mail
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
                 #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
-                #:+inbox-limit+)
+                #:+inbox-limit+ #:candidate-id)
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request #:request-id #:hello #:hello-run #:hello-role
                 #:report-conversation
                 #:report-turn #:report-notice #:wake-result
                 #:send #:send-to #:send-follows #:reply #:reply-delivery #:ack #:ack-deliveries
-                #:status #:status-message #:inbox #:list-agents #:self-identify
-                #:protocol-error #:make-protocol-error)
+                #:status #:status-message #:inbox #:list-agents #:list-agents-retired
+                #:self-identify
+                #:protocol-error #:make-protocol-error #:owner-hello-result
+                #:queues #:thread #:tail #:cap)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/store
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
                 #:read-deliveries-of-message #:read-inbox #:read-turn-reads #:read-agent
-                #:read-project-agents #:read-undelivered #:read-open-wakes #:read-wake-reads)
+                #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes
+                #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
+                #:read-wake-reads)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -230,13 +236,21 @@ committed all the same: the connection can end before the reply to a COMMIT arri
                      :message (new-id)
                      :delivery (new-id))))
 
+(defun inbox-reads (address)
+  (make-inbox-reads (read-inbox address (1+ +inbox-limit+)) ; one more than is shown
+                    (read-open-wakes address)))
+
+(defun attached-p-in (broker)
+  "A function of a launch's text: whether it has an attached connection."
+  (lambda (text)
+    (connected-p (gethash text (broker-memory broker)))))
+
 (defun mail-reads (broker launch-id run request)
   "What the rules for REQUEST have to know, the IDs of new rows included."
-  (let ((launch (launch-id-text launch-id)))
+  (let ((launch (launch-id-text launch-id))
+        (attached-p (attached-p-in broker)))
     (flet ((record ()
-             (read-request-record launch (request-id request)))
-           (attached-p (text)
-             (connected-p (gethash text (broker-memory broker)))))
+             (read-request-record launch (request-id request))))
       (etypecase request
         (send (send-reads launch request))
         (reply (make-reply-reads :record (record)
@@ -250,12 +264,69 @@ committed all the same: the connection can end before the reply to a COMMIT arri
         (status (let ((message (status-message request)))
                   (make-status-reads :sender (read-sender message)
                                      :deliveries (read-deliveries-of-message message))))
-        (inbox (make-inbox-reads (read-inbox launch (1+ +inbox-limit+)) ; one more than is shown
-                                 (read-open-wakes launch)))
-        (list-agents (make-list-agents-reads (read-project-agents launch #'attached-p)))
+        (inbox (inbox-reads launch))
+        (list-agents (make-list-agents-reads (read-project-agents launch attached-p)))
         (self-identify (make-self-identify-reads :record (record)
                                                  :run run
-                                                 :agent (read-agent launch #'attached-p)))))))
+                                                 :agent (read-agent launch attached-p)))))))
+
+;;; The human's reads, in the address "human". A prefix or a name is read here and resolved by the
+;;; rules.
+
+(defun human-send-reads (request)
+  (let* ((to (send-to request))
+         (follows (send-follows request))
+         (follows-candidates (and follows
+                                  (read-message-prefixes "human" follows :sent-or-received)))
+         (record (read-request-record "human" (request-id request))))
+    (flet ((reads (&rest fields)
+             (apply #'make-send-reads :record record
+                    :follows-candidates follows-candidates
+                    :follows-known-p (and follows (null (rest follows-candidates)) t)
+                    :message (new-id) :delivery (new-id)
+                    fields)))
+      (if (typep to 'launch-id)
+          (reads :recipient (read-standing to)
+                 :name-holder (read-name-holder (launch-id-name to)))
+          (let ((holders (and (stringp to) (read-name-holders to))))
+            (reads :recipient (and holders (null (rest holders))
+                                   (read-standing (launch-id-from (first holders))))
+                   :name-holder nil
+                   :holders holders))))))
+
+(defun only-candidate-id (candidates)
+  "The ID of the one candidate, or NIL when there are none or several."
+  (and candidates (null (rest candidates)) (candidate-id (first candidates))))
+
+(defun human-mail-reads (broker request)
+  "What the rules for the human's REQUEST have to know, the IDs of new rows included."
+  (flet ((record ()
+           (read-request-record "human" (request-id request))))
+    (etypecase request
+      (send (human-send-reads request))
+      (reply (let* ((candidates (first (read-delivery-prefixes
+                                        "human" (list (reply-delivery request)))))
+                    (id (only-candidate-id candidates)))
+               (make-reply-reads :record (record)
+                                 :candidates candidates
+                                 :original (and id (read-original id))
+                                 :open-wakes (read-open-wakes "human")
+                                 :message (new-id)
+                                 :delivery (new-id))))
+      (ack (let* ((candidates (read-delivery-prefixes "human" (ack-deliveries request)))
+                  (ids (remove nil (mapcar #'only-candidate-id candidates))))
+             (make-ack-reads :record (record)
+                             :candidates candidates
+                             :deliveries (read-deliveries ids)
+                             :open-wakes (read-open-wakes "human"))))
+      (status (let* ((candidates (read-message-prefixes "human" (status-message request) :sent))
+                     (id (only-candidate-id candidates)))
+                (make-status-reads :candidates candidates
+                                   :sender (and id (read-sender id))
+                                   :deliveries (and id (read-deliveries-of-message id)))))
+      (inbox (inbox-reads "human"))
+      (list-agents (make-list-agents-reads
+                    (read-human-agents (list-agents-retired request) (attached-p-in broker)))))))
 
 (defun request-input (broker launch-id connection run request)
   "A function for CHANGE-LAUNCH. Each hello reads the launch's file, and no other request does."
@@ -279,44 +350,77 @@ committed all the same: the connection can end before the reply to a COMMIT arri
       (request
        (make-mail-received connection request (mail-reads broker launch-id run request))))))
 
-(defun log-failed-request (broker launch-id condition)
+(defun log-failed-request (broker owner condition)
   (log-line broker (format nil "~A: a request failed: ~A"
-                           (launch-id-text launch-id) (condition-text condition))))
+                           (owner-text owner) (condition-text condition))))
 
 (defun internal-error (&optional request)
   "The error that answers REQUEST, or a line that gave none. Only the log has the details."
   (make-protocol-error :internal "the broker failed to do this"
                        (and request (request-id request))))
 
-(defun change-by-request (broker launch-id connection run request)
+(defun change-as-human (broker make-input)
+  "A change for the human, who has no memory: the result of COMMIT-CHANGE. MAKE-INPUT is called
+in the transaction, with no arguments."
+  (commit-change broker nil
+                 (lambda ()
+                   (multiple-value-bind (facts effects) (decide-human (funcall make-input))
+                     (values facts nil effects)))))
+
+(defun change-request (broker owner connection run request)
+  "REQUEST of the socket of OWNER, along the path that fits it. The admin's one request is not
+served yet."
+  (etypecase owner
+    (launch-id
+     (change-launch broker owner (request-input broker owner connection run request)))
+    ((eql :human)
+     (change-as-human broker
+                      (lambda ()
+                        (make-human-mail-received connection request
+                                                  (human-mail-reads broker request)))))))
+
+(defun not-served-yet (request)
+  "The error that answers REQUEST, which the socket takes but nothing serves yet, or NIL."
+  (when (typep request '(or queues thread tail cap))
+    (make-protocol-error :wrong-socket
+                         (format nil "~(~A~) is not served yet" (type-of request))
+                         (request-id request))))
+
+(defun change-by-request (broker owner connection run request)
   "Take REQUEST along the path, which also answers it. Return NIL, or the error that is still to be
 sent because the request failed and changed nothing. When only an effect fails, the change stays,
 and the client sees the connection end. So it does when the store is lost, because nobody knows then
 whether the request was carried out: the client has to send it again. And so it does when the broker
 is stopping and has not started on the request."
-  (handler-case (change-launch broker launch-id
-                               (request-input broker launch-id connection run request))
+  (handler-case (change-request broker owner connection run request)
     (error (condition)
-      (log-failed-request broker launch-id condition)
+      (log-failed-request broker owner condition)
       (cond ((store-usable-p broker) (internal-error request))
             (t (end-connection connection) nil)))
     (:no-error (failures changed-p)
       (loop for (effect . reason) in failures
-            do (note-launch (log-note broker) effect (launch-id-text launch-id) reason))
+            do (note-launch (log-note broker) effect (owner-text owner) reason))
       (when (or failures (not changed-p))
         (end-connection connection))
       nil)))
 
-(defun serve-line (broker launch-id connection run line)
+(defun owner-hello-p (owner request)
+  "Whether REQUEST is the hello of the human or admin, which has no change to make."
+  (and (typep request 'hello) (not (typep owner 'launch-id))))
+
+(defun serve-line (broker owner connection run line)
   "Answer LINE, and return RUN as it is for the next one."
   (let* ((request (handler-case
-                      (read-request line launch-id (connection-role connection))
+                      (read-request line owner (connection-role connection))
                     (error (condition)
-                      (log-failed-request broker launch-id condition)
+                      (log-failed-request broker owner condition)
                       (internal-error))))
-         (refusal (if (typep request 'protocol-error)
-                      request
-                      (change-by-request broker launch-id connection run request))))
+         (refusal (cond ((typep request 'protocol-error) request)
+                        ((owner-hello-p owner request)
+                         (answer connection (owner-hello-result (request-id request) owner))
+                         nil)
+                        (t (or (not-served-yet request)
+                               (change-by-request broker owner connection run request))))))
     (cond (refusal (answer connection refusal) run)
           ((typep request 'hello)
            (setf (connection-role connection) (hello-role request))
@@ -342,14 +446,15 @@ reason, the next check does it again, so that no attachment outlives its connect
                                         (shiftf (broker-undetached broker) '()))
         do (detach-connection broker launch-id connection note)))
 
-(defun serve-requests (broker launch-id connection)
-  "What a connection's thread does. However it ends, the connection is detached."
+(defun serve-requests (broker owner connection)
+  "What a connection's thread does. However it ends, the connection of a launch is detached."
   (unwind-protect
        (loop with run = nil
              for line = (next-line connection)
              while line
-             do (setf run (serve-line broker launch-id connection run line)))
-    (detach-connection broker launch-id connection (log-note broker))))
+             do (setf run (serve-line broker owner connection run line)))
+    (when (typep owner 'launch-id)
+      (detach-connection broker owner connection (log-note broker)))))
 
 ;;; The check
 
@@ -447,6 +552,10 @@ store can no longer be used. A check that a stop overtakes leaves the rest undon
                (log-line broker text))
              (setf (gethash key problems) t)))
       (detach-again broker #'note)
+      (dolist (owner '(:human :admin))
+        (let ((reason (open-launch-socket (broker-server broker) owner)))
+          (when reason
+            (note-launch #'note :open-socket (owner-text owner) reason))))
       (dolist (launch-id (remove-duplicates (append (live-launch-ids broker #'note)
                                                     (registered-launch-ids broker #'note))
                                             :key #'launch-id-text :test #'string=))

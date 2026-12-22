@@ -89,8 +89,9 @@ also says whether another connection can see the fact."
          '(live-launches read-launch read-registration observe store-fact
            open-launch-socket close-launch-socket delete-launch-files)
          (lambda (name &rest arguments)
-           (declare (ignore arguments))
-           (note-step name))
+           ;; The human's and admin's sockets are opened before the launches; not this path's.
+           (unless (keywordp (second arguments))
+             (note-step name)))
          (lambda () (check-launches broker)))))
     (reverse (car steps))))
 

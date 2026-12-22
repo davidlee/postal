@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a29bc4-7b9e-7481-bcf0-612a70906315"
+recorded_at = "2026-12-22T03:21:14.910612265Z"
+kind = "friction"
+summary = "pi deepseek-flash gateway out of balance mid-phase (SL-007 PHASE-05 T3)"
+detail = "pi_agent run returned 402 Insufficient Balance from the llm-gateway deepseek-flash group at 2026-12-22 03:21 after two successful runs (~$0.29). Sub-orchestrator upgraded T3 to a Sonnet capsule-worker."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"
