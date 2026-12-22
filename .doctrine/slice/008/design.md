@@ -239,6 +239,7 @@ create table rallies (
   referee             text,                                   -- registry name (DEC-054); null: no referee
   reference           text,                                   -- e.g. 'RV-037' (DEC-062)
   worktree            text,                                   -- where the referee runs (DEC-055); null without one
+  project             text not null,                          -- both parties' project at open; fixed: views and tail filters use it
   round_limit         integer not null check (round_limit >= 1),   -- the opener's ceiling of 20 is the core's (DEC-044)
   passes              integer not null default 0,             -- turn passes; ended at 2 * round_limit
   holder              text references launches (id),
@@ -292,13 +293,14 @@ both in one statement. The core already refuses a second rally (§4); the index 
 
 ```sql
 create table stop_attempts (
-  id          uuid primary key,                        -- the hook's attempt ID (DEC-058)
+  id          uuid not null,                           -- the hook's attempt ID (DEC-058)
+  launch      text not null references launches (id),  -- IDs are per launch: another launch's ID is unknown here
   rally       uuid not null references rallies (id),
-  launch      text not null references launches (id),
   hold        integer not null,                        -- the rally's passes when it began: the hold it belongs to
   generation  bigint,                                  -- its target; null without a referee
   started_at  timestamptz not null default now(),      -- the tick's deadline case (§7)
-  outcome     text check (outcome in ('refused', 'allowed'))   -- null: unresolved
+  outcome     text check (outcome in ('refused', 'allowed')),  -- null: unresolved
+  primary key (launch, id)
 );
 create index stop_attempts_by_rally on stop_attempts (rally, launch);
 ```
@@ -337,7 +339,7 @@ The store applies new facts in `store-fact`, one transaction per change as now:
 
 | Fact | Store |
 |---|---|
-| `(:rally-opened :rally :state :referee :reference :worktree :round-limit :parties)` | `rallies` row; two `rally_parties` rows (`:parties` holds launch, opener flag and label) |
+| `(:rally-opened :rally :state :referee :reference :worktree :project :round-limit :parties)` | `rallies` row; two `rally_parties` rows (`:parties` holds launch, opener flag and label) |
 | `(:rally-bound :rally :holder)` | state `open`, holder, hold reset |
 | `(:turn-passed :rally :holder :passes)` | holder, passes, hold reset (`hold_started_at`, `notice`, `stop_allowed_at`, `refusals`, `nudges` cleared) |
 | `(:rally-noticed :rally :delivery)` | `notice`, `notice_at`: the turn notice that is now `N` (also for a nudge) |
@@ -352,7 +354,7 @@ The store applies new facts in `store-fact`, one transaction per change as now:
 | `(:stop-resolved :attempt :outcome)` | the attempt's `outcome` |
 | `(:stop-refused :rally :refusals)` | `refusals` |
 | `(:stop-allowed :rally)` | `stop_allowed_at`: the holder's drop marker, only ever for the holder of an open rally (§7) |
-| `(:rally-paused :rally :delivery)` | state `paused`; the pending notice's waiting wake made `unneeded` (with `:wakes-changed`) |
+| `(:rally-paused :rally :delivery)` | state `paused`; with `:mail-seen` and `:wakes-changed` from `see` over the pending notice |
 | `(:party-acted :rally :launch)` | the party's `last_act_at` |
 
 Rally messages and notices reuse `:message-sent` and a new `:rally` key on it; a turn notice is `:message-sent` with `:kind turn-notice`
@@ -745,7 +747,7 @@ invalid one, checked by the existing example tests.
 | `rally-open` | launch | adapter, hook | `with` (launch ID), `limit?` (1–20), `referee?`, `ref?`, `mine?`, `theirs?` | by request ID (DEC-021) |
 | `rally-close` | launch | adapter, hook | `rally` (UUID), `text?` (as `send`'s) | by request ID, before any other rule (§4) |
 | `rally-show` | launch | adapter, hook | `rally?` | a view: none |
-| `stop-check` | launch | adapter, hook | `attempt` (UUID) | by attempt: an attempt ID is never forgotten (§7) |
+| `stop-check` | launch | adapter, hook | `attempt` (UUID) | by attempt, per launch: an attempt ID is never forgotten; `{expired: true}` after its hold (§7) |
 | `report-interrupt` | launch | adapter, hook | `turn` (as `report-turn`'s) | idempotent: only the current run and turn act (§7) |
 | `rally-stop` | human | human | `rally` (UUID or a prefix of 6+, DEC-039) | by request ID (DEC-036) |
 | `rally-show` | human | human | `rally?` (UUID or prefix) | a view: none |
@@ -816,7 +818,7 @@ refuses at binding is not an error: the open succeeded, and the outcome comes la
 
 DEC-040's events gain one per rally fact the human sees (DEC-063): `rally-opened`, `rally-refused`, `turn-passed` (with round and limit),
 `rally-nudged`, `rally-paused`, `rally-stalled`, `rally-resumed`, `referee-faulted` (with code), `rally-ended` (with reason). Each carries
-the rally's ID, both parties as full launch ID and name, the rally's project, and the referee and reference, so the human can read the
+the rally's ID, both parties as full launch ID and name, the rally's project (stored at open, §3, so a later new run cannot change it), and the referee and reference, so the human can read the
 detail through the referee's own CLI.
 
 **Filters** (DEC-040's `--from`, `--to`, `--project`). `--project` matches the rally's project. `turn-passed` is directional: `from` is
@@ -868,10 +870,12 @@ kept with the rally, so an attempt ID is never forgotten and never reused:
 1. The request's run is not L's current run (the connection's hello names an older run): `{hold: false, pending: false}`, nothing
    stored. A report from an old run changes nothing, as `decide-report` already ensures for turn reports.
 2. L is in no live rally, and the ID is unknown: `{hold: false, pending: false}`, nothing stored.
-3. The ID is known: if its rally has ended, or its hold is not the rally's current hold (`hold_number`, which a pass increments), answer
-   `{hold: false, pending: false}` and store nothing: an expired attempt resolves harmlessly and can never be charged to a later hold.
-   If it is resolved, answer its stored outcome again. Otherwise go on to 5.
-4. The ID is unknown and L is in a live rally: store it (`:stop-attempted`, with its hold number and time). With a referee its target is
+3. The ID is known for L: if its rally has ended, answer `{hold: false, pending: false}`. If its hold is not the rally's current hold
+   (`passes`, which a pass increments), answer `{expired: true}` and store nothing: an expired attempt is never charged or re-armed.
+   The hook, on `expired`, mints a new attempt ID and goes on polling within its original 3 s deadline, so a pass that made L the holder
+   while it polled is enforced by the new attempt; a late replay of the old ID only ever gets `expired`. If the attempt is resolved,
+   answer its stored outcome again. Otherwise go on to 5.
+4. The ID is unknown for L and L is in a live rally: store it (`:stop-attempted`, with its hold, the rally's `passes`, and time). With a referee its target is
    the generation of an ask made now (`ask-bodies`: `asked + 1`, or ask-again behind a running run, whose follow-up is then `asked + 1`);
    without one, it has no target.
 5. The attempt has a target above `answered`: `{pending: true}`, `hold` not decided, whatever the stored holder is, because the fresh
@@ -927,9 +931,10 @@ across the harness's own guard. Whether a blocked stop starts a new turn ID, and
 
 `report-interrupt {turn}` pauses the rally (rule 11) only when it comes from L's current run and names L's stored current turn
 (`launches.turn`), and L is the holder of an open rally; anything else, such as a late report of an earlier turn, is answered and changes
-nothing. Pausing also stands down the holder's pending turn notice: its wake, if waiting, becomes `unneeded` (`:wakes-changed`, as
-`see` would make it), but the notice stays unacknowledged, so the holder still reads it at its next turn start, which resumes the rally.
-A hint already sent cannot be recalled; at worst it wakes the session once more, which the human's next prompt overtakes. Ordinary mail
+nothing. Pausing also stands down the holder's pending turn notice with `see` (`core/wakes.lisp:74`) over the holder's open wakes: the
+notice's wake is marked seen and, if waiting, `unneeded`. It stays unacknowledged, so the holder still reads it at its next turn start,
+which resumes the rally. A hint already attempting cannot be recalled, but because the wake is now seen, `status-after`
+(`core/wakes.lisp:85`) makes it `unneeded` when that hint ends, even with `no-effect`: it can wake the session at most once, never again. Ordinary mail
 keeps its wakes.
 
 ### Failure
@@ -1135,7 +1140,7 @@ The broker's reads learn the two kinds before any client does. `read-inbox` (`br
 `message` and a stranded notice for anything else today; it gains a third branch, a `rally-notice` view (`core/mail.lisp`) with the
 delivery and message IDs, the kind (`turn-notice` or `rally-notice`), the rally ID, the stored text and `sent_at`, and no sender. Its
 inbox object is `{kind, delivery, message, rally, text, sent_at}`. The human's views do the same: `thread` and `queues` rows, and the
-project of a notice in `*other-project-sql*`, take the rally's project (both parties share it) where a stranded notice takes the retired
+project of a notice in `*other-project-sql*`, take the rally's stored project (`rallies.project`, fixed at open) where a stranded notice takes the retired
 launch's. `tail` history reads it as a message row of its kind. `cli/format.ts` renders the kind in `thread`, `queues` and `tail`.
 
 `client/inbox-text.ts` renders two new kinds. A turn notice and a rally notice show their stored text as it is, between the usual begin

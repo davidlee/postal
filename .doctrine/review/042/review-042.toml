@@ -424,7 +424,7 @@ severity = "major"
 title = "A stop-attempt ID can be resurrected after a different attempt or turn pass"
 detail = "§7 rule 2 treats any ID different from the single stored current attempt as new, including an ID voided by a pass. §6 promises replay by attempt, §7 promises every later request with the same ID gets the same decision. Trace: A refuses stop attempt X; Y subsequently replaces X (another stop firing); delayed retry X reaches broker, looks new, re-arms referee, and can debit another refusal. After turn passes A→B→A, a delayed X can similarly debit the next hold. A pass clearing attempt columns destroys the tombstone rather than invalidating that ID. Define a replay-safe attempt lifetime, tied to run and hold (e.g. explicit begin with request-id replay and polling an attempt/hold token; unknown or expired polls resolve harmlessly). Preserve deliberate new attempt after a pass without treating old polls as new. Test interleaved attempts, late poll after two passes, and replay after a subsequent attempt."
 disposition = "fix-now"
-response = "Attempts are rows of a new stop_attempts table (§3), keyed by attempt ID with the hold (passes) they began in; an ID is never forgotten. §7 rules: a known ID whose hold is over, or whose rally ended, resolves {hold:false, pending:false} harmlessly and stores nothing; a resolved one replays its outcome; only an unknown ID in a live rally starts an attempt. Tests in §10."
+response = "§7 rule 3: a known attempt whose hold (passes) is over answers {expired: true}, stores nothing, never charges or re-arms; the hook then mints a new ID and keeps polling within its original 3 s deadline, so a pass into the caller is enforced by the new attempt; late replays only get expired. Hold is identified by passes everywhere (hold_number removed). stop_attempts keyed (launch, id): another launch's ID is unknown. §3, §6, §7."
 
 [[finding.turn]]
 act = "raise"
@@ -436,9 +436,22 @@ role = "responder"
 disposition = "fix-now"
 response = "Attempts are rows of a new stop_attempts table (§3), keyed by attempt ID with the hold (passes) they began in; an ID is never forgotten. §7 rules: a known ID whose hold is over, or whose rally ended, resolves {hold:false, pending:false} harmlessly and stores nothing; a resolved one replays its outcome; only an unknown ID in a live rally starts an attempt. Tests in §10."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+Original ID retention is repaired, but rev62 §7 rule 3 now returns hold:false for EVERY known attempt after a pass, even if the pass makes the caller the holder. Replay F-1 verification witness from §10: O starts stop X, referee g answers that O is the new holder, passes grows; polling X returns false by rule 3, yet §10 promises refused and DEC-058 explicitly says next poll starts a new attempt when the hold changes. Returning false ends the hook without enforcing the new holder's turn. Define a distinct expired/refresh response for the active hook to mint a new ID within its original 3s deadline and check the current hold, while late replays of X never charge or re-arm. Also §3 identifies hold by passes, §7 calls it hold_number with no column; use one field, and scope attempt IDs by launch (or explicitly refuse foreign-owned ID; current global UUID primary key plus caller-only lookup can cause conflict). Replay X→Y→X and pass-into-caller test must both be reachable.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "§7 rule 3: a known attempt whose hold (passes) is over answers {expired: true}, stores nothing, never charges or re-arms; the hook then mints a new ID and keeps polling within its original 3 s deadline, so a pass into the caller is enforced by the new attempt; late replays only get expired. Hold is identified by passes everywhere (hold_number removed). stop_attempts keyed (launch, id): another launch's ID is unknown. §3, §6, §7."
+
 [[finding]]
 id = "F-17"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Allowing a non-holder's stop cannot share an unconditional stop-allowed timestamp"
 detail = "§7 rule 5 says false otherwise stores outcome allowed and nothing else (necessary for replay), but the only fact carrying that outcome in §3 is :stop-allowed, which also writes the rally-wide stop_allowed_at. Example O stops while H is actively working; using that fact marks §2 condition a for H, triggering a spurious nudge and possibly stall. Omitting the fact leaves O's attempt unresolved and violates once-only result. Separate the party's attempt resolution from the holder-specific drop marker (or include explicit holder/open/hold eligibility on the fact). Store expiry/deadline and other outcomes using the same distinction. Test non-holder, paused and stalled stop while H's drop clock remains unchanged."
@@ -455,9 +468,16 @@ role = "responder"
 disposition = "fix-now"
 response = "Split facts: :stop-resolved {attempt, outcome} resolves any attempt; :stop-allowed (the holder's drop marker, stop_allowed_at) is emitted only when the outcome is allowed and L holds an open rally. Non-holder and paused/stalled/binding stops leave H's clocks alone. §3 facts, §7 rule 6, tick deadline case."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §§3/7 split stop-resolved (any party) from stop-allowed (open holder only); O's stop now resolves without setting H's drop timestamp; deadline case has same condition. Witness in §10.
+"""
+
 [[finding]]
 id = "F-18"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Interrupt reports lack the current-run/current-turn check and pi turn identity"
 detail = "§6 report-interrupt carries turn and is idempotent per turn; §7 simply pauses the holder and §4 read/facts table names no comparison to stored turn. A delayed interrupted turn T1 can arrive after H has begun T2, or from an old run after the launch has joined a new rally, pausing the actively working H indefinitely. Stop-check has an analogous old-run hazard. Existing decide-report (core/decide.lisp:411–415) checks attachment run, and report-turn has stored turn; require both matching run and relevant current turn for interrupt (stale reports harmless) and matching run for stop-check. pi's current before_agent_start turn UUID is local and unseen is cleared at context (harness/pi/postal.ts:161–177); retain the reported turn independently for agent_settled aborted. Test interrupted T1 delivered after T2, old run, and pi abort after notice has been seen."
@@ -474,6 +494,13 @@ role = "responder"
 disposition = "fix-now"
 response = "§7: stop-check from an old run is answered hold:false with nothing stored (rule 1). report-interrupt acts only from the current run, naming the stored current turn, while L holds an open rally; otherwise answered with no change. Claude/Codex pass the interrupted turn's ID from the event; pi keeps the before_agent_start turn ID in its own variable for the whole turn (not the unseen record). §2 rule 11, §4 table."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §§4/7 enforce attachment run for stop and interrupt and equality with current turn for interrupt; pi retains independent turn ID after context clears unseen. Both stale and pi traces covered in §10.
+"""
+
 [[finding]]
 id = "F-19"
 status = "answered"
@@ -481,7 +508,7 @@ severity = "major"
 title = "A pause suppresses new nudges but leaves existing waiting rally wakes able to wake the human-interrupted session"
 detail = "§2 rule 11/§7 interrupt writes paused only. Wakes.next-step (broker/core/wakes.lisp:147–174) uses pending waiting wakes independent of rally state. Trace: H has unseen waiting turn notice (adapter unavailable or previous hint retry), starts a human turn and presses Esc; interrupt arrives before report-notice/ack, state paused but wake is waiting, so next check dispatches it or retries an earlier no-effect. This conflicts with DEC-059's 'nudges never fight human Esc'. Settle/cancel the current rally wake on a valid interrupt using the existing wake mechanism (preserve readable notice if desired; resume same budget), and document unavoidable in-flight hints. Test waiting/no-effect after pause, without suppressing unrelated ordinary mail."
 disposition = "fix-now"
-response = "§7 Interrupts and :rally-paused (§3): pausing makes the holder's pending notice's waiting wake unneeded via :wakes-changed, leaving the notice unacknowledged and readable at the next turn start (which resumes). In-flight hints cannot be recalled; documented. Ordinary mail keeps its wakes. Tests in §10."
+response = "Pause now applies wakes:see (wakes.lisp:74) over the holder's open wakes for the pending notice: marked seen, waiting→unneeded, not acknowledged (still readable at the next turn start). An attempting hint then ends unneeded via status-after (wakes.lisp:85) even on no-effect, so it can wake at most once. §3 :rally-paused, §7 Interrupts."
 
 [[finding.turn]]
 act = "raise"
@@ -493,9 +520,22 @@ role = "responder"
 disposition = "fix-now"
 response = "§7 Interrupts and :rally-paused (§3): pausing makes the holder's pending notice's waiting wake unneeded via :wakes-changed, leaving the notice unacknowledged and readable at the next turn start (which resumes). In-flight hints cannot be recalled; documented. Ordinary mail keeps its wakes. Tests in §10."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+Waiting wake path fixed, but the original attempting/no-effect falsifier is still open. §7 only changes wakes whose status is waiting and leaves seen_at null. Current wakes.status-after (broker/core/wakes.lisp:85–90) maps an attempting wake with unseen and attempts below limit to waiting on no-effect. Trace: H interrupts while its N's hint is attempting; paused; later outcome no-effect returns N to waiting, next-step sends again, repeat. §10 promises no retry but no fact achieves that. Cancel subsequent retry while preserving readable pending N (e.g. apply wakes:see to N, which marks it seen and waiting unneeded without acknowledgement, or implement per-delivery explicit cancellation honored by status-after). Already-issued hint may run once; late no-effect must not rearm it.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Pause now applies wakes:see (wakes.lisp:74) over the holder's open wakes for the pending notice: marked seen, waiting→unneeded, not acknowledged (still readable at the next turn start). An attempting hint then ends unneeded via status-after (wakes.lisp:85) even on no-effect, so it can wake at most once. §3 :rally-paused, §7 Interrupts."
+
 [[finding]]
 id = "F-20"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Final pass says the other party was woken although no wake exists"
 detail = "§4 final pass at 2L emits only rally-ended with quiet notices, and rally mail's wake is always nil. §6 requires every turn:passed result to include woken equal to the other party's name. A limit-ending send then positively claims it woke B, who is idle and will see neither the final text nor outcome until another turn. Define an explicit terminal result (e.g. turn:ended + reason:limit, no woken) and prose indicating quiet delivery; preserve the accepted quiet end rule. Assert last-round send/reply answer and actual wake rows agree."
@@ -512,9 +552,16 @@ role = "responder"
 disposition = "fix-now"
 response = 'Final-pass send/reply answers turn: "ended", reason: "limit", no woken; the other party reads it with the quiet end notice. §4 Rally mail, §6; test checks answer and wake rows agree.'
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §§4/6 final pass returns ended/limit without woken and leaves no wake row. §10 asserts terminal response and wake agreement.
+"""
+
 [[finding]]
 id = "F-21"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Referee thread launch or registry lookup failure can strand a claimed generation"
 detail = "§4 installs a claim under lock; §5 carry-out starts a thread, then only that thread produces referee-answered and releases claim. If thread creation fails before the body exists, commit-change catches effect failure but claim remains, so tick refuses to restart it forever. A previously configured referee may be removed between broker restarts; open validates registry only once, runner looks up path, and failure behavior must also reach the normal fault path. Handle every post-commit effect startup failure by a generation-matched fault callback or claim release/retry, including absent registry after restart; claim updates and late callback must compare generation under lock. Test failing thread start/lookup and successful recovery or fault-limit end; include registry normalized-name collisions (e.g. POSTAL_REFEREE_FOO and POSTAL_REFEREE_foo) with deterministic rejection."
@@ -531,9 +578,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§5: if :ask-referee cannot start (name no longer registered, thread creation fails), carry-out commits referee-answered with start-failed itself: an ordinary fault that releases the claim and counts toward three. Claim changes and answers are matched to the claim's generation under the lock. Registry: <NAME> must be [A-Z0-9][A-Z0-9_]*, so the mapping is one-to-one; POSTAL_REFEREE_foo stops the broker."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §5 start/registry failure routes to a normal generation-matched start-failed callback, releasing claim; strict uppercase source grammar prevents normalized-name collision. §10 exercises failures and late answers.
+"""
+
 [[finding]]
 id = "F-22"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Referee pipe drainage and process-group cleanup require a bounded whole-run contract"
 detail = "§5 extends notifier wait/kill/reap to captured stdout and first 200 stderr characters. A child writes more than pipe capacity to stderr while stdout is idle; reading only first 200 and then waiting can block its exit until timeout, even if it would have given good JSON. A descendant can retain pipe descriptors after the direct child exits; the inherited notifier reap-process checks only process-alive-p before group kill (broker/notifier.lisp:97–104), so a blocking EOF read could bypass timeout or leave a child behind. Drain both streams concurrently/nonblocking, cap retained bytes rather than drainage, apply the deadline/stop check to the entire capture, and kill lingering group members/reap even if leader exited. Specify invalid UTF-8/too-long as bounded fault paths. Test stdout oversize, stderr flood, child forks then exits leaving descriptor open, and broker shutdown."
@@ -550,9 +604,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§5 runner rewritten as a bounded whole-run contract: both pipes drained concurrently with non-blocking reads; caps limit retained bytes, not drainage; the deadline covers capture; no read waits for EOF; the whole group is SIGKILLed at the end even if the leader exited (unlike notifier.lisp:97-104), then leader reaped and pipes closed. >64 KiB stdout is too-long; invalid UTF-8 is bad-json. Tests in §10."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §5 explicitly bounds capture and group lifetime, drains both streams without blocking while capping retained data, kills group even after leader exit and faults oversized/invalid UTF-8 output. §10 covers stderr flood, inherited pipe and shutdown.
+"""
+
 [[finding]]
 id = "F-23"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Codex Interrupt configuration exceeds its documented maximum timeout"
 detail = "§7 says both Stop and Interrupt get a 5 s hook timeout. The staged Codex hook reference used by the design (.doctrine/slice/001/research/src/local-docs/codex-2026-10-26/hooks.md:183–184,1102–1113) explicitly limits Interrupt to 1–3 s (default 1). A 5 s config is outside the stated supported range and the intended Interrupt handler may fail to load. Keep Stop's 5 s but set Interrupt 1 s (or supported value allowing the 1 s client deadline); verify the shipped config in real harness. The existing local Claude research also relies on observed Interrupt behavior rather than its staged docs, so cite the tested version."
@@ -569,9 +630,16 @@ role = "responder"
 disposition = "fix-now"
 response = "Interrupt hook timeout set to 2 s in both harnesses (inside Codex's 1–3 s, hooks.md:183-184), with the hook's own 1 s limit; Stop stays 5 s. The shipped settings are checked in the real run."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §7 sets Interrupt timeout 2s within supported range, Stop 5s; real harness settings check required.
+"""
+
 [[finding]]
 id = "F-24"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Rally close replay after ending needs access to recorded result before live membership"
 detail = "§6 says rally-close/rally-stop replay by request ID and distinguishes no-such-rally from rally-ended. §4 rally-close reads only caller's live rally, so following a successful close a response lost in transport and replay sees no live rally; if the code performs this lookup/ownership/liveness before record resolution, it returns no-such-rally despite the original accepted transaction (and fresh close cannot distinguish known ended). Existing answer-mail (core/mail.lisp:731–752) resolves request record before all semantic rules. Specify that recorded open/close/stop resolve the record before live/prefix/ownership checks; for fresh close by ID read the caller's historical membership, returning rally-ended only if visible. Witness lost response then retry, end then open another rally, and request-conflict with changed content."
@@ -588,9 +656,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§4: rally-open, rally-close and rally-stop resolve the request record first, as answer-mail does (mail.lisp:731); replay returns the stored result whatever happened since; changed content is request-conflict. A fresh close reads the caller's membership from rally_parties, live or not: not a party → no-such-rally, ended → rally-ended. Tests in §10."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §4 record-first handling precedes semantic checks; fresh close reads historical caller membership. §10 provides lost response/replay after end and new rally plus changed-content and invisible-ended cases.
+"""
+
 [[finding]]
 id = "F-25"
-status = "answered"
+status = "contested"
 severity = "major"
 title = "Rally status has no defined request path without a message ID"
 detail = "§8 promises a line per visible live rally in `postal status` and `postal_status`. Current client/tools.ts:265 requires message; cli/commands.ts:242 statusRequest rejects zero positionals and :status protocol requires a message; status-answer is a lookup for that specific sent message. An agent with a just-opened rally and no sent message cannot call either advertised status entry point. Define the compatible status request/result extension (e.g. optional message, no-message rally status, preserve old per-message response and authorization) or explicitly settle requirement through rally-show if agreed. Specify what both status modes and --json show, with launch-side/human-side old and no-message tests."
@@ -607,9 +682,16 @@ role = "responder"
 disposition = "design-wrong"
 response = "Took the second path: status stays the state of one message by ID on both sockets; it lists no rallies. The rally summary is rally-show (postal_rally_show, postal rally show), with --json printing its answer. §8 Status rewritten; DEC-063 amended (flagged to the human). Test that status by message ID is unchanged."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+The proposed rally-show replacement is technically coherent, but current SL-008 Scope & Objectives item 1 explicitly says 'It shows in postal status' under agreed with human. DEC-063 amendment and §8 now remove that requirement; response says flagged to human, with no recorded assent to this change. Resolve the scope decision explicitly with the human and update the scope text if agreed (or implement compatible no-message status). I can verify either choice when governing sources agree.
+"""
+
 [[finding]]
 id = "F-26"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "New notice kinds need end-to-end storage-to-render contracts on existing mail views"
 detail = "§8 adds client/inbox-text.ts renderers, §11 lists read-rally-view and facts, but the normal broker read path is still a two-way branch. read-inbox (broker/store.lisp:378–411) constructs make-letter only for kind message; any other kind goes to make-notice, requiring stranded 'about' and recipient from notice_of, both null on rally notices. It can fail or emit a fake stranded notice instead of the new kind and stored text. Human thread/queues/status and history have analogous assumptions (threadParts, cli/format.ts:262; *other-project-sql* and read-history in store.lisp). Define a typed senderless rally-notice view carrying rally ID, text, sent_at, delivery/message IDs and membership/project; extend broker reads and serializers plus CLI renderers for all existing surfaces, including acknowledgements/status as applicable. Preserve the untrusted peer-message boundary in inbox headings while identifying broker notices, and ensure they are ackable. Test a real stored notice via both sockets, queues/thread/tail history and ack, not a client-only mock."
@@ -626,6 +708,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Confirmed read-inbox's two-way branch (store.lisp:378-411). §8: a third branch, a typed rally-notice view {kind, delivery, message, rally, text, sent_at}, no sender; thread/queues rows and *other-project-sql* take the rally's project; tail history reads it as a message row of its kind; cli/format.ts renders the kind; ackable, not replyable. §10 tests a real stored notice through both sockets, thread, queues, tail history and ack."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §8 introduces a distinct stored notice type/third read-inbox branch, carries kind/IDs/rally/text/time, adapts thread/queues/history/rendering, ack remains supported. §10 exercises actual stored notices through both sockets. Rally project identity still needs closure in F-27.
+"""
+
 [[finding]]
 id = "F-27"
 status = "answered"
@@ -633,7 +722,7 @@ severity = "major"
 title = "Rally tail events are undefined under existing party and project filters"
 detail = "§6/§8 says each rally event carries parties' names and referee/ref, but SL-007 DEC-040 keeps --from/--to/--project filters and --json. Current eventMatches (cli/format.ts:560–594) matches full launch IDs or names in extracted directional fields and project fields; a symmetric event with names alone either never matches or conflates reused launch names. A reviewer running postal tail --project postal or --from launch-id can miss rally-stalled and fault events entirely. Specify event schema with full parties and project membership from the appropriate launch/rally context and define from/to semantics for directional (pass) vs symmetric state events; test filtered and unfiltered text/JSON including name reuse, and the human stall notice. This is separate from history persistence."
 disposition = "fix-now"
-response = "§6: rally events carry both parties as full launch ID and name, the rally's project, referee and reference. --project matches the rally's project; turn-passed is directional (from old holder, to new); all other rally events are symmetric (either party matches --from or --to). Tests with filters, --json and a reused name."
+response = "rallies.project (not null) stored at open from both parties' shared project and carried on :rally-opened; notice views (*other-project-sql*), live and history tail filters use it, so a later new run cannot change attribution. §3, §6, §8."
 
 [[finding.turn]]
 act = "raise"
@@ -645,9 +734,22 @@ role = "responder"
 disposition = "fix-now"
 response = "§6: rally events carry both parties as full launch ID and name, the rally's project, referee and reference. --project matches the rally's project; turn-passed is directional (from old holder, to new); all other rally events are symmetric (either party matches --from or --to). Tests with filters, --json and a reused name."
 
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+The event filter schema is improved, but no source for immutable rally project is specified: §3 rallies and rally_parties have no project column; §6/8 say 'rally's project (both parties share it)'. F-13 allows a new run to change either launch's project and ends its old rally. Replay: A/B open in postal; A later starts another project; a historical rally-opened/stall notice or party-gone event derives from current launch rows and A/B no longer agree. Which --project matches? Persist the accepted open-time project in rallies (or explicitly define another deterministic historical policy, including new-run ordering) and use it for notice views plus live/history event filters. Add a new-run-changing-project history/filter witness. This is the original project attribution seam.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "rallies.project (not null) stored at open from both parties' shared project and carried on :rally-opened; notice views (*other-project-sql*), live and history tail filters use it, so a later new run cannot change attribution. §3, §6, §8."
+
 [[finding]]
 id = "F-28"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Tail history cannot reconstruct rally transition events from the proposed row store"
 detail = "SL-007 §5/DEC-040 has historical subscription `--history N` assembled from timestamped rows; store.lisp read-history builds each source and merges by time. §6/§8 advertises rally-opened, refused, passed, nudged, paused, stalled, resumed, faulted, ended events but §3 only keeps mutable current/last values (one holder, state, counters, answered time). A→B→A plus pause/resume overwrites the transitions before a human's `tail --history` subscription. Choose and state the history contract: if using existing semantics, reconstruct only persistently represented opening/end/notice events and explicitly mark intermediate rally changes live-only (like intermediate wake statuses); if history must include them, persist event records/timestamps. Either way ensure the history/live boundary and 960 KiB fitting remain coherent. Test a transition before subscription and a subsequent live transition."
@@ -664,9 +766,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§6 History: rally-opened, rally-refused and rally-ended are rebuilt from stored rows (opened_at, ended_at, reason), notices as message rows; turn-passed, nudged, paused, stalled, resumed and referee-faulted are live-only, as intermediate wake statuses are. Boundary and 960 KiB fit unchanged. Test a transition before and after subscription."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §6 explicitly marks intermediate rally transitions live-only and reconstructs open/refused/end and notice rows within existing history boundary/fitting. §10 covers pre/post subscription. Actual historical project attribution remains F-27.
+"""
+
 [[finding]]
 id = "F-29"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "jj fallback must preserve the existing distinction between outside and broken repositories"
 detail = "§9 says on git no repo ask jj; 'Neither' falls back and a missing jj binary is step 3. Existing ask throws on ENOENT, timeout or signal (launcher/postal-launch.ts:218–237); projectAndWorktree only falls back on the precise 'fatal: not a git repository (or any' prefix and deliberately refuses corrupt/dubious/bare/other git outcomes. Apply the same distinction for jj: only ENOENT or its verified outside-workspace outcome falls back; malformed output, inaccessible/corrupt workspace or timeout must fail messaging registration, never invent a cwd worktree that lets referee access the wrong path. Add tests against the existing launcher failure matrix plus stub jj absent/outside/error/hang/malformed path. Runtime jj is needed by host launcher before jail, so packaging/install path must provide it when supporting jj (not just dev test shell); retain explicitly supported no-jj ordinary directory behavior."
@@ -683,9 +792,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§9: only jj ENOENT or jj's no-repo error falls back to the current directory; timeout, signal, other errors, malformed output, or a bad .jj/repo pointer refuse registration, as git's branch does. jj is on the launcher wrapper's PATH via flake.nix (host, before any jail) and in the dev shell; no-repo directories keep today's behaviour. Stub-jj failure matrix tests."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §9 preserves fail-closed distinction and handles only no-repo/ENOENT as fallback; timeout, malformed/corrupt, signal refuse. Host wrapper PATH and dev shell include jj; failure matrix in tests.
+"""
+
 [[finding]]
 id = "F-30"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Secondary jj repository reference needs an explicit resolution base"
 detail = "§9 takes `.jj/repo` file's path's grandparent as main workspace, yet DEC-055 evidence cites relative `../../orrery/.jj/repo`. That pointer is relative to the secondary `.jj` directory; resolving via launch cwd (particularly launch from a subdirectory) or directly taking dirname yields wrong project basename. Resolve against workspace-root/.jj, normalize/canonicalize the repo target according to existing git common-dir semantics, validate the path is usable, and derive project from it. Exercise relative and absolute pointer fixtures, launch from nested cwd, primary and secondary project equality, and colocation. The planned throwaway real jj repo test should inspect the actual generated pointer rather than assume absolute."
@@ -702,9 +818,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§9: a relative .jj/repo pointer is resolved against <root>/.jj, never the launch directory; realpath'd and required to be a directory; main workspace = its grandparent; project = that basename. Tests read the pointer jj actually wrote; root and nested cwd; main and secondary share a project; colocated case."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §9 resolves relative repo pointer against root/.jj, canonicalizes to directory then derives main basename; real throwaway repo and nested cwd/main/secondary/colocated tests specified.
+"""
+
 [[finding]]
 id = "F-31"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The referee adapter fixture suite is outside the existing gate's test glob"
 detail = "§5/§10 promise referee/doctrine-rv.test.ts runs in the gate against recorded real JSON fixtures. Current justfile test-client explicitly lists cli/*.test.ts client/*.test.ts mcp/*.test.ts hook/*.test.ts harness/pi/*.test.ts, while test-e2e names tests/*.test.ts; adding test-rally (Lisp) does not include referee/*.test.ts. §11 justfile change mentions only test-rally and check-doctrine-contract. Add referee/*.test.ts to test-client or an explicit parallel recipe, and register both new Lisp test files in ASDF plus the :rally suite in broker/t/package.lisp/just test-parts. Ensure `just gate` actually executes them; assert fixture files are packaged/tracked."
@@ -721,9 +844,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§10/§11: both new Lisp test files registered in postal-broker.asd and broker/t/package.lisp; test-rally joins test-parts; referee/*.test.ts joins test-client's list; fixtures are tracked beside it and a test asserts their presence."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §§10–11 explicitly include referee test glob, tracked fixtures and Lisp test registration/recipe. This closes the missing test path at design level.
+"""
+
 [[finding]]
 id = "F-32"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The gate budget and verification fallback do not yet cover the expensive real process path"
 detail = "§10 estimates new parts under 2 s each and proposes moving the end-to-end rally test outside gate as first fallback because store tests cover the same rules. §5 hardcodes a 10 s runner timeout (and §7 hook deadlines); at least a real sleeping referee timeout case must run to that deadline unless tests inject a smaller limit. `age-rally` only changes SQL times, not process clock. The gate's real runner timeout/stderr/kill/reap path needs a controllable test limit and explicit bound, plus a required actual end-to-end broker→adapter/tool→wake→referee cycle (scope verification) retained as an executable closure gate even if relocated to a separate recipe with recorded evidence. Store facts alone do not exercise adapter and wire sequencing. Also §10's 'a: stop allowed after third refusal' should test the fourth attempt's allow after exactly three refusals. Verify actual measured gate duration, not estimates."
@@ -740,9 +870,16 @@ role = "responder"
 disposition = "fix-now"
 response = "§5: the referee limit is a make-broker key (10 s; 0.5 s in tests), so a sleeping stub times out through the real runner, kill and reap. Hook poll interval and deadline are parameters of the tested function. §10: the end-to-end rally test is required and stays in the gate; if over budget it moves to a named required pre-close recipe with recorded evidence, never dropped. Gate time is measured per phase. Condition a test now: three refusals, fourth allowed."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §§5/10 inject real runner timeout and hook limits; wire-level e2e is mandatory, moved only to an explicitly required pre-close check if gate budget forces it. Measured gate and fourth attempt after three refusals specified.
+"""
+
 [[finding]]
 id = "F-33"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "Human rally-show/status list needs the same bounded result policy as existing views"
 detail = "§6 rally-show human returns every live rally, §8 status one line per visible live rally. The one-per-launch constraint limits one agent's object but there is no global launch count limit, nor registry/launch name byte bound sufficient for aggregate. Existing broker socket line limit is 1 MiB; SL-007 uses fit/pagination for view answers to stay below it. Define bounded listing and `more`/pagination or existing 960 KiB fitting for human rally results; preserve accurate total/truncation indicator and CLI JSON behavior. Test a large synthetic result under the framing bound."
@@ -758,6 +895,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "§6/§8: the human rally-show list is fitted under the 960 KiB answer bound, oldest live first, with more when truncated; the CLI says so (DEC-023). Status no longer lists rallies (F-25). Test a large synthetic list."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Rev62 §§6/8 fit human rally-show under 960 KiB, oldest first with more visible in text/JSON, and synthetic large-list witness. Per-message status is separate as proposed in F-25.
+"""
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
