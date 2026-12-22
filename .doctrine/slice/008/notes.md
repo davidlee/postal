@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-08 completed · next PHASE-17 (PHASE-18 deferred by user ruling)
+fresh-as-of: 2026-12-23 · PHASE-17 completed · next PHASE-12 (PHASE-18 deferred by user ruling)
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -58,6 +58,7 @@ fresh-as-of: 2026-12-23 · PHASE-08 completed · next PHASE-17 (PHASE-18 deferre
 - PHASE-11: `client/stop-attempt.ts`, Stop/Interrupt in `readMainEvent` and the hook, settings (Stop 5 s, Interrupt 2 s), pi settle handlers (f322583); ISS-008, IMP-008
 - PHASE-13: jj workspace roots in `projectAndWorktree`, jujutsu in flake (dev shell + launcher PATH), `TestHost.linkJj`/`turnNoticeWakes`, no-referee end to end + `just test-rally-e2e` (a341915)
 - PHASE-08: run claims in `broker.lisp`, `broker/referee.lisp`, `read-referee-run`, `broker/t/stub-referee.lisp` fixture, `broker/t/referee-test.lisp` (:rally); flake RV-045-F-32 fixed (606499a)
+- PHASE-17: `make-broker :start-thread`, the `fresh` set (read at start, left after a committed tick), `start-run-thread`, `call-with-next-broker :limits :log` with joined teardown, stub `behaviour` file, fault matrix + timer tests (ece832e, d15c8cd)
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -198,3 +199,10 @@ fresh-as-of: 2026-12-23 · PHASE-08 completed · next PHASE-17 (PHASE-18 deferre
 - PHASE-08 · gate 29 s baseline; 28/28 (part A), 28/28 (part B), 29/28/29 s (orchestrator); test-rally ~11 s, 803 checks; within budget · decided
 - PHASE-08 · for PHASE-17: start-failed matrix, fresh set, restart/shutdown, 0.5 s timeout case; fixture `broker/t/stub-referee.lisp` (`with-referee-broker`, latches, `(setf stub-referee-answer)`) is reusable; runs of one stub must not overlap · deferred to PHASE-17 (in scope)
 - PHASE-08 · commit 606499a · decided
+- PHASE-17 · workers = Opus capsule-worker (part A: thread starter, fresh set, restart/stop; user ruling reserves Opus for restart/shutdown concurrency) + Sonnet capsule-worker (part B: fault matrix and timer, criteria transcription); no failures · decided
+- PHASE-17 · local readings, scope unchanged: `fresh` = the live rallies read in `make-broker` (a rally opened after the start already has a claimed run and is not asked twice); a rally leaves it only after its tick's change commits (a failed tick keeps it fresh); rallies that end unticked stay in the set, harmless; thread starter key named `:start-thread`, signature (function name); a run that cannot start now logs why (was a silent `ignore-errors`); a signal reads as `exit-nonzero` (no separate code, per `parse-answer`); paused/stalled timer cases set state by SQL on a bound rally · decided
+- PHASE-17 · reds: part A by absence for start-failed after restart, signalling starter, fresh; failed-answer change and stop-during-latched-run pre-existed (PHASE-08/16), shown by mutation; part B all by mutation (behaviour pre-existed): exit code, not-a-party, fault limit, timer clause, rule 8, `:timeout`, stdout limit · decided
+- PHASE-17 · orchestrator mutation check: fresh set empty at start → 8 rally-suite failures (fresh, both start-failed tests) · decided
+- PHASE-17 · gate 27 s baseline; 28/29 (part A), 28/29 (part B), 29/29/28 s (orchestrator); test-rally ~15 s (898 checks), test-broker 22 s critical path; within budget, headroom ~1 s · decided
+- PHASE-17 · for PHASE-12/14: `stub-referee` takes `(setf stub-referee-behaviour)` (shell text in place of printing the answer); `rally-fault` returns NIL for a null column; `call-with-next-broker` takes `:limits` (use `stub-limits`) for restart scenarios; gate headroom ~1 s — budget new tests · deferred (in scope)
+- PHASE-17 · commits ece832e (A), d15c8cd (B) · decided
