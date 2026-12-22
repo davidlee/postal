@@ -6,23 +6,30 @@ import test from "node:test";
 import {
   ackRequest,
   adapterHello,
+  adminHello,
+  capRequest,
   conversationReport,
   hookHello,
+  humanHello,
   inboxRequest,
   isConversation,
   isJsonObject,
   listAgentsRequest,
   messageLine,
   noticeReport,
+  queuesRequest,
   readMessage,
   readPendingMail,
   replyRequest,
   selfIdentifyRequest,
   sendRequest,
   statusRequest,
+  tailRequest,
+  threadRequest,
   turnReport,
   unknownTypeAnswer,
   wakeResult,
+  type EventMessage,
   type Answer,
   type ClaimedConversation,
   type PendingMail,
@@ -47,15 +54,27 @@ interface Example {
   text: string;
 }
 
+function readExamples(directory: string, label: string): Example[] {
+  const examples: Example[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    const shown = `${label}/${entry.name}`;
+    if (entry.isDirectory()) {
+      examples.push(...readExamples(path, shown));
+    } else {
+      assert.ok(entry.name.endsWith(".json"), `${shown} is not a .json file`);
+      const text = readFileSync(path, "utf8");
+      examples.push({ name: entry.name.slice(0, -".json".length), text });
+    }
+  }
+  return examples;
+}
+
 function kind(name: string): Example[] {
   const directory = join(import.meta.dirname, "../protocol/examples", name);
-  const files = readdirSync(directory);
+  const files = readExamples(directory, name);
   assert.ok(files.length > 0, `${name} is empty`);
-  return files.map((file): Example => {
-    assert.ok(file.endsWith(".json"), `${name}/${file} is not a .json file`);
-    const text = readFileSync(join(directory, file), "utf8");
-    return { name: file.slice(0, -".json".length), text };
-  });
+  return files;
 }
 
 const mailId = "3c9e7a10-52d4-4b8f-a1e6-7d2f0c4b8a95";
@@ -91,6 +110,8 @@ const builders: Record<string, () => Request | Answer> = {
   "hello-adapter-woken-any-time": () => adapterHello({ ...adapter, wake: "any" }),
   "hello-adapter-woken-in-a-conversation": () => adapterHello({ ...adapter, wake: "conversation" }),
   "hello-hook": () => hookHello({ id: helloId, run }),
+  "hello-human": () => humanHello({ id: helloId }),
+  "hello-admin": () => adminHello({ id: helloId }),
   "report-conversation-of-200-astral-characters": () =>
     conversationReport({ id: reportId, conversation: "😀".repeat(200) }),
   "report-conversation-of-one-character": () =>
@@ -105,6 +126,19 @@ const builders: Record<string, () => Request | Answer> = {
   "list-agents": () => listAgentsRequest({ id: mailId }),
   "list-agents-all": () => listAgentsRequest({ id: mailId, all: true }),
   "list-agents-not-all": () => listAgentsRequest({ id: mailId, all: false }),
+  "list-agents-retired": () => listAgentsRequest({ id: mailId, retired: true }),
+  "queues-empty": () => queuesRequest({ id: mailId }),
+  queues: () =>
+    queuesRequest({ id: mailId, name: "postal.14", project: "postal", stranded: false }),
+  thread: () => threadRequest({ id: mailId, address: "postal.14", limit: 50 }),
+  "thread-of-human-full-limit-500": () =>
+    threadRequest({ id: mailId, address: "human", limit: 500, full: true }),
+  tail: () => tailRequest({ id: mailId, history: 20, full: false }),
+  "tail-history-500": () => tailRequest({ id: mailId, history: 500 }),
+  "cap-show": () => capRequest({ id: mailId, launch: "postal.14" }),
+  "cap-set-10": () => capRequest({ id: mailId, launch: "postal.14", set: 10 }),
+  "cap-set-1000": () => capRequest({ id: mailId, launch: "postal.14", set: 1000 }),
+  "cap-clear": () => capRequest({ id: mailId, launch: "postal.14", set: null }),
   "self-identify-current-conversation": () =>
     selfIdentifyRequest({ id: mailId, conversation: current }),
   "self-identify-conversation-id": () => selfIdentifyRequest({ id: mailId, conversation: claimed }),
@@ -172,6 +206,7 @@ const builders: Record<string, () => Request | Answer> = {
     }),
   "send-to-launch": () => sendRequest({ id: mailId, to: peer, text: "Please review SL-005." }),
   "send-to-human": () => sendRequest({ id: mailId, to: "human", text: "Done." }),
+  "send-to-a-name": () => sendRequest({ id: mailId, to: "worker", text: "Please review SL-005." }),
   "send-quiet": () => sendRequest({ id: mailId, to: peer, text: "No reply needed.", quiet: true }),
   "send-not-quiet": () =>
     sendRequest({ id: mailId, to: peer, text: "Please answer.", quiet: false }),
@@ -192,6 +227,8 @@ const builders: Record<string, () => Request | Answer> = {
   "send-text-with-newline-tab-escape-quotes-accents-and-emoji": () =>
     sendRequest({ id: mailId, to: peer, text: awkwardText }),
   reply: () => replyRequest({ id: mailId, delivery, text: "Thanks, merged." }),
+  "reply-to-a-prefix": () =>
+    replyRequest({ id: mailId, delivery: "b7a1f0e2", text: "Thanks, merged." }),
   "reply-text-of-65536-bytes": () =>
     replyRequest({ id: mailId, delivery, text: "a".repeat(65536) }),
   "reply-text-with-newline-tab-escape-quotes-accents-and-emoji": () =>
@@ -201,8 +238,10 @@ const builders: Record<string, () => Request | Answer> = {
   "ack-two-deliveries": () => ackRequest({ id: mailId, deliveries: [delivery, otherDelivery] }),
   "ack-no-deliveries": () => ackRequest({ id: mailId, deliveries: [] }),
   "ack-a-delivery-twice": () => ackRequest({ id: mailId, deliveries: [delivery, delivery] }),
+  "ack-prefixes": () => ackRequest({ id: mailId, deliveries: ["b7a1f0e2", "0e5f3a9c-41d2"] }),
   "ack-100-deliveries": () => ackRequest({ id: mailId, deliveries: uuids(100) }),
   status: () => statusRequest({ id: mailId, message }),
+  "status-of-a-prefix": () => statusRequest({ id: mailId, message: "e2d94c18" }),
   "report-turn": () => turnReport({ id: reportId, conversation: claimed.id, turn }),
   "report-turn-of-one-character": () =>
     turnReport({ id: reportId, conversation: claimed.id, turn: "x" }),
@@ -261,6 +300,27 @@ void test("rejects an id in upper case, and a value that is no object", (): void
   ]) {
     const text = JSON.stringify(message);
     assert.equal(readMessage(text), undefined, text);
+  }
+});
+
+void test("reads an event with its name and time and all its fields", (): void => {
+  const event = parse(
+    kind("valid-answers").find((file) => file.name === "event-message")?.text ?? "{}",
+  );
+  const read = readMessage(JSON.stringify(event));
+  assert.equal(read?.type, "event");
+  const message: EventMessage = read;
+  assert.deepEqual(message, event);
+  assert.equal(message.event, "message");
+  assert.equal(message.at, "2026-12-22T10:15:02.123Z");
+  assert.equal(message["text"], "Sections 1-3 reviewed at rev 28.");
+  for (const bad of [
+    { type: "event", at: message.at },
+    { type: "event", event: "message" },
+    { type: "event", event: 1, at: message.at },
+    { type: "event", event: "message", at: null },
+  ]) {
+    assert.equal(readMessage(JSON.stringify(bad)), undefined, JSON.stringify(bad));
   }
 });
 

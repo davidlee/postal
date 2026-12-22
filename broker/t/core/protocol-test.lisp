@@ -25,6 +25,8 @@
 (defparameter *delivery-uuid* "b7a1f0e2-9c34-4d58-8e21-6f5a3c9d0b47")
 (defparameter *message-uuid* "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02")
 (defparameter *peer-launch* "worker@1707900-1797296400")
+(defparameter *launch-owner* (launch-id-from *peer-launch*)
+  "A launch ID, the owner of the launch socket in the protocol tests.")
 
 (defparameter *mail-kinds*
   '(:list-agents :self-identify :send :inbox :reply :ack :status)
@@ -44,6 +46,14 @@
     (:status ("type" . "\"status\"") ("id" . ,(json-string *mail-id*))
      ("message" . ,(json-string *message-uuid*))))
   "The valid fields of the smallest request of each new kind.")
+
+(defparameter *new-request-base-fields*
+  `((:queues ("type" . "\"queues\"") ("id" . ,(json-string *mail-id*)))
+    (:thread ("type" . "\"thread\"") ("id" . ,(json-string *mail-id*)))
+    (:tail ("type" . "\"tail\"") ("id" . ,(json-string *mail-id*)))
+    (:cap ("type" . "\"cap\"") ("id" . ,(json-string *mail-id*))
+     ("launch" . ,(json-string *peer-launch*))))
+  "The valid fields of the smallest request of each phase 2 kind.")
 
 (defparameter *wake-id* "6b1f3a92-0c5d-4e7a-8b26-f4d1c9e07a53")
 (defparameter *turn-uuid* "0199c201-3d4e-7f50-9a6b-1c2d3e4f5a6b")
@@ -82,7 +92,9 @@
     (:wake-result *outcome-fields*)
     (:wake-error *wake-error-fields*)
     ((:list-agents :self-identify :send :inbox :reply :ack :status)
-     (rest (assoc kind *mail-base-fields*)))))
+     (rest (assoc kind *mail-base-fields*)))
+    ((:queues :thread :tail :cap)
+     (rest (assoc kind *new-request-base-fields*)))))
 
 (defun base-id (kind)
   "The id of the request that READ-MESSAGE builds of KIND."
@@ -91,14 +103,17 @@
     (:report *report-id*)
     ((:report-turn :report-notice) *report-id*)
     ((:wake-result :wake-error) *wake-id*)
-    ((:list-agents :self-identify :send :inbox :reply :ack :status) *mail-id*)))
+    ((:list-agents :self-identify :send :inbox :reply :ack :status) *mail-id*)
+    ((:queues :thread :tail :cap) *mail-id*)))
 
-(defun read-message (kind &key omit set (greeted (not (eq kind :hello))))
+(defun read-message (kind &key omit set (owner *launch-owner*)
+                              (role (unless (eq kind :hello) :adapter)))
   "Read a message of KIND, :HELLO, :REPORT, :REPORT-TURN, :REPORT-NOTICE, :WAKE-RESULT,
-:WAKE-ERROR (an error that answers a wake) or one of *MAIL-KINDS*, with changes from its
-base fields."
+:WAKE-ERROR (an error that answers a wake), one of *MAIL-KINDS* or a phase 2 request,
+with changes from its base fields. OWNER is the socket's owner (a launch ID, :HUMAN or
+:ADMIN); ROLE is the connection's role before this line, NIL before a hello."
   (read-request (utf8-octets (json-object-text (base-fields kind) :omit omit :set set))
-                greeted))
+                owner role))
 
 (defun answer-summary (answer)
   "The code (or :OK) and id of ANSWER, as a list."
@@ -113,22 +128,22 @@ base fields."
 (test the-first-message-must-be-hello
   (dolist (case
            (list
-            (list "report" (read-message :report :greeted nil)
+            (list "report" (read-message :report :role nil)
                   (list :hello-required *report-id*))
-            (list "report without id" (read-message :report :greeted nil :omit '("id"))
+            (list "report without id" (read-message :report :role nil :omit '("id"))
                   (list :hello-required nil))
-            (list "missing type" (read-message :report :greeted nil :omit '("type"))
+            (list "missing type" (read-message :report :role nil :omit '("type"))
                   (list :hello-required *report-id*))
             (list "number type"
-                  (read-message :report :greeted nil :set '(("type" . "1")))
+                  (read-message :report :role nil :set '(("type" . "1")))
                   (list :hello-required *report-id*))
             (list "unknown type"
-                  (read-message :report :greeted nil :set '(("type" . "\"no-such-type\"")))
+                  (read-message :report :role nil :set '(("type" . "\"no-such-type\"")))
                   (list :hello-required *report-id*))
             (list "hello in upper case"
                   (read-message :hello :set '(("type" . "\"HELLO\"")))
                   (list :hello-required *hello-id*))
-            (list "empty object" (read-request (utf8-octets "{}") nil)
+            (list "empty object" (read-request (utf8-octets "{}") *launch-owner* nil)
                   (list :hello-required nil))))
     (destructuring-bind (name answer expected) case
       (is (equal expected (answer-summary answer))
@@ -142,7 +157,7 @@ base fields."
                  (list "version 1.5" nil '(("version" . "1.5")))
                  (list "without version" '("version") nil)))
     (destructuring-bind (name omit set) case
-      (let ((answer (read-message :hello :greeted t :omit omit :set set)))
+      (let ((answer (read-message :hello :role :adapter :omit omit :set set)))
         (is (equal (list :bad-message *hello-id*) (answer-summary answer))
             "~A: got ~S" name (answer-summary answer))))))
 
@@ -158,10 +173,10 @@ base fields."
             (list "empty" (utf8-octets ""))
             (list "null" (utf8-octets "null"))))
     (destructuring-bind (name octets) case
-      (dolist (greeted '(nil t))
-        (let ((answer (read-request octets greeted)))
+      (dolist (role (list nil :adapter))
+        (let ((answer (read-request octets *launch-owner* role)))
           (is (equal (list :bad-json nil) (answer-summary answer))
-              "~A, greeted ~S: got ~S" name greeted (answer-summary answer)))))))
+              "~A, role ~S: got ~S" name role (answer-summary answer)))))))
 
 (test an-unknown-field-is-a-bad-message
   (dolist (case
@@ -186,7 +201,7 @@ base fields."
             (list "report without id"
                   (read-message :report :omit '("id")) :bad-message)
             (list "hello without id"
-                  (read-message :hello :greeted nil :omit '("id")) :bad-message)
+                  (read-message :hello :role nil :omit '("id")) :bad-message)
             (list "malformed id"
                   (read-message :report :set '(("id" . "\"1\""))) :bad-message)
             (list "upper-case id"
@@ -200,7 +215,8 @@ base fields."
                   (read-message :report :set '(("id" . "false"))) :bad-message)
             (list "null id"
                   (read-message :report :set '(("id" . "null"))) :bad-message)
-            (list "bad JSON" (read-request (utf8-octets "[]") t) :bad-json)))
+            (list "bad JSON" (read-request (utf8-octets "[]") *launch-owner* :adapter)
+                  :bad-json)))
     (destructuring-bind (name answer code) case
       (is (equal (list code nil) (answer-summary answer))
           "~A: expected ~S, got ~S" name (list code nil) (answer-summary answer))
@@ -209,7 +225,7 @@ base fields."
         (is (search "\"id\":null" text) "~A: line is ~S" name text)))))
 
 (test version-must-be-the-integer-one
-  (let ((answer (read-message :hello :greeted nil)))
+  (let ((answer (read-message :hello :role nil)))
     (is (typep answer 'hello))
     (is (equal (list :ok *hello-id*) (answer-summary answer))))
   (dolist (raw '("-1" "0" "2" "1000"))
@@ -254,21 +270,33 @@ base fields."
             "~A ~A missing" kind field)))))
 
 (test role-is-adapter-or-hook
-  (let ((answer (read-message :hello :greeted nil)))
+  (let ((answer (read-message :hello :role nil)))
     (is (typep answer 'hello))
     (is (eq :adapter (and (typep answer 'hello) (hello-role answer)))))
-  (let ((answer (read-message :hello :greeted nil :omit '("instance" "started" "wake")
+  (let ((answer (read-message :hello :role nil :omit '("instance" "started" "wake")
                               :set '(("role" . "\"hook\"")))))
     (is (typep answer 'hello))
     (is (eq :hook (and (typep answer 'hello) (hello-role answer))))
     (is (null (and (typep answer 'hello) (hello-instance answer))))
     (is (null (and (typep answer 'hello) (hello-started answer))))
     (is (null (and (typep answer 'hello) (hello-wake answer)))))
-  (dolist (raw (list "\"Adapter\"" "\"admin\"" "\"\"" "1" "true" "false" "null"))
+  (dolist (raw (list "\"Adapter\"" "\"\"" "1" "true" "false" "null"))
     (let ((answer (read-message :hello :set (list (cons "role" raw)))))
       (is (equal (list :bad-message *hello-id*) (answer-summary answer))
           "role ~A" raw)
       (is (search "role" (or (error-message answer) "")) "role ~A" raw)))
+  (dolist (role (list "human" "admin"))
+    (let* ((answer (read-message :hello
+                                 :omit '("run" "instance" "started" "wake")
+                                 :set (list (cons "role"
+                                                  (json-string role)))))
+           (message (or (error-message answer) "")))
+      (is (equal (list :bad-message *hello-id*) (answer-summary answer))
+          "role ~A on a launch socket" role)
+      (is (search role message) "role ~A is named: ~A" role message)
+      (is (search "socket" message) "role ~A owner reason: ~A" role message)
+      (is (null (search "bad value in field: role" message))
+          "role ~A is refused for the owner, not as an unknown role: ~A" role message)))
   (let ((answer (read-message :hello :omit '("role"))))
     (is (equal (list :bad-message *hello-id*) (answer-summary answer)))
     (is (equal "missing field: role" (error-message answer)))))
@@ -338,7 +366,7 @@ base fields."
     (is (equal "missing field: conversation" (error-message answer)))))
 
 (test type-is-a-known-clean-string
-  (is (typep (read-message :hello :greeted nil) 'hello))
+  (is (typep (read-message :hello :role nil) 'hello))
   (is (typep (read-message :report) 'report-conversation))
   (dolist (raw '("\"no-such-type\"" "\"Report-Conversation\"" "\"HELLO\"" "\"\""
                  "\"SEND\"" "\"Inbox\"" "\"no-such-type\\u0001\""))
@@ -361,8 +389,10 @@ base fields."
                          "instance" "started" "wake")
                        '("type" "id" "conversation")))
       (dolist (raw '("null" "false"))
-        (let* ((greeted (or (eq kind :report) (string= field "type")))
-               (answer (read-message kind :greeted greeted
+        (let* ((role (if (or (eq kind :report) (string= field "type"))
+                         :adapter
+                         nil))
+               (answer (read-message kind :role role
                                      :set (list (cons field raw))))
                (expected-id (if (string= field "id")
                                 nil
@@ -432,6 +462,10 @@ base fields."
                  (:too-many-connections . t)
                  (:unknown-type . nil)
                  (:bad-message . nil)
+                 (:wrong-socket . nil)
+                 (:no-such-name . nil)
+                 (:ambiguous-name . nil)
+                 (:ambiguous-id . nil)
                  (:old-run . nil)
                  (:internal . nil)
                  (:no-such-launch . nil)
@@ -445,7 +479,7 @@ base fields."
                  (:request-conflict . nil)
                  (:field-too-long . nil)
                  (:cap-reached . nil))))
-    (is (= 21 (length table)))
+    (is (= 25 (length table)))
     (is (= (length postal-broker/core/protocol::*error-codes*) (length table))
         "the table lists every code that the protocol has")
     (dolist (entry table)
@@ -461,7 +495,7 @@ base fields."
     (signals error (closes-connection-p (make-protocol-error code "x")))))
 
 (test a-valid-adapter-hello-reads-its-fields
-  (let ((answer (read-message :hello :greeted nil)))
+  (let ((answer (read-message :hello :role nil)))
     (is (typep answer 'hello))
     (when (typep answer 'hello)
       (is (equal *hello-id* (request-id answer)))
@@ -907,7 +941,7 @@ is a launch ID is its text."
 (test every-mail-request-before-hello-is-hello-required
   (dolist (kind *mail-kinds*)
     (is (equal (list :hello-required *mail-id*)
-               (answer-summary (read-message kind :greeted nil)))
+               (answer-summary (read-message kind :role nil)))
         "~A" kind)))
 
 ;;; The reports of a turn and of a notice, and what a wake is answered with
@@ -1182,7 +1216,7 @@ colon and a space, message, each control character replaced by a space, then the
 (test every-new-request-before-hello-is-hello-required
   (dolist (kind *new-kinds*)
     (is (equal (list :hello-required (base-id kind))
-               (answer-summary (read-message kind :greeted nil)))
+               (answer-summary (read-message kind :role nil)))
         "~A" kind)))
 
 (test the-wake-is-a-line-of-a-fixed-form
@@ -1223,3 +1257,326 @@ colon and a space, message, each control character replaced by a space, then the
                        *report-id*
                        "{\"pending\":0,\"deliveries\":[]}"))
               (message-line (turn-result *report-id* 0 '())))))
+
+;;; The phase 2 protocol contract
+
+(defun read-as-owner (owner role kind &key omit set)
+  (read-message kind :owner owner :role role :omit omit :set set))
+
+(defun read-as-human (kind &key omit set)
+  (read-as-owner :human :human kind :omit omit :set set))
+
+(defun read-as-admin (kind &key omit set)
+  (read-as-owner :admin :admin kind :omit omit :set set))
+
+(defun read-as-adapter (kind &key omit set)
+  (read-as-owner *launch-owner* :adapter kind :omit omit :set set))
+
+(defparameter *request-roles*
+  '((:report :adapter :hook)
+    (:report-turn :adapter :hook)
+    (:report-notice :adapter :hook)
+    (:wake-result :adapter :hook)
+    (:wake-error :adapter :hook)
+    (:self-identify :adapter :hook)
+    (:list-agents :adapter :hook :human)
+    (:send :adapter :hook :human)
+    (:inbox :adapter :hook :human)
+    (:reply :adapter :hook :human)
+    (:ack :adapter :hook :human)
+    (:status :adapter :hook :human)
+    (:queues :human)
+    (:thread :human)
+    (:tail :human)
+    (:cap :admin))
+  "Each request kind and the roles that may send it (design §3).")
+
+(defun owner-for-role (role)
+  (ecase role
+    ((:adapter :hook) *launch-owner*)
+    (:human :human)
+    (:admin :admin)))
+
+(defun hello-for-role (owner role)
+  "Read a hello of ROLE on the socket of OWNER, with ROLE NIL before the hello."
+  (ecase role
+    (:adapter (read-message :hello :owner owner :role nil))
+    (:hook (read-message :hello :owner owner :role nil
+                         :omit '("instance" "started" "wake")
+                         :set '(("role" . "\"hook\""))))
+    (:human (read-message :hello :owner owner :role nil
+                          :omit '("run" "instance" "started" "wake")
+                          :set '(("role" . "\"human\""))))
+    (:admin (read-message :hello :owner owner :role nil
+                          :omit '("run" "instance" "started" "wake")
+                          :set '(("role" . "\"admin\""))))))
+
+(test a-human-or-admin-hello-on-a-launch-socket-and-an-adapter-hello-on-the-human-socket-are-bad-message
+  (dolist (case (list (list *launch-owner* '(:adapter :hook))
+                      (list :human '(:human))
+                      (list :admin '(:admin))))
+    (destructuring-bind (owner allowed) case
+      (dolist (role '(:adapter :hook :human :admin))
+        (let ((answer (hello-for-role owner role)))
+          (if (member role allowed)
+              (progn
+                (is (typep answer 'hello) "~S by ~A: ~S" owner role
+                    (refusal answer))
+                (when (typep answer 'hello)
+                  (is (equal *hello-id* (request-id answer))
+                      "~S by ~A id" owner role)
+                  (is (eq role (hello-role answer))
+                      "~S by ~A role" owner role)
+                  (when (member role '(:human :admin))
+                    (is (null (hello-run answer))
+                        "~A hello has no run" role))))
+              (is (equal (list :bad-message *hello-id*) (answer-summary answer))
+                  "~S by ~A must be bad-message" owner role))))))
+  (let ((answer (read-message :hello :owner :human :role nil
+                              :omit '("instance" "started" "wake")
+                              :set '(("role" . "\"human\"")))))
+    (is (equal (list :bad-message *hello-id*) (answer-summary answer))
+        "a human hello with a run field is bad-message")
+    (is (search "run" (or (error-message answer) ""))
+        "the run field is unknown to a human hello")))
+
+(test each-type-per-role
+  (dolist (row *request-roles*)
+    (destructuring-bind (kind &rest allowed) row
+      (let ((id (base-id kind)))
+        (dolist (role '(:adapter :hook :human :admin))
+          (let* ((owner (owner-for-role role))
+                 (answer (read-message kind :owner owner :role role)))
+            (if (member role allowed)
+                (progn
+                  (is (typep answer 'request)
+                      "~A from ~A: ~S" kind role (refusal answer))
+                  (when (typep answer 'request)
+                    (is (equal id (request-id answer))
+                        "~A from ~A carries its id" kind role)))
+                (is (equal (list :wrong-socket id) (answer-summary answer))
+                    "~A from ~A is wrong-socket" kind role))))))))
+
+(test wrong-socket-comes-before-the-fields
+  (let ((answer (read-message :cap :owner *launch-owner* :role :adapter
+                              :set (raw-fields "set" "\"x\""))))
+    (is (equal (list :wrong-socket *mail-id*) (answer-summary answer))
+        "a bad set is not checked before the socket")))
+
+(test a-known-type-on-the-wrong-socket-is-wrong-socket-and-does-not-close
+  (let ((answer (read-message :cap :owner *launch-owner* :role :adapter)))
+    (is (typep answer 'protocol-error) "~S" (refusal answer))
+    (when (typep answer 'protocol-error)
+      (is (eq :wrong-socket (protocol-error-code answer)))
+      (is (null (closes-connection-p answer))))))
+
+(test each-new-field-at-and-over-its-limit
+  ;; thread.limit
+  (dolist (limit '(1 500))
+    (let ((answer (read-as-human :thread
+                                 :set (raw-fields "limit" (princ-to-string limit)))))
+      (is (typep answer 'thread) "thread limit ~D: ~S" limit (refusal answer))
+      (when (typep answer 'thread)
+        (is (eql limit (thread-limit answer)) "thread limit ~D" limit))))
+  (let ((answer (read-as-human :thread :set (raw-fields "limit" "501"))))
+    (is (equal (list :field-too-long *mail-id*) (answer-summary answer))
+        "thread limit 501")
+    (is (search "limit" (or (error-message answer) "")) "thread limit 501 field"))
+  (let ((answer (read-as-human :thread :set (raw-fields "limit" "0"))))
+    (is (equal (list :bad-message *mail-id*) (answer-summary answer))
+        "thread limit 0")
+    (is (search "limit" (or (error-message answer) "")) "thread limit 0 field"))
+  (let ((answer (read-as-human :thread)))
+    (is (typep answer 'thread))
+    (when (typep answer 'thread)
+      (is (eql 50 (thread-limit answer)) "thread default limit")
+      (is (null (thread-full answer)) "thread default full")
+      (is (null (thread-address answer)) "thread default address")))
+  (let ((answer (read-as-human :thread :set (raw-fields "full" "true"))))
+    (is (typep answer 'thread))
+    (when (typep answer 'thread)
+      (is (eq t (thread-full answer)) "thread full reads true")))
+  ;; tail.history and tail.full
+  (dolist (history '(0 500))
+    (let ((answer (read-as-human :tail
+                                 :set (raw-fields "history"
+                                                  (princ-to-string history)))))
+      (is (typep answer 'tail) "tail history ~D: ~S" history (refusal answer))
+      (when (typep answer 'tail)
+        (is (eql history (tail-history answer)) "tail history ~D" history))))
+  (let ((answer (read-as-human :tail :set (raw-fields "history" "501"))))
+    (is (equal (list :field-too-long *mail-id*) (answer-summary answer))
+        "tail history 501")
+    (is (search "history" (or (error-message answer) "")) "tail history 501 field"))
+  (let ((answer (read-as-human :tail :set (raw-fields "history" "-1"))))
+    (is (equal (list :bad-message *mail-id*) (answer-summary answer))
+        "tail history -1")
+    (is (search "history" (or (error-message answer) "")) "tail history -1 field"))
+  (let ((answer (read-as-human :tail)))
+    (is (typep answer 'tail))
+    (when (typep answer 'tail)
+      (is (eql 0 (tail-history answer)) "tail default history")
+      (is (null (tail-full answer)) "tail default full")))
+  (let ((answer (read-as-human :tail :set (raw-fields "full" "true"))))
+    (is (typep answer 'tail))
+    (when (typep answer 'tail)
+      (is (eq t (tail-full answer)) "tail full reads true")))
+  ;; cap.set
+  (dolist (set '(1 1000))
+    (let ((answer (read-as-admin :cap
+                                 :set (raw-fields "set" (princ-to-string set)))))
+      (is (typep answer 'cap) "cap set ~D: ~S" set (refusal answer))
+      (when (typep answer 'cap)
+        (is (eql set (cap-set answer)) "cap set ~D" set))))
+  (let ((answer (read-as-admin :cap :set (raw-fields "set" "1001"))))
+    (is (equal (list :field-too-long *mail-id*) (answer-summary answer))
+        "cap set 1001")
+    (is (search "set" (or (error-message answer) "")) "cap set 1001 field"))
+  (let ((answer (read-as-admin :cap :set (raw-fields "set" "0"))))
+    (is (equal (list :bad-message *mail-id*) (answer-summary answer))
+        "cap set 0")
+    (is (search "set" (or (error-message answer) "")) "cap set 0 field"))
+  (let ((answer (read-as-admin :cap :set (raw-fields "set" "null"))))
+    (is (typep answer 'cap) "cap set null: ~S" (refusal answer))
+    (when (typep answer 'cap)
+      (is (null (cap-set answer)) "cap set null clears it")))
+  (let ((answer (read-as-admin :cap)))
+    (is (typep answer 'cap) "cap absent set: ~S" (refusal answer))
+    (when (typep answer 'cap)
+      (is (eq :absent (cap-set answer)) "cap set absent is :absent")))
+  ;; queues fields
+  (let ((answer (read-as-human :queues
+                               :set (raw-fields "name" (json-string "postal.14")
+                                                "project" (json-string "postal")
+                                                "stranded" "true"))))
+    (is (typep answer 'queues) "queues: ~S" (refusal answer))
+    (when (typep answer 'queues)
+      (is (equal "postal.14" (queues-name answer)))
+      (is (equal "postal" (queues-project answer)))
+      (is (eq t (queues-stranded answer)))))
+  (let ((answer (read-as-human :queues)))
+    (is (typep answer 'queues) "queues defaults: ~S" (refusal answer))
+    (when (typep answer 'queues)
+      (is (null (queues-name answer)) "queues default name")
+      (is (null (queues-project answer)) "queues default project")
+      (is (null (queues-stranded answer)) "queues default stranded")))
+  ;; list-agents.retired for the human
+  (let ((answer (read-as-human :list-agents :set (raw-fields "retired" "true"))))
+    (is (typep answer 'list-agents) "retired true: ~S" (refusal answer))
+    (when (typep answer 'list-agents)
+      (is (eq t (list-agents-retired answer)) "retired true")))
+  (let ((answer (read-as-human :list-agents :set (raw-fields "retired" "false"))))
+    (is (typep answer 'list-agents) "retired false: ~S" (refusal answer))
+    (when (typep answer 'list-agents)
+      (is (null (list-agents-retired answer)) "retired false")))
+  (let ((answer (read-as-human :list-agents)))
+    (is (typep answer 'list-agents))
+    (when (typep answer 'list-agents)
+      (is (null (list-agents-retired answer)) "retired default"))))
+
+(test human-field-forms-are-refused-for-an-adapter
+  (let ((prefix (subseq *delivery-uuid* 0 8)))
+    (dolist (case (list
+                   (list :send "to" (json-string "postal"))
+                   (list :send "follows" (json-string prefix))
+                   (list :reply "delivery" (json-string prefix))
+                   (list :status "message" (json-string prefix))
+                   (list :ack "deliveries" (json-array (list (json-string prefix))))
+                   (list :list-agents "retired" "true")))
+      (destructuring-bind (kind field raw) case
+        (let ((answer (read-as-adapter kind :set (raw-fields field raw))))
+          (is (equal (list :bad-message *mail-id*) (answer-summary answer))
+              "adapter ~A ~A" kind field)
+          (is (search field (or (error-message answer) ""))
+              "adapter ~A ~A names the field" kind field))))
+    (let ((answer (read-as-human :send :set (raw-fields "to" (json-string "postal")))))
+      (is (typep answer 'send) "human send to a name: ~S" (refusal answer))
+      (when (typep answer 'send)
+        (is (equal "postal" (send-to answer)) "send-to is the name string")))
+    (let ((answer (read-as-human :send
+                                 :set (raw-fields "follows" (json-string prefix)))))
+      (is (typep answer 'send) "human follows: ~S" (refusal answer))
+      (when (typep answer 'send)
+        (is (equal prefix (send-follows answer)) "human follows keeps the string")))
+    (let ((answer (read-as-human :reply
+                                 :set (raw-fields "delivery" (json-string prefix)))))
+      (is (typep answer 'reply) "human reply: ~S" (refusal answer))
+      (when (typep answer 'reply)
+        (is (equal prefix (reply-delivery answer)) "human delivery keeps the string")))
+    (let ((answer (read-as-human :status
+                                 :set (raw-fields "message" (json-string prefix)))))
+      (is (typep answer 'status) "human status: ~S" (refusal answer))
+      (when (typep answer 'status)
+        (is (equal prefix (status-message answer)) "human message keeps the string")))
+    (let ((answer (read-as-human
+                   :ack
+                   :set (raw-fields "deliveries"
+                                    (json-array (list (json-string prefix)))))))
+      (is (typep answer 'ack) "human ack: ~S" (refusal answer))
+      (when (typep answer 'ack)
+        (is (equal (list prefix) (ack-deliveries answer))
+            "human delivery keeps the string")))
+    (let ((answer (read-as-human :list-agents :set (raw-fields "retired" "true"))))
+      (is (typep answer 'list-agents))
+      (when (typep answer 'list-agents)
+        (is (eq t (list-agents-retired answer)) "human retired reads true")))))
+
+(test send-to-human-is-refused-from-the-human
+  (let ((answer (read-as-human :send :set (raw-fields "to" (json-string "human")))))
+    (is (typep answer 'protocol-error))
+    (is (equal (list :bad-message *mail-id*) (answer-summary answer))
+        "the human does not write to itself"))
+  (let ((answer (read-as-adapter :send :set (raw-fields "to" (json-string "human")))))
+    (is (typep answer 'send) "adapter to human: ~S" (refusal answer))
+    (when (typep answer 'send)
+      (is (eq :human (send-to answer)) "an adapter still reads :human"))))
+
+(test a-prefix-is-6-to-36-characters-of-a-lower-case-uuid
+  (dolist (prefix (list "abcdef" "b7a1f0" "aaaaaaaa-" "aaaaaaaa-bbbb"
+                        *delivery-uuid*))
+    (is (uuid-prefix-p prefix) "~S is a prefix" prefix))
+  (dolist (bad (list "abcde"
+                     (concatenate 'string *delivery-uuid* "0")
+                     (string-upcase *delivery-uuid*)
+                     "ABCDEF"
+                     "aaaa-aaa"
+                     "aaaaaaaa--"
+                     "gggggg"))
+    (is (not (uuid-prefix-p bad)) "~S is not a prefix" bad))
+  (let ((answer (read-as-human :reply
+                               :set (raw-fields "delivery" (json-string "abcde")))))
+    (is (equal (list :bad-message *mail-id*) (answer-summary answer))
+        "a 5-character prefix is bad-message from the human")))
+
+(test owner-hello-result-and-the-event-line
+  (is (equalp
+       (utf8-octets
+        (format nil "{\"type\":\"result\",\"id\":\"~A\",\"value\":{\"owner\":\"human\"}}"
+                *hello-id*))
+       (message-line (owner-hello-result *hello-id* :human))))
+  (is (equalp
+       (utf8-octets
+        (format nil "{\"type\":\"result\",\"id\":\"~A\",\"value\":{\"owner\":\"admin\"}}"
+                *hello-id*))
+       (message-line (owner-hello-result *hello-id* :admin))))
+  (is (equalp
+       (utf8-octets
+        "{\"type\":\"event\",\"event\":\"message\",\"at\":\"2026-12-22T10:15:02.123Z\",\"from\":\"human\",\"count\":2}")
+       (message-line (make-event "message"
+                                 "2026-12-22T10:15:02.123Z"
+                                 '(("from" . "human") ("count" . 2)))))))
+
+(test a-refused-hello-leaves-the-next-request-hello-required
+  (let* ((hello-line
+           (utf8-octets
+            (json-object-text *hello-fields*
+                              :omit '("instance" "started" "wake")
+                              :set '(("role" . "\"human\"")))))
+         (refused (read-request hello-line :human nil))
+         (next (read-request
+                (utf8-octets (json-object-text (base-fields :inbox)))
+                :human nil)))
+    (is (equal (list :bad-message *hello-id*) (answer-summary refused))
+        "the human hello with a run field is refused")
+    (is (equal (list :hello-required *mail-id*) (answer-summary next))
+        "after a refused hello, role NIL is still hello-required")))

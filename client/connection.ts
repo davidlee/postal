@@ -195,15 +195,15 @@ export function openConnection(
       socket.destroy();
     } else if (message.type === "unknown") {
       write(unknownTypeAnswer(message));
+    } else if (message.type === "event") {
+      write(unknownTypeAnswer({ type: "unknown", id: null, name: "event" }));
     } else if (message.type === "wake") {
       void answerWake(message);
     } else {
       takeAnswer(message);
     }
   };
-  const takePart = lineSplitter(takeLine, () => {
-    socket.destroy();
-  });
+  const takePart = lineSplitter(takeLine, () => socket.destroy());
 
   // After a failed write, a stream gives no more `data` events, but `onread` still gets what has arrived.
   const callback = (count: number, buffer: Uint8Array): boolean => {

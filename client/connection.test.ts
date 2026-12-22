@@ -606,6 +606,27 @@ void test("answers unknown-type to a request of the broker", async (t) => {
   assert.equal(broker.accepted, 1);
 });
 
+void test("answers unknown-type to an event of the broker", async (t) => {
+  const broker = await startBroker(t);
+  const { adapter } = startAdapter(t, { socketPath: broker.socketPath });
+  const connection = await broker.connection();
+  const hello = await connection.message();
+  connection.answer(hello);
+  connection.send({
+    type: "event",
+    event: "message",
+    at: "2026-12-22T10:15:02.123Z",
+    message: SOME_ID,
+  });
+  assert.deepEqual(await connection.message(), {
+    type: "error",
+    id: null,
+    code: "unknown-type",
+    message: "unknown type: event",
+  });
+  await expectReport(adapter, connection);
+});
+
 void test("ignores unknown fields in an answer", async (t) => {
   const broker = await startBroker(t);
   const { adapter } = startAdapter(t, { socketPath: broker.socketPath });

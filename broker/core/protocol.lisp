@@ -6,9 +6,9 @@
   (:import-from #:postal-broker/core/json #:read-object)
   (:import-from #:postal-broker/core/fields
                 #:field-problem #:unknown-field-problem
-                #:uuid-p #:uuid #:clean-string-p #:control-character-p)
+                #:uuid-p #:uuid-prefix-p #:uuid #:clean-string-p #:control-character-p)
   (:import-from #:postal-broker/core/launch-id
-                #:launch-id #:launch-id-from)
+                #:launch-id #:launch-id-from #:name-p)
   (:export #:request #:request-id
            #:hello #:hello-run #:hello-role #:hello-instance
            #:hello-started #:hello-wake
@@ -17,7 +17,7 @@
            #:report-notice #:make-report-notice #:report-notice-deliveries
            #:wake-result #:make-wake-result #:wake-result-outcome #:wake-result-reason
            #:wake-request #:make-wake-request #:wake-request-id #:wake-request-conversation
-           #:list-agents #:make-list-agents #:list-agents-all
+           #:list-agents #:make-list-agents #:list-agents-all #:list-agents-retired
            #:self-identify #:make-self-identify #:self-identify-conversation
            #:self-identify-role #:self-identify-summary #:self-identify-refs
            #:send #:make-send #:send-to #:send-text #:send-quiet #:send-follows
@@ -25,10 +25,15 @@
            #:reply #:make-reply #:reply-delivery #:reply-text
            #:ack #:make-ack #:ack-deliveries
            #:status #:make-status #:status-message
+           #:queues #:make-queues #:queues-name #:queues-project #:queues-stranded
+           #:thread #:make-thread #:thread-address #:thread-limit #:thread-full
+           #:tail #:make-tail #:tail-history #:tail-full
+           #:cap #:make-cap #:cap-launch #:cap-set
            #:recorded-request #:recorded-request-content
            #:protocol-error #:make-protocol-error #:protocol-error-id
            #:protocol-error-code #:protocol-error-message
-           #:hello-result #:report-result #:turn-result #:make-result
+           #:hello-result #:owner-hello-result #:report-result #:turn-result #:make-result
+           #:event #:make-event #:event-name #:event-at #:event-fields
            #:error-code #:read-request #:closes-connection-p #:message-line))
 
 (in-package #:postal-broker/core/protocol)
@@ -41,6 +46,10 @@
       (:bad-json . t)
       (:unknown-type . nil)
       (:bad-message . nil)
+      (:wrong-socket . nil)
+      (:no-such-name . nil)
+      (:ambiguous-name . nil)
+      (:ambiguous-id . nil)
       (:old-run . nil)
       (:retired . t)
       (:too-many-connections . t)
@@ -72,8 +81,8 @@
             (:predicate nil)
             (:copier nil))
   "INSTANCE and STARTED are NIL for a hook. WAKE is NIL for a client that cannot be woken."
-  (run nil :type uuid :read-only t)
-  (role nil :type (member :adapter :hook) :read-only t)
+  (run nil :type (or null uuid) :read-only t)
+  (role nil :type (member :adapter :hook :human :admin) :read-only t)
   (instance nil :type (or null uuid) :read-only t)
   (started nil :type (or null (integer 0)) :read-only t)
   (wake nil :type (member :any :conversation nil) :read-only t))
@@ -118,10 +127,11 @@
 
 (defstruct (list-agents
             (:include request)
-            (:constructor make-list-agents (id all))
+            (:constructor make-list-agents (id all retired))
             (:predicate nil)
             (:copier nil))
-  (all nil :type boolean :read-only t))
+  (all nil :type boolean :read-only t)
+  (retired nil :type boolean :read-only t))
 
 (defstruct (self-identify
             (:include recorded-request)
@@ -139,10 +149,10 @@
             (:constructor make-send (id content to text quiet follows))
             (:predicate nil)
             (:copier nil))
-  (to nil :type (or (member :human) launch-id) :read-only t)
+  (to nil :type (or (member :human) launch-id string) :read-only t)
   (text nil :type string :read-only t)
   (quiet nil :type boolean :read-only t)
-  (follows nil :type (or null uuid) :read-only t))
+  (follows nil :type (or null string) :read-only t))
 
 (defstruct (inbox
             (:include request)
@@ -155,7 +165,7 @@
             (:constructor make-reply (id content delivery text))
             (:predicate nil)
             (:copier nil))
-  (delivery nil :type uuid :read-only t)
+  (delivery nil :type string :read-only t)
   (text nil :type string :read-only t))
 
 (defstruct (ack
@@ -170,7 +180,41 @@
             (:constructor make-status (id message))
             (:predicate nil)
             (:copier nil))
-  (message nil :type uuid :read-only t))
+  (message nil :type string :read-only t))
+
+(defstruct (queues
+            (:include request)
+            (:constructor make-queues (id name project stranded))
+            (:predicate nil)
+            (:copier nil))
+  (name nil :type (or null string) :read-only t)
+  (project nil :type (or null string) :read-only t)
+  (stranded nil :type boolean :read-only t))
+
+(defstruct (thread
+            (:include request)
+            (:constructor make-thread (id address limit full))
+            (:predicate nil)
+            (:copier nil))
+  (address nil :type (or null string) :read-only t)
+  (limit 50 :type (integer 1 500) :read-only t)
+  (full nil :type boolean :read-only t))
+
+(defstruct (tail
+            (:include request)
+            (:constructor make-tail (id history full))
+            (:predicate nil)
+            (:copier nil))
+  (history 0 :type (integer 0 500) :read-only t)
+  (full nil :type boolean :read-only t))
+
+(defstruct (cap
+            (:include request)
+            (:constructor make-cap (id launch set))
+            (:predicate nil)
+            (:copier nil))
+  (launch nil :type string :read-only t)
+  (set :absent :type (or null (integer 1 1000) (member :absent)) :read-only t))
 
 ;;; Answers, and the wake: what the broker sends
 
@@ -200,6 +244,15 @@
     (setf (gethash "launch" value) launch)
     (make-result id value)))
 
+(defun owner-hello-result (id owner)
+  "Tells a human or admin client which socket it said hello on."
+  (let ((value (make-hash-table :test #'equal)))
+    (setf (gethash "owner" value)
+          (ecase owner
+            (:human "human")
+            (:admin "admin")))
+    (make-result id value)))
+
 (defun report-result (id)
   "The answer of an accepted report that has nothing to tell: an empty object."
   (make-result id (make-hash-table :test #'equal)))
@@ -221,8 +274,19 @@ IDs of the oldest ones, oldest first."
   (id nil :type uuid :read-only t)
   (conversation nil :type (or null string) :read-only t))
 
+(defstruct (event
+            (:constructor make-event (name at fields))
+            (:predicate nil)
+            (:copier nil))
+  "NAME is the event's name, AT an ISO time string, and FIELDS an alist of
+(key-string . json-value) in order."
+  (name nil :type string :read-only t)
+  (at nil :type string :read-only t)
+  (fields nil :type list :read-only t))
+
 (defun message-line (message)
-  "MESSAGE, an answer or a wake, as one line of JSON in UTF-8, without a line ending."
+  "MESSAGE, an answer, a wake or an event, as one line of JSON in UTF-8, without a
+line ending."
   (sb-ext:string-to-octets
    (with-output-to-string (stream)
      (jzon:with-writer (writer :stream stream)
@@ -233,6 +297,13 @@ IDs of the oldest ones, oldest first."
                  "id" (wake-request-id message)
                  (when (wake-request-conversation message)
                    (list "conversation" (wake-request-conversation message)))))
+         (event
+          (apply #'jzon:write-object writer
+                 (append (list "type" "event"
+                               "event" (event-name message)
+                               "at" (event-at message))
+                         (loop for (key . value) in (event-fields message)
+                               append (list key value)))))
          (result
           (jzon:write-object writer
                              "type" "result"
@@ -271,7 +342,9 @@ may hold it. The rules of the other strings already refuse it."
   (typep value '(integer 0)))
 
 (defun role-named (value)
-  (cdr (assoc value '(("adapter" . :adapter) ("hook" . :hook)) :test #'equal)))
+  (cdr (assoc value '(("adapter" . :adapter) ("hook" . :hook)
+                      ("human" . :human) ("admin" . :admin))
+              :test #'equal)))
 
 (defun wake-named (value)
   (cdr (assoc value '(("any" . :any) ("conversation" . :conversation)) :test #'equal)))
@@ -297,6 +370,45 @@ may hold it. The rules of the other strings already refuse it."
   (and (stringp value)
        (or (string= value "human")
            (not (null (launch-id-from value))))))
+
+(defun launch-name-or-id-p (value)
+  "True for a launch ID or a launch name, but not the reserved word \"human\"."
+  (and (stringp value)
+       (not (string= value "human"))
+       (or (not (null (launch-id-from value)))
+           (name-p value))))
+
+(defun thread-address-p (value)
+  "True for a launch ID, a launch name or \"human\"."
+  (and (stringp value)
+       (or (string= value "human")
+           (not (null (launch-id-from value)))
+           (name-p value))))
+
+(defun human-deliveries-p (value)
+  "True for an array of lower case UUIDs or UUID prefixes."
+  (and (simple-vector-p value)
+       (every #'uuid-prefix-p value)))
+
+(defun thread-limit-p (value)
+  (and (integerp value) (<= 1 value)))
+
+(defun thread-limit-fits-p (value)
+  (<= value 500))
+
+(defun tail-history-p (value)
+  (and (integerp value) (<= 0 value)))
+
+(defun tail-history-fits-p (value)
+  (<= value 500))
+
+(defun cap-set-p (value)
+  (or (eq value 'null)
+      (and (integerp value) (<= 1 value))))
+
+(defun cap-set-fits-p (value)
+  (or (eq value 'null)
+      (<= value 1000)))
 
 (defun message-text-p (value)
   "A non-empty string without U+0000: control characters are kept."
@@ -367,6 +479,12 @@ with another O and a reason R."
     ("id" uuid-p))
   "The fields of every request.")
 
+(defparameter *owner-hello-rules*
+  (append *common-rules*
+          '(("version" version-p)
+            ("role" role-named)))
+  "The fields of a human's or admin's hello: no run, instance, started or wake.")
+
 (defparameter *hook-hello-rules*
   (append *common-rules*
           '(("version" version-p)
@@ -406,6 +524,10 @@ with another O and a reason R."
   (append *common-rules*
           '(("all" boolean-p :optional))))
 
+(defparameter *human-list-agents-rules*
+  (append *list-agents-rules*
+          '(("retired" boolean-p :optional))))
+
 (defparameter *self-identify-rules*
   (append *common-rules*
           '(("conversation" claimed-conversation-p)
@@ -413,26 +535,75 @@ with another O and a reason R."
             ("summary" nullable-clean-string-p :optional summary-fits-p)
             ("refs" refs-p :optional refs-fit-p))))
 
+(defparameter *send-text-rules*
+  '(("text" message-text-p nil text-fits-p)
+    ("quiet" boolean-p :optional)))
+
 (defparameter *send-rules*
   (append *common-rules*
           '(("to" recipient-p nil nil
-             "a launch ID from list-agents, like postal.12@2647005-1797801115")
-            ("text" message-text-p nil text-fits-p)
-            ("quiet" boolean-p :optional)
-            ("follows" uuid-p :optional))))
+             "a launch ID from list-agents, like postal.12@2647005-1797801115"))
+          *send-text-rules*
+          '(("follows" uuid-p :optional))))
+
+(defparameter *human-send-rules*
+  (append *common-rules*
+          '(("to" launch-name-or-id-p nil nil
+             "a launch ID or name from list-agents (the human does not write to itself)"))
+          *send-text-rules*
+          '(("follows" uuid-prefix-p :optional))))
+
+(defparameter *reply-text-rules*
+  '(("text" message-text-p nil text-fits-p)))
 
 (defparameter *reply-rules*
   (append *common-rules*
-          '(("delivery" uuid-p)
-            ("text" message-text-p nil text-fits-p))))
+          '(("delivery" uuid-p))
+          *reply-text-rules*))
+
+(defparameter *human-reply-rules*
+  (append *common-rules*
+          '(("delivery" uuid-prefix-p))
+          *reply-text-rules*))
 
 (defparameter *ack-rules*
   (append *common-rules*
           '(("deliveries" deliveries-p nil deliveries-fit-p))))
 
+(defparameter *human-ack-rules*
+  (append *common-rules*
+          '(("deliveries" human-deliveries-p nil deliveries-fit-p))))
+
 (defparameter *status-rules*
   (append *common-rules*
           '(("message" uuid-p))))
+
+(defparameter *human-status-rules*
+  (append *common-rules*
+          '(("message" uuid-prefix-p))))
+
+(defparameter *queues-rules*
+  (append *common-rules*
+          '(("name" clean-string-p :optional)
+            ("project" clean-string-p :optional)
+            ("stranded" boolean-p :optional))))
+
+(defparameter *thread-rules*
+  (append *common-rules*
+          '(("address" thread-address-p :optional)
+            ("limit" thread-limit-p :optional thread-limit-fits-p)
+            ("full" boolean-p :optional))))
+
+(defparameter *tail-rules*
+  (append *common-rules*
+          '(("history" tail-history-p :optional tail-history-fits-p)
+            ("full" boolean-p :optional))))
+
+(defparameter *cap-rules*
+  (append *common-rules*
+          '(("launch" launch-name-or-id-p nil nil
+             "a launch ID or name from list-agents (the human has no cap)")
+            ("set" cap-set-p :optional cap-set-fits-p))))
 
 ;;; Reading
 
@@ -441,10 +612,17 @@ with another O and a reason R."
     (and (uuid-p id) id)))
 
 (defun hello-rules (object)
-  "A hook may send fewer fields. A bad role breaks either set of rules."
-  (if (eq (role-named (gethash "role" object)) :hook)
-      *hook-hello-rules*
-      *adapter-hello-rules*))
+  "A human or admin says fewer fields, a hook fewer than an adapter. A bad role
+breaks the adapter's rules."
+  (let ((role (role-named (gethash "role" object))))
+    (cond ((member role '(:human :admin)) *owner-hello-rules*)
+          ((eq role :hook) *hook-hello-rules*)
+          (t *adapter-hello-rules*))))
+
+(defun role-taken-on-owner-p (owner role)
+  (cond ((typep owner 'launch-id) (member role '(:adapter :hook)))
+        ((eq owner :human) (eq role :human))
+        ((eq owner :admin) (eq role :admin))))
 
 (defun read-fields (object rules make)
   "What MAKE returns for OBJECT, or a protocol-error when OBJECT breaks RULES."
@@ -519,7 +697,9 @@ or else a string, or a list for an array."
       (gethash "id" object)))
 
 (defun list-agents-from (object)
-  (make-list-agents (gethash "id" object) (gethash "all" object)))
+  (make-list-agents (gethash "id" object)
+                    (gethash "all" object)
+                    (gethash "retired" object)))
 
 (defun self-identify-from (object)
   (make-self-identify (gethash "id" object)
@@ -543,6 +723,19 @@ or else a string, or a list for an array."
              (gethash "quiet" object)
              (gethash "follows" object)))
 
+(defun human-recipient-from (value)
+  "The TO slot for the validated human recipient VALUE: a launch ID or the name string."
+  (let ((id (launch-id-from value)))
+    (if id id value)))
+
+(defun human-send-from (object)
+  (make-send (gethash "id" object)
+             (recorded-content object)
+             (human-recipient-from (gethash "to" object))
+             (gethash "text" object)
+             (gethash "quiet" object)
+             (gethash "follows" object)))
+
 (defun inbox-from (object)
   (make-inbox (gethash "id" object)))
 
@@ -560,53 +753,112 @@ or else a string, or a list for an array."
 (defun status-from (object)
   (make-status (gethash "id" object) (gethash "message" object)))
 
+(defun queues-from (object)
+  (make-queues (gethash "id" object)
+               (gethash "name" object)
+               (gethash "project" object)
+               (gethash "stranded" object)))
+
+(defun thread-from (object)
+  (make-thread (gethash "id" object)
+               (gethash "address" object)
+               (gethash "limit" object 50)
+               (gethash "full" object)))
+
+(defun tail-from (object)
+  (make-tail (gethash "id" object)
+             (gethash "history" object 0)
+             (gethash "full" object)))
+
+(defun cap-from (object)
+  (let ((set (gethash "set" object :absent)))
+    (make-cap (gethash "id" object)
+              (gethash "launch" object)
+              (cond ((eq set :absent) :absent)
+                    ((eq set 'null) nil)
+                    (t set)))))
+
 (defparameter *request-table*
-  (list (list "report-conversation" *report-rules* #'report-from)
-        (list "list-agents" *list-agents-rules* #'list-agents-from)
-        (list "self-identify" *self-identify-rules* #'self-identify-from)
-        (list "send" *send-rules* #'send-from)
-        (list "inbox" *common-rules* #'inbox-from)
-        (list "reply" *reply-rules* #'reply-from)
-        (list "ack" *ack-rules* #'ack-from)
-        (list "status" *status-rules* #'status-from)
-        (list "report-turn" *turn-rules* #'turn-from)
-        (list "report-notice" *notice-rules* #'notice-from)
-        (list "result" *result-rules* #'result-from)
-        (list "error" *error-rules* #'error-from))
-  "The types after hello: each name, its field rules and its maker.")
+  (list (list "report-conversation" '(:adapter :hook) *report-rules* #'report-from)
+        (list "list-agents" '(:adapter :hook :human) *list-agents-rules* #'list-agents-from
+              :human-rules *human-list-agents-rules*)
+        (list "self-identify" '(:adapter :hook) *self-identify-rules* #'self-identify-from)
+        (list "send" '(:adapter :hook :human) *send-rules* #'send-from
+              :human-rules *human-send-rules* :human-maker #'human-send-from)
+        (list "inbox" '(:adapter :hook :human) *common-rules* #'inbox-from)
+        (list "reply" '(:adapter :hook :human) *reply-rules* #'reply-from
+              :human-rules *human-reply-rules*)
+        (list "ack" '(:adapter :hook :human) *ack-rules* #'ack-from
+              :human-rules *human-ack-rules*)
+        (list "status" '(:adapter :hook :human) *status-rules* #'status-from
+              :human-rules *human-status-rules*)
+        (list "report-turn" '(:adapter :hook) *turn-rules* #'turn-from)
+        (list "report-notice" '(:adapter :hook) *notice-rules* #'notice-from)
+        (list "result" '(:adapter :hook) *result-rules* #'result-from)
+        (list "error" '(:adapter :hook) *error-rules* #'error-from)
+        (list "queues" '(:human) *queues-rules* #'queues-from)
+        (list "thread" '(:human) *thread-rules* #'thread-from)
+        (list "tail" '(:human) *tail-rules* #'tail-from)
+        (list "cap" '(:admin) *cap-rules* #'cap-from))
+  "The types after hello: each name, the roles that may send it, its field rules and
+its maker, with optional :HUMAN-RULES and :HUMAN-MAKER overrides after them.")
+
+(defun entry-rules (entry role)
+  (if (eq role :human)
+      (or (getf (nthcdr 4 entry) :human-rules)
+          (third entry))
+      (third entry)))
+
+(defun entry-maker (entry role)
+  (if (eq role :human)
+      (or (getf (nthcdr 4 entry) :human-maker)
+          (fourth entry))
+      (fourth entry)))
 
 (defun another-version-p (version)
   "True for a version that a client of another age could send."
   (and (integerp version) (/= version +version+)))
 
-(defun read-message (object greeted-p)
+(defun read-message (object owner role)
   (let* ((type (gethash "type" object))
          (hello-p (equal type "hello"))
          (entry (and (type-p type)
                      (assoc type *request-table* :test #'equal))))
     (flet ((refuse (code message)
              (make-protocol-error code message (valid-id object))))
-      (cond ((not (or greeted-p hello-p))
+      (cond ((not (or role hello-p))
              (refuse :hello-required "the first message must be hello"))
-            ((and greeted-p hello-p)
+            ((and role hello-p)
              (refuse :bad-message "this connection has already said hello"))
             ;; Before the fields, because another version may have others.
             ((and hello-p (another-version-p (gethash "version" object)))
              (refuse :unsupported-version
                      (format nil "this broker speaks version ~D" +version+)))
             (hello-p
-             (read-fields object (hello-rules object) #'hello-from))
+             (let ((request (read-fields object (hello-rules object) #'hello-from)))
+               (if (and (not (typep request 'protocol-error))
+                        (not (role-taken-on-owner-p owner (hello-role request))))
+                   (refuse :bad-message
+                           (format nil "the ~A role is not taken on this socket"
+                                   (string-downcase
+                                    (symbol-name (hello-role request)))))
+                   request)))
             (entry
-             (read-fields object (second entry) (third entry)))
+             (if (not (member role (second entry)))
+                 (refuse :wrong-socket
+                         (format nil "~A is not taken on this socket" type))
+                 (read-fields object (entry-rules entry role)
+                              (entry-maker entry role))))
             ((not (type-p type))
              (refuse :bad-message (field-problem object *common-rules*)))
             (t
              (refuse :unknown-type (format nil "unknown type: ~A" type)))))))
 
-(defun read-request (octets greeted-p)
+(defun read-request (octets owner role)
   "The request in the line OCTETS, or the protocol-error that answers it. The answer to a wake
-is read as a request too. GREETED-P tells whether this connection has had a hello accepted."
+is read as a request too. OWNER is the socket's launch ID, :HUMAN or :ADMIN; ROLE is the
+connection's role, NIL before a hello accepted."
   (let ((object (read-object octets)))
     (if object
-        (read-message object greeted-p)
+        (read-message object owner role)
         (make-protocol-error :bad-json "not a JSON object in valid UTF-8"))))

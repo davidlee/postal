@@ -2,8 +2,8 @@
 
 (defpackage #:postal-broker/core/fields
   (:use #:cl)
-  (:export #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p
-           #:control-character-p #:ascii-digit-p #:ascii-letter-p
+  (:export #:field-problem #:unknown-field-problem #:uuid-p #:uuid-prefix-p #:uuid
+           #:clean-string-p #:control-character-p #:ascii-digit-p #:ascii-letter-p
            #:ascii-lower-case-p #:digits-p))
 
 (in-package #:postal-broker/core/fields)
@@ -34,6 +34,17 @@
 like two."
   (and (stringp value)
        (= (length value) 36)
+       (loop for character across value
+             for index from 0
+             always (if (member index '(8 13 18 23))
+                        (char= character #\-)
+                        (lower-case-hex-p character)))))
+
+(defun uuid-prefix-p (value)
+  "True for 6 to 36 characters that begin some lower-case UUID: hex digits, with
+hyphens only at the positions of a UUID. A full UUID is one."
+  (and (stringp value)
+       (<= 6 (length value) 36)
        (loop for character across value
              for index from 0
              always (if (member index '(8 13 18 23))

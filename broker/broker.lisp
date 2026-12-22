@@ -24,7 +24,8 @@
                 #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
                 #:+inbox-limit+)
   (:import-from #:postal-broker/core/protocol
-                #:read-request #:request #:request-id #:hello #:hello-run #:report-conversation
+                #:read-request #:request #:request-id #:hello #:hello-run #:hello-role
+                #:report-conversation
                 #:report-turn #:report-notice #:wake-result
                 #:send #:send-to #:send-follows #:reply #:reply-delivery #:ack #:ack-deliveries
                 #:status #:status-message #:inbox #:list-agents #:self-identify
@@ -44,7 +45,7 @@
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
                 #:open-launches #:socket-server-answer-limit
-                #:next-line #:answer #:post #:end-connection)
+                #:next-line #:answer #:post #:end-connection #:connection-role)
   (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
            #:request-stop #:stopping-p #:stop-broker))
 
@@ -296,7 +297,8 @@ is stopping and has not started on the request."
 
 (defun serve-line (broker launch-id connection run line)
   "Answer LINE, and return RUN as it is for the next one."
-  (let* ((request (handler-case (read-request line (and run t))
+  (let* ((request (handler-case
+                      (read-request line launch-id (connection-role connection))
                     (error (condition)
                       (log-failed-request broker launch-id condition)
                       (internal-error))))
@@ -304,7 +306,9 @@ is stopping and has not started on the request."
                       request
                       (change-by-request broker launch-id connection run request))))
     (cond (refusal (answer connection refusal) run)
-          ((typep request 'hello) (hello-run request))
+          ((typep request 'hello)
+           (setf (connection-role connection) (hello-role request))
+           (hello-run request))
           (t run))))
 
 (defun detach-connection (broker launch-id connection note)

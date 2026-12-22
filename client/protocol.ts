@@ -16,10 +16,17 @@ export type Request =
       started: number;
       wake?: Wake | undefined;
     }
+  | { type: "hello"; id: string; version: 1; role: "human" }
+  | { type: "hello"; id: string; version: 1; role: "admin" }
   | { type: "report-conversation"; id: string; conversation: string }
   | { type: "report-turn"; id: string; conversation: string; turn: string }
   | { type: "report-notice"; id: string; deliveries: string[] }
-  | { type: "list-agents"; id: string; all?: boolean | undefined }
+  | {
+      type: "list-agents";
+      id: string;
+      all?: boolean | undefined;
+      retired?: boolean | undefined;
+    }
   | {
       type: "self-identify";
       id: string;
@@ -39,7 +46,23 @@ export type Request =
   | { type: "inbox"; id: string }
   | { type: "reply"; id: string; delivery: string; text: string }
   | { type: "ack"; id: string; deliveries: string[] }
-  | { type: "status"; id: string; message: string };
+  | { type: "status"; id: string; message: string }
+  | {
+      type: "queues";
+      id: string;
+      name?: string | undefined;
+      project?: string | undefined;
+      stranded?: boolean | undefined;
+    }
+  | {
+      type: "thread";
+      id: string;
+      address?: string | undefined;
+      limit?: number | undefined;
+      full?: boolean | undefined;
+    }
+  | { type: "tail"; id: string; history?: number | undefined; full?: boolean | undefined }
+  | { type: "cap"; id: string; launch: string; set?: number | null | undefined };
 
 export interface ErrorAnswer {
   type: "error";
@@ -48,6 +71,14 @@ export interface ErrorAnswer {
   message: string;
 }
 export type Answer = { type: "result"; id: string; value: object } | ErrorAnswer;
+
+/** A line of the broker's event stream, with fields that depend on the event's name. */
+export interface EventMessage {
+  type: "event";
+  event: string;
+  at: string;
+  [key: string]: unknown;
+}
 
 /** What came of a wake. A reason says why a wake had no effect or an uncertain one. */
 export type WakeOutcome =
@@ -92,6 +123,14 @@ export function adapterHello(fields: {
   return { type: "hello", version: 1, role: "adapter", ...fields };
 }
 
+export function humanHello(fields: { id: string }): Request {
+  return { type: "hello", version: 1, role: "human", ...fields };
+}
+
+export function adminHello(fields: { id: string }): Request {
+  return { type: "hello", version: 1, role: "admin", ...fields };
+}
+
 export function conversationReport(fields: { id: string; conversation: string }): Request {
   return { type: "report-conversation", ...fields };
 }
@@ -121,7 +160,11 @@ export function wakeResult(id: string, result: WakeOutcome): Answer {
   return { type: "result", id, value };
 }
 
-export function listAgentsRequest(fields: { id: string; all?: boolean | undefined }): Request {
+export function listAgentsRequest(fields: {
+  id: string;
+  all?: boolean | undefined;
+  retired?: boolean | undefined;
+}): Request {
   return { type: "list-agents", ...fields };
 }
 
@@ -161,6 +204,40 @@ export function statusRequest(fields: { id: string; message: string }): Request 
   return { type: "status", ...fields };
 }
 
+export function queuesRequest(fields: {
+  id: string;
+  name?: string | undefined;
+  project?: string | undefined;
+  stranded?: boolean | undefined;
+}): Request {
+  return { type: "queues", ...fields };
+}
+
+export function threadRequest(fields: {
+  id: string;
+  address?: string | undefined;
+  limit?: number | undefined;
+  full?: boolean | undefined;
+}): Request {
+  return { type: "thread", ...fields };
+}
+
+export function tailRequest(fields: {
+  id: string;
+  history?: number | undefined;
+  full?: boolean | undefined;
+}): Request {
+  return { type: "tail", ...fields };
+}
+
+export function capRequest(fields: {
+  id: string;
+  launch: string;
+  set?: number | null | undefined;
+}): Request {
+  return { type: "cap", ...fields };
+}
+
 /** The requests that follow a `hello`. */
 export type RequestType = Exclude<Request["type"], "hello">;
 
@@ -181,6 +258,10 @@ const BUILDERS: { [T in RequestType]: (fields: { id: string } & RequestFields<T>
   reply: replyRequest,
   ack: ackRequest,
   status: statusRequest,
+  queues: queuesRequest,
+  thread: threadRequest,
+  tail: tailRequest,
+  cap: capRequest,
 };
 
 export function buildRequest<T extends RequestType>(
@@ -272,8 +353,35 @@ export function readPendingMail(value: unknown): PendingMail | undefined {
     : undefined;
 }
 
+function readEvent(message: Record<string, unknown>): EventMessage | undefined {
+  const { event, at } = message;
+  if (typeof event !== "string" || typeof at !== "string") {
+    return undefined;
+  }
+  return { ...message, type: "event", event, at };
+}
+
+type ReadMessage = Answer | WakeRequest | UnknownRequest | EventMessage;
+
+function readTyped(type: string, message: Record<string, unknown>): ReadMessage | undefined {
+  const { id } = message;
+  switch (type) {
+    case "result":
+      return readResult(message);
+    case "error":
+      return readError(message);
+    case "wake":
+      // One that breaks its rules is answered like a type that is not known.
+      return readWake(message) ?? unknownRequest(id, "wake");
+    case "event":
+      return readEvent(message);
+    default:
+      return unknownRequest(id, type);
+  }
+}
+
 /** What the broker sent, without the fields that this client does not know, or undefined if it breaks the protocol. */
-export function readMessage(line: string): Answer | WakeRequest | UnknownRequest | undefined {
+export function readMessage(line: string): ReadMessage | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -283,16 +391,5 @@ export function readMessage(line: string): Answer | WakeRequest | UnknownRequest
   if (!isJsonObject(parsed) || typeof parsed["type"] !== "string") {
     return undefined;
   }
-  const { type, id } = parsed;
-  switch (type) {
-    case "result":
-      return readResult(parsed);
-    case "error":
-      return readError(parsed);
-    case "wake":
-      // One that breaks its rules is answered like a type that is not known.
-      return readWake(parsed) ?? unknownRequest(id, "wake");
-    default:
-      return unknownRequest(id, type);
-  }
+  return readTyped(parsed["type"], parsed);
 }

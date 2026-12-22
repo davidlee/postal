@@ -32,7 +32,7 @@
                 #:socket-accept #:socket-send #:socket-shutdown #:socket-close)
   (:export #:make-socket-server #:open-launch-socket #:close-launch-socket
            #:socket-open-p #:open-launches #:next-line #:answer #:post #:end-connection
-           #:socket-server-answer-limit))
+           #:connection-role #:socket-server-answer-limit))
 
 (in-package #:postal-broker/socket-server)
 
@@ -64,13 +64,14 @@
   "The octets of BUFFER from START to FILL have arrived and are not read yet. HELLO-DEADLINE is
 NIL once the first line has arrived. Closing the launch sets ENDED from another thread.
 OUTBOX has the posted messages, the newest first, and WAKE-INPUT and WAKE-OUTPUT are the ends of
-the pipe that announces them."
+the pipe that announces them. ROLE is that of the accepted hello, NIL before one."
   (server nil :type socket-server :read-only t)
   (socket nil :type local-socket :read-only t)
   (wake-input nil :type fixnum :read-only t)
   (wake-output nil :type fixnum :read-only t)
   (outbox '() :type list)
   (hello-deadline nil :type (or null real))
+  (role nil :type (member nil :adapter :hook :human :admin))
   (ended nil :type boolean)
   (buffer (make-octets 0) :type octets)
   (start 0 :type fixnum)

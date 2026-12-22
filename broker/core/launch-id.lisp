@@ -6,7 +6,7 @@
                 #:ascii-digit-p #:ascii-letter-p #:digits-p)
   (:export #:parse-launch-id #:launch-id-from #:socket-path #:launch-directory
            #:*socket-name* #:launch-id #:launch-id-text #:launch-id-name
-           #:launch-id-pid))
+           #:launch-id-pid #:name-p))
 
 (in-package #:postal-broker/core/launch-id)
 

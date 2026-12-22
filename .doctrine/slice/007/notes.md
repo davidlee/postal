@@ -65,7 +65,18 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   the limit of 6): I added assertions. pi's code left a `lint-lisp` warning in the test file, which I fixed.
 - Negative controls: the prefix read without its recipient scope fails 2 checks; without its limit of 6, 1.
 
+### PHASE-02 result
+
+- Gate green, 26 s of 30 (test-broker 21 s). Checks: core 11030, human 66, broker 1354, mail 747, wakes 969, program 63; client 564 tests.
+- Workers: pi `implement` ×4 (Lisp tests; Lisp code; examples, example tests and the real-socket witness; TypeScript), about $0.33; no
+  Claude spawn. No miss needing a re-run.
+- Negative control: `wrong-socket` that closes fails the closes table and the real-socket test (2 + 2 checks).
+- Watch at PHASE-08: `protocol/examples/valid-answers/event-message.json` fields were written before `fact-events`; check against §5.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
   prefixes compare by `left(id::text, length(p))`, not `LIKE`. Why: §4 leaves the signatures open; keeps scope. Tier: decided.
+- PHASE-02: example owner/role metadata is the directory (`human/`, `admin/` below a kind or code; top level = launch, adapter). Why: RV-040
+  F-3 asked for metadata and left the form open; paths keep payloads byte-identical across roles. Tier: decided.
+- PHASE-02: split into four pi runs (Lisp tests, Lisp code, examples + VT-4, TypeScript). Why: phase size. Tier: decided.

@@ -3,7 +3,8 @@
   (:import-from #:postal-broker/core/json
                 #:read-object #:json-equal)
   (:import-from #:postal-broker/core/fields
-                #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p)
+                #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p
+                #:uuid-prefix-p)
   (:import-from #:postal-broker/core/launch-id
                 #:parse-launch-id #:socket-path #:launch-directory #:*socket-name*
                 #:launch-id #:launch-id-text #:launch-id-name #:launch-id-pid
@@ -28,16 +29,21 @@
                 #:wake-result #:wake-result-outcome #:wake-result-reason
                 #:wake-request #:make-wake-request
                 #:wake-request-id #:wake-request-conversation
-                #:list-agents #:list-agents-all
+                #:list-agents #:list-agents-all #:list-agents-retired
                 #:self-identify #:self-identify-conversation #:self-identify-role
                 #:self-identify-summary #:self-identify-refs
                 #:send #:send-to #:send-text #:send-quiet #:send-follows
                 #:inbox #:reply #:reply-delivery #:reply-text
                 #:ack #:ack-deliveries #:status #:status-message
+                #:queues #:queues-name #:queues-project #:queues-stranded
+                #:thread #:thread-address #:thread-limit #:thread-full
+                #:tail #:tail-history #:tail-full
+                #:cap #:cap-launch #:cap-set
                 #:recorded-request #:recorded-request-content #:make-result
                 #:protocol-error #:make-protocol-error #:protocol-error-id
                 #:protocol-error-code #:protocol-error-message
-                #:hello-result #:report-result #:turn-result #:error-code
+                #:hello-result #:owner-hello-result #:report-result #:turn-result
+                #:error-code #:make-event
                 #:read-request #:closes-connection-p #:message-line
                 #:make-wake-result)
   (:import-from #:postal-broker/core/attachments

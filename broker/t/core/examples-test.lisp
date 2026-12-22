@@ -11,31 +11,50 @@
          (string= name (string-downcase code))
          code)))
 
+(defun example-owner (directory)
+  "The owner that the subdirectory DIRECTORY names, or NIL."
+  (cond ((equal directory "human") :human)
+        ((equal directory "admin") :admin)))
+
 (defun example-kind (path)
-  "The kind of the example at PATH, and the error code if it is an invalid request.
+  "The kind of the example at PATH, the error code if it is an invalid request, and its
+owner and role: a file directly under a kind (or an invalid code) is a launch example,
+role adapter, and a subdirectory human/ or admin/ makes the owner and role the same.
 Signals an error when PATH is not where an example belongs, so that none is skipped."
-  (destructuring-bind (kind &optional code-or-file file &rest deeper)
-      (uiop:split-string path :separator "/")
-    (let ((code (and file (error-code-named code-or-file))))
+  (let* ((parts (uiop:split-string path :separator "/"))
+         (kind (first parts))
+         (rest (rest parts))
+         (code nil))
+    (when (equal kind "invalid-requests")
+      (setf code (error-code-named (first rest))
+            rest (rest rest)))
+    (let ((owner :launch)
+          (role :adapter))
+      (when (= (length rest) 2)
+        (let ((named (example-owner (first rest))))
+          (when named
+            (setf owner named
+                  role named
+                  rest (rest rest)))))
       (unless (and (uiop:string-suffix-p path ".json")
-                   (null deeper)
-                   (if (string= kind "invalid-requests")
+                   (= (length rest) 1)
+                   (or (eq owner :launch) (member owner '(:human :admin)))
+                   (if (equal kind "invalid-requests")
                        code
-                       (and (null file)
-                            (member kind '("valid-requests" "valid-answers"
-                                           "invalid-answers")
-                                    :test #'string=))))
+                       (member kind '("valid-requests" "valid-answers"
+                                      "invalid-answers")
+                               :test #'string=)))
         (error "Not a known kind of example: ~A" path))
-      (values (intern (string-upcase kind) :keyword) code))))
+      (values (intern (string-upcase kind) :keyword) code owner role))))
 
 (defun group-examples (paths)
-  "A plist from each kind to its examples. An example is a list of its path and, for an
-invalid request, its code. Signals an error for a kind without any."
+  "A plist from each kind to its examples. An example is a list of its path, its code (for
+an invalid request), and its owner and role. Signals an error for a kind without any."
   (let ((groups (list :valid-requests '() :invalid-requests '()
                       :valid-answers '() :invalid-answers '())))
     (dolist (path paths)
-      (multiple-value-bind (kind code) (example-kind path)
-        (push (list path code) (getf groups kind))))
+      (multiple-value-bind (kind code owner role) (example-kind path)
+        (push (list path code owner role) (getf groups kind))))
     (loop for (kind examples) on groups by #'cddr
           unless examples do (error "No examples of kind ~A." kind))
     groups))
@@ -59,22 +78,32 @@ invalid request, its code. Signals an error for a kind without any."
       (read-sequence octets in)
       octets)))
 
-(defun read-example-request (octets)
-  "Read OCTETS as the first message if it is a hello, else as a later one."
-  (let ((object (read-object octets)))
-    (read-request octets
-                  (not (and object (equal "hello" (gethash "type" object)))))))
+(defun read-example-request (octets owner role)
+  "Read OCTETS as the example of OWNER and ROLE: the first message if it is a hello,
+else as a later one."
+  (let* ((object (read-object octets))
+         (hello-p (and object (equal "hello" (gethash "type" object))))
+         (socket-owner (if (eq owner :launch)
+                           (launch-id-from "sample@1-2")
+                           owner)))
+    (read-request octets socket-owner (unless hello-p role))))
 
 (defparameter *one-of-each-kind*
   '("valid-requests/a.json" "invalid-requests/bad-message/b.json"
     "valid-answers/c.json" "invalid-answers/d.json"))
 
 (test an-empty-or-unknown-kind-is-an-error
-  (is (equal '(:valid-requests (("valid-requests/a.json" nil))
-               :invalid-requests (("invalid-requests/bad-message/b.json" :bad-message))
-               :valid-answers (("valid-answers/c.json" nil))
-               :invalid-answers (("invalid-answers/d.json" nil)))
+  (is (equal '(:valid-requests (("valid-requests/a.json" nil :launch :adapter))
+               :invalid-requests (("invalid-requests/bad-message/b.json" :bad-message
+                                   :launch :adapter))
+               :valid-answers (("valid-answers/c.json" nil :launch :adapter))
+               :invalid-answers (("invalid-answers/d.json" nil :launch :adapter)))
              (group-examples *one-of-each-kind*)))
+  (is (equal '(:valid-requests nil :human :human)
+             (multiple-value-list (example-kind "valid-requests/human/a.json"))))
+  (is (equal '(:invalid-requests :bad-message :admin :admin)
+             (multiple-value-list
+              (example-kind "invalid-requests/bad-message/admin/a.json"))))
   (is (refuses-p #'group-examples '(())))
   (dolist (path *one-of-each-kind*)
     (is (refuses-p #'group-examples (list (remove path *one-of-each-kind*)))
@@ -167,7 +196,8 @@ object OBJECT says. A wake-result is read from a result or an error."
                      (equal reason (wake-result-reason request))))))
         (list-agents
          (and (same-type-and-id-p "list-agents")
-              (eq (and (field "all") t) (list-agents-all request))))
+              (eq (and (field "all") t) (list-agents-all request))
+              (eq (and (field "retired") t) (list-agents-retired request))))
         (self-identify
          (and (same-type-and-id-p "self-identify")
               (equal (claimed-conversation object) (self-identify-conversation request))
@@ -198,35 +228,91 @@ object OBJECT says. A wake-result is read from a result or an error."
         (status
          (and (same-type-and-id-p "status")
               (equal (field "message") (status-message request))))
+        (queues
+         (and (same-type-and-id-p "queues")
+              (equal (field "name") (queues-name request))
+              (equal (field "project") (queues-project request))
+              (eq (and (field "stranded") t) (queues-stranded request))))
+        (thread
+         (and (same-type-and-id-p "thread")
+              (equal (field "address") (thread-address request))
+              (eql (or (field "limit") 50) (thread-limit request))
+              (eq (and (field "full") t) (thread-full request))))
+        (tail
+         (and (same-type-and-id-p "tail")
+              (eql (or (field "history") 0) (tail-history request))
+              (eq (and (field "full") t) (tail-full request))))
+        (cap
+         (and (same-type-and-id-p "cap")
+              (equal (field "launch") (cap-launch request))
+              (let ((set (multiple-value-bind (value present-p)
+                             (gethash "set" object)
+                           (cond ((not present-p) :absent)
+                                 ((json-null-p value) nil)
+                                 (t value)))))
+                (equal set (cap-set request)))))
         (protocol-error nil)))))
 
 (test every-valid-request-is-accepted
-  (loop for (path) in (examples :valid-requests)
-        for octets = (example-octets path)
-        for request = (read-example-request octets)
-        do (is (same-values-p (read-object octets) request)
-               "~A gave ~S" path (refusal request))))
+  (dolist (example (examples :valid-requests))
+    (destructuring-bind (path code owner role) example
+      (declare (ignore code))
+      (let* ((octets (example-octets path))
+             (request (read-example-request octets owner role)))
+        (is (same-values-p (read-object octets) request)
+            "~A gave ~S" path (refusal request))))))
 
 (test every-invalid-request-gets-its-code
-  (loop for (path code) in (examples :invalid-requests)
-        for answer = (read-example-request (example-octets path))
-        do (is (and (typep answer 'protocol-error)
-                    (eq code (protocol-error-code answer)))
-               "~A gave ~S" path (refusal answer))))
+  (dolist (example (examples :invalid-requests))
+    (destructuring-bind (path code owner role) example
+      (let ((answer (read-example-request (example-octets path) owner role)))
+        (is (and (typep answer 'protocol-error)
+                 (eq code (protocol-error-code answer)))
+            "~A gave ~S" path (refusal answer))))))
 
-(defun answer-with-values-of (object)
-  "The answer that the core makes from the values in the JSON object OBJECT. A hello's
-and a report's have their own makers, a wake is a request of the broker, and every other
-result is made generically."
+(test the-same-cap-payload-is-valid-for-the-admin-and-wrong-socket-on-a-launch-socket
+  (let ((admin (example-octets "valid-requests/admin/cap-set-10.json"))
+        (launch (example-octets "invalid-requests/wrong-socket/cap-on-a-launch-socket.json")))
+    (is (equalp admin launch))
+    (let ((request (read-example-request admin :admin :admin))
+          (refusal (read-example-request launch :launch :adapter)))
+      (is (typep request 'cap))
+      (is (and (typep refusal 'protocol-error)
+               (eq :wrong-socket (protocol-error-code refusal)))))))
+
+(defun event-of-object (object)
+  "The event that the JSON object OBJECT describes."
+  (let ((fields '()))
+    (maphash (lambda (key value)
+               (unless (member key '("type" "event" "at") :test #'string=)
+                 (push (cons key value) fields)))
+             object)
+    (make-event (gethash "event" object)
+                (gethash "at" object)
+                (nreverse fields))))
+
+(defun hello-result-example-p (path)
+  "True for the answer example at PATH that is the result of a hello."
+  (uiop:string-prefix-p "result-of-hello" (file-namestring path)))
+
+(defun answer-with-values-of (path object)
+  "The answer that the example at PATH, the JSON object OBJECT, says. A hello's and a
+report's have their own makers, a wake is a request of the broker, an event goes through
+the event maker, and every other result is made generically."
   (flet ((field (name) (gethash name object)))
     (let ((id (if (eq (field "id") 'null) nil (field "id"))))
       (cond ((equal (field "type") "wake")
              (make-wake-request id (field "conversation")))
+            ((equal (field "type") "event")
+             (event-of-object object))
             ((equal (field "type") "error")
              (make-protocol-error (error-code-named (field "code"))
                                   (field "message") id))
-            ((gethash "launch" (field "value"))
-             (hello-result id (gethash "launch" (field "value"))))
+            ((hello-result-example-p path)
+             (let ((value (field "value")))
+               (if (gethash "owner" value)
+                   (owner-hello-result id (keyword-named (gethash "owner" value)))
+                   (hello-result id (gethash "launch" value)))))
             ((zerop (hash-table-count (field "value")))
              (report-result id))
             (t
@@ -235,15 +321,18 @@ result is made generically."
 (test every-valid-answer-is-produced
   (loop for (path) in (examples :valid-answers)
         for expected = (read-object (example-octets path))
-        for line = (message-line (answer-with-values-of expected))
+        for line = (message-line (answer-with-values-of path expected))
         do (is (json-equal expected (read-object line))
                "~A gave ~A" path (sb-ext:octets-to-string line))))
 
 (defun valid-request-examples ()
   "A list of the path, JSON object and request of every valid request example."
-  (loop for (path) in (examples :valid-requests)
-        for octets = (example-octets path)
-        collect (list path (read-object octets) (read-example-request octets))))
+  (loop for example in (examples :valid-requests)
+        collect (destructuring-bind (path code owner role) example
+                  (declare (ignore code))
+                  (let ((octets (example-octets path)))
+                    (list path (read-object octets)
+                          (read-example-request octets owner role))))))
 
 (defun reads-like-an-omitted-all-p (object request)
   "True when OBJECT and REQUEST are a list-agents that says all false, or says no all.
