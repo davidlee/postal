@@ -68,6 +68,13 @@ note = """
 Reviewed F-38 and F-39 against committed 31b576d, the locked event contract and the broker publication path. Verified the PHASE-12 review dependency. Contested the preflight witness because the revised criterion asks tail to emit a Stop refusal that belongs in the broker log. No separate new findings and no suite, gate or host trial ran.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Checked the F-39 repair at 92d9465 against the locked event contract and current broker fact logging/publication. Verified F-39. The revision introduces no separate finding. No tests, gate or host trial ran.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
@@ -1283,7 +1290,7 @@ Verified against 31b576d. plan.md:93 adds the solid P18 to P12 dependency and li
 
 [[finding]]
 id = "F-39"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "The new host hook trace needs a preflight that makes both requests observable"
 detail = """
@@ -1316,6 +1323,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-18/EX-1: the Stop refusal is observed as the broker's words in the session and in the broker log (stop facts give no tail event); the Esc pause as a rally-paused event in live postal tail."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified against 92d9465. PHASE-18/EX-1 now observes refused Stop through the session's broker words and the broker log, and separately observes Esc as a rally-paused event in live postal tail. This matches the locked routing in design.md:819-833 and the existing fact logging/publication separation in broker/broker.lisp:263-267. The preflight opens and closes before the autonomous trial, so its Esc does not violate EX-2. Verified at plan level.
+"""
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
