@@ -90,6 +90,9 @@ fresh-as-of: 2026-12-23 · PHASE-13 completed · next PHASE-18 — needs the use
 - Commit only the paths a phase changed (`git commit <paths>`); never `git add .`, stash, checkout.
 - Background tasks enabled: child spawns run in background; parents are woken by notifications.
 
+- User ruling (2026-12-23, mid-run): **PHASE-18 deferred, not dropped.** The trial needs host acts and the user's presence; it waits, with PHASE-15, for when the user is present. **Waiver:** PHASE-08/EN-2 and PHASE-12/EN-1 read "the PHASE-18 review outcome" — in its place the outcome is **proceed as planned** (user, 2026-12-23), to be revisited once the trial runs. Drive PHASE-08, 17, 12, 14 unattended; halt before PHASE-15 (host consent).
+- Gate command from PHASE-13 on: `nix develop -c just gate` (jujutsu from this flake's devShell).
+
 ## Autonomy log
 
 
@@ -183,3 +186,4 @@ fresh-as-of: 2026-12-23 · PHASE-13 completed · next PHASE-18 — needs the use
 - PHASE-13 · gate runs in the project's devShell (`nix develop -c just gate`, jujutsu from this flake): 28/28 s (orchestrator), 28/29/29 s (workers); test-e2e 13–14 s, test-broker 22 s; within budget · decided
 - PHASE-13 · flaky: test-rally `A-REGISTERED-REFEREE-OPENS-A-BINDING-RALLY-…-RV-045-F-32` failed once in ~9 gate runs, passed on rerun (friction recorded) · friction, noted
 - PHASE-13 · commit a341915 · decided
+- seat · PHASE-18 deferred by user ruling; PHASE-08/EN-2 and PHASE-12/EN-1 waived to "proceed as planned"; order now 08, 17, 12, 14, halt before 15 · escalated → user decided
