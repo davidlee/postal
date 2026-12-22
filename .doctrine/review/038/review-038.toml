@@ -10,6 +10,12 @@ raiser    = "raiser"
 responder = "responder"
 rounds_base = 0
 contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Independent full reread of sections 1–9 at design run revision 44 before inspecting existing findings, against SL-007 scope, DEC-035–042 (previously examined), DEC-023/026, broker/store/sql, core/mail and check tests, client connection/line framing and CLI contracts. Added F-17–24 for independent concrete design/test issues; left routed controls F-4/5 alone. No implementation verification claimed."
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-007"
@@ -547,6 +553,216 @@ Fixed at rev 41 (sec-5): the gap record is time first, as in sec-8's sample and 
 act = "verify"
 role = "raiser"
 note = "pi reviewer A, round 2: §5:629 now specifies `<time> gap connection lost; events may be missing` (time first), matching the sample at §8:976 and the fixed-order rule for every tail line."
+
+[[finding]]
+id = "F-17"
+status = "answered"
+severity = "major"
+title = "Migration 5 rejects the malformed stored launch that the existing check resilience test deliberately creates"
+detail = """
+§2 adds CHECK (id = 'human' or position('@' in id) > 1) to addresses and inserts every launch ID into it, including on :launch-registered. Existing broker/t/check-test.lisp:429–451 (a-bad-launch-does-not-stop-the-check) deliberately uses store-facts to create id "not-a-launch" in the migrated schema and checks that a malformed row is isolated while healthy launches continue. With migration 5 it now fails before the check, and a legacy database containing this tolerated malformed row cannot migrate. F-3 fixes migration-number assertions, but not this behavior. Since addresses is just a referential key set, remove the extra format check (launch registration already validates names) or explicitly preserve the old resilience test and define safe migration of malformed historical rows. Verify the existing test and a migration from a schema-4 database with that row; also preserve the launch-only meaning of open-launches used by the existing assertions now that two non-launch listeners exist.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-2, sec-3). The format check on addresses.id is removed: it is a key set, the store tolerates a malformed launch row (check-test.lisp a-bad-launch-does-not-stop-the-check), and registration already validates names. The existing test stays unchanged. New witness: migration 5 on a schema-4 database holding a malformed launch row succeeds. sec-3 now states that open-launches lists launch listeners only, as its callers and tests expect.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-2, sec-3). The format check on addresses.id is removed: it is a key set, the store tolerates a malformed launch row (check-test.lisp a-bad-launch-does-not-stop-the-check), and registration already validates names. The existing test stays unchanged. New witness: migration 5 on a schema-4 database holding a malformed launch row succeeds. sec-3 now states that open-launches lists launch listeners only, as its callers and tests expect.
+"""
+
+[[finding]]
+id = "F-18"
+status = "answered"
+severity = "major"
+title = "Thread --full cannot receive more than the 200-code-point preview"
+detail = """
+Section 8 exposes postal thread [NAME] [--limit N] [--full] and defines --full to keep the whole text. But §3 thread accepts only address and limit, and §8's entries explicitly hold text (200 code points). A 300-character message therefore cannot be shown in full, regardless of the CLI's flag: the broker never sends characters 201 onward. Specify a thread full boolean carried to the broker, producing whole message body under the existing 960-KiB result fitting with more (or remove the flag and reconcile the stated behavior). Test a body over 200 code points with and without --full, and fit multiple max-body results without crossing the wire budget. No new data path beyond existing history/inbox fitting is needed.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-3, sec-8). thread gains full (boolean, default false), carried to the broker; entries hold the whole body with full, and the answer is still fitted to 960 KiB with more. Witness: thread with and without full for a body over 200 code points, and several 64 KiB bodies fitted with more.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-3, sec-8). thread gains full (boolean, default false), carried to the broker; entries hold the whole body with full, and the answer is still fitted to 960 KiB with more. Witness: thread with and without full for a body over 200 code points, and several 64 KiB bodies fitted with more.
+"""
+
+[[finding]]
+id = "F-19"
+status = "answered"
+severity = "major"
+title = "Notice view records omit the retired counterpart that their formatting and filters require"
+detail = """
+§4 requires a notice's parties to be its recipient and the retired launch (and its projects); §8 promises the old launch ID is discoverable in retired party output. But §8 thread's explicit entry schema has from=null for a notice, to=notice recipient, about=message UUID, and no retired launch ID, retired project or original delivery. queues.deliveries reuses these objects. For a notice to human about retired postal.14 in project A, the formatter has only human and null sender, cannot show the old ID or A, and cannot reconstruct either from a message UUID. Similarly §5 ack for that notice has from/to and project fields but no retired counterpart; using the original row's null sender loses A under --project A. Define one explicit notice counterpart field set (retired ID/project or semantic party fields) across thread/queues and notice ACK events, including live and history, and specify how to render it while retaining postal as the actual sender. Test thread human and queues human, then ack a stranded notice and verify both live/history project-filtered ack output, using a reused retired launch name to distinguish identities.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-5, sec-8). thread and queues objects gain retired and retired_project: a notice's retired launch, its other party under sec-4's rule (null for a letter). A notice line prints sender postal, its recipient, then the retired launch's full ID and project. The ack event of a notice carries retired and retired_project too (from null), live and history, so --project of that launch keeps it. Witness: thread human and queues human show a stranded notice with the retired launch's full ID and project after its name is reused; the notice's ack event, live and history, carries them and passes --project.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-5, sec-8). thread and queues objects gain retired and retired_project: a notice's retired launch, its other party under sec-4's rule (null for a letter). A notice line prints sender postal, its recipient, then the retired launch's full ID and project. The ack event of a notice carries retired and retired_project too (from null), live and history, so --project of that launch keeps it. Witness: thread human and queues human show a stranded notice with the retired launch's full ID and project after its name is reused; the notice's ack event, live and history, carries them and passes --project.
+"""
+
+[[finding]]
+id = "F-20"
+status = "answered"
+severity = "major"
+title = "The new all-project directory and retired lookup have no frame-size bound"
+detail = """
+§3 adds retired:true (up to 500 rows) and §4 widens human list-agents to all projects, but the old result is preserved with no byte limit. Current list-agents-answer (broker/core/mail.lisp:461) serializes all selected agents unchecked; agent-object includes refs, role, summary and worktree. Claims are retained on retirement (store-fact :launch-retired does not end-claims); 500 retired rows with allowed 16 refs of 200 ASCII characters already contain 1.6 MiB before JSON overhead, so a valid postal list --retired disconnects under client/lines.ts 1-MiB framing. Live all-project lists have the same problem. Reuse bounded answer fitting for human directory results (with more and a discoverable retry/pagination strategy if needed); keep exact IDs and explicit truncation for completion. Witness 500 max-claims retired rows and enough live entries to cross the encoded limit. Agent compatibility is unchanged by a human-only bound.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-3, sec-4). The human's list-agents is fitted to 960 KiB like the inbox (objects-that-fit); retired agents are left out first, oldest first, and the answer gains more. The agents' own list is unchanged. Witness: the human's list with 500 retired launches at their claim limits fits one line with more.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-3, sec-4). The human's list-agents is fitted to 960 KiB like the inbox (objects-that-fit); retired agents are left out first, oldest first, and the answer gains more. The agents' own list is unchanged. Witness: the human's list with 500 retired launches at their claim limits fits one line with more.
+"""
+
+[[finding]]
+id = "F-21"
+status = "answered"
+severity = "major"
+title = "Shared adapter reconnect lifecycle can let the standalone CLI exit before its request settles"
+detail = """
+§8 splits connectAdapter into connectClient and uses it in every finite CLI command, but does not specify process liveness. Current client/connection.ts:254–269 unrefs the request deadline, and :370–395 unrefs the socket, reconnect timer and hello deadline. That is intentional for an adapter inside a harness, but an awaited Promise does not keep Node's event loop alive. A standalone postal send/list awaiting a slow broker or reconnect can exit 0 or fail as unsettled top-level await without ever printing its result or intended timeout diagnostic. Tail's direct openConnection must likewise retain its reconnect timer after a gap. Parameterize existing liveness behavior: adapter stays background/unref, foreground CLI retains the connection or timer through result, timeout, or signal; close releases all. Validate with a spawned real CLI process (not just FakeBroker in the same test process, which keeps handles open), delayed hello/result, broker initially unavailable then available, and unavailable until the actual configured deadline. Also verify tail survives a broker restart and signal exits.
+"""
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-8, Liveness). connectClient gains foreground (default false). Every CLI command passes true: the connection and its timers stay referenced until the request settles or close is called, and close releases them all. tail holds its connection and reconnect timer until a signal or a closed stdout. connectAdapter keeps the adapter's unref'd behaviour. Witness in test-client with a real child process: a delayed hello and answer, a broker that appears after start, the deadline when it never does, tail surviving a broker restart and exiting on SIGINT.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+route = "review"
+response = """
+Fixed at rev 45 (sec-8, Liveness). connectClient gains foreground (default false). Every CLI command passes true: the connection and its timers stay referenced until the request settles or close is called, and close releases them all. tail holds its connection and reconnect timer until a signal or a closed stdout. connectAdapter keeps the adapter's unref'd behaviour. Witness in test-client with a real child process: a delayed hello and answer, a broker that appears after start, the deadline when it never does, tail surviving a broker restart and exiting on SIGINT.
+"""
+
+[[finding]]
+id = "F-22"
+status = "answered"
+severity = "minor"
+title = "The collision witness conflates delivery IDs and sent-message IDs"
+detail = """
+§9 RV-037 F-2 row says the fixture is two deliveries to human sharing 8 characters and that reply and status then succeed with an offered UUID. Such a delivery is precisely the wrong object type for status, which takes a message ID of a message sent by human (§4). A reply's delivery ID cannot prove the status prefix resolver; a test that accepts that same token for status implements an ownership/type bug. Use separate fixtures: two human-owned deliveries with colliding prefixes, demonstrate reply with the full offered delivery UUID; two messages sent by human with colliding prefixes, demonstrate status with the full offered message UUID. Assert that delivery-only or other people's message IDs return not-yours for status. This preserves the original ambiguity witness's intent.
+"""
+disposition = "fix-now"
+response = """
+Fixed at rev 45 (sec-9, F-2 row). Separate fixtures: two deliveries to human with colliding prefixes for reply; two messages sent by human with colliding prefixes for status; a delivery ID, or another sender's message ID, given to status is not-yours.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Fixed at rev 45 (sec-9, F-2 row). Separate fixtures: two deliveries to human with colliding prefixes for reply; two messages sent by human with colliding prefixes for status; a delivery ID, or another sender's message ID, given to status is not-yours.
+"""
+
+[[finding]]
+id = "F-23"
+status = "answered"
+severity = "minor"
+title = "The human mailbox has a queue summary but no specified name for its drill-down"
+detail = """
+§8 emits summary rows named human and offers postal queues NAME for pending delivery detail. §3 says every name in queues/thread means a live launch holder; human is not a launch row, so postal queues human can produce no-such-name (or choose a real launch whose zmx name is human, which name-p permits). That makes the human mailbox drill-down inconsistent with the summary and DEC-035. Establish human as a reserved address token for mailbox views; any launch named human remains selectable by its full launch ID. Explicit thread human and omitted-address thread should agree; cap remains launch-only. Test human summary/drill-down plus a real launch named human so the identity boundary is unambiguous.
+"""
+disposition = "fix-now"
+response = """
+Fixed at rev 45 (sec-3). human is a reserved token, not a name: on the human and admin sockets it always means the human's address. thread human equals thread with no address; queues human shows the human's pending mail; send to it stays refused; cap human is bad-message (the human has no cap). A launch named human is reached by its full ID. Witness in test-human.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Fixed at rev 45 (sec-3). human is a reserved token, not a name: on the human and admin sockets it always means the human's address. thread human equals thread with no address; queues human shows the human's pending mail; send to it stays refused; cap human is bad-message (the human has no cap). A launch named human is reached by its full ID. Witness in test-human.
+"""
+
+[[finding]]
+id = "F-24"
+status = "answered"
+severity = "minor"
+title = "Tail JSON mode has no defined representation for a locally generated gap"
+detail = """
+§8 promises one JSON object per line under --json, broker objects unchanged. §5 requires a textual gap record generated by CLI on reconnect. A gap has no broker object, and the design supplies no JSON gap shape or filtering rule. Thus postal tail --json can emit a non-JSON line exactly when consumers need to detect loss. Give the synthetic gap a JSON object with event=gap, timestamp and reason, emitted regardless of event filters; normal history/live broker events remain unchanged. Extend reconnect test to parse every stdout line in JSON mode and observe one gap object then normal events.
+"""
+disposition = "fix-now"
+response = """
+Fixed at rev 45 (sec-8 Output). Under --json the gap is {"type":"gap","at":...,"reason":"connection lost"}, written whatever the filters. Witness: with --json every stdout line parses, and a lost connection gives one gap object.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Fixed at rev 45 (sec-8 Output). Under --json the gap is {"type":"gap","at":...,"reason":"connection lost"}, written whatever the filters. Witness: with --json every stdout line parses, and a lost connection gives one gap object.
+"""
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

@@ -115,7 +115,7 @@ a foreign key.
 
 ```sql
 create table addresses (
-  id text primary key check (id = 'human' or position('@' in id) > 1)  -- 'human', or a launch ID
+  id text primary key                                               -- 'human', or a launch ID
 );
 insert into addresses (id) select id from launches;                   -- every existing launch, first
 insert into addresses (id) values ('human');
@@ -139,6 +139,11 @@ create index hints_by_started_at on hints (started_at);         -- tail history
 
 - **Order.** The backfill runs before any new foreign key, so every existing `messages.sender` and `deliveries.recipient` already
   has its address. The migration runs in one transaction (`migrate`, `broker/store.lisp`), so a failure leaves the old schema.
+- **No format check on `addresses.id`.** It is a set of keys and nothing more. The store already holds and tolerates a malformed
+  launch row: `a-bad-launch-does-not-stop-the-check` (`broker/t/check-test.lisp`) stores `not-a-launch` and checks that the check
+  isolates it. A format check would refuse that row, at registration and when a schema-4 database holding one migrates.
+  Registration already validates names. A witness migrates a schema-4 database holding such a row, and the existing test stays
+  as it is.
 - **Notices keep a null sender.** `messages.sender` stays nullable, and its check constraint is unchanged: a stranded notice is
   from postal, not from an address.
 - **A launch's address comes first.** `store-fact :launch-registered` inserts the `addresses` row, then the `launches` row, in the
@@ -186,8 +191,9 @@ next start replaces them.
 
 Today a listener, its connections, the handler and `post` are keyed by launch ID (`broker/socket-server.lisp`). They become keyed
 by an **owner**: a launch ID, `:human` or `:admin`. The table `launch-sockets` becomes `listeners`, keyed by the owner's text
-(`human`, `admin`, or the launch ID text). `post`, `open-launch-socket` and the handler take an owner. Nothing else in the socket
-server changes, except the subscriber bound of §5.
+(`human`, `admin`, or the launch ID text). `post`, `open-launch-socket` and the handler take an owner. `open-launches` still lists launch listeners only, as its
+callers and tests expect; the human and admin listeners are not launches. Nothing else in the socket server changes, except the
+subscriber bound of §5.
 
 ### Hello
 
@@ -249,10 +255,10 @@ CLI lower-cases what the human types. The broker resolves names and prefixes ins
 
 | Request | Fields | Value of its result |
 |---|---|---|
-| `list-agents` (human only) | `retired`: optional boolean, adds retired launches, newest first, at most 500 (§4) | as today, each agent with `project` and `retired` |
+| `list-agents` (human only) | `retired`: optional boolean, adds retired launches, newest first, at most 500 (§4) | as today, each agent with `project` and `retired`, plus `more` (fitted to 960 KiB, §4) |
 | `status` | as today | as today, plus `message`: the full message ID it resolved (§8) |
 | `queues` | `name`, `project`: optional strings. `stranded`: optional boolean. | `{"queues":[…],"deliveries":[…],"stranded":N,"strandings":[…],"more":bool}` (§8) |
-| `thread` | `address`: optional name or launch ID; absent means `human`. `limit`: 1 to 500, default 50 (DEC-023). | `{"address":"…","entries":[…],"more":bool}` (§8) |
+| `thread` | `address`: optional name, launch ID or `human`; absent means `human`. `limit`: 1 to 500, default 50 (DEC-023). `full`: boolean, default false: whole bodies instead of 200 code points. | `{"address":"…","entries":[…],"more":bool}` (§8) |
 | `tail` | `history`: 0 to 500, default 0. `full`: boolean, default false. | `{"events":[…],"more":bool}`, then event lines (§5) |
 | `cap` | `launch`: a name or launch ID. `set`: 1 to 1000 sets the override, `null` clears it, absent only shows. | `{"launch":"…","cap":N,"source":"override"\|"launch"\|"default","sends":N,"turn":bool}` (§7) |
 
@@ -278,6 +284,11 @@ A prefix that matches nothing among the caller's own is `not-yours`, as a full I
 in every request that takes one (`send`, `thread`, `queues`, `cap`): a name that no live launch holds is `no-such-name`, even if a
 retired launch once held it. A retired launch is reached by its full launch ID (§8, F-7). A launch ID that was never registered
 stays `no-such-launch`.
+
+`human` is a **reserved token**, not a name: on the human and admin sockets it always means the human's address. `thread human`
+and `thread` with no address agree, and `queues human` shows the human's pending mail. `send` to it is refused, as above, and
+`cap human` is refused with `bad-message` ("the human has no cap"). A launch whose name is `human` (`name-p` allows it) is
+reached by its full launch ID.
 
 `human-unavailable` (DEC-018) is retired: mail to `human` is now accepted (DEC-035), so the broker never sends the code again. It
 leaves `*error-codes*`, `protocol/examples/valid-answers/error-human-unavailable.json` and the tests that assert it
@@ -457,6 +468,10 @@ prints the other party's project on every mail line (§8).
 retired launches, newest first, at most 500: that is how the human finds the full ID of a launch whose name another now holds
 (§8, F-7). `read-project-agents` keeps its `retired_at is null` for the agents.
 
+The human's list is fitted to 960 KiB like an inbox (`objects-that-fit`): agents that do not fit are left out, retired ones
+first and the oldest of them first, and the answer gains `more`. Live agents across all projects and 500 retired ones with
+their claims can pass the 1 MiB line without it. The agents' own list is unchanged.
+
 ### Notifications are decided in the core
 
 `decide-mail` and `decide-check` add one `(:notify TITLE BODY)` effect for each `:message-sent` or `:notice-sent` fact whose
@@ -560,7 +575,7 @@ A reader that stops reading without overflowing holds up only its own thread: ea
 |---|---|---|
 | `:message-sent` | `message` | `message`, `delivery`, `from`, `from_project`, `to`, `to_project`, `follows`, `reply_to`, `quiet`, `wake`, `bytes`, `text` |
 | `:notice-sent` | `stranded-notice` | `message`, `delivery`, `about`, `to`, `to_project`, `retired` (the launch), `retired_project` |
-| `:delivery-acknowledged` | `ack` | `delivery`, `message`, `from`, `from_project`, `to` (who acknowledged), `to_project` |
+| `:delivery-acknowledged` | `ack` | `delivery`, `message`, `from`, `from_project`, `to` (who acknowledged), `to_project`, and for a notice `retired`, `retired_project` (`from` is `null`) |
 | `:delivery-stranded` | `stranded` | `delivery`, `message`, `from`, `from_project`, `to` (the retired launch), `to_project` |
 | `:hint-started` | `wake` | `launch`, `project`, `status: "attempting"`, `hint`, `count`, `deliveries`, `truncated` |
 | `:hint-ended` | `wake-result` | `launch`, `project`, `hint`, `outcome`, `reason` |
@@ -842,6 +857,7 @@ export function connectClient(options: {
   waker?: Waker;
   onState?: (state: State) => void;
   onEvent?: (event: BrokerEvent) => void;
+  foreground?: boolean;                  // default false: the adapter's background behaviour
 }, times?: Times): Client;
 
 export interface Client {
@@ -852,6 +868,12 @@ export interface Client {
 export function connectAdapter(…): Adapter  // unchanged signature: checks POSTAL_SOCKET and POSTAL_RUN, then connectClient
 ```
 
+- **Liveness.** An adapter lives inside a harness, so today its socket, reconnect timer, hello deadline and request deadline are
+  `unref`'d (`client/connection.ts`): they must not keep the harness alive. A pending promise does not keep Node alive either, so
+  a standalone `postal` could exit before its answer. With `foreground: true`, which every CLI command passes, the connection
+  and its timers stay referenced until the request settles (result, error, deadline) or `close` is called; `close` releases them
+  all. `tail` holds its connection and its reconnect timer the same way until a signal or a closed stdout. `connectAdapter`
+  keeps `foreground` false.
 - `retransmit: false` (for a cap write, §3): once its line has been written, a lost connection fails the request at once with
   `no-answer` instead of sending it again. `WaitingRequests.sendAll` skips such an entry and settles it.
 - `readMessage` (`client/protocol.ts`) accepts `type: "event"`. `openConnection` hands it to a new `onEvent`, and its
@@ -863,7 +885,9 @@ export function connectAdapter(…): Adapter  // unchanged signature: checks POS
 ### Output (brief §5, zmux CON-005)
 
 One record per line on stdout, fields in a fixed order and separated by one space, diagnostics on stderr. `--json` prints
-instead one JSON object per line, the broker's objects unchanged; its text is raw, for a program to read.
+instead one JSON object per line, the broker's objects unchanged; its text is raw, for a program to read. The one object the CLI
+makes itself is `tail`'s gap: `{"type":"gap","at":"…","reason":"connection lost"}`. It is written whatever the filters, so a
+program always sees a loss.
 
 **Fields (F-12).** Only the last field of a record may hold spaces: it is free text (a body, a summary, a reason). Every other
 field that can come from outside (a project, a role, a name, a harness) is written with `field`: first `oneLine`, then `\` as
@@ -927,8 +951,11 @@ notice's sender is `postal`.
   them to the line; `more` says older ones were left out.
 - **Its objects** (`entries[]`, also printed raw by `--json`): `kind` (`message` or `stranded-notice`), `message`, `delivery`,
   `sent_at`, `from` (`null` for a notice), `from_project`, `from_retired`, `to`, `to_project`, `to_retired`, `state` (`pending`,
-  `acknowledged`, `stranded`), `follows` (or `null`), `about` (a notice's message, else `null`), `bytes`, `text` (200 code points).
-  A party is a full launch ID or `human`; a project is `null` for `human`.
+  `acknowledged`, `stranded`), `follows` (or `null`), `about` (a notice's message, else `null`), `retired` and `retired_project`
+  (a notice's retired launch, its other party under §4's rule; else `null`), `bytes`, `text` (200 code points, or the whole body
+  with `full`; the answer is still fitted to 960 KiB, with `more`). A party is a full launch ID or `human`; a project is `null`
+  for `human`. A notice's line prints sender `postal`, then its recipient, then the retired launch by its full ID and that
+  launch's project, so the old launch is always on the line.
 - **Names and history (RV-037 obligation 3, F-7).** A name means its live holder. Mail stays with the launch that sent or
   received it: a name that a new launch takes shows only the new launch's mail. The old launch is reached by its full ID, which
   the human finds in any line about it (a retired party is printed by its full ID, above) or with `postal list --retired`. For
@@ -1011,9 +1038,9 @@ suite** rather than into `test-broker`, and the budget stays at 30 s.
 | Suite | What | Key tests |
 |---|---|---|
 | `test-core` (pure, no database) | mail rules for the human caller, `wakes-p`, `decide-cap`, `fact-events`, `notification-text`, `thread-answer`, `queues-answer`, request table roles | *mail to human is quiet even when not quiet*; *the human's first reply wakes the agent*; *a notice to human is quiet*; *the human is never counted or capped*; *a replay with a name now held by two launches returns the first result*; *other content with the same ID is request-conflict*; *a prefix matching two deliveries lists both full UUIDs*; *a committed message to human gives one notify effect; its replay none*; *markup, controls, bidi controls and a cut entity in a notification*; *notify-arguments keeps a title and a body that begin with `-u low` after `--`* (the templates never start a piece with `-` today; the terminator guards a later change to them); *cap applies to the current turn*; *cap on a retired launch is refused without closing*; *cap on a launch ID never registered is no-such-launch*; *each fact maps to its event, the rest to none*; *a name with no live holder is no-such-name, even when a retired launch held it*; *a name with two live holders is ambiguous-name, and the message lists both launch IDs*; *a human or admin hello on a launch socket, and an adapter hello on the human socket, are bad-message and leave the connection ungreeted*; *a known type on the wrong socket is wrong-socket and the next request is answered*; *thread-answer and queues-answer give the objects of §8 in their order, and fit the line with more* |
-| `test-human` (new, a database and sockets) | the two listeners and their owners, refusals per socket, tail subscription and overflow, the notifier with a fake `POSTAL_NOTIFY` | *cap on a launch socket and on the human socket is wrong-socket*; *a launch request on the admin socket is wrong-socket*; *a listener whose accept loop fails is reopened by the next check*; *history then live, nothing lost or repeated across the boundary, under concurrent sends*; *a subscriber that never reads is closed at the bound and mail goes on*; *a failing publication still answers the request*; *a hung notifier is killed at 5 s and the next one runs*; *a full notifier queue drops and logs; mail is committed*; *a blank POSTAL_NOTIFY runs nothing*; *a recording POSTAL_NOTIFY receives exactly `-u critical -a postal -- TITLE BODY` for a letter and for a notice to human*; *a relative POSTAL_NOTIFY stops the broker at start*; *mail to human on a broker without a notifier is answered and the sender's connection stays open*; *the human hello answers owner human with no row written*; *an agent's inbox shows the human's letter with from_confinement human*; *queues orders by project and name, splits the human's mail by sender project, and counts the database's pending deliveries* |
+| `test-human` (new, a database and sockets) | the two listeners and their owners, refusals per socket, tail subscription and overflow, the notifier with a fake `POSTAL_NOTIFY` | *cap on a launch socket and on the human socket is wrong-socket*; *a launch request on the admin socket is wrong-socket*; *a listener whose accept loop fails is reopened by the next check*; *history then live, nothing lost or repeated across the boundary, under concurrent sends*; *a subscriber that never reads is closed at the bound and mail goes on*; *a failing publication still answers the request*; *a hung notifier is killed at 5 s and the next one runs*; *a full notifier queue drops and logs; mail is committed*; *a blank POSTAL_NOTIFY runs nothing*; *a recording POSTAL_NOTIFY receives exactly `-u critical -a postal -- TITLE BODY` for a letter and for a notice to human*; *a relative POSTAL_NOTIFY stops the broker at start*; *mail to human on a broker without a notifier is answered and the sender's connection stays open*; *the human hello answers owner human with no row written*; *an agent's inbox shows the human's letter with from_confinement human*; *queues orders by project and name, splits the human's mail by sender project, and counts the database's pending deliveries*; *migration 5 on a schema-4 database holding a malformed launch row succeeds*; *thread with and without full, for a body over 200 code points, and several 64 KiB bodies fitted with more*; *thread human and queues human show a stranded notice with the retired launch's full ID and project, also after its name is reused; the notice's ack event, live and history, carries them and passes --project of that launch*; *thread human equals thread with no address; a live launch named human is reached only by its ID; cap human is refused*; *the human's list with 500 retired launches at their claim limits fits one line with more* |
 | store tests: the existing ones stay in `broker/t/store-test.lisp` (`:broker`); the new ones go to `test-human` | migration 5 on a database with mail, prefixes, `read-thread`, `read-queues`, `cap_override` across a new run. `store-test.lisp`'s `*migration-numbers*` becomes `(1 2 3 4 5)`, which its three migration tests assert | *every existing sender and recipient has an address after migration*; *a notice keeps a null sender*; *a new run keeps the override*; *thread of a reused name shows only the new launch's mail* |
-| `test-client` (with `cli/`) | `oneLine` and the records, argument parsing, filters, commands against `FakeBroker` | *POSTAL_SOCKET set, and set blank, exits 2 before connecting*; *a body with newlines and escapes is one line*; *d: and m: are both shown and taken back*; *`tail --from postal.1` does not match `postal.14`; a name matches every launch of that exact name; a launch ID matches that launch only*; *a cap write whose connection drops after writing is no-answer and is not resent*; *tail prints a gap and resubscribes without history* |
+| `test-client` (with `cli/`) | `oneLine` and the records, argument parsing, filters, commands against `FakeBroker` | *POSTAL_SOCKET set, and set blank, exits 2 before connecting*; *a body with newlines and escapes is one line*; *d: and m: are both shown and taken back*; *`tail --from postal.1` does not match `postal.14`; a name matches every launch of that exact name; a launch ID matches that launch only*; *a cap write whose connection drops after writing is no-answer and is not resent*; *tail prints a gap and resubscribes without history*; *with --json every stdout line parses, and a lost connection gives one gap object*; *a spawned postal process waits for a delayed hello and answer, and for a broker that appears after start, and fails at the deadline when it never does; tail survives a broker restart and exits on SIGINT* (a real child process, since `FakeBroker` in the test's own process keeps handles open) |
 | `test-e2e` | one or two tests on a real broker with stub harnesses | *the human sends to an idle stub by name, it wakes and replies, the human reads and acks, and a recording POSTAL_NOTIFY saw the reply*; *tail and queues show it and the database is unchanged by them*; *cap raises a running launch's cap and its next send passes* |
 
 **Witnesses that RV-037 asked for.** Each finding's falsifier is a test, named in the plan:
@@ -1021,7 +1048,7 @@ suite** rather than into `test-broker`, and the budget stays at 30 s.
 | Finding | Test | Suite |
 |---|---|---|
 | F-1 | a cap set whose connection drops after the write is `no-answer` and not resent; meanwhile the name passed to a new launch, whose cap is unchanged; and a second operator's set in between is not overwritten | `test-client`, `test-human` |
-| F-2 | two deliveries to `human` whose IDs share 8 characters: the prefix is refused with both full UUIDs; `reply` and `status` then succeed with an offered UUID | `test-human` |
+| F-2 | two deliveries to `human` whose IDs share 8 characters: the prefix is refused by `reply` with both full UUIDs, and `reply` with an offered UUID succeeds. Separately, two messages sent by `human` whose IDs share 8 characters: `status` refuses the prefix with both, and succeeds with an offered UUID. A delivery ID, or another sender's message ID, given to `status` is `not-yours` | `test-human` |
 | F-3 | a failed accept loop on `human.sock`; the next check reopens it | `test-human` |
 | F-4 | two projects send to `human`; `queues --project`, live and history `tail --project` show each one's mail and the human's ack of it, each counted once; a launch of A sends to a launch of B, and a launch of C and B itself send to B too: `queues --project A` shows B's line counting only the A→B message, `--project B` counts all three | `test-human`, `test-client` |
 | F-5 | a tail connection lost before its answer, and one lost after it with the answer and the first event in one read: exactly one gap and one resubscription without history each time; a second `tail` on one connection is refused | `test-client`, `test-human` |
