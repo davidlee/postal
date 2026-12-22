@@ -20,8 +20,15 @@ interface Fake {
   conversations: { count: number };
 }
 
-/** An answer that every tool can show, the inbox too. */
-const EMPTY_INBOX = { deliveries: [], more: false };
+/** An answer that every tool can show: the inbox, and the three rally tools too. */
+const EMPTY_INBOX = {
+  deliveries: [],
+  more: false,
+  rallies: [],
+  rally: "r-1",
+  state: "open",
+  reason: "closed",
+};
 
 function fake(
   options: { value?: object; failure?: unknown; conversation?: () => ClaimedConversation } = {},
@@ -142,6 +149,26 @@ const SPECS: Spec[] = [
     properties: { message: STRING },
     required: ["message"],
   },
+  {
+    name: "postal_rally_open",
+    request: "rally-open",
+    properties: {
+      with: STRING,
+      limit: { type: "number" },
+      referee: STRING,
+      ref: STRING,
+      mine: STRING,
+      theirs: STRING,
+    },
+    required: ["with"],
+  },
+  {
+    name: "postal_rally_close",
+    request: "rally-close",
+    properties: { rally: STRING, text: STRING },
+    required: ["rally"],
+  },
+  { name: "postal_rally_show", request: "rally-show", properties: { rally: STRING }, required: [] },
 ];
 
 function schemaOf(tool: Tool): Record<string, unknown> {
@@ -163,7 +190,7 @@ function allWords(tool: Tool): string {
   return [tool.description, ...described].join("\n");
 }
 
-void test("the tools are these seven, in this order", () => {
+void test("the tools are these ten, in this order", () => {
   assert.deepEqual(
     TOOLS.map((tool) => tool.name),
     SPECS.map((spec) => spec.name),
@@ -285,6 +312,51 @@ const REQUESTS: { tool: string; input: Fields | undefined; type: string; fields:
   },
   { tool: "postal_ack", input: { deliveries: [] }, type: "ack", fields: { deliveries: [] } },
   { tool: "postal_status", input: { message: "m-1" }, type: "status", fields: { message: "m-1" } },
+  {
+    tool: "postal_rally_open",
+    input: { with: "a@1-2" },
+    type: "rally-open",
+    fields: { with: "a@1-2" },
+  },
+  {
+    tool: "postal_rally_open",
+    input: {
+      with: "a@1-2",
+      limit: 5,
+      referee: "doctrine-rv",
+      ref: "RV-042",
+      mine: "raiser",
+      theirs: "responder",
+    },
+    type: "rally-open",
+    fields: {
+      with: "a@1-2",
+      limit: 5,
+      referee: "doctrine-rv",
+      ref: "RV-042",
+      mine: "raiser",
+      theirs: "responder",
+    },
+  },
+  {
+    tool: "postal_rally_close",
+    input: { rally: "r-1" },
+    type: "rally-close",
+    fields: { rally: "r-1" },
+  },
+  {
+    tool: "postal_rally_close",
+    input: { rally: "r-1", text: "done" },
+    type: "rally-close",
+    fields: { rally: "r-1", text: "done" },
+  },
+  { tool: "postal_rally_show", input: undefined, type: "rally-show", fields: {} },
+  {
+    tool: "postal_rally_show",
+    input: { rally: "r-1" },
+    type: "rally-show",
+    fields: { rally: "r-1" },
+  },
 ];
 
 for (const { tool, input, type, fields } of REQUESTS) {
@@ -389,6 +461,9 @@ const VALID: Record<string, Fields> = {
   postal_reply: { delivery: "d", text: "t" },
   postal_ack: { deliveries: ["d"] },
   postal_status: { message: "m" },
+  postal_rally_open: { with: "a@1-2" },
+  postal_rally_close: { rally: "r-1" },
+  postal_rally_show: {},
 };
 for (const spec of SPECS) {
   for (const json of NOT_AN_OBJECT) {
@@ -707,3 +782,133 @@ for (const [name, patterns] of LIMITS) {
     }
   });
 }
+
+/** The load-bearing phrases of the three rally tools (design section 8). */
+const RALLY_WORDS: Record<string, string[]> = {
+  postal_rally_open: [
+    "the turn, not the message type, decides who is woken: a message wakes nobody by itself",
+    "stopping is refused up to three times",
+    "(20 at most)",
+    "Open rallies with fresh sessions where you can",
+    "every wake of a large session that has been idle costs its whole context",
+  ],
+  postal_rally_close: ["postal_rally_open"],
+  postal_rally_show: ["postal_rally_open"],
+  postal_send: ["inside a rally, the turn decides who is woken (see postal_rally_open)"],
+  postal_reply: ["inside a rally, the turn decides who is woken (see postal_rally_open)"],
+};
+
+for (const [name, phrases] of Object.entries(RALLY_WORDS)) {
+  void test(`${name} carries the rally rules an agent needs`, () => {
+    const { description } = toolNamed(name);
+    for (const phrase of phrases) {
+      assert.ok(description.includes(phrase), phrase);
+    }
+  });
+}
+
+void test("postal_rally_open states the three ways a turn may be refused", () => {
+  const { description } = toolNamed("postal_rally_open");
+  assert.match(description, /the referee says whose turn it is/);
+  assert.match(description, /either agent closes it/);
+  assert.match(description, /the human stops it/);
+});
+
+/** What each rally tool says for the broker's answers. */
+const RALLY = "3f9a21c0-5d4e-4b7a-9c18-e6a0d2b4f813";
+const RALLY_TEXTS: { tool: string; input: Fields; value: object; text: string }[] = [
+  {
+    tool: "postal_rally_open",
+    input: { with: "a@1-2" },
+    value: { rally: RALLY, state: "open" },
+    text: `Rally ${RALLY} is open. You hold the turn.`,
+  },
+  {
+    tool: "postal_rally_open",
+    input: { with: "a@1-2" },
+    value: { rally: RALLY, state: "binding" },
+    text: `Rally ${RALLY} is binding: the referee is asked first. The outcome comes as a notice.`,
+  },
+  {
+    tool: "postal_rally_close",
+    input: { rally: RALLY },
+    value: { rally: RALLY, state: "ended", reason: "closed" },
+    text: `Rally ${RALLY} ended: closed.`,
+  },
+  {
+    tool: "postal_rally_close",
+    input: { rally: RALLY, text: "bye" },
+    value: { rally: RALLY, state: "ended", reason: "closed", message: "m-9", delivery: "d-9" },
+    text: `Rally ${RALLY} ended: closed. Your closing text is message m-9.`,
+  },
+  {
+    tool: "postal_rally_show",
+    input: {},
+    value: { rallies: [] },
+    text: "No rallies.",
+  },
+  {
+    tool: "postal_rally_show",
+    input: {},
+    value: {
+      rallies: [
+        {
+          id: RALLY,
+          state: "open",
+          opened_at: "2026-12-20T09:15:00.123Z",
+          referee: "doctrine-rv",
+          reference: "RV-042",
+          round: 4,
+          limit: 20,
+          holder: "postal.15@1-2",
+          parties: [
+            {
+              launch: "postal.15@1-2",
+              name: "postal.15",
+              label: "responder",
+              opener: true,
+              since_turn: 42,
+            },
+            {
+              launch: "postal.17@1-3",
+              name: "postal.17",
+              label: "raiser",
+              opener: false,
+              since_turn: null,
+            },
+          ],
+          refusals: 1,
+          nudges: 0,
+          fault: null,
+          end_reason: null,
+        },
+      ],
+    },
+    text: `rally ${RALLY} open  round 4/20  postal.15 (responder, holds, 0:42)  postal.17 (raiser)  doctrine-rv RV-042`,
+  },
+];
+
+for (const { tool, input, value, text } of RALLY_TEXTS) {
+  void test(`${tool} says: ${text.slice(0, 40)}`, async () => {
+    assert.equal(await toolNamed(tool).run(fake({ value }).context, input), text);
+  });
+}
+
+void test("postal_rally_show refuses an answer it cannot read", async () => {
+  await rejectsWith(
+    start(toolNamed("postal_rally_show"), fake({ value: { rallies: [{}] } }).context, {}),
+    "postal sent a rally list that this version cannot read",
+  );
+});
+
+void test("postal_rally_open forwards a partial referee group as given, and the refusal reaches the agent", async () => {
+  const input = { with: "a@1-2", referee: "doctrine-rv", mine: "raiser" };
+  const { context, calls } = fake({
+    failure: new Error("bad-message: referee, ref, mine and theirs come all four or none"),
+  });
+  await assert.rejects(
+    start(toolNamed("postal_rally_open"), context, input),
+    /bad-message: referee, ref, mine and theirs come all four or none/,
+  );
+  assert.deepEqual(defined(only(calls).fields), input);
+});

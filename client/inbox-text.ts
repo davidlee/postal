@@ -1,5 +1,5 @@
 /** The text that an agent reads for an answer to `inbox`. Pure. */
-import { isJsonArray, isJsonObject } from "./protocol.ts";
+import { isJsonArray, isJsonObject, readRallyNotice, type RallyNotice } from "./protocol.ts";
 
 interface MessageEntry {
   delivery: string;
@@ -76,12 +76,28 @@ function noticeLine(entry: NoticeEntry): string {
   );
 }
 
+/** The stored text is postal's own: shown as it is, between the lines that a message has. */
+function rallyNoticeBlock(entry: RallyNotice): string {
+  return [
+    `Notice from postal (${entry.kind}) at ${entry.sent_at}. ` +
+      `Delivery ${entry.delivery}, message ${entry.message}, rally ${entry.rally}. ` +
+      "Acknowledge it with postal_ack; do not reply.",
+    `--- begin message ${entry.delivery} ---`,
+    entry.text,
+    `--- end message ${entry.delivery} ---`,
+  ].join("\n");
+}
+
 function entryText(entry: unknown): string {
   if (isMessage(entry)) {
     return messageBlock(entry);
   }
   if (isNotice(entry)) {
     return noticeLine(entry);
+  }
+  const rallyNotice = readRallyNotice(entry);
+  if (rallyNotice !== undefined) {
+    return rallyNoticeBlock(rallyNotice);
   }
   return FALLBACK + JSON.stringify(entry);
 }
@@ -106,7 +122,7 @@ function lastLine(more: boolean): string {
 
 /**
  * Each message is a header line, a begin line, the exact text, and an end line; each stranded notice is one line of
- * our own words. The value is that of the broker's result.
+ * our own words, and each turn or rally notice is a header and the stored text between the same lines as a message. The value is that of the broker's result.
  */
 export function inboxText(value: object): string {
   const { deliveries, more } = isJsonObject(value) ? value : {};

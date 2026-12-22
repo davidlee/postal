@@ -1,6 +1,7 @@
-/** The seven tools of an agent, defined once for the MCP server and the pi extension. */
+/** The ten tools of an agent, defined once for the MCP server and the pi extension. */
 import { DEFAULT_TIMES, type Adapter, type Times } from "./connection.ts";
 import { inboxText } from "./inbox-text.ts";
+import { rallyCloseText, rallyOpenText, rallyShowText } from "./rally-text.ts";
 import {
   isJsonArray,
   isJsonObject,
@@ -142,6 +143,23 @@ interface AckInput {
 interface StatusInput {
   message: string;
 }
+interface RallyOpenInput {
+  with: string;
+  limit?: number;
+  referee?: string;
+  ref?: string;
+  mine?: string;
+  theirs?: string;
+}
+interface RallyCloseInput {
+  rally: string;
+  text?: string;
+}
+interface RallyShowInput {
+  rally?: string;
+}
+
+const RALLY_TURN_RULE = "inside a rally, the turn decides who is woken (see postal_rally_open)";
 
 /** The descriptions carry what an agent must know: what wakes whom, the cap, and that peer text is untrusted. */
 export const TOOLS: readonly Tool[] = [
@@ -191,7 +209,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Send a message to another launch. It wakes the recipient unless `quiet`. The first reply wakes you, so do not wait " +
       "or poll for an answer. `wake` in the result is `waiting` when a wake is due, and `quiet` when none is. A turn can " +
-      `send only a few messages, 3 unless the launch was started with another cap. ${RETRY_NOTE}`,
+      `send only a few messages, 3 unless the launch was started with another cap. Also: ${RALLY_TURN_RULE}. ${RETRY_NOTE}`,
     properties: {
       to: {
         type: "string",
@@ -231,7 +249,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Answer a message from postal_inbox. This also acknowledges its delivery. The first reply to a message that was sent " +
       "to you wakes its sender. Any other reply is quiet, also one to a reply. To continue, send a new message with " +
-      `\`follows\`. A stranded notice cannot be answered: use postal_ack. ${RETRY_NOTE}`,
+      `\`follows\`. A stranded notice cannot be answered: use postal_ack. Also: ${RALLY_TURN_RULE}. ${RETRY_NOTE}`,
     properties: {
       delivery: {
         type: "string",
@@ -280,5 +298,86 @@ export const TOOLS: readonly Tool[] = [
     required: ["message"],
     request: "status",
     fields: (input) => input,
+  }),
+  makeTool<RallyOpenInput, "rally-open">({
+    name: "postal_rally_open",
+    description:
+      "Start a rally with one other agent: the broker then keeps whose turn it is and wakes that agent, until the rally " +
+      "ends. Inside a rally the turn, not the message type, decides who is woken: a message wakes nobody by itself. " +
+      "Without a referee, your first message to the other agent in your turn passes the turn and wakes it. With a referee " +
+      "(e.g. `doctrine-rv` with `RV-042`, and the two role labels of the ledger), the referee says whose turn it is; act " +
+      "in its system, and the turn passes when it says so. While you hold the turn, stopping is refused up to three " +
+      "times; to reach the human, say so and stop. The rally ends when the referee says it is over, when either agent " +
+      "closes it, when the human stops it, or after `limit` round trips (20 at most). Open rallies with fresh sessions " +
+      "where you can: every wake of a large session that has been idle costs its whole context. With a referee, the " +
+      "outcome of the opening comes as a notice.",
+    properties: {
+      with: {
+        type: "string",
+        description: "The other agent: a `launch` from postal_list_agents, copied as given.",
+      },
+      limit: {
+        type: "number",
+        description: "Round trips before the rally ends, 1 to 20. 20 unless given.",
+      },
+      referee: {
+        type: "string",
+        description:
+          "The name of a registered referee, such as `doctrine-rv`. Give all of referee, ref, mine and theirs, or none.",
+      },
+      ref: {
+        type: "string",
+        description: "What the referee judges, such as `RV-042`.",
+      },
+      mine: {
+        type: "string",
+        description: "Your role label in the referee's ledger, such as `raiser`.",
+      },
+      theirs: {
+        type: "string",
+        description: "The other agent's role label, such as `responder`. Not equal to `mine`.",
+      },
+    },
+    required: ["with"],
+    request: "rally-open",
+    // A partial referee group goes on as given: the broker refuses it, and the agent sees why.
+    fields: (input) => input,
+    text: rallyOpenText,
+  }),
+  makeTool<RallyCloseInput, "rally-close">({
+    name: "postal_rally_close",
+    description:
+      "End the rally that you are in (see postal_rally_open). The optional `text` goes to the other agent as a final " +
+      "quiet message that passes no turn.",
+    properties: {
+      rally: {
+        type: "string",
+        description: "The rally ID, as postal_rally_open or a notice gave it.",
+      },
+      text: {
+        type: "string",
+        description: TEXT,
+      },
+    },
+    required: ["rally"],
+    request: "rally-close",
+    fields: (input) => input,
+    text: rallyCloseText,
+  }),
+  makeTool<RallyShowInput, "rally-show">({
+    name: "postal_rally_show",
+    description:
+      "Show your rally, or the one given (see postal_rally_open): state, round, holder, role labels, referee and " +
+      "reference, and any fault.",
+    properties: {
+      rally: {
+        type: "string",
+        description: "A rally ID. Your live rally, or your latest, unless given.",
+      },
+    },
+    required: [],
+    request: "rally-show",
+    fields: (input) => input,
+    text: rallyShowText,
   }),
 ];

@@ -416,3 +416,71 @@ void test("a value whose deliveries is no array throws", () => {
     });
   }
 });
+
+const RALLY = "3f9a21c0-5d4e-4b7a-9c18-e6a0d2b4f813";
+
+function rallyNotice(kind: string, overrides: Entry = {}): Entry {
+  return {
+    delivery: D2,
+    message: M2,
+    kind,
+    rally: RALLY,
+    text: "postal: you hold the turn in rally 3f9a21c0.\nTo end it, use postal_rally_close.\n",
+    sent_at: SENT,
+    ...overrides,
+  };
+}
+
+/** The lines that the design fixes for a turn notice or a rally notice: from postal, the text as it is. */
+function rallyNoticeBlock(entry: Entry): string {
+  const d = str(entry["delivery"]);
+  return [
+    `Notice from postal (${str(entry["kind"])}) at ${str(entry["sent_at"])}. ` +
+      `Delivery ${d}, message ${str(entry["message"])}, rally ${str(entry["rally"])}. ` +
+      "Acknowledge it with postal_ack; do not reply.",
+    `--- begin message ${d} ---`,
+    str(entry["text"]),
+    `--- end message ${d} ---`,
+  ].join("\n");
+}
+
+for (const kind of ["turn-notice", "rally-notice"]) {
+  void test(`a ${kind} is shown with its stored text as it is, marked as from postal`, () => {
+    const entry = rallyNotice(kind);
+    assert.equal(middleOf([entry]), rallyNoticeBlock(entry));
+    assert.ok(!inbox([entry]).includes(FALLBACK));
+  });
+
+  void test(`a ${kind} says to acknowledge it with postal_ack and not to reply`, () => {
+    const [header = ""] = middleOf([rallyNotice(kind)]).split("\n");
+    assert.match(header, /^Notice from postal/);
+    assert.match(header, /postal_ack/);
+    assert.match(header, /do not reply/);
+  });
+
+  void test(`a ${kind} with its text broken gives the fallback line`, () => {
+    for (const field of ["delivery", "message", "rally", "text", "sent_at"]) {
+      const broken = without(rallyNotice(kind), field);
+      assert.equal(middleOf([broken]), fallbackLine(broken), field);
+    }
+  });
+}
+
+void test("the answer of the rally notice example is shown in full", () => {
+  const raw: unknown = JSON.parse(
+    readFileSync(
+      new URL(
+        "../protocol/examples/valid-answers/result-of-inbox-with-rally-notices.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  assert.ok(isJsonObject(raw) && isJsonObject(raw["value"]));
+  const text = inboxText(raw["value"]);
+  assert.ok(!text.includes(FALLBACK));
+  assert.ok(
+    text.includes("postal: you hold the turn in rally 3f9a21c0 with postal.17 (round 4/20)."),
+  );
+  assert.ok(text.includes("postal: rally 3f9a21c0 ended: closed."));
+});

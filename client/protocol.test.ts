@@ -31,6 +31,7 @@ import {
   readRallyNotice,
   readRallyOutcome,
   readRallyShow,
+  rallyShowHasMore,
   readStopCheck,
   replyRequest,
   selfIdentifyRequest,
@@ -738,5 +739,12 @@ void test("readRallyOutcome reads the rally of a send answer", (): void => {
     { rally: { id: rally, turn: "ended", reason: null } },
   ]) {
     assert.equal(readRallyOutcome(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+void test("rallyShowHasMore is true only for an answer with more set", (): void => {
+  assert.equal(rallyShowHasMore({ rallies: [], more: true }), true);
+  for (const value of [{ rallies: [], more: false }, { rallies: [] }, { more: "yes" }, null]) {
+    assert.equal(rallyShowHasMore(value), false, JSON.stringify(value));
   }
 });
