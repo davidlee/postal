@@ -5561,8 +5561,8 @@ source = { section = "sec-10", heading = "Budget" }
 quote = '''
 If the gate goes over budget, the plan moves it to a named
 recipe that is a required check before close, and records its result as evidence; it is never dropped.'''
-satisfied_by = ["PHASE-14/EX-2"]
-how = "EX-2: if over 30 s it moves to a named required-check recipe with its result as evidence; never dropped (RV-042 F-32, 14/VT-1)."
+satisfied_by = ["PHASE-13/EX-5", "PHASE-14/EX-2"]
+how = "EX-2: if over 30 s it moves to a named required-check recipe with its result as evidence; never dropped (RV-042 F-32, 14/VT-1); the no-referee case from PHASE-13/EX-5, when it joins the gate (RV-045 F-37)."
 verdict = "proportionate"
 note = ""
 

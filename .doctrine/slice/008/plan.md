@@ -17,10 +17,11 @@ Ids are never renumbered, so the order of work is the order in `plan.toml`:
 - **Milestone (after 13):** rallies without a referee work end to end — broker, tick, `rally-show` and `tail`, tools and CLI, the
   stop guard and interrupt hooks, the launcher's jj roots — proved by PHASE-13/EX-5's end-to-end test with the real hook process.
 - **Stop (18):** PHASE-18 installs that build on the host with consent (schema 6, no referee registered, hooks in the session homes),
-  runs a real rally between a Claude and a Codex session, records inq-20, and ends with the user's review of the remaining work
+  with the launcher, CLI and session-home MCP and hook source at the same revision, runs a real rally between a Claude and a Codex
+  session with a refused `Stop` in each, records inq-20, and ends with the user's review of the remaining work
   written in `notes.md`. Its consent entry criterion halts an unattended run. PHASE-18/EX-4 meets no design commitment: it is scope
   by the user's direction, not an extraction gap.
-- **After the review:** PHASE-08/EN-2 reads that outcome. The referee work (8, 17, 12), the end to end with a referee (14) and
+- **After the review:** PHASE-08/EN-2 and PHASE-12/EN-1 read that outcome; no referee work, the adapter included, starts before it. The referee work (8, 17, 12), the end to end with a referee (14) and
   the real referee run (15) proceed as planned, or after the plan or the design is revised. Phase 6 (runner and registry) stays
   early: phase 7 needs the registry, and the notifier cutover is independent.
 - **Cost of the re-sequence:** one phase (18) and one exit criterion (PHASE-13/EX-5); the no-op referee effect stays in place
@@ -177,8 +178,9 @@ the store or a process has a VT row in each phase.
 times on a warm database, with each part's time, and records them; a repeatable overrun blocks the next phase until the part
 responsible is found and a remedy is agreed with the user at `/consult`. No test is dropped to meet the budget, and the
 deterministic designs stay: aged rows, latches, injected limits (PHASE-01/EX-8, RV-045 F-19). The end-to-end rally test is
-separately runnable; it leaves the gate only with the user's assent, then as a required check before close (PHASE-14/EX-2).
-It joins the gate at PHASE-13 (no referee), so its cost is measured before the trial.
+separately runnable; it leaves the gate only with the user's assent, then as a required check before close. It joins the gate at
+PHASE-13 (no referee), whose EX-5 carries that rule, so its cost is measured before the trial; PHASE-14/EX-2 carries it for the
+referee case (RV-045 F-37).
 
 ## Test fixtures the phases build
 
