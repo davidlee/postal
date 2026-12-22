@@ -93,6 +93,7 @@ fresh-as-of: 2026-12-23 · PHASE-17 completed · next PHASE-12 (PHASE-18 deferre
 - Background tasks enabled: child spawns run in background; parents are woken by notifications.
 
 - User ruling (2026-12-23, mid-run): **PHASE-18 deferred, not dropped.** The trial needs host acts and the user's presence; it waits, with PHASE-15, for when the user is present. **Waiver:** PHASE-08/EN-2 and PHASE-12/EN-1 read "the PHASE-18 review outcome" — in its place the outcome is **proceed as planned** (user, 2026-12-23), to be revisited once the trial runs. Drive PHASE-08, 17, 12, 14 unattended; halt before PHASE-15 (host consent).
+- Same ruling covers PHASE-14/EN-1's "PHASE-18 done": waived, since the user named PHASE-14 among the phases to drive unattended. PHASE-14 proves the sequence through real processes in the gate; the host trial stays with PHASE-18.
 - Gate command from PHASE-13 on: `nix develop -c just gate` (jujutsu from this flake's devShell).
 
 ## Autonomy log
