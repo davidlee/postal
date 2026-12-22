@@ -30,7 +30,7 @@
            #:read-status-deliveries #:read-inbox #:read-turn-reads #:read-agent
            #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
-           #:read-rally-view #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
+           #:read-rally-view #:read-live-rally-views #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
            #:read-open-launch
            #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
            #:read-event-context #:read-history))
@@ -257,7 +257,7 @@ with it, ordered by ID, at most +PREFIX-READ-LIMIT+."
                                             and left(d.id::text, length($2)) = $2
                                           order by d.id limit $3"
                                          address prefix +prefix-read-limit+)
-                      collect (make-candidate :id id :at at :direction :from :party party))))
+                      collect (make-candidate :id id :at at :direction :from :party (known party)))))
 
 (defun read-message-prefixes (address prefix scope)
   "The candidates of the messages that ADDRESS sent, or sent or received when SCOPE is
@@ -425,8 +425,11 @@ delivery IDs. A message has one delivery, so a notice names the one recipient."
   "The SQL that formats a timestamptz as the wire's sent_at.")
 
 (defparameter *other-project-sql*
-  "case when m.kind = 'stranded-notice' then retired.project else sl.project end"
-  "The SQL of a delivery's other party's project, by the rule of §4.")
+  "case m.kind when 'stranded-notice' then retired.project
+               when 'message' then sl.project
+               else mr.project end"
+  "The SQL of a delivery's other party's project, by the rule of §4: a notice of a rally has the
+rally's stored project, no launch's.")
 
 (defun sent-at-sql (expression)
   "The SQL that formats timestamptz EXPRESSION as the wire's sent_at."
@@ -436,8 +439,9 @@ delivery IDs. A message has one delivery, so a notice names the one recipient."
   "left join launches sl on sl.id = m.sender
    left join launches rl on rl.id = d.recipient
    left join deliveries stranded on stranded.message = m.notice_of
-   left join launches retired on retired.id = stranded.recipient"
-  "The joins of a view row: sender, recipient and, for a notice, its retired launch.")
+   left join launches retired on retired.id = stranded.recipient
+   left join rallies mr on mr.id = m.rally"
+  "The joins of a view row: sender, recipient and, for a notice, its retired launch or its rally.")
 
 (defun view-row-columns (wake)
   "The columns of a view row, with WAKE as the SQL of its wake status."
@@ -705,7 +709,7 @@ one."
                       r.stop_allowed_at is not null
                         and (r.notice_at is null or r.stop_allowed_at >= r.notice_at),
                       r.refusals, r.nudges, r.asked_generation, r.answered_generation, ~A,
-                      r.ask_again, r.faults,
+                      r.ask_again, r.faults, r.fault, r.end_reason, ~A,
                       p.launch, split_part(p.launch, '@', 1), p.opener, p.label, ~A, ~A,
                       s.id, s.hold, s.generation, ~A, s.outcome
                from rallies r
@@ -721,42 +725,58 @@ one."
                           a.started_at desc, a.id
                  limit 1) s on true
                where ~~A
-               order by p.opener desc, p.launch"
-          (age-sql "r.notice_at") (age-sql "r.answered_at") (age-sql "p.last_act_at")
+               order by r.opened_at, r.id, p.opener desc, p.launch"
+          (age-sql "r.notice_at") (age-sql "r.answered_at") (sent-at-sql "r.opened_at")
+          (age-sql "p.last_act_at")
           (age-sql "l.turn_at") (age-sql "s.started_at"))
-  "The rows of one rally view, one for each party, with $1 the argument of the condition.")
+  "The rows of the rally views, one for each party, the oldest rally first, with $1 the argument of
+the condition.")
+
+(defun rally-view-of (rows)
+  "The RALLY-VIEW that ROWS, those of one rally, hold."
+  (destructuring-bind (id state referee reference round-limit passes holder notice notice-age
+                       notice-seen-p stop-allowed-since-notice-p refusals nudges asked
+                       answered answered-age ask-again-p faults fault end-reason opened-at
+                       &rest ignored)
+      (first rows)
+    (declare (ignore ignored))
+    (make-rally-view
+     :id id :state (keyword-of state) :referee (known referee) :reference (known reference)
+     :round-limit round-limit :passes passes :holder (known holder) :notice (known notice)
+     :notice-age (known notice-age) :notice-seen-p (and notice-seen-p t)
+     :stop-allowed-since-notice-p (and stop-allowed-since-notice-p t)
+     :refusals refusals :nudges nudges :asked asked :answered answered
+     :answered-age (known answered-age) :ask-again-p (and ask-again-p t) :faults faults
+     :fault (known fault) :end-reason (known end-reason) :opened-at opened-at
+     :parties
+     (loop for row in rows
+           collect (destructuring-bind (launch name opener-p label act-age turn-age
+                                        attempt hold generation attempt-age outcome)
+                       (nthcdr 21 row)
+                     (make-rally-party
+                      :launch launch :name name :opener-p opener-p :label (known label)
+                      :act-age (known act-age) :turn-age (known turn-age)
+                      :holder-attempt (and (known attempt)
+                                           (make-stop-attempt
+                                            :id attempt :hold hold
+                                            :generation (known generation)
+                                            :age attempt-age
+                                            :outcome (keyword-of outcome)))))))))
+
+(defun rally-views-where (condition &optional (argument nil argument-p))
+  "The RALLY-VIEWs of the rallies that CONDITION, a piece of SQL in which ARGUMENT, when given, is
+$1, selects, the oldest first. One query."
+  (let ((sql (format nil *rally-view-sql* condition)))
+    (loop with rows = (if argument-p (pomo:query sql argument) (pomo:query sql))
+          while rows
+          collect (let ((id (first (first rows))))
+                    (rally-view-of (loop while (and rows (equal id (first (first rows))))
+                                         collect (pop rows)))))))
 
 (defun rally-view-where (condition argument)
   "The RALLY-VIEW of the rally that CONDITION, a piece of SQL in which ARGUMENT is $1, selects, or
-NIL when none. One query."
-  (let ((rows (pomo:query (format nil *rally-view-sql* condition) argument)))
-    (when rows
-      (destructuring-bind (id state referee reference round-limit passes holder notice notice-age
-                           notice-seen-p stop-allowed-since-notice-p refusals nudges asked
-                           answered answered-age ask-again-p faults &rest ignored)
-          (first rows)
-        (declare (ignore ignored))
-        (make-rally-view
-         :id id :state (keyword-of state) :referee (known referee) :reference (known reference)
-         :round-limit round-limit :passes passes :holder (known holder) :notice (known notice)
-         :notice-age (known notice-age) :notice-seen-p (and notice-seen-p t)
-         :stop-allowed-since-notice-p (and stop-allowed-since-notice-p t)
-         :refusals refusals :nudges nudges :asked asked :answered answered
-         :answered-age (known answered-age) :ask-again-p (and ask-again-p t) :faults faults
-         :parties
-         (loop for row in rows
-               collect (destructuring-bind (launch name opener-p label act-age turn-age
-                                            attempt hold generation attempt-age outcome)
-                           (nthcdr 18 row)
-                         (make-rally-party
-                          :launch launch :name name :opener-p opener-p :label (known label)
-                          :act-age (known act-age) :turn-age (known turn-age)
-                          :holder-attempt (and (known attempt)
-                                               (make-stop-attempt
-                                                :id attempt :hold hold
-                                                :generation (known generation)
-                                                :age attempt-age
-                                                :outcome (keyword-of outcome)))))))))))
+NIL when none."
+  (first (rally-views-where condition argument)))
 
 (defun read-rally-view (rally)
   "The RALLY-VIEW of the rally with the ID RALLY, or NIL."
@@ -776,6 +796,10 @@ NIL when none. One query."
 (defun read-live-rally-ids ()
   "The IDs of the rallies that have not ended, in order."
   (pomo:query "select id::text from rallies where state <> 'ended' order by id" :column))
+
+(defun read-live-rally-views ()
+  "The RALLY-VIEWs of the rallies that have not ended, the oldest first."
+  (rally-views-where "r.state <> 'ended'"))
 
 (defun read-launch-rally (launch)
   "The RALLY-VIEW of the live rally that LAUNCH is a party to, or NIL."
@@ -916,7 +940,7 @@ added to the launches."
     (let ((event (getf row :event)))
       (when (equal event "wake")
         (setf (getf row :deliveries) :unknown))
-      (when (equal event "message")
+      (when (member event '("message" "turn-notice" "rally-notice") :test #'equal)
         (setf (getf row :wake)
               (wake-word (keyword-of (getf row :wake))))))
     row))
@@ -930,12 +954,10 @@ N of those. A row is a plist for EVENT-FROM-ROW."
            (format nil
                    "with message_history as (
                       select m.sent_at as at_ts,
-                             case when m.kind = 'message' then 'message'
-                                  else 'stranded-notice' end as source,
+                             m.kind as source,
                              d.id::text as id,
                              jsonb_build_object(
-                               'event', case when m.kind = 'message' then 'message'
-                                             else 'stranded-notice' end,
+                               'event', m.kind,
                                'at', ~A,
                                'message', m.id::text,
                                'delivery', d.id::text,
@@ -943,6 +965,7 @@ N of those. A row is a plist for EVENT-FROM-ROW."
                                'from_project', sl.project,
                                'to', d.recipient,
                                'to_project', rl.project,
+                               'rally', m.rally::text,
                                'follows', m.follows::text,
                                'reply_to', d.reply_to::text,
                                'quiet', m.quiet,

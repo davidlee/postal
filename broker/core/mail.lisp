@@ -33,7 +33,7 @@
            #:make-open-request-reads #:make-close-request-reads #:make-stop-request-reads
            #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
            #:+inbox-limit+ #:+inbox-line-limit+ #:+default-send-cap+ #:name-refusal
-           #:name-holder #:no-such-launch-message
+           #:name-holder #:no-such-launch-message #:resolve-candidate
            #:entry-object #:json-object #:json-array #:json-null #:wake-word #:wake-fact-word #:state-name
            #:encoded-size #:objects-that-fit))
 

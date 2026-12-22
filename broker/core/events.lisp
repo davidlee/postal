@@ -57,6 +57,8 @@
 (defparameter *event-fields*
   '(("message" . ("message" "delivery" "from" "from_project" "to" "to_project"
                   "follows" "reply_to" "quiet" "wake" "bytes" "text"))
+    ("turn-notice" . ("message" "delivery" "rally" "to" "to_project" "wake" "bytes" "text"))
+    ("rally-notice" . ("message" "delivery" "rally" "to" "to_project" "wake" "bytes" "text"))
     ("stranded-notice" . ("message" "delivery" "about" "to" "to_project"
                           "retired" "retired_project"))
     ("ack" . ("delivery" "message" "from" "from_project" "to" "to_project"
@@ -160,12 +162,14 @@
                  append (list (field-key field) (cdr pair)))))
 
 (defun message-event (fields context)
-  "The event name and values of a :MESSAGE-SENT fact."
+  "The event name and values of a :MESSAGE-SENT fact: a message, or a notice of a rally, which has
+its kind for its name and no sender."
   (let ((from (getf fields :launch))
         (to (getf fields :recipient)))
-    (values "message"
+    (values (or (getf fields :kind) "message")
             (list (cons "message" (getf fields :message))
                   (cons "delivery" (getf fields :delivery))
+                  (cons "rally" (getf fields :rally))
                   (cons "from" from)
                   (cons "from_project" (party-project context from))
                   (cons "to" to)

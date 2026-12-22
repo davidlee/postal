@@ -501,8 +501,7 @@ parties' last act and their launches' turn start, the notice's delivery and wake
 
 ;;; The socket matrix (SL-008 PHASE-02, RV-045 F-2). Each new request type is sent over the real
 ;;; launch and human sockets, by each role. Where the role may send it, the answer is the row's
-;;; ANSWER: a code while the handler has not landed, and :RESULT where it has (PHASE-07 landed
-;;; every type but rally-show, which PHASE-09 takes). Where it may
+;;; ANSWER: :RESULT, since every handler has landed. Where it may
 ;;; not, the answer is "wrong-socket" for good. Either way the next request on the same connection is
 ;;; answered. The fields of a row may be a function of the caller's peer, a launch that it may open a
 ;;; rally with, and of the rally that its own earlier rally-open opened.
@@ -515,7 +514,9 @@ parties' last act and their launches' turn start, the notice's delivery and wake
     ("rally-close" ,(lambda (peer rally) (declare (ignore peer))
                       (list "rally" (or rally *matrix-rally*)))
                    (:adapter :hook) :result)
-    ("rally-show" ("rally" ,*matrix-rally*) (:adapter :hook :human) "unknown-type")
+    ("rally-show" ,(lambda (peer rally) (declare (ignore peer))
+                    (and rally (list "rally" rally)))
+                  (:adapter :hook :human) :result)
     ("stop-check" ("attempt" "a41c7e92-0b3d-4f65-8d1a-7c9e2f5b6a30") (:adapter :hook) :result)
     ("report-interrupt" ("turn" "0199c201-3d4e-7f50-9a6b-1c2d3e4f5a6b") (:adapter :hook) :result)
     ("rally-stop" ,(lambda (peer rally) (declare (ignore peer))
@@ -943,6 +944,222 @@ none."
         (is (equal '("binding" "binding")
                    (pomo:query "select state from rallies order by id" :column)))
         (is (equal "no-such-rally" (code-of (ask human "rally-stop" "rally" "aaaaaaab"))))))))
+
+;;; rally-show (SL-008 PHASE-09, EX-1)
+
+(defun synthetic-rally-view (n)
+  "A live rally view with the ID number N, a party that has a turn start and one that has none."
+  (flet ((party (name opener-p label turn-age)
+           (make-rally-party :launch (format nil "~A@1707990-1797296500" name) :name name
+                             :opener-p opener-p :label label :turn-age turn-age)))
+    (make-rally-view :id (test-uuid n) :state :open :referee "doctrine-rv" :reference "RV-042"
+                     :round-limit 20 :passes 7 :holder "postal.15@1707990-1797296500"
+                     :opened-at "2026-12-20T09:15:00.123Z"
+                     :parties (list (party "postal.15" t "responder" 42.7d0)
+                                    (party "postal.17" nil "raiser" nil)))))
+
+(defun shown-rallies (reads &key (caller "human") rally)
+  "The JSON value of the rally-show answer of CALLER to a request for RALLY over READS, and the
+bytes of its line."
+  (let* ((answer (postal-broker/core/views:rally-show-answer
+                  (postal-broker/core/protocol:make-rally-show *matrix-rally* rally) caller reads))
+         (line (postal-broker/core/protocol:message-line answer)))
+    (values (value-of (com.inuoe.jzon:parse
+                       (sb-ext:octets-to-string line :external-format :utf-8)))
+            (length line))))
+
+(test the-human-list-of-rally-show-is-fitted-under-the-answer-bound-with-more-RV-042-F-33
+  "RV-042 F-33: rally-show for the human lists the oldest live rallies first, as many as fit the 960 KiB
+answer bound, and sets `more` when it left some out. since_turn is the whole seconds since a party's
+turn start, or null; round is floor(passes / 2) + 1."
+  (let ((views (loop for n from 1 to 3000 collect (synthetic-rally-view n))))
+    (multiple-value-bind (value bytes)
+        (shown-rallies (postal-broker/core/views:make-rally-show-reads :views views))
+      (let ((shown (items-of (get-field value "rallies"))))
+        (is (<= bytes (* 960 1024)) "the line fits the bound")
+        (is (< 1000 (length shown) 3000) "some were left out, many shown: ~D" (length shown))
+        (is (eq t (get-field value "more")))
+        (is (equal (loop for n from 1 to (length shown) collect (test-uuid n))
+                   (mapcar (lambda (rally) (get-field rally "id")) shown))
+            "oldest first, a prefix of the list")
+        (let ((rally (first shown)))
+          (is (equal '("end_reason" "fault" "holder" "id" "limit" "nudges" "opened_at" "parties"
+                       "referee" "reference" "refusals" "round" "state")
+                     (keys-of rally)))
+          (is (equal '(null null) (list (get-field rally "fault") (get-field rally "end_reason"))))
+          (is (= 4 (get-field rally "round")))
+          (is (equal '(42 null)
+                     (mapcar (lambda (party) (get-field party "since_turn"))
+                             (items-of (get-field rally "parties"))))
+              "since_turn is whole seconds, or null"))))
+    (let ((value (shown-rallies (postal-broker/core/views:make-rally-show-reads
+                                 :views (subseq views 0 2)))))
+      (is (eq nil (get-field value "more")))
+      (is (= 2 (length (items-of (get-field value "rallies"))))))
+    (let ((reads (postal-broker/core/views:make-rally-show-reads :views (subseq views 0 2))))
+      (let ((value (shown-rallies reads :caller (rally-party-launch
+                                                 (first (rally-view-parties (first views)))))))
+        (is (null (nth-value 1 (gethash "more" value))) "a launch's answer has no `more`")
+        (is (= 2 (length (items-of (get-field value "rallies"))))))
+      (is (null (items-of (get-field (shown-rallies reads :caller "other.1@1-2") "rallies")))
+          "a launch sees only the rallies it is a party to"))))
+
+(defun show-ids (client &rest fields)
+  "The IDs of the rallies that CLIENT's rally-show with FIELDS lists, in order."
+  (mapcar (lambda (rally) (get-field rally "id"))
+          (items-of (get-field (value-of (apply #'ask client "rally-show" fields)) "rallies"))))
+
+(defun give-a-referee (rally)
+  "Make RALLY one with a referee and labels, like the rally of the examples."
+  (pomo:execute "update rallies set referee = 'doctrine-rv', reference = 'RV-042', worktree = '/tmp/wt'
+                 where id = $1" rally)
+  (pomo:execute "update rally_parties set label = case when opener then 'responder' else 'raiser' end
+                 where rally = $1" rally))
+
+(test rally-show-gives-each-socket-only-what-it-may-see-in-the-shape-of-its-examples-RV-045-F-25
+  "rally-show on a launch socket lists only the caller's live rally, and with `rally` an ended one it
+was a party to; the human socket lists every live rally, oldest first, or names one by UUID or prefix,
+ended or not. The answers have the fields and value types of their shared examples (RV-045 F-2, F-25)."
+  (with-mail (broker directory (alice a "alice") (bob b "bob") (carol c "carol") (dave d "dave"))
+    (with-owner-client (human :human directory)
+      (let ((first (rally-of (ask alice "rally-open" "with" (id-text b))))
+            (second (rally-of (ask carol "rally-open" "with" (id-text d)))))
+        (give-a-referee first)
+        (age-rally second 100)
+        (pomo:execute "update launches set turn_at = now() - interval '42 seconds' where id = $1"
+                      (id-text a))
+        (let* ((shown (ask alice "rally-show"))
+               (rally (first (items-of (get-field (value-of shown) "rallies")))))
+          (is (like-example-p shown "result-of-rally-show"))
+          (is (equal first (get-field rally "id")))
+          (is (null (nth-value 1 (gethash "more" (value-of shown)))))
+          (is (equal '("open" 1 20) (list (get-field rally "state") (get-field rally "round")
+                                          (get-field rally "limit"))))
+          (let ((since (mapcar (lambda (party) (get-field party "since_turn"))
+                               (items-of (get-field rally "parties")))))
+            (is (<= 42 (first since) 50) "since_turn of the party that started a turn")
+            (is (eq 'null (second since)) "and of the one that has not")))
+        (is (equal (list first) (show-ids alice "rally" first)))
+        (is (equal (list first) (show-ids bob)))
+        (is (equal (list second) (show-ids carol)))
+        (is (equal "no-such-rally" (code-of (ask bob "rally-show" "rally" second)))
+            "another pair's rally")
+        (is (equal "no-such-rally" (code-of (ask alice "rally-show" "rally" *matrix-rally*)))
+            "no rally")
+        (is (equal (list second first) (show-ids human)) "every live rally, oldest first")
+        (is (eq nil (get-field (value-of (ask human "rally-show")) "more")))
+        (is (equal (list first) (show-ids human "rally" (subseq first 0 8))) "a prefix")
+        (insert-rally :id "aaaaaaaa-0000-4000-8000-000000000001")
+        (insert-rally :id "aaaaaaaa-0000-4000-8000-000000000002")
+        (is (equal "ambiguous-id" (code-of (ask human "rally-show" "rally" "aaaaaaaa"))))
+        (is (equal "no-such-rally" (code-of (ask human "rally-show" "rally" "aaaaaaab"))))
+        (is (value-of (ask alice "rally-close" "rally" first)))
+        (is (null (show-ids alice)) "an ended rally is no one's live rally")
+        (let ((ended (ask alice "rally-show" "rally" first)))
+          (is (like-example-p ended "result-of-rally-show-of-an-ended-rally"))
+          (is (equal '("ended" "closed")
+                     (let ((rally (first (items-of (get-field (value-of ended) "rallies")))))
+                       (list (get-field rally "state") (get-field rally "end_reason"))))))
+        (is (equal "no-such-rally" (code-of (ask carol "rally-show" "rally" first)))
+            "an ended rally of another pair")
+        (is (equal (list second) (show-ids human)))
+        (is (equal (list first) (show-ids human "rally" (subseq first 0 8))) "an ended one by prefix")))))
+
+;;; The notice kinds in the human's views (EX-2)
+
+(defun stored-notices (&rest numbers)
+  "The (kind text) of the stored messages that NUMBERS give the IDs of, in order of kind."
+  (pomo:query "select kind, text from messages where id = any($1::uuid[]) order by kind"
+              (coerce (mapcar #'test-uuid numbers) 'simple-vector)))
+
+(defun kinds-and-texts (entries)
+  "The (kind text) of each of ENTRIES, a JSON object that has them, in order of kind."
+  (sort (loop for entry in entries collect (list (get-field entry "kind") (get-field entry "text")))
+        #'string< :key #'first))
+
+(test the-two-notice-kinds-reach-the-human-s-views-from-stored-rows-RV-042-F-26
+  "RV-042 F-26: a stored turn notice and rally notice are given with their kind, their stored text and
+no sender by inbox on both sockets, thread, queues, ack and tail history, from rows that the store
+holds. The project of such a notice in *other-project-sql* is its rally's stored project, not any
+launch's. status by message ID is unchanged (RV-042 F-25)."
+  (with-mail (broker directory (alice a "alice") (bob b "bob"))
+    (with-owner-client (human :human directory)
+      (store-facts pomo:*database*
+                   (rally-opened :project "stored-project" :state :open :holder (id-text a)
+                                 :parties (list (list :launch (id-text a) :opener t :label "raiser")
+                                                (list :launch (id-text b) :opener nil
+                                                      :label "responder")))
+                   (notice-sent 61 "turn-notice" "human")
+                   (notice-sent 62 "rally-notice" "human")
+                   (notice-sent 63 "turn-notice" (id-text a))
+                   (notice-sent 64 "rally-notice" (id-text a)))
+      (let* ((stored (stored-notices 61 62))
+             (alices (stored-notices 63 64))
+             (notice-keys '("delivery" "kind" "message" "rally" "sent_at" "text")))
+        ;; inbox, on both sockets
+        (let ((entries (items-of (get-field (value-of (ask human "inbox")) "deliveries"))))
+          (is (equal stored (kinds-and-texts entries)) "the human's inbox")
+          (is (every (lambda (entry) (equal notice-keys (keys-of entry))) entries)
+              "no sender: ~S" (mapcar #'keys-of entries)))
+        (is (equal alices (kinds-and-texts (inbox-entries alice))) "a launch's inbox")
+        ;; thread
+        (let ((entries (view-entries (view-value human "thread" '("address" "human")))))
+          (is (equal stored (kinds-and-texts entries)) "thread")
+          (is (every (lambda (entry) (and (eq 'null (get-field entry "from"))
+                                          (eq 'null (get-field entry "from_project"))
+                                          (equal "human" (get-field entry "to"))))
+                     entries)
+              "thread: no sender"))
+        ;; queues: the project of a notice is its rally's
+        (flet ((lines (&rest fields)
+                 (mapcar (lambda (line) (subseq line 0 3))
+                         (queue-lines-summary (apply #'view-value human "queues" fields)))))
+          (is (equal `((,(id-text a) "postal" 2) ("human" "stored-project" 2)) (lines '()))
+              "queues: the human's queue takes the rally's project")
+          (is (equal `((,(id-text a) "postal" 2) ("human" "stored-project" 2))
+                     (lines (list "project" "stored-project")))
+              "queues --project: both queues match the rally's project")
+          (is (null (lines (list "project" "elsewhere")))))
+        (is (equal stored (kinds-and-texts
+                           (items-of (get-field (view-value human "queues" '("name" "human"))
+                                                "deliveries"))))
+            "queues of the human's own name")
+        ;; status by message ID is unchanged
+        (let ((own (ask human "status" "message"
+                        (get-field (human-post human a "a letter from the human") "message")))
+              (notice (ask human "status" "message" (test-uuid 61)))
+              (unknown (ask human "status" "message" (test-uuid 99))))
+          (is (equal "result" (get-field own "type")))
+          (is (= 1 (length (items-of (get-field (value-of own) "deliveries")))))
+          (is (and (code-of notice) (equal (code-of unknown) (code-of notice)))
+              "a notice is no message of the human's, as before"))
+        ;; ack
+        (is (equal (sort (list (test-uuid 71) (test-uuid 72)) #'string<)
+                   (sort (items-of (get-field (value-of (ask human "ack" "deliveries"
+                                                             (vector (test-uuid 71) (test-uuid 72))))
+                                              "acknowledged"))
+                         #'string<))
+            "ack takes the notices")
+        (is (zerop (pomo:query "select count(*) from pending_deliveries where recipient = 'human'"
+                               :single)))
+        ;; tail history
+        (let* ((events (items-of (get-field (tail-answer-value human 20) "events")))
+               (by-kind (lambda (kind)
+                          (find kind events :key (lambda (event) (get-field event "event"))
+                                            :test #'equal))))
+          (is (equal stored
+                     (mapcar (lambda (kind) (list kind (get-field (funcall by-kind kind) "text")))
+                             '("rally-notice" "turn-notice")))
+              "tail history: each kind, not stranded-notice")
+          (is (null (find "stranded-notice" events :key (lambda (event) (get-field event "event"))
+                                                   :test #'equal)))
+          (is (equal '("bytes" "delivery" "message" "rally" "text" "to" "to_project" "wake")
+                     (sort (loop for key being the hash-keys of (funcall by-kind "turn-notice")
+                                 unless (member key '("type" "event" "at") :test #'equal)
+                                   collect key)
+                           #'string<))
+              "no sender"))))))
+
 
 (test the-rally-facts-that-no-launch-makes-refuse-a-launch-in-the-store
   "*rally-facts* of decide and the store's fact signatures agree on what carries no launch."

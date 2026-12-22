@@ -8,11 +8,20 @@
                 #:request-id #:make-result #:message-line
                 #:protocol-error #:make-protocol-error
                 #:thread #:thread-address #:thread-limit #:thread-full
-                #:queues #:queues-name #:queues-project #:queues-stranded)
+                #:queues #:queues-name #:queues-project #:queues-stranded
+                #:rally-show #:rally-show-rally)
   (:import-from #:postal-broker/core/mail
                 #:json-object #:json-array #:json-null #:wake-word
                 #:encoded-size #:objects-that-fit #:+inbox-line-limit+
-                #:state-name #:name-holder #:no-such-launch-message)
+                #:state-name #:name-holder #:no-such-launch-message #:resolve-candidate)
+  (:import-from #:postal-broker/core/rally
+                #:rally-view-id #:rally-view-state #:rally-view-opened-at #:rally-view-referee
+                #:rally-view-reference #:rally-view-passes #:rally-view-round-limit
+                #:rally-view-holder #:rally-view-parties #:rally-view-refusals
+                #:rally-view-nudges #:rally-view-fault #:rally-view-end-reason
+                #:rally-party-launch #:rally-party-name #:rally-party-label
+                #:rally-party-opener-p #:rally-party-turn-age
+                #:round-number #:state-word #:party-of)
   (:export #:view-row #:make-view-row
            #:view-row-delivery #:view-row-message #:view-row-kind
            #:view-row-sent-at #:view-row-sender #:view-row-sender-project
@@ -29,6 +38,7 @@
            #:queues-reads-strandings #:queues-reads-stranded
            #:view-address-kind #:view-address
            #:thread-answer #:queues-answer #:+queues-shown-limit+
+           #:rally-show-reads #:make-rally-show-reads #:rally-show-answer
            #:preview-text #:text-bytes))
 
 (in-package #:postal-broker/core/views)
@@ -243,3 +253,73 @@
                    (< (length shown-strandings) (length capped-strandings)))))
     (make-result id (queues-value shown-queues shown-deliveries stranded
                                   shown-strandings more))))
+
+;;; rally-show, a view for the launch and the human
+
+(defstruct (rally-show-reads
+            (:predicate nil)
+            (:copier nil))
+  "What RALLY-SHOW-ANSWER shapes: the rally views that the request may name, the oldest first, and
+the candidates for the prefix that it gives."
+  (candidates '() :type list :read-only t)
+  (views '() :type list :read-only t))
+
+(defun rally-party-object (party)
+  "The JSON object of PARTY, one of a rally's two: since_turn is whole seconds, or null."
+  (let ((age (rally-party-turn-age party)))
+    (json-object "launch" (rally-party-launch party)
+                 "name" (rally-party-name party)
+                 "label" (json-null (rally-party-label party))
+                 "opener" (rally-party-opener-p party)
+                 "since_turn" (if age (floor age) 'null))))
+
+(defun rally-object (view)
+  "The JSON object of the rally VIEW. The round is the one that its passes reached, never past its
+limit."
+  (json-object "id" (rally-view-id view)
+               "state" (state-word (rally-view-state view))
+               "opened_at" (json-null (rally-view-opened-at view))
+               "referee" (json-null (rally-view-referee view))
+               "reference" (json-null (rally-view-reference view))
+               "round" (min (rally-view-round-limit view) (round-number (rally-view-passes view)))
+               "limit" (rally-view-round-limit view)
+               "holder" (json-null (rally-view-holder view))
+               "parties" (json-array (mapcar #'rally-party-object (rally-view-parties view)))
+               "refusals" (rally-view-refusals view)
+               "nudges" (rally-view-nudges view)
+               "fault" (json-null (rally-view-fault view))
+               "end_reason" (json-null (rally-view-end-reason view))))
+
+(defun rally-show-value (objects &optional (more nil more-p))
+  "The value of a rally-show answer with OBJECTS, and MORE when the answer has it: the human's."
+  (let ((value (json-object "rallies" (json-array objects))))
+    (when more-p
+      (setf (gethash "more" value) more))
+    value))
+
+(defun rally-show-answer (request caller reads)
+  "The result of the rally-show REQUEST of CALLER, an address, over READS, or the error that refuses
+it. A launch sees only rallies that it is a party to. The human's list is fitted to one answer line,
+with `more` when some were left out."
+  (let* ((id (request-id request))
+         (prefix (rally-show-rally request))
+         (human-p (string= caller "human"))
+         (resolved (if prefix
+                       (resolve-candidate prefix (rally-show-reads-candidates reads)
+                                          "rallies" :no-such-rally "no such rally")
+                       prefix))
+         (views (if human-p
+                    (rally-show-reads-views reads)
+                    (remove-if-not (lambda (view) (party-of view caller))
+                                   (rally-show-reads-views reads)))))
+    (cond ((consp resolved)
+           (destructuring-bind (code message) (rest resolved)
+             (make-protocol-error code message id)))
+          ((and prefix (null views))
+           (make-protocol-error :no-such-rally "no such rally" id))
+          (human-p
+           (let* ((empty-line (message-line (make-result id (rally-show-value '() nil))))
+                  (shown (objects-that-fit views (length empty-line) nil #'rally-object)))
+             (make-result id (rally-show-value shown (< (length shown) (length views))))))
+          (t
+           (make-result id (rally-show-value (mapcar #'rally-object views)))))))

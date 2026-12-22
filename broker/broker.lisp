@@ -32,7 +32,8 @@
                 #:make-open-reads #:make-rally-reads #:rally-other-launch #:rally-live-p)
   (:import-from #:postal-broker/core/views
                 #:view-address-kind #:view-address #:thread-answer #:queues-answer
-                #:make-queues-reads #:+queues-shown-limit+)
+                #:make-queues-reads #:+queues-shown-limit+
+                #:make-rally-show-reads #:rally-show-answer)
   (:import-from #:postal-broker/core/events #:fact-events #:tail-answer)
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request #:request-id #:hello #:hello-run #:hello-role
@@ -46,7 +47,7 @@
                 #:thread #:thread-address #:thread-limit #:tail #:tail-history #:tail-full
                 #:cap #:cap-launch #:message-line
                 #:rally-open #:rally-open-with #:rally-close #:rally-close-rally #:rally-close-text
-                #:rally-show #:stop-check #:stop-check-attempt #:report-interrupt #:rally-stop
+                #:rally-show #:rally-show-rally #:stop-check #:stop-check-attempt #:report-interrupt #:rally-stop
                 #:rally-stop-rally)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
@@ -60,7 +61,7 @@
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
                 #:read-strandings #:read-event-context #:read-history
-                #:read-rally-view #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
+                #:read-rally-view #:read-live-rally-views #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
                 #:read-open-launch)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
@@ -592,10 +593,27 @@ else end the connection and return NIL."
              :strandings strandings
              :stranded count))))))
 
-(defun view-answer (request reads)
-  "The answer to the view REQUEST from its READS, which may be the refusal."
+(defun rally-show-view-reads (owner request)
+  "The RALLY-SHOW-READS of the rally-show REQUEST of OWNER, the human or a launch: the rally that its
+prefix names, the human's live rallies, or the live rally of the launch."
+  (let ((prefix (rally-show-rally request))
+        (launch (and (typep owner 'launch-id) (launch-id-text owner))))
+    (cond (prefix
+           (let* ((candidates (read-rally-prefixes prefix))
+                  (id (only-candidate-id candidates)))
+             (make-rally-show-reads :candidates candidates
+                                    :views (remove nil (list (and id (read-rally-view id)))))))
+          (launch
+           (make-rally-show-reads :views (let ((view (read-launch-rally launch)))
+                                           (and view (list view)))))
+          (t
+           (make-rally-show-reads :views (read-live-rally-views))))))
+
+(defun view-answer (owner request reads)
+  "The answer to the view REQUEST of OWNER from its READS, which may be the refusal."
   (cond ((typep reads 'protocol-error) reads)
         ((typep request 'thread) (thread-answer request reads))
+        ((typep request 'rally-show) (rally-show-answer request (owner-text owner) reads))
         (t (queues-answer request reads))))
 
 (defun answer-view (broker owner connection request)
@@ -606,9 +624,10 @@ the error that is still to be sent."
                                     (lambda ()
                                       (list (etypecase request
                                               (thread (thread-reads request))
-                                              (queues (queues-view-reads request))))))))
+                                              (queues (queues-view-reads request))
+                                              (rally-show (rally-show-view-reads owner request))))))))
         (if reads
-            (answer connection (view-answer request (first reads)))
+            (answer connection (view-answer owner request (first reads)))
             (end-connection connection))
         nil)
     (error (condition)
@@ -700,22 +719,6 @@ is stopping and has not started on the request."
   "Whether REQUEST is the hello of the human or admin, which has no change to make."
   (and (typep request 'hello) (not (typep owner 'launch-id))))
 
-;;; A request that is parsed but has no handler yet is refused as an unknown type, so that no
-;;; request reaches a decision that does not exist. PHASE-07 and PHASE-09 of SL-008 take the types
-;;; they serve out of this list.
-
-(defparameter *unlanded-request-types*
-  '(rally-show)
-  "The request types that the broker reads and does not yet decide.")
-
-(defun unlanded-p (request)
-  (typep request (cons 'or *unlanded-request-types*)))
-
-(defun unlanded-refusal (request)
-  (make-protocol-error :unknown-type
-                       (format nil "unknown type: ~(~A~)" (type-of request))
-                       (request-id request)))
-
 (defun serve-line (broker owner connection run line)
   "Answer LINE, and return RUN as it is for the next one."
   (let* ((request (handler-case
@@ -724,11 +727,10 @@ is stopping and has not started on the request."
                       (log-failed-request broker owner condition)
                       (internal-error))))
          (refusal (cond ((typep request 'protocol-error) request)
-                        ((unlanded-p request) (unlanded-refusal request))
                         ((owner-hello-p owner request)
                          (answer connection (owner-hello-result (request-id request) owner))
                          nil)
-                        ((typep request '(or queues thread))
+                        ((typep request '(or queues thread rally-show))
                          (answer-view broker owner connection request))
                         ((typep request 'tail)
                          (answer-tail broker owner connection request))

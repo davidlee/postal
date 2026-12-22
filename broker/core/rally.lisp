@@ -26,6 +26,8 @@
            #:rally-view-notice-seen-p #:rally-view-stop-allowed-since-notice-p
            #:rally-view-refusals #:rally-view-nudges #:rally-view-asked #:rally-view-answered
            #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults
+           #:rally-view-opened-at #:rally-view-fault #:rally-view-end-reason
+           #:round-number #:state-word #:party-of
            #:+default-round-limit+ #:+refusal-limit+ #:+nudge-limit+ #:+fault-limit+
            #:make-open-launch #:make-open-reads #:open-answer
            #:make-rally-reads #:rally-reads-open-wakes #:rally-reads-notice-pending-p
@@ -65,7 +67,8 @@ hold, else the latest of it, and only for the holder."
 (defstruct (rally-view (:predicate nil) (:copier nil))
   "A rally as the rules read it, in the transaction of the change. NOTICE is the delivery of the
 latest turn notice N, NOTICE-AGE its seconds. NOTICE-SEEN-P: its wake was seen, or it was
-acknowledged. STOP-ALLOWED-SINCE-NOTICE-P: the holder's stop attempt was allowed after N."
+acknowledged. STOP-ALLOWED-SINCE-NOTICE-P: the holder's stop attempt was allowed after N. OPENED-AT is the wire's time of the open, FAULT the last fault code and
+END-REASON the reason of an ended rally, for the answer of rally-show."
   (id (error "ID is required.") :type string :read-only t)
   (state (error "STATE is required.") :type (member :binding :open :paused :stalled :ended)
                                       :read-only t)
@@ -85,7 +88,10 @@ acknowledged. STOP-ALLOWED-SINCE-NOTICE-P: the holder's stop attempt was allowed
   (answered 0 :type (integer 0) :read-only t)
   (answered-age nil :type (or null real) :read-only t)
   (ask-again-p nil :type boolean :read-only t)
-  (faults 0 :type (integer 0) :read-only t))
+  (faults 0 :type (integer 0) :read-only t)
+  (opened-at nil :type (or null string) :read-only t)
+  (fault nil :type (or null string) :read-only t)
+  (end-reason nil :type (or null string) :read-only t))
 
 ;;; Words and answers shared by the rules
 

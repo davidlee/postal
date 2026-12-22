@@ -60,7 +60,7 @@
                 #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults
                 #:rally-party-launch #:rally-party-name #:rally-party-opener-p
                 #:rally-party-label #:rally-party-act-age #:rally-party-turn-age
-                #:rally-party-holder-attempt
+                #:rally-party-holder-attempt #:make-rally-party #:make-rally-view
                 #:stop-attempt-id #:stop-attempt-hold #:stop-attempt-generation
                 #:stop-attempt-age #:stop-attempt-outcome)
   (:import-from #:postal-broker/broker

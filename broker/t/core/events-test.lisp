@@ -554,3 +554,23 @@
         "the newest rows are kept, oldest first; the oldest are left out")
     (is (equal (events-uuid #x2000 17) (car (last messages)))
         "the newest row is present")))
+
+(test a-notice-of-a-rally-is-an-event-named-by-its-kind-with-no-sender-RV-042-F-26
+  ;; A wrong implementation that names it a message, gives it a sender or drops its rally fails.
+  (dolist (kind '("turn-notice" "rally-notice"))
+    (let ((text "postal: you hold the turn in rally 3f9a21c0"))
+      (events-expect
+       (first (events-of (list :message-sent :launch nil :message (events-uuid #x2000 7)
+                                             :kind kind :text text :quiet nil :follows nil
+                                             :delivery (events-uuid #x1000 7)
+                                             :recipient *events-peer* :reply-to nil :wake t
+                                             :rally (events-uuid #x3000 1))))
+       kind
+       (list (cons "message" (events-uuid #x2000 7))
+             (cons "delivery" (events-uuid #x1000 7))
+             (cons "rally" (events-uuid #x3000 1))
+             (cons "to" *events-peer*)
+             (cons "to_project" "worker")
+             (cons "wake" "waiting")
+             (cons "bytes" (events-bytes text))
+             (cons "text" text))))))
