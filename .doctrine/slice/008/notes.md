@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-10 completed · next PHASE-11
+fresh-as-of: 2026-12-23 · PHASE-11 completed · next PHASE-13
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -55,6 +55,7 @@ fresh-as-of: 2026-12-23 · PHASE-10 completed · next PHASE-11
 - PHASE-16: `check-rallies` in `check-launches` (9b29124), `change-memoryless`, `read-live-rally-ids`, `broker/t/rally-tick-test.lisp` (:rally)
 - PHASE-09: `rally-show` view (`views.lisp` `rally-show-answer`), interim guard removed, notice kinds in human views/history, nine rally tail events + `read-event-rallies` (e569642, 6bc163a)
 - PHASE-10: three rally tools, `client/rally-text.ts`, notice inbox text, `postal rally show/stop`, rally rendering + filters in `cli/format.ts` (e497dd0, 57cbe78)
+- PHASE-11: `client/stop-attempt.ts`, Stop/Interrupt in `readMainEvent` and the hook, settings (Stop 5 s, Interrupt 2 s), pi settle handlers (f322583); ISS-008, IMP-008
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -163,3 +164,11 @@ fresh-as-of: 2026-12-23 · PHASE-10 completed · next PHASE-11
 - PHASE-10 · orchestrator mutation check (`either.some` → `every` in `matchesParties`) → the RV-042 F-27 tail filter test fails; wiring covered · decided
 - PHASE-10 · part B gate 29 s (worker), 30 s (orchestrator; test-broker 22, test-client 11); commits e497dd0 (A), 57cbe78 (B) · decided
 - PHASE-10 · for PHASE-11/13: agent inbox text's first line still calls the enclosed text untrusted, loose for postal-authored notices; human `postal inbox` rendering of notices not touched · deferred to PHASE-11 (in scope there if §8 covers it)
+- PHASE-11 · workers = 2× Sonnet capsule-worker (part A EX-1..EX-4 shared stop attempt, hook, settings, blanking; part B EX-5 pi) · criteria transcription with byte-exact hook output; no failures, no Opus · decided
+- PHASE-11 · DRY: the stop attempt is one function, `client/stop-attempt.ts` `stopAttempt(request, {interval, deadline})`, used by the hook (250 ms / 3 s in its own 4 s limit) and pi (same timing, injectable) · decided
+- PHASE-11 · PHASE-04 hand-forward (words addressed to the holder ride answers to a non-holder) resolved client-side: words are used only on `hold: true`; broker unchanged; tests in stop-attempt and hook (orchestrator mutation `hold ?` dropped → both fail) · decided
+- PHASE-11 · local readings, scope unchanged: `MainEvent` gains optional `kind` (`Stop`/`Interrupt`), absent for the prompt events; Stop has no turn, Interrupt's turn read as a prompt's (`prompt_id ?? turn_id`); Interrupt without a valid turn does not connect; a hold answer without words allows; the block prints only inside the 4 s limit; two legacy "ignored event" tests used `Stop` as the ignored name and now use `PreToolUse` (same behaviour tested); pi's settle event has no `aborted`, so the aborted guard reads `ctx.signal?.aborted` (pi already skips before_settle for an aborted run); pi's type definitions are not installed, shapes taken from extensions.md · decided
+- PHASE-11 · mutation checks: Stop limit back to 1 s → VT-5 test fails; pi report turn from `unseen` → both agent_settled tests fail · decided
+- PHASE-11 · part B worker wrote code before tests; red shown by removing the handlers · friction, noted
+- PHASE-11 · PHASE-10 hand-forwards outside PHASE-11/13 criteria: human `postal inbox` renders turn/rally notices as letters (ISS-008); agent inbox first line calls postal notices untrusted agent text (IMP-008) · deferred
+- PHASE-11 · gate 29/29 s (workers), 30 s (orchestrator; test-broker 23, test-client 11, test-e2e 12); within budget; commit f322583 · decided
