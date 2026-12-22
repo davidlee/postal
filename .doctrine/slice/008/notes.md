@@ -41,19 +41,21 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · slice ready, no phase started · after fb3e0ba
+fresh-as-of: 2026-12-23 · PHASE-01 completed · next PHASE-02
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
 - backlog: ISS-005, IDE-001, IDE-002, RSK-004; RSK-001 amended; doctrine IMP-538 (a267bbb59)
 - DEC-043..063 (5a147aa, 37809db); RV-041 (concluded, 3a9ec19); RV-042 (37809db, d8292a9); `design.md` §1–§11 (run rev 66)
+- PHASE-01: migration 0006, `core/rally.lisp` view structs, rally facts and reads, `read-inbox` notice branch, suite `:rally` (column readings in the Autonomy log)
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
+- migration SQL comments must not contain `;`: `pomo:read-queries` splits on it
 - broker sees turn start only; wakes exist only per delivery (research.md Thread 2)
 - all three harnesses can refuse a stop and continue (research.md addendum); CON-001 still forbids relying on it alone
 - RV-037 records the wrong responder (ISS-004)
-- `read-inbox` builds a stranded notice for any non-`message` kind (store.lisp:378–411) — new kinds need a third branch (RV-042 F-26)
+- `read-inbox` builds a stranded notice for any non-`message` kind — third branch added in PHASE-01; `read-history` still labels them stranded (PHASE-09/EX-2)
 - doctrine dispatch projects phase refs in numeric id order (dispatch.rs), unsafe for a nonmonotonic plan (RV-045 F-26)
 
 ### Open
@@ -61,7 +63,7 @@ fresh-as-of: 2026-12-23 · slice ready, no phase started · after fb3e0ba
   the remaining work; outcome to be written here), then 8, 17, 12, 14, 15
 - execute serially in plan order (`/execute`), not `/dispatch` (RV-045 F-26); a doctrine backlog item for dispatch order is not yet filed
 - design editorial drift for reconcile (RV-046 F-11; plan.md readings)
-- gate budget measured 28 s of 30 before any rally suite (plan.md gate-time policy)
+- gate after PHASE-01: 28/28/27 s of 30 (`test-broker` 22–23 s critical path; `:rally` ~4 s, off it)
 - PHASE-18 needs the user's consent (EN-1) for the host install (broker unit, launcher, `~/.local/lib/postal`, schema 6) and a
   backup + rollback (EN-2); PHASE-15 again for registering `doctrine-rv`
 
@@ -77,3 +79,14 @@ fresh-as-of: 2026-12-23 · slice ready, no phase started · after fb3e0ba
 
 ## Autonomy log
 
+
+- PHASE-01 · worker = Sonnet capsule-worker (user ruling: Anthropic subagents) · close instruction-following (SQL, contract tests) · decided
+- PHASE-01 · local design readings for unspecified fact columns (`:rally-bound`/`:turn-passed`/`:rally-ended`/`:rally-paused` column effects, `stop-allowed-since-notice-p`, `:rally-opened :parties`), scope, contracts and decisions unchanged · decided (for the ledger at reconcile):
+  - `:rally-opened` takes `:holder` and `:parties` (`:launch :opener :label`); with a holder, hold_started_at = notice_at = now
+  - `:rally-bound`: state open, holder, hold_started_at = notice_at = now, notice cleared (a first hold's N is the bind time)
+  - `:turn-passed`: hold_started_at = now; notice, notice_at, stop_allowed_at, refusals, nudges cleared
+  - `:rally-ended`: holder and hold columns cleared, notice NIL, both party rows live = false; `:rally-paused` sets state only
+  - `stop-allowed-since-notice-p` = stop_allowed_at set and (notice_at null or stop_allowed_at >= notice_at); `notice-age` from rallies.notice_at
+- PHASE-01 · migration 0006 comments drop `;` (pomo splits on it); SQL identical to §3 · editorial · decided
+- PHASE-01 · gate 28/28/27 s warm (baseline 27); within 30 s budget · no action · decided
+- PHASE-01 · `read-history` shows turn/rally notices as `stranded-notice` in tail history; owned by PHASE-09/EX-2 (tail history of both notice kinds) · deferred to that phase, no backlog item (in scope of this slice)

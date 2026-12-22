@@ -15,7 +15,7 @@
   (:import-from #:postal-broker/core/mail
                 #:letter-sender #:letter-sender-confinement
                 #:candidate-id #:candidate-at #:candidate-direction #:candidate-party
-                #:agent-launch
+                #:agent-launch #:entry-object
                 #:request-record-type #:request-record-content #:request-record-result)
   (:import-from #:postal-broker/core/attachments #:attachment-connection #:hint-carrier)
   (:import-from #:postal-broker/core/wakes #:make-wake)
@@ -49,7 +49,20 @@
                 #:message-known-p #:read-original #:read-deliveries #:read-sender
                 #:read-inbox #:read-turn-reads #:read-agent
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
-                #:read-wake-reads)
+                #:read-wake-reads #:read-rally-view #:read-launch-rally)
+  (:import-from #:postal-broker/core/rally
+                #:rally-view-id #:rally-view-state #:rally-view-referee
+                #:rally-view-reference #:rally-view-round-limit #:rally-view-passes
+                #:rally-view-holder #:rally-view-parties #:rally-view-notice
+                #:rally-view-notice-age #:rally-view-notice-seen-p
+                #:rally-view-stop-allowed-since-notice-p #:rally-view-refusals
+                #:rally-view-nudges #:rally-view-asked #:rally-view-answered
+                #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults
+                #:rally-party-launch #:rally-party-name #:rally-party-opener-p
+                #:rally-party-label #:rally-party-act-age #:rally-party-turn-age
+                #:rally-party-holder-attempt
+                #:stop-attempt-id #:stop-attempt-hold #:stop-attempt-generation
+                #:stop-attempt-age #:stop-attempt-outcome)
   (:import-from #:postal-broker/broker
                 #:make-broker #:check-launches #:change-launch #:fact-line
                 #:request-stop #:stopping-p #:stop-broker)
@@ -66,7 +79,9 @@
 (def-suite :wakes :description "Tests of wakes over a database and sockets, the outbox included.")
 (def-suite :human :description "Tests of the human's mailbox, the CLI's sockets and the admin socket, over a database and sockets.")
 
-(defun run-suites (&optional (suites '(:broker :mail :program :wakes :human)))
+(def-suite :rally :description "Tests of rallies over a database: their storage, reads and rules.")
+
+(defun run-suites (&optional (suites '(:broker :mail :program :wakes :human :rally)))
   "Run the tests of SUITES. Signal an error when a check fails, so scripts exit non-zero."
   (mapc #'run-suite-or-fail suites))
 

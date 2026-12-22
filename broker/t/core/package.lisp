@@ -57,9 +57,22 @@
                 #:make-caller #:make-request-record #:make-send-reads
                 #:make-stored-delivery #:make-status-delivery #:make-reply-reads #:make-original
                 #:make-ack-reads #:make-status-reads #:make-inbox-reads
-                #:make-letter #:make-notice #:make-list-agents-reads #:make-agent #:agent-launch
+                #:make-letter #:make-notice #:make-rally-notice #:make-list-agents-reads #:make-agent #:agent-launch
                 #:make-self-identify-reads #:make-undelivered #:make-candidate
                 #:answer-mail #:strand #:wakes-p #:+human-caller+)
+  (:import-from #:postal-broker/core/rally
+                #:make-stop-attempt #:stop-attempt-id #:stop-attempt-hold #:stop-attempt-generation
+                #:stop-attempt-age #:stop-attempt-outcome
+                #:make-rally-party #:rally-party-launch #:rally-party-name #:rally-party-opener-p
+                #:rally-party-label #:rally-party-act-age #:rally-party-turn-age
+                #:rally-party-holder-attempt
+                #:make-rally-view #:rally-view-id #:rally-view-state #:rally-view-referee
+                #:rally-view-reference #:rally-view-round-limit #:rally-view-passes
+                #:rally-view-holder #:rally-view-parties #:rally-view-notice
+                #:rally-view-notice-age #:rally-view-notice-seen-p
+                #:rally-view-stop-allowed-since-notice-p #:rally-view-refusals
+                #:rally-view-nudges #:rally-view-asked #:rally-view-answered
+                #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults)
   (:import-from #:postal-broker/core/decide
                 #:make-stored-launch #:make-state
                 #:stored-launch-turn #:stored-launch-sends #:stored-launch-send-cap

@@ -44,7 +44,7 @@ gate-parts: static-parts (part "test-core") (part "test-client") (part "test-e2e
 static-parts: (part "fmt-check") (part "typecheck") (part "lint-ts") (part "lint-sh")
 
 [parallel, private]
-test-parts: (part "test-broker") (part "test-mail") (part "test-program") (part "test-wakes") (part "test-human")
+test-parts: (part "test-broker") (part "test-mail") (part "test-program") (part "test-wakes") (part "test-human") (part "test-rally")
 
 # Run one recipe and then show its output, so that those of several do not mix: all of it after a failure, else the end.
 [private]
@@ -89,6 +89,10 @@ test-program: (test-suite "program")
 # the tests of the human's mailbox and the CLI's sockets, over a database
 [group('check')]
 test-human: (test-suite "human")
+
+# the tests of rallies over a database: storage, reads and rules
+[group('check')]
+test-rally: (test-suite "rally")
 
 [private]
 test-suite name: db-up

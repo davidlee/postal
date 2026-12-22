@@ -22,12 +22,12 @@
   (:export #:make-caller #:make-request-record #:make-send-reads #:make-stored-delivery
            #:make-status-delivery
            #:make-reply-reads #:make-original #:make-ack-reads #:make-status-reads
-           #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
+           #:make-inbox-reads #:make-letter #:make-notice #:make-rally-notice #:make-list-agents-reads
            #:make-agent #:agent-launch #:make-self-identify-reads #:make-undelivered #:make-candidate
            #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
            #:+inbox-limit+ #:+inbox-line-limit+ #:+default-send-cap+ #:name-refusal
            #:name-holder #:no-such-launch-message
-           #:json-object #:json-array #:json-null #:wake-word #:wake-fact-word #:state-name
+           #:entry-object #:json-object #:json-array #:json-null #:wake-word #:wake-fact-word #:state-name
            #:encoded-size #:objects-that-fit))
 
 (in-package #:postal-broker/core/mail)
@@ -188,6 +188,18 @@ caller's open wakes."
   (about (error "ABOUT is required.") :type uuid :read-only t)
   (recipient (error "RECIPIENT is required.") :type string :read-only t)
   (recipient-project (error "RECIPIENT-PROJECT is required.") :type string :read-only t))
+
+(defstruct (rally-notice
+            (:predicate nil)
+            (:copier nil))
+  "A turn notice or a rally notice in an inbox. TEXT is what the broker stored, and it has no
+sender: it is from postal. KIND is \"turn-notice\" or \"rally-notice\"."
+  (delivery (error "DELIVERY is required.") :type uuid :read-only t)
+  (message (error "MESSAGE is required.") :type uuid :read-only t)
+  (kind (error "KIND is required.") :type string :read-only t)
+  (sent-at (error "SENT-AT is required.") :type string :read-only t)
+  (rally (error "RALLY is required.") :type uuid :read-only t)
+  (text (error "TEXT is required.") :type string :read-only t))
 
 (defstruct (list-agents-reads
             (:constructor make-list-agents-reads (agents))
@@ -504,7 +516,7 @@ nothing would ever start a new count."
   (if (human-address-p sender) "human" (launch-name sender)))
 
 (defun entry-object (entry)
-  "The JSON object of a letter or notice ENTRY."
+  "The JSON object of a letter, stranded notice or rally notice ENTRY."
   (etypecase entry
     (letter
      (json-object "delivery" (letter-delivery entry)
@@ -525,7 +537,14 @@ nothing would ever start a new count."
                   "about" (notice-about entry)
                   "recipient" (notice-recipient entry)
                   "recipient_project" (notice-recipient-project entry)
-                  "sent_at" (notice-sent-at entry)))))
+                  "sent_at" (notice-sent-at entry)))
+    (rally-notice
+     (json-object "delivery" (rally-notice-delivery entry)
+                  "message" (rally-notice-message entry)
+                  "kind" (rally-notice-kind entry)
+                  "rally" (rally-notice-rally entry)
+                  "text" (rally-notice-text entry)
+                  "sent_at" (rally-notice-sent-at entry)))))
 
 (defun inbox-value (objects more)
   (json-object "deliveries" (json-array objects) "more" more))

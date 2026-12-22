@@ -11,8 +11,10 @@
   (:import-from #:postal-broker/core/mail
                 #:make-request-record #:make-stored-delivery #:make-status-delivery
                 #:make-original
-                #:make-letter #:make-notice #:make-agent #:make-undelivered
+                #:make-letter #:make-notice #:make-rally-notice #:make-agent #:make-undelivered
                 #:make-candidate #:wake-word)
+  (:import-from #:postal-broker/core/rally
+                #:make-stop-attempt #:make-rally-party #:make-rally-view)
   (:import-from #:postal-broker/core/views #:make-view-row #:make-queue-line)
   (:import-from #:postal-broker/core/events
                 #:make-event-context #:make-event-launch #:make-event-delivery
@@ -26,6 +28,7 @@
            #:read-status-deliveries #:read-inbox #:read-turn-reads #:read-agent
            #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
+           #:read-rally-view #:read-launch-rally
            #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
            #:read-event-context #:read-history))
 
@@ -376,10 +379,11 @@ KEYWORD-OF.")
   "The most deliveries that the answer to a turn report names.")
 
 (defun read-inbox (launch limit)
-  "The oldest pending letters and notices of LAUNCH, at most LIMIT. Those of one instant are in the
-order of their delivery IDs. A message has one delivery, so a notice names the one recipient."
+  "The oldest pending letters and notices of LAUNCH, at most LIMIT: stranded notices and rally
+notices, which tell what happened to a rally. Those of one instant are in the order of their
+delivery IDs. A message has one delivery, so a notice names the one recipient."
   (loop for (delivery message kind sent-at sender confinement follows text about recipient
-             sender-project sender-retired-p recipient-project)
+             sender-project sender-retired-p recipient-project rally)
           in (pomo:query "select d.id, m.id, m.kind,
                                  to_char(m.sent_at at time zone 'UTC',
                                          'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
@@ -388,7 +392,7 @@ order of their delivery IDs. A message has one delivery, so a notice names the o
                                  m.follows, m.text,
                                  m.notice_of, stranded.recipient,
                                  l.project, coalesce(l.retired_at is not null, false),
-                                 retired.project
+                                 retired.project, m.rally
                           from pending_deliveries d
                           join messages m on m.id = d.message
                           left join launches l on l.id = m.sender
@@ -397,15 +401,19 @@ order of their delivery IDs. A message has one delivery, so a notice names the o
                           where d.recipient = $1
                           order by m.sent_at, d.id limit $2"
                          launch limit)
-        collect (if (string= kind "message")
-                    (make-letter :delivery delivery :message message :sent-at sent-at
-                                 :sender sender :sender-confinement confinement
-                                 :sender-project (known sender-project)
-                                 :sender-retired-p (and sender-retired-p t)
-                                 :follows (known follows) :text text)
-                    (make-notice :delivery delivery :message message :sent-at sent-at
-                                 :about about :recipient recipient
-                                 :recipient-project (known recipient-project)))))
+        collect (cond ((string= kind "message")
+                       (make-letter :delivery delivery :message message :sent-at sent-at
+                                    :sender sender :sender-confinement confinement
+                                    :sender-project (known sender-project)
+                                    :sender-retired-p (and sender-retired-p t)
+                                    :follows (known follows) :text text))
+                      ((string= kind "stranded-notice")
+                       (make-notice :delivery delivery :message message :sent-at sent-at
+                                    :about about :recipient recipient
+                                    :recipient-project (known recipient-project)))
+                      (t
+                       (make-rally-notice :delivery delivery :message message :kind kind
+                                          :sent-at sent-at :rally rally :text text)))))
 
 ;;;; The human's views: the reads behind thread and queues.
 
@@ -678,6 +686,82 @@ one."
                          :new-hint (new-id))
         (make-wake-reads :open '() :hint nil :new-hint nil))))
 
+;;; Rallies. Their ages are PostgreSQL's, as a hint's are: the core never reads a clock.
+
+(defun age-sql (timestamp)
+  "The SQL of the seconds since the timestamptz expression TIMESTAMP, null for a null one."
+  (format nil "extract(epoch from now() - ~A)::double precision" timestamp))
+
+(defparameter *rally-view-sql*
+  (format nil "select r.id, r.state, r.referee, r.reference, r.round_limit, r.passes, r.holder,
+                      r.notice, ~A,
+                      exists (select 1 from wakes w where w.delivery = r.notice
+                                                      and w.seen_at is not null)
+                        or exists (select 1 from acknowledgements a where a.delivery = r.notice),
+                      r.stop_allowed_at is not null
+                        and (r.notice_at is null or r.stop_allowed_at >= r.notice_at),
+                      r.refusals, r.nudges, r.asked_generation, r.answered_generation, ~A,
+                      r.ask_again, r.faults,
+                      p.launch, split_part(p.launch, '@', 1), p.opener, p.label, ~A, ~A,
+                      s.id, s.hold, s.generation, ~A, s.outcome
+               from rallies r
+               join rally_parties p on p.rally = r.id
+               join launches l on l.id = p.launch
+               left join lateral (
+                 select a.id, a.hold, a.generation, a.started_at, a.outcome
+                 from stop_attempts a
+                 where a.rally = r.id and a.launch = p.launch and p.launch = r.holder
+                   and a.hold = r.passes
+                 order by a.outcome is null desc,
+                          case when a.outcome is null then a.started_at end,
+                          a.started_at desc, a.id
+                 limit 1) s on true
+               where ~~A
+               order by p.opener desc, p.launch"
+          (age-sql "r.notice_at") (age-sql "r.answered_at") (age-sql "p.last_act_at")
+          (age-sql "l.turn_at") (age-sql "s.started_at"))
+  "The rows of one rally view, one for each party, with $1 the argument of the condition.")
+
+(defun rally-view-where (condition argument)
+  "The RALLY-VIEW of the rally that CONDITION, a piece of SQL in which ARGUMENT is $1, selects, or
+NIL when none. One query."
+  (let ((rows (pomo:query (format nil *rally-view-sql* condition) argument)))
+    (when rows
+      (destructuring-bind (id state referee reference round-limit passes holder notice notice-age
+                           notice-seen-p stop-allowed-since-notice-p refusals nudges asked
+                           answered answered-age ask-again-p faults &rest ignored)
+          (first rows)
+        (declare (ignore ignored))
+        (make-rally-view
+         :id id :state (keyword-of state) :referee (known referee) :reference (known reference)
+         :round-limit round-limit :passes passes :holder (known holder) :notice (known notice)
+         :notice-age (known notice-age) :notice-seen-p (and notice-seen-p t)
+         :stop-allowed-since-notice-p (and stop-allowed-since-notice-p t)
+         :refusals refusals :nudges nudges :asked asked :answered answered
+         :answered-age (known answered-age) :ask-again-p (and ask-again-p t) :faults faults
+         :parties
+         (loop for row in rows
+               collect (destructuring-bind (launch name opener-p label act-age turn-age
+                                            attempt hold generation attempt-age outcome)
+                           (nthcdr 18 row)
+                         (make-rally-party
+                          :launch launch :name name :opener-p opener-p :label (known label)
+                          :act-age (known act-age) :turn-age (known turn-age)
+                          :holder-attempt (and (known attempt)
+                                               (make-stop-attempt
+                                                :id attempt :hold hold
+                                                :generation (known generation)
+                                                :age attempt-age
+                                                :outcome (keyword-of outcome)))))))))))
+
+(defun read-rally-view (rally)
+  "The RALLY-VIEW of the rally with the ID RALLY, or NIL."
+  (rally-view-where "r.id = $1" rally))
+
+(defun read-launch-rally (launch)
+  "The RALLY-VIEW of the live rally that LAUNCH is a party to, or NIL."
+  (rally-view-where "r.id = (select rally from rally_parties where launch = $1 and live)" launch))
+
 ;;; Events. The context of a change's facts and the history before a subscription.
 
 (defun read-event-context (facts)
@@ -944,11 +1028,11 @@ N of those. A row is a plist for EVENT-FROM-ROW."
 
 ;;; Mail. These facts only insert rows, except that a claim replaces the launch's last one.
 
-(defun insert-message (id &key kind sender text quiet follows notice-of)
-  (pomo:execute "insert into messages (id, kind, sender, text, quiet, follows, notice_of)
-                 values ($1, $2, $3, $4, $5, $6, $7)"
+(defun insert-message (id &key kind sender text quiet follows notice-of rally)
+  (pomo:execute "insert into messages (id, kind, sender, text, quiet, follows, notice_of, rally)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8)"
                 id kind (or sender :null) (or text :null) quiet (or follows :null)
-                (or notice-of :null)))
+                (or notice-of :null) (or rally :null)))
 
 (defun insert-delivery (id message recipient &optional reply-to)
   (pomo:execute "insert into deliveries (id, message, recipient, reply_to)
@@ -957,6 +1041,18 @@ N of those. A row is a plist for EVENT-FROM-ROW."
 
 (defun insert-wake (delivery)
   (pomo:execute "insert into wakes (delivery) values ($1)" delivery))
+
+(defmacro update-rally (assignments rally &rest values)
+  "Change the row of the rally RALLY, which must exist. ASSIGNMENTS is a literal piece of SQL, in
+which VALUES are $2 and up."
+  `(update-one "rallies" ,assignments "id = $1" ,rally ,@values))
+
+(defun reset-hold (rally started-p)
+  "Reset the hold of RALLY, as a turn pass does, and at the end of a rally: no notice, no drop, no
+refusals or nudges. A hold that STARTED-P begins now."
+  (update-rally "hold_started_at = case when $2::boolean then now() end, notice = null,
+                 notice_at = null, stop_allowed_at = null, refusals = 0, nudges = 0"
+                rally started-p))
 
 (defmacro fact-case (fact &body clauses)
   "Evaluate the clause with the name of FACT. A clause is a fact's name, the keys that it may
@@ -981,8 +1077,8 @@ have, and the body."
     (:run-started (launch run project worktree harness confinement conversation send-cap)
      (declare (ignore conversation))    ; a new run has none
      (update-launch "run = $2, project = $3, worktree = $4, harness = $5, confinement = $6,
-                     conversation = null, conversation_at = null, turn = null, sends = 0,
-                     send_cap = $7"
+                     conversation = null, conversation_at = null, turn = null, turn_at = null,
+                     sends = 0, send_cap = $7"
                     launch run project worktree harness confinement (or send-cap :null))
      (end-claims launch))
     (:conversation-changed (launch conversation)
@@ -992,8 +1088,9 @@ have, and the body."
      (declare (ignore evidence))        ; only the log keeps it
      (update-launch "retired_at = now()" launch))
     (:message-sent (launch message kind text quiet follows delivery recipient
-                    reply-to wake)
-     (insert-message message :kind kind :sender launch :text text :quiet quiet :follows follows)
+                    reply-to wake rally)
+     (insert-message message :kind kind :sender launch :text text :quiet quiet :follows follows
+                             :rally rally)
      (insert-delivery delivery message recipient reply-to)
      (when wake (insert-wake delivery)))
     (:delivery-acknowledged (launch delivery)
@@ -1040,6 +1137,66 @@ have, and the body."
      (declare (ignore launch))
      (update-wakes "seen_at = coalesce(seen_at, now())" deliveries))
     (:turn-started (launch turn)
-     (update-launch "turn = $2, sends = 0" launch turn))
+     (update-launch "turn = $2, turn_at = now(), sends = 0" launch turn))
     (:send-counted (launch sends)
-     (update-launch "sends = $2" launch sends))))
+     (update-launch "sends = $2" launch sends))
+    (:rally-opened (rally state referee reference worktree project round-limit holder parties)
+     ;; An open with a holder, one without a referee, starts its first hold at once.
+     (pomo:execute "insert into rallies (id, state, referee, reference, worktree, project,
+                                         round_limit, holder, hold_started_at, notice_at)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8,
+                            case when $8::text is null then null else now() end,
+                            case when $8::text is null then null else now() end)"
+                   rally (string-downcase state) (or referee :null) (or reference :null)
+                   (or worktree :null) project round-limit (or holder :null))
+     (dolist (party parties)
+       (destructuring-bind (&key launch opener label) party
+         (pomo:execute "insert into rally_parties (rally, launch, opener, label)
+                        values ($1, $2, $3, $4)"
+                       rally launch (and opener t) (or label :null)))))
+    (:rally-bound (rally holder)
+     (update-rally "state = 'open', holder = $2, hold_started_at = now(), notice = null,
+                    notice_at = now(), stop_allowed_at = null, refusals = 0, nudges = 0"
+                   rally holder))
+    (:turn-passed (rally holder passes)
+     (update-rally "holder = $2, passes = $3" rally holder passes)
+     (reset-hold rally t))
+    (:rally-noticed (rally delivery)
+     (update-rally "notice = $2, notice_at = now()" rally delivery))
+    (:rally-nudged (rally nudges)
+     (update-rally "nudges = $2" rally nudges))
+    (:rally-state-changed (rally state)
+     (update-rally "state = $2" rally (string-downcase state)))
+    (:rally-ended (rally reason refusal passes)
+     (update-rally "state = 'ended', ended_at = now(), end_reason = $2, refusal = $3,
+                    passes = $4, holder = null"
+                   rally (string-downcase reason) (if refusal (string-downcase refusal) :null)
+                   passes)
+     (reset-hold rally nil)
+     (pomo:execute "update rally_parties set live = false where rally = $1" rally))
+    (:referee-asked (rally generation)
+     (update-rally "asked_generation = $2, ask_again = false" rally generation))
+    (:referee-again (rally)
+     (update-rally "ask_again = true" rally))
+    (:referee-answered (rally generation)
+     (update-rally "answered_generation = $2, answered_at = now(), faults = 0, fault = null"
+                   rally generation))
+    (:referee-faulted (rally generation code)
+     (update-rally "answered_generation = $2, answered_at = now(), faults = faults + 1, fault = $3"
+                   rally generation code))
+    (:stop-attempted (rally launch attempt hold generation)
+     (pomo:execute "insert into stop_attempts (id, launch, rally, hold, generation)
+                    values ($1, $2, $3, $4, $5)"
+                   attempt launch rally hold (or generation :null)))
+    (:stop-resolved (launch attempt outcome)
+     (update-one "stop_attempts" "outcome = $3" "launch = $1 and id = $2"
+                 launch attempt (string-downcase outcome)))
+    (:stop-refused (rally refusals)
+     (update-rally "refusals = $2" rally refusals))
+    (:stop-allowed (rally)
+     (update-rally "stop_allowed_at = now()" rally))
+    (:rally-paused (rally delivery)
+     (declare (ignore delivery))        ; it names the notice that `see` settles, in other facts
+     (update-rally "state = 'paused'" rally))
+    (:party-acted (rally launch)
+     (update-one "rally_parties" "last_act_at = now()" "rally = $1 and launch = $2" rally launch))))

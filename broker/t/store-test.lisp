@@ -120,7 +120,7 @@ a name and SQL."
            do (write-migration ,directory name sql))
      ,@body))
 
-(defparameter *migration-numbers* '(1 2 3 4 5)
+(defparameter *migration-numbers* '(1 2 3 4 5 6)
   "The numbers of the broker's own migrations.")
 
 (defun recorded-migrations ()
@@ -364,12 +364,16 @@ a name and SQL."
   (format nil "00000000-0000-4000-8000-~12,'0D" number))
 
 (defun insert-message (id &key (kind "message") (sender *launch-text*) (text "hello")
-                            (follows :null) (notice-of :null) (quiet nil))
+                            (follows :null) (notice-of :null) (quiet nil) (rally :null))
   "Insert a row of messages with SQL of the test's own. The defaults make a valid message;
-:null leaves a column empty."
-  (pomo:execute "insert into messages (id, kind, sender, text, follows, notice_of, quiet)
-                 values ($1, $2, $3, $4, $5, $6, $7)"
-                id kind sender text follows notice-of quiet))
+:null leaves a column empty. RALLY needs the schema of 0006."
+  (if (eq rally :null)
+      (pomo:execute "insert into messages (id, kind, sender, text, follows, notice_of, quiet)
+                     values ($1, $2, $3, $4, $5, $6, $7)"
+                    id kind sender text follows notice-of quiet)
+      (pomo:execute "insert into messages (id, kind, sender, text, follows, notice_of, quiet, rally)
+                     values ($1, $2, $3, $4, $5, $6, $7, $8)"
+                    id kind sender text follows notice-of quiet rally)))
 
 (defun insert-notice (id notice-of &key (sender :null) (text :null))
   "Insert a valid notice of the message NOTICE-OF, unless a key makes it another kind of row."
