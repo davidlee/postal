@@ -35,3 +35,26 @@ fresh-as-of: 2026-12-22 · ready (plan reviewed; phase sheets materialised) · a
 - 2026-12-22: the notifier command defaults to `/run/current-system/sw/bin/notify-send`.
 - 2026-12-22: escaping is likely to want tuning in use (ASM-001).
 - Each design question was ruled by the user; the basis is in the design run's journal.
+
+## Implementation run
+
+Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, from cf5a2f5. Each charter points here.
+
+- **Range (user, 2026-12-22):** PHASE-01 to PHASE-13 in `plan.toml`'s array order: 01–04, 15, 05–13. The run halts before PHASE-14 (its EN-2 needs the user:
+  `~/flakes` update, broker restart, migration 5 on the service DB after CHR-009's backup).
+- **Gate time (user, 2026-12-22):** over 30 s is logged in the Autonomy log and the run continues. This replaces the halt-and-`/consult` of PHASE-07 EX-5 and
+  RV-040 F-16 for this run. No test is dropped to save time. Record the gate's time in each phase sheet as the plan asks.
+- **Host gate:** `just gate`, from the repository root. Baseline at cf5a2f5: green in 24 s of the 30 s budget. It reports over budget and does not fail for it, so
+  read the time. Never run it while a pi worker edits.
+- **quotient forms:** rebuilt 2026-12-22 with `~/flakes/bin/dev-envs-forms` (the old ones predated `shellcheck` in `dev-tools`) and approved by the user.
+  `read` cannot write to the checkout. `implement` can, and passes **every** gate recipe, `lint-sh` included; full gate green there in 22 s. No sandbox-only test
+  failures. `/run/current-system/sw/bin/notify-send` is absent in the forms (present on the host); tests set `POSTAL_NOTIFY` blank or to a recorder (PHASE-07
+  EX-5), so no test may rely on that path or raise a real notification.
+- **Workers (user, 2026-12-22):** pi by default; Sonnet or Opus where the task earns it, each spawn with its reason logged.
+- **Other writers:** another session works on SL-008. Its files (`.doctrine/slice/008/`, DEC-043…048, `.doctrine/backlog/idea/`, ISS-005) are not ours: never
+  commit, revert or edit them. Commit by path only.
+- **Open, not this run's:** DEC-040 wording (reconcile REV); ASM-001 held to PHASE-14; ISS-004 (watch at PHASE-14); RV-038 F-4/F-5 raiser `verify` (not the
+  responder's act).
+- Background tasks are on: a spawned agent wakes its parent by a notification.
+
+## Autonomy log
