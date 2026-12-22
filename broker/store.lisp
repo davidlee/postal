@@ -30,7 +30,7 @@
            #:read-status-deliveries #:read-inbox #:read-turn-reads #:read-agent
            #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
-           #:read-rally-view #:read-live-rally-views #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
+           #:read-rally-view #:read-referee-run #:read-live-rally-views #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
            #:read-open-launch
            #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
            #:read-event-context #:read-history))
@@ -781,6 +781,13 @@ NIL when none."
 (defun read-rally-view (rally)
   "The RALLY-VIEW of the rally with the ID RALLY, or NIL."
   (rally-view-where "r.id = $1" rally))
+
+(defun read-referee-run (rally)
+  "What a run of the referee of the live rally RALLY needs, as a list: the referee's name, the
+reference and the worktree. NIL when the rally has ended or has no referee."
+  (pomo:query "select referee, reference, worktree from rallies
+               where id = $1 and state <> 'ended' and referee is not null"
+              rally :row))
 
 (defun read-rally-prefixes (prefix)
   "The candidates of the rallies whose ID begins with PREFIX, ordered by ID, at most

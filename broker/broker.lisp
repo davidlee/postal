@@ -21,7 +21,7 @@
                 #:make-hello-received #:make-report-received #:make-mail-received
                 #:make-wake-result-received #:make-connection-closed
                 #:make-human-mail-received #:decide-human #:decide-rally
-                #:make-cap-received #:cap-target #:make-rally-ticked)
+                #:make-cap-received #:cap-target #:make-rally-ticked #:make-referee-answered)
   (:import-from #:postal-broker/core/attachments #:connected-p)
   (:import-from #:postal-broker/core/mail
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
@@ -29,7 +29,8 @@
                 #:make-open-request-reads #:make-close-request-reads #:make-stop-request-reads
                 #:+inbox-limit+ #:candidate-id)
   (:import-from #:postal-broker/core/rally
-                #:make-open-reads #:make-rally-reads #:rally-other-launch #:rally-live-p)
+                #:make-open-reads #:make-rally-reads #:rally-other-launch #:rally-live-p
+                #:rally-view-id #:rally-view-asked)
   (:import-from #:postal-broker/core/views
                 #:view-address-kind #:view-address #:thread-answer #:queues-answer
                 #:make-queues-reads #:+queues-shown-limit+
@@ -50,7 +51,8 @@
                 #:rally-show #:rally-show-rally #:stop-check #:stop-check-attempt #:report-interrupt #:rally-stop
                 #:rally-stop-rally)
   (:import-from #:postal-broker/condition-text #:condition-text)
-  (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
+  (:import-from #:postal-broker/notifier #:notify #:stop-notifier #:+join-limit+)
+  (:import-from #:postal-broker/referee #:start-referee-run)
   (:import-from #:postal-broker/store
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
@@ -61,7 +63,7 @@
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
                 #:read-strandings #:read-event-context #:read-history
-                #:read-rally-view #:read-live-rally-views #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
+                #:read-rally-view #:read-referee-run #:read-live-rally-views #:read-live-rally-ids #:read-rally-prefixes #:read-launch-rally #:read-rally-reads #:read-hook-reads
                 #:read-open-launch)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
@@ -93,7 +95,9 @@ the keys of what the last check found wrong; only the check uses it. UNDETACHED 
 and the connection of each detach that failed. SUBSCRIBERS lists the tail connections, guarded by
 the state lock. UNFINISHED counts the changes that have committed and still have effects to carry
 out. REFEREES is the registry, a list of (name . path), and REFEREE-LIMIT the seconds that a
-referee may run."
+referee may run. CLAIMS maps a rally ID to the generation whose run has been started or is about to
+be, and RUNS lists the threads of the runs that may still be running; both are guarded by the state
+lock."
   (store nil :read-only t)
   (directory nil :type string :read-only t)
   (log nil :type function :read-only t)
@@ -104,6 +108,8 @@ referee may run."
   (lock (sb-thread:make-mutex :name "postal state") :read-only t)
   (log-lock (sb-thread:make-mutex :name "postal log") :read-only t)
   (memory (make-table) :type hash-table :read-only t)
+  (claims (make-table) :type hash-table :read-only t)
+  (runs '() :type list)
   (problems (make-table) :type hash-table)
   (subscribers '() :type list)
   (undetached '() :type list)
@@ -183,6 +189,27 @@ return NIL instead."
   (if attachments
       (setf (gethash (launch-id-text launch-id) (broker-memory broker)) attachments)
       (remhash (launch-id-text launch-id) (broker-memory broker))))
+
+(defun take-claims (broker effects)
+  "EFFECTS, less each (:ask-referee rally generation) whose generation is claimed already; claim
+the others. The caller holds the state lock (design section 4, Run claims)."
+  (let ((claims (broker-claims broker)))
+    (remove-if-not (lambda (effect)
+                     (or (not (eq (first effect) :ask-referee))
+                         (destructuring-bind (rally generation) (rest effect)
+                           (unless (eql generation (gethash rally claims))
+                             (setf (gethash rally claims) generation)))))
+                   effects)))
+
+(defun drop-claim (broker rally generation)
+  "Drop the claim of RALLY if it is still that of GENERATION."
+  (with-state-lock (broker)
+    (when (eql generation (gethash rally (broker-claims broker)))
+      (remhash rally (broker-claims broker)))))
+
+(defun claimed-p (broker view)
+  "Whether the outstanding generation of the rally VIEW is claimed. The caller holds the state lock."
+  (eql (rally-view-asked view) (gethash (rally-view-id view) (broker-claims broker))))
 
 (defun event-context-or-failure (facts)
   "The event context of FACTS, read inside a savepoint. On error the savepoint is rolled back
@@ -268,7 +295,8 @@ effects. What it reads there can not be older than what another thread has appli
 before the commit leaves this function, and then nothing has changed, unless the store is lost
 (see STORE-USABLE-P). After the commit every effect is carried out, whatever the others do.
 MEMORY-KEY is a launch ID, or NIL when there is no memory to set; the effects are carried out
-for it as their owner. Return a list of (name . reason)
+for it as their owner. Each :ask-referee claims its generation under the lock, and one whose
+generation is claimed already is not carried out. Return a list of (name . reason)
 for the effects that failed, and true. When the broker is stopping, do nothing and return two
 times NIL."
   (let* ((effects '())
@@ -287,7 +315,7 @@ times NIL."
                           (setf (attachments broker memory-key) memory))
                         (dolist (fact facts)
                           (log-line broker (fact-line fact)))
-                        (setf effects new-effects)
+                        (setf effects (take-claims broker new-effects))
                         (sb-ext:atomic-incf (broker-unfinished broker))
                         (publish broker facts context failure)
                         t))))
@@ -319,8 +347,7 @@ Return READ's value, or NIL when the broker is stopping."
         (:wake (post (broker-server broker) owner (second effect) (third effect)))
         (:answer (answer (second effect) (third effect)) nil)
         (:close-connection (end-connection (second effect)) nil)
-        ;; The referee is not run yet (SL-008 PHASE-08): the rally stays as it was committed.
-        (:ask-referee nil)
+        (:ask-referee (start-run broker (second effect) (third effect)))
         ;; Nothing without a notifier, so mail never fails for want of one (§6).
         (:notify
          (let ((notifier (broker-notifier broker)))
@@ -868,21 +895,22 @@ error goes on."
         (note-bad-file note bad-file))
       launch-ids)))
 
-(defun rally-tick-input (rally)
+(defun rally-tick-input (broker rally)
   "The input of one tick of the live rally with the ID RALLY, read in the transaction, or NIL when it
-has ended since the check listed it."
+has ended since the check listed it. Its claims hold RALLY when its outstanding generation is
+claimed."
   (let ((view (read-rally-view rally)))
     (when (rally-live-p view)
-      ;; Claims and fresh are always empty until a referee run exists: PHASE-08 makes the claims real
-      ;; and PHASE-17 the fresh set (RV-045 F-28).
-      (make-rally-ticked view (read-rally-reads view) :claims '() :fresh '()))))
+      ;; The fresh set stays empty until PHASE-17 (RV-045 F-28).
+      (make-rally-ticked view (read-rally-reads view)
+                         :claims (and (claimed-p broker view) (list rally)) :fresh '()))))
 
 (defun check-rally (broker rally note)
   "One tick of the live rally with the ID RALLY, one change. A failure of this rally alone is noted.
 Without the store no rally can be ticked, so then the error goes on."
   (handler-case
       (loop for (effect . reason) in (change-memoryless broker #'decide-rally
-                                                        (lambda () (rally-tick-input rally)))
+                                                        (lambda () (rally-tick-input broker rally)))
             do (note-launch note effect rally reason))
     (error (condition)
       (unless (store-usable-p broker)
@@ -921,6 +949,68 @@ store can no longer be used. A check that a stop overtakes leaves the rest undon
     (setf (broker-problems broker) problems)
     nil))
 
+;;; The referee's runs. Each has a claim, taken with the commit that asked for it (TAKE-CLAIMS), and
+;;; dropped once its answer has been committed, or once it is known that there is none.
+
+(defun referee-answered-input (rally generation result)
+  "The input of the answer RESULT, keys of MAKE-REFEREE-ANSWERED, to the run of GENERATION of the
+rally with the ID RALLY, read in the transaction, or NIL when there is no such rally."
+  (let ((view (read-rally-view rally)))
+    (and view (apply #'make-referee-answered view generation (read-rally-reads view) result))))
+
+(defun answer-run (broker rally generation result)
+  "Commit RESULT, the answer of the run of GENERATION of RALLY, as a change of the rally, then drop
+the run's claim. A run with no answer, RESULT NIL, only drops it. A failure is logged."
+  (unwind-protect
+       (when result
+         (handler-case
+             (loop for (effect . reason)
+                     in (change-memoryless broker #'decide-rally
+                                           (lambda ()
+                                             (referee-answered-input rally generation result)))
+                   do (note-launch (log-note broker) effect rally reason))
+           (error (condition)
+             (note-launch (log-note broker) :referee-answer rally (condition-text condition)))))
+    (drop-claim broker rally generation)))
+
+(defun remember-run (broker thread)
+  "Add THREAD to the runs of BROKER, and forget those that have ended."
+  (with-state-lock (broker)
+    (setf (broker-runs broker)
+          (cons thread (remove-if-not #'sb-thread:thread-alive-p (broker-runs broker))))))
+
+(defun start-run (broker rally generation)
+  "Start the run of GENERATION of the rally with the ID RALLY, on a thread of its own, unless the
+rally has ended or the broker is stopping. A run that cannot start, because its referee is no longer
+registered or the thread cannot be made, answers start-failed at once. Return NIL."
+  (let ((run (read-under-lock broker (lambda () (read-referee-run rally))))
+        (answer (lambda (result) (answer-run broker rally generation result))))
+    (if (null run)
+        (drop-claim broker rally generation)
+        (destructuring-bind (name reference worktree) run
+          (let* ((path (cdr (assoc name (broker-referees broker) :test #'string=)))
+                 (thread (and path
+                              (ignore-errors
+                               (start-referee-run rally path reference worktree
+                                                  :limit (broker-referee-limit broker)
+                                                  :stop-p (lambda () (stopping-p broker))
+                                                  :answer answer
+                                                  :log (lambda (text) (log-line broker text)))))))
+            (if thread
+                (remember-run broker thread)
+                (funcall answer '(:failure :start-failed))))))
+    nil))
+
+(defun join-runs (broker)
+  "Wait for the threads of the referee runs, which the stop flag ends, for at most +JOIN-LIMIT+
+seconds in all. Log each that has not ended by then."
+  (let ((deadline (+ (get-internal-real-time) (* +join-limit+ internal-time-units-per-second))))
+    (dolist (thread (with-state-lock (broker) (broker-runs broker)))
+      (let ((left (/ (max 0 (- deadline (get-internal-real-time))) internal-time-units-per-second)))
+        (when (eq :timeout (nth-value 1 (sb-thread:join-thread thread :timeout left :default nil)))
+          (log-line broker (format nil "~A did not stop within ~A s"
+                                   (sb-thread:thread-name thread) +join-limit+)))))))
+
 ;;; The stop
 
 (defun request-stop (broker)
@@ -938,13 +1028,14 @@ for an answer."
                    :timeout (socket-server-answer-limit (broker-server broker))))
 
 (defun stop-broker (broker)
-  "Finish what has begun, and close the sockets. The check must have ended, because it opens them.
-A change that waits for the database is waited for without limit, but no thread is: one may be
+  "Finish what has begun, end the referee runs and join their threads, and close the sockets. The
+check must have ended, because it opens them. A killed run answers nothing. A change that waits for the database is waited for without limit, but no thread is: one may be
 parsing a line. No file is deleted, and the store stays open, because only the process's end proves
 that nobody uses it."
   (request-stop broker)
   (with-state-lock (broker))            ; whoever had it has committed or failed
   (await-effects broker)
+  (join-runs broker)
   (let ((notifier (broker-notifier broker)))
     (when notifier
       (stop-notifier notifier)))

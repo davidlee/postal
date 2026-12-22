@@ -1166,13 +1166,6 @@ launch's. status by message ID is unchanged (RV-042 F-25)."
   (dolist (name postal-broker/core/decide::*rally-facts*)
     (signals error (store-fact (list name :launch "someone@1-2")))))
 
-(defun stub-referee-in (directory marker)
-  "The path of a script in DIRECTORY that would write MARKER."
-  (let ((path (format nil "~A/stub-referee" directory)))
-    (write-file path (format nil "#!/bin/sh~%: > ~A~%" marker))
-    (sb-posix:chmod path #o755)
-    path))
-
 (defun call-noting-effects (kind work)
   "Call WORK with a function that gives the arguments after KIND of each effect of that KIND that the
 broker has carried out so far, as CARRY-OUT saw it: (rally generation) for :ask-referee."
@@ -1191,81 +1184,100 @@ broker has carried out so far, as CARRY-OUT saw it: (rally generation) for :ask-
     (check-rallies broker (lambda (key text) (push (list key text) noted)))
     (reverse noted)))
 
-(test a-registered-referee-opens-a-binding-rally-and-the-interim-ask-does-nothing-RV-045-F-32
-  "A registered stub referee (the marker, :ask-referee) and an unregistered one (RV-045 F-32)."
-  (with-temporary-directory (scripts)
-    (let* ((marker (format nil "~A/marker" scripts))
-           (referees (list (cons "stub" (stub-referee-in scripts marker)))))
-      (with-broker (broker directory log :limits (list :referees referees))
-        (let ((a (make-live broker directory "alice")) (b (make-live broker directory "bob")))
-          (with-greeted (directory (alice a) (bob b))
-            (call-noting-effects
-             :ask-referee
-             (lambda (asks)
-               (flet ((open-with (referee)
-                        (ask alice "rally-open" "with" (id-text b) "referee" referee
-                                   "ref" "RV-042" "mine" "raiser" "theirs" "responder"))
-                      (no-failure-p ()
-                        (notany (lambda (line) (search "failed" line)) (car log))))
-                 (let ((unregistered (open-with "doctrine-rv")))
-                   (is (refusal-p unregistered "no-such-referee" (get-field unregistered "id")))
-                   (is (zerop (pomo:query "select count(*) from rallies" :single))
-                       "an unregistered referee stores no rally")
-                   (is (null (funcall asks))))
-                 (let* ((opened (open-with "stub"))
-                        (rally (rally-of opened)))
+(test a-registered-referee-runs-once-and-binds-also-when-ticked-before-its-run-RV-045-F-8-F-32
+  "An unregistered referee is refused and stores nothing (RV-045 F-32). A registered stub referee runs
+once for the open's ask and binds the rally, also when a tick comes between the commit and the run
+(RV-045 F-8); while it binds, mail is ordinary. Once bound, an ack asks it again, and a run that
+answers after the close changes nothing. A tick restarts a generation that is outstanding with no
+claim: one run, and a bind."
+  (with-referee-broker (broker directory log stub :latched t)
+    (let ((a (make-refereed-live broker directory stub "alice"))
+          (b (make-refereed-live broker directory stub "bob")))
+      (with-greeted (directory (alice a) (bob b))
+        (call-noting-effects
+         :ask-referee
+         (lambda (asks)
+           (flet ((no-failure-p ()
+                    (notany (lambda (line) (search "failed" line)) (car log))))
+             (let ((unregistered (ask alice "rally-open" "with" (id-text b) "referee" "doctrine-rv"
+                                            "ref" "RV-042" "mine" "raiser" "theirs" "responder")))
+               (is (refusal-p unregistered "no-such-referee" (get-field unregistered "id")))
+               (is (zerop (pomo:query "select count(*) from rallies" :single))
+                   "an unregistered referee stores no rally")
+               (is (null (funcall asks))))
+             (let ((rally nil))
+               ;; The tick comes after the commit, and before the effect starts the run (RV-045 F-8).
+               (with-held-call (hold 'postal-broker/broker::carry-out
+                                     :before t :when #'ask-referee-effect-p)
+                 (let ((opened (open-refereed alice b)))
                    (is (like-example-p opened "result-of-rally-open-binding"))
-                   (is (view-shows-p (read-rally-view rally) :state :binding :holder nil :asked 1
-                                                             :answered 0 :referee "stub"))
-                   (is (equal `((,rally 1)) (funcall asks)) "the ask reaches CARRY-OUT once")
-                   (is (accepted-p alice (request-line "inbox" '())) "the next request is answered")
-                   (is (not (probe-file marker)) "no process ran")
-                   (is (no-failure-p))
-                   ;; The tick restarts the outstanding generation: one more :ask-referee for it
-                   ;; reaches carry-out and still no process runs (RV-045 F-8). PHASE-08 makes this
-                   ;; one invocation and a bind.
-                   (is (null (tick-rallies broker)) "the rally-tick of a binding rally goes well")
-                   (is (equal `((,rally 1) (,rally 1)) (funcall asks))
-                       "the tick asks again for generation 1, once")
-                   (is (not (probe-file marker)) "the tick ran no process")
-                   (is (no-failure-p))
-                   (is (view-shows-p (read-rally-view rally) :state :binding :asked 1 :answered 0))
-                   ;; While it binds, mail is ordinary.
-                   (let ((ordinary (posted alice b "hello")))
-                     (is (equal "waiting" (get-field ordinary "wake")))
-                     (is (null (get-field ordinary "rally"))))
-                   (posted bob a "back")
-                   ;; Once bound, an ack asks the referee, and the holder's mail goes to it.
-                   (store-facts pomo:*database*
-                                (list :referee-answered :rally rally :generation 1)
-                                (list :rally-bound :rally rally :holder (id-text a)))
-                   (let ((back (find "back" (inbox-entries alice)
-                                     :key (lambda (entry) (get-field entry "text")) :test #'equal)))
-                     (is (accepted-p alice (request-line "ack" (list "deliveries"
-                                                                     (vector (get-field back "delivery")))))))
-                   (is (equal `((,rally 1) (,rally 1) (,rally 2)) (funcall asks))
-                       "an ack asks the referee")
-                   (is (view-shows-p (read-rally-view rally) :asked 2 :ask-again-p nil))
-                   (let ((to-referee (ask alice "send" "to" (id-text b) "text" "done?")))
-                     (is (like-example-p to-referee "result-of-send-in-a-rally-to-the-referee"))
-                     (is (equal '("referee" nil nil) (rally-turn to-referee)))
-                     (is (null (delivery-wake "done?")) "the message wakes no one")
-                     (is (equal `((,rally 1) (,rally 1) (,rally 2)) (funcall asks))
-                         "a run is outstanding")
-                     (is (view-shows-p (read-rally-view rally) :ask-again-p t :passes 0
-                                                               :holder (id-text a))))
-                   (let ((pending (ask alice "stop-check" "attempt" (next-request-id))))
-                     (is (like-example-p pending "result-of-stop-check-pending"))
-                     (is (eq t (get-field (value-of pending) "pending"))))
-                   (multiple-value-bind (line closed) (line-and-answer alice "rally-close"
-                                                                       "rally" rally)
-                     (is (like-example-p closed "result-of-rally-close"))
-                     (is (equal (plain closed) (plain (exchange alice line))))
-                     (is (view-shows-p (read-rally-view rally) :state :ended)))
-                   (is (not (probe-file marker)) "still no process ran")
-                   (is (no-failure-p))
-                   (is (accepted-p alice (request-line "inbox" '()))
-                       "the connection stays open")))))))))))
+                   (setf rally (rally-of opened)))
+                 (await-held hold)
+                 (is (view-shows-p (read-rally-view rally) :state :binding :holder nil :asked 1
+                                                           :answered 0 :referee "stub"))
+                 (is (null (tick-rallies broker)) "the rally-tick of a binding rally goes well")
+                 (is (null (funcall asks)) "the tick asks nothing: the generation is claimed")
+                 (release hold)
+                 (await-referee-run stub 1))
+               (is (equal `((,rally 1)) (funcall asks)) "the ask reaches CARRY-OUT once")
+               (is (accepted-p alice (request-line "inbox" '())) "the next request is answered")
+               ;; While it binds, mail is ordinary.
+               (let ((ordinary (posted alice b "hello")))
+                 (is (equal "waiting" (get-field ordinary "wake")))
+                 (is (null (get-field ordinary "rally"))))
+               (posted bob a "back")
+               (release-referee-run stub 1)
+               (wait-until (lambda () (view-shows-p (read-rally-view rally) :state :open)))
+               (is (view-shows-p (read-rally-view rally) :holder (id-text a) :asked 1 :answered 1)
+                   "the referee's answer binds the rally, with the raiser holding")
+               (is (equal (list (list (stub-referee-path stub) "1" "RV-042"
+                                      (stub-referee-worktree stub)))
+                          (referee-invocations stub))
+                   "one run, with its path and the reference, in the worktree")
+               ;; Once bound, an ack asks the referee, and the holder's mail goes to it.
+               (let ((back (find "back" (inbox-entries alice)
+                                 :key (lambda (entry) (get-field entry "text")) :test #'equal)))
+                 (is (accepted-p alice (request-line "ack" (list "deliveries"
+                                                                 (vector (get-field back "delivery")))))))
+               (await-referee-run stub 2)
+               (is (equal `((,rally 1) (,rally 2)) (funcall asks)) "an ack asks the referee")
+               (is (view-shows-p (read-rally-view rally) :asked 2 :ask-again-p nil))
+               (let ((to-referee (ask alice "send" "to" (id-text b) "text" "done?")))
+                 (is (like-example-p to-referee "result-of-send-in-a-rally-to-the-referee"))
+                 (is (equal '("referee" nil nil) (rally-turn to-referee)))
+                 (is (null (delivery-wake "done?")) "the message wakes no one")
+                 (is (equal `((,rally 1) (,rally 2)) (funcall asks)) "a run is outstanding")
+                 (is (view-shows-p (read-rally-view rally) :ask-again-p t :passes 0
+                                                           :holder (id-text a))))
+               (let ((pending (ask alice "stop-check" "attempt" (next-request-id))))
+                 (is (like-example-p pending "result-of-stop-check-pending"))
+                 (is (eq t (get-field (value-of pending) "pending"))))
+               (multiple-value-bind (line closed) (line-and-answer alice "rally-close"
+                                                                   "rally" rally)
+                 (is (like-example-p closed "result-of-rally-close"))
+                 (is (equal (plain closed) (plain (exchange alice line))))
+                 (is (view-shows-p (read-rally-view rally) :state :ended)))
+               (release-referee-run stub 2)
+               (wait-until (lambda () (null (referee-threads))))
+               (is (view-shows-p (read-rally-view rally) :state :ended :asked 2 :answered 1)
+                   "the run that answers after the close changes nothing")
+               (is (no-failure-p))
+               (is (accepted-p alice (request-line "inbox" '())) "the connection stays open"))
+             ;; The direct tick: a generation outstanding with no claim, as after a restart.
+             (store-facts pomo:*database*
+                          (rally-between *next-rally* a b :referee "stub"
+                                         :worktree (stub-referee-worktree stub))
+                          (list :referee-asked :rally *next-rally* :generation 1))
+             (is (null (tick-rallies broker)))
+             (await-referee-run stub 3)
+             (is (equal `((,*next-rally* 1)) (last (funcall asks)))
+                 "the tick restarts generation 1")
+             (is (null (tick-rallies broker)))
+             (is (= 3 (length (funcall asks))) "and no tick while it runs asks again")
+             (release-referee-run stub 3)
+             (wait-until (lambda () (view-shows-p (read-rally-view *next-rally*) :state :open)))
+             (is (= 3 (length (referee-invocations stub))) "one run for the tick")
+             (is (no-failure-p)))))))))
 
 ;;; The tail's rally events (SL-008 PHASE-09, EX-3 and EX-4). The filters of `tail` are the client's
 ;;; (cli/format.ts): the broker's part is the fields that they read, which these tests read back.

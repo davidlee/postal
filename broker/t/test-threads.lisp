@@ -48,10 +48,12 @@
 
 (defun call-with-wrapper (name wrapper work)
   "Call WORK while a call of the function NAME calls WRAPPER with that function and its
-arguments instead."
-  (sb-int:encapsulate name 'test wrapper)
-  (unwind-protect (funcall work)
-    (sb-int:unencapsulate name 'test)))
+arguments instead. Wrappers nest: each has a type of its own, and the innermost call of this
+function wraps the others."
+  (let ((type (gensym "TEST")))
+    (sb-int:encapsulate name type wrapper)
+    (unwind-protect (funcall work)
+      (sb-int:unencapsulate name type))))
 
 (defstruct (hold (:predicate nil) (:copier nil))
   (reached (sb-thread:make-semaphore) :read-only t)
