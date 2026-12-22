@@ -94,6 +94,21 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - Negative controls: `notify-arguments` without `--` fails the F-5 test (2 checks); `carry-out` without `:notify` fails the
   `:human` test of mail to human on a broker without a notifier.
 
+### PHASE-15 result
+
+- Gate green, 24 s and 25 s of 30 (test-broker 19-21 s). Checks: core 11337, human 70, broker 1354, mail 751, wakes 969, program 63;
+  e2e 145. Same counts as PHASE-04: no expectation changed (VA-1).
+- Workers: pi `implement` ×1, about $0.07; no Claude spawn. Opus review not spent: the socket-server diff is a rename (owner,
+  `listener`, `listeners`, `find-listener`) with no change to what is under the lock or to the listener lifecycle; `commit-change` is
+  `change-launch`'s body moved, `store-change` folded in. I reverted pi's one behaviour change (the too-many-connections text, "a
+  launch" → "an owner"), dropped a speculative `error` branch for non-launch owners, and undid line wraps it made to satisfy my
+  over-broad done-check grep.
+- Negative control: effects carried out for owner NIL instead of the memory key fails 69 broker checks.
+- For PHASE-05: `open-launch-socket` still finds a directory only for a launch owner (`launch-directory`); the human/admin paths and
+  `listen-in`'s fixed `*socket-name*` are PHASE-05's. `commit-change` carries effects out for `memory-key` as owner, so
+  `change-as-human` passes NIL and its effects must need no owner (`:answer`, `:notify`), or PHASE-05 widens the signature.
+  `owner-text` and `listener-owners` are exported from `socket-server`.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -108,3 +123,9 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   record keeps the request as typed. Why: §4 "replay comes before resolution"; one rule path. Tier: decided.
 - PHASE-04: `:notify` effects come after every other effect (the answer, or `:close-socket` `:delete-files`); the human's own requests
   give none. Why: §4/§6 leave the order open; the sender is answered first. Tier: decided.
+- PHASE-15: test helpers' `::` references to renamed socket-server internals (`find-listener`, `listener-connections`,
+  `listener-socket`; `broker/t/socket-server-test.lisp`, `check-test.lisp`, `requests-test.lisp`) changed with the teardowns. Why:
+  VA-1 forbids assertion changes; these are symbol names in helpers, no assertion. Tier: decided.
+- PHASE-15: an owner's key text is `launch-id-text`, or `"human"`/`"admin"` (`owner-text`); `listener-owners` is the new export the
+  teardowns and `stop-broker` loop over; the `launch-socket` struct became `listener` (`owner`, `socket`). Why: §3 names the table
+  and the key text, not the rest. Tier: decided.

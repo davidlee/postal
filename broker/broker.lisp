@@ -44,7 +44,7 @@
   (:import-from #:postal-broker/processes #:observe)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
-                #:open-launches #:socket-server-answer-limit
+                #:listener-owners #:owner-text #:socket-server-answer-limit
                 #:next-line #:answer #:post #:end-connection #:connection-role)
   (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
            #:request-stop #:stopping-p #:stop-broker))
@@ -112,10 +112,10 @@ it with the state lock held, so it should not wait. LIMITS are keys of MAKE-SOCK
   (let ((broker (%make-broker store directory log)))
     (setf (broker-server broker)
           (apply #'make-socket-server directory
-                 (lambda (launch-id connection)
-                   (serve-requests broker launch-id connection))
-                 (lambda (launch-id text)
-                   (log-line broker (format nil "~A: ~A" (launch-id-text launch-id) text)))
+                 (lambda (owner connection)
+                   (serve-requests broker owner connection))
+                 (lambda (owner text)
+                   (log-line broker (format nil "~A: ~A" (owner-text owner) text)))
                  limits))
     broker))
 
@@ -136,25 +136,48 @@ return NIL instead."
       (setf (gethash (launch-id-text launch-id) (broker-memory broker)) attachments)
       (remhash (launch-id-text launch-id) (broker-memory broker))))
 
-(defun store-change (broker launch-id make-input)
-  "The values of DECIDE, once the facts are committed."
-  (with-store-transaction ((broker-store broker))
-    (let ((state (make-state :launch-id launch-id
-                             :stored (read-launch launch-id)
-                             :attachments (attachments broker launch-id)
-                             :socket-open-p (socket-open-p (broker-server broker) launch-id))))
-      (multiple-value-bind (facts memory effects) (decide state (funcall make-input state))
-        (mapc #'store-fact facts)
-        (values facts memory effects)))))
+(defun commit-change (broker memory-key decide-in-transaction)
+  "The one way to change anything. DECIDE-IN-TRANSACTION is called with no arguments, under the
+state lock and inside the transaction, and returns the values of DECIDE: facts, memory and
+effects. What it reads there can not be older than what another thread has applied. An error
+before the commit leaves this function, and then nothing has changed, unless the store is lost
+(see STORE-USABLE-P). After the commit every effect is carried out, whatever the others do.
+MEMORY-KEY is a launch ID, or NIL when there is no memory to set; the effects are carried out
+for it as their owner. Return a list of (name . reason)
+for the effects that failed, and true. When the broker is stopping, do nothing and return two
+times NIL."
+  (let* ((effects '())
+         (changed-p (with-turn (broker)
+                      (multiple-value-bind (facts memory new-effects)
+                          (with-store-transaction ((broker-store broker))
+                            (multiple-value-bind (facts memory effects)
+                                (funcall decide-in-transaction)
+                              (mapc #'store-fact facts)
+                              (values facts memory effects)))
+                        (when memory-key
+                          (setf (attachments broker memory-key) memory))
+                        (dolist (fact facts)
+                          (log-line broker (fact-line fact)))
+                        (setf effects new-effects)
+                        (sb-ext:atomic-incf (broker-unfinished broker))
+                        t))))
+    (unwind-protect
+         (values (loop for effect in effects
+                       for reason = (carry-out broker memory-key effect)
+                       when reason
+                         collect (cons (first effect) reason))
+                 changed-p)
+      (when changed-p
+        (sb-ext:atomic-decf (broker-unfinished broker))))))
 
-(defun carry-out (broker launch-id effect)
+(defun carry-out (broker owner effect)
   "NIL, or the reason that EFFECT failed."
   (handler-case
       (ecase (first effect)
-        (:open-socket (open-launch-socket (broker-server broker) launch-id))
-        (:close-socket (close-launch-socket (broker-server broker) launch-id))
-        (:delete-files (delete-launch-files (broker-directory broker) launch-id))
-        (:wake (post (broker-server broker) launch-id (second effect) (third effect)))
+        (:open-socket (open-launch-socket (broker-server broker) owner))
+        (:close-socket (close-launch-socket (broker-server broker) owner))
+        (:delete-files (delete-launch-files (broker-directory broker) owner))
+        (:wake (post (broker-server broker) owner (second effect) (third effect)))
         (:answer (answer (second effect) (third effect)) nil)
         (:close-connection (end-connection (second effect)) nil)
         ;; Nothing without a notifier, so mail never fails for want of one (§6). PHASE-07 pushes
@@ -169,30 +192,15 @@ committed all the same: the connection can end before the reply to a COMMIT arri
     (usable-p (broker-store broker))))
 
 (defun change-launch (broker launch-id make-input)
-  "The one way to change a launch. MAKE-INPUT is called with the launch's state, under the state
-lock and inside the transaction, and returns the input for DECIDE: what it reads there can not be
-older than what another thread has applied. An error before the commit leaves this function, and
-then nothing has changed, unless the store is lost (see STORE-USABLE-P). After the commit every
-effect is carried out, whatever the others do. Return a list of (name . reason) for the effects
-that failed, and true. When the broker is stopping, do nothing and return two times NIL."
-  (let* ((effects '())
-         (changed-p (with-turn (broker)
-                      (multiple-value-bind (facts memory new-effects)
-                          (store-change broker launch-id make-input)
-                        (setf (attachments broker launch-id) memory)
-                        (dolist (fact facts)
-                          (log-line broker (fact-line fact)))
-                        (setf effects new-effects)
-                        (sb-ext:atomic-incf (broker-unfinished broker))
-                        t))))
-    (unwind-protect
-         (values (loop for effect in effects
-                       for reason = (carry-out broker launch-id effect)
-                       when reason
-                         collect (cons (first effect) reason))
-                 changed-p)
-      (when changed-p
-        (sb-ext:atomic-decf (broker-unfinished broker))))))
+  "A change of LAUNCH-ID, with the same result as COMMIT-CHANGE."
+  (commit-change broker launch-id
+                 (lambda ()
+                   (let ((state (make-state :launch-id launch-id
+                                            :stored (read-launch launch-id)
+                                            :attachments (attachments broker launch-id)
+                                            :socket-open-p (socket-open-p (broker-server broker)
+                                                                          launch-id))))
+                     (decide state (funcall make-input state))))))
 
 ;;; Problems. NOTE is a function of a key and a text: the key tells the check whether the problem
 ;;; is the same as before.
@@ -470,7 +478,7 @@ that nobody uses it."
   (request-stop broker)
   (with-state-lock (broker))            ; whoever had it has committed or failed
   (await-effects broker)
-  (dolist (launch-id (open-launches (broker-server broker)))
-    (let ((reason (close-launch-socket (broker-server broker) launch-id)))
+  (dolist (owner (listener-owners (broker-server broker)))
+    (let ((reason (close-launch-socket (broker-server broker) owner)))
       (when reason
-        (note-launch (log-note broker) :close-socket (launch-id-text launch-id) reason)))))
+        (note-launch (log-note broker) :close-socket (owner-text owner) reason)))))

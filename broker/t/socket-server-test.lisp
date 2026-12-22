@@ -64,10 +64,10 @@ time limits are longer than any wait of a test, so that none ends by them unless
                             ,@settings))
 
 (defun launch-socket (server id)
-  (postal-broker/socket-server::find-launch-socket server id))
+  (postal-broker/socket-server::find-listener server id))
 
 (defun connections (server id)
-  (postal-broker/socket-server::launch-socket-connections (launch-socket server id)))
+  (postal-broker/socket-server::listener-connections (launch-socket server id)))
 
 (defmacro with-server-lock ((server) &body body)
   `(sb-thread:with-mutex ((postal-broker/socket-server::socket-server-lock ,server))
@@ -78,7 +78,7 @@ time limits are longer than any wait of a test, so that none ends by them unless
 on. The accept thread, which already waits in one, keeps the real socket until that returns."
   (await-blocked "accept" :accept)
   (let ((null (sb-posix:open "/dev/null" sb-posix:o-rdonly)))
-    (sb-posix:dup2 null (descriptor-of (postal-broker/socket-server::launch-socket-listener
+    (sb-posix:dup2 null (descriptor-of (postal-broker/socket-server::listener-socket
                                         (launch-socket server id))))
     (sb-posix:close null)))
 

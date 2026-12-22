@@ -1,8 +1,8 @@
-;;;; One socket for each launch: which are open, their connections, and lines in and out.
+;;;; One socket for each owner: which are open, their connections, and lines in and out.
 ;;;;
 ;;;; Who may do what with a descriptor:
 ;;;;
-;;;; - The accept thread owns its launch's listener, and each connection until that has a
+;;;; - The accept thread owns its listener, and each connection until that has a
 ;;;;   thread of its own, which then owns it. Only the owner reads, writes and closes the socket,
 ;;;;   once.
 ;;;; - Another thread may only shut it down, while it holds the lock and the socket is still
@@ -23,7 +23,7 @@
 (defpackage #:postal-broker/socket-server
   (:use #:cl)
   (:import-from #:postal-broker/core/launch-id
-                #:launch-id-text #:launch-directory #:*socket-name*)
+                #:launch-id #:launch-id-text #:launch-directory #:*socket-name*)
   (:import-from #:postal-broker/core/protocol
                 #:message-line #:protocol-error #:make-protocol-error #:closes-connection-p)
   (:import-from #:postal-broker/condition-text #:condition-text)
@@ -31,7 +31,8 @@
                 #:local-socket #:socket-file-descriptor #:socket-bind #:socket-listen
                 #:socket-accept #:socket-send #:socket-shutdown #:socket-close)
   (:export #:make-socket-server #:open-launch-socket #:close-launch-socket
-           #:socket-open-p #:open-launches #:next-line #:answer #:post #:end-connection
+           #:socket-open-p #:open-launches #:listener-owners #:owner-text
+           #:next-line #:answer #:post #:end-connection
            #:connection-role #:socket-server-answer-limit))
 
 (in-package #:postal-broker/socket-server)
@@ -48,12 +49,20 @@
   (hello-limit nil :type real :read-only t)
   (answer-limit nil :type real :read-only t)
   (lock (sb-thread:make-mutex :name "postal sockets") :read-only t)
-  (launch-sockets (make-hash-table :test #'equal) :read-only t))
+  (listeners (make-hash-table :test #'equal) :read-only t))
 
-(defstruct (launch-socket (:predicate nil) (:copier nil))
-  (launch-id nil :read-only t)
-  (listener nil :type local-socket :read-only t)
+(defstruct (listener (:predicate nil) (:copier nil))
+  (owner nil :read-only t)
+  (socket nil :type local-socket :read-only t)
   (connections '() :type list))
+
+(defun owner-text (owner)
+  "The text that keys OWNER's listener: a launch ID's text, or the keyword's name."
+  (if (typep owner 'launch-id)
+      (launch-id-text owner)
+      (ecase owner
+        (:human "human")
+        (:admin "admin"))))
 
 (deftype octets () '(simple-array (unsigned-byte 8) (*)))
 
@@ -62,7 +71,7 @@
 
 (defstruct (connection (:predicate nil) (:copier nil))
   "The octets of BUFFER from START to FILL have arrived and are not read yet. HELLO-DEADLINE is
-NIL once the first line has arrived. Closing the launch sets ENDED from another thread.
+NIL once the first line has arrived. Closing the listener sets ENDED from another thread.
 OUTBOX has the posted messages, the newest first, and WAKE-INPUT and WAKE-OUTPUT are the ends of
 the pipe that announces them. ROLE is that of the accepted hello, NIL before one."
   (server nil :type socket-server :read-only t)
@@ -79,10 +88,10 @@ the pipe that announces them. ROLE is that of the accepted hello, NIL before one
 
 (defun make-socket-server (runtime-directory handler report
                            &key (hello-limit 5) (answer-limit 5))
-  "A server without any open socket. HANDLER is called with a launch ID and a connection, in a
+  "A server without any open socket. HANDLER is called with an owner and a connection, in a
 thread of its own for each connection, and loops over NEXT-LINE and ANSWER. The connection
-closes when it returns or fails. REPORT is called with a launch ID and a text, from any thread,
-when a handler or a whole launch's socket fails. The limits are in seconds: for the first line,
+closes when it returns or fails. REPORT is called with an owner and a text, from any thread,
+when a handler or a whole listener's socket fails. The limits are in seconds: for the first line,
 counted from the moment that the connection was accepted, and for a client to take an answer."
   (%make-socket-server :runtime-directory runtime-directory :handler handler :report report
                        :hello-limit hello-limit :answer-limit answer-limit))
@@ -90,9 +99,9 @@ counted from the moment that the connection was accepted, and for a client to ta
 (defmacro with-lock ((server) &body body)
   `(sb-thread:with-mutex ((socket-server-lock ,server)) ,@body))
 
-(defun report (server launch-socket problem condition)
+(defun report (server listener problem condition)
   "Never fails: when REPORT itself does, there is nobody left to tell."
-  (handler-case (funcall (socket-server-report server) (launch-socket-launch-id launch-socket)
+  (handler-case (funcall (socket-server-report server) (listener-owner listener)
                          (format nil "~A: ~A" problem (condition-text condition)))
     (serious-condition () nil)))
 
@@ -101,10 +110,9 @@ counted from the moment that the connection was accepted, and for a client to ta
   `(handler-case (progn ,@body nil)
      (error (condition) (condition-text condition))))
 
-(defun start-thread (kind launch-socket work)
+(defun start-thread (kind listener work)
   (sb-thread:make-thread work :name (format nil "postal ~A ~A" kind
-                                            (launch-id-text (launch-socket-launch-id
-                                                             launch-socket)))))
+                                            (owner-text (listener-owner listener)))))
 
 (defun close-descriptor (socket)
   "Linux frees the number even when close fails, so the garbage collector must never close it
@@ -270,7 +278,7 @@ arrives. But it never has room for more than the longest line and its newline."
 
 (defun next-line (connection)
   "The octets of the client's next line, or NIL when the connection has ended: the client has
-left, the launch was closed, or the client broke a limit, which this answers. Until it has a line
+left, the listener was closed, or the client broke a limit, which this answers. Until it has a line
 it also sends what was posted, and does so before it returns one that has already arrived. After
 the first line it waits without limit. A line that was found just before the close may still come
 back after it. Only the connection's own thread may call this."
@@ -298,51 +306,59 @@ back after it. Only the connection's own thread may call this."
 
 ;;; Which sockets are open
 
-(defun find-launch-socket (server launch-id)
+(defun find-listener (server owner)
   "The caller holds the lock."
-  (gethash (launch-id-text launch-id) (socket-server-launch-sockets server)))
+  (gethash (owner-text owner) (socket-server-listeners server)))
 
-(defun registered-p (server launch-socket)
-  "The caller holds the lock. The launch may have another socket by now."
-  (eq launch-socket (find-launch-socket server (launch-socket-launch-id launch-socket))))
+(defun registered-p (server listener)
+  "The caller holds the lock. The owner may have another listener by now."
+  (eq listener (find-listener server (listener-owner listener))))
 
-(defun socket-open-p (server launch-id)
+(defun socket-open-p (server owner)
   (with-lock (server)
-    (and (find-launch-socket server launch-id) t)))
+    (and (find-listener server owner) t)))
+
+(defun listener-owners (server)
+  "Every open listener's owner, launch or not."
+  (with-lock (server)
+    (loop for listener being the hash-values of (socket-server-listeners server)
+          collect (listener-owner listener))))
 
 (defun open-launches (server)
   "The IDs of the launches whose socket is open."
   (with-lock (server)
-    (loop for launch-socket being the hash-values of (socket-server-launch-sockets server)
-          collect (launch-socket-launch-id launch-socket))))
+    (loop for listener being the hash-values of (socket-server-listeners server)
+          for owner = (listener-owner listener)
+          when (typep owner 'launch-id)
+            collect owner)))
 
 ;;; Connections
 
-(defun release-connection (server launch-socket connection)
+(defun release-connection (server listener connection)
   "Free the connection's place, if it has one, and close it, so that the place is free when the
 client sees the end."
   (with-lock (server)
-    (setf (launch-socket-connections launch-socket)
-          (remove connection (launch-socket-connections launch-socket)))
+    (setf (listener-connections listener)
+          (remove connection (listener-connections listener)))
     (close-descriptor (connection-socket connection))
     (dolist (end (list (connection-wake-input connection) (connection-wake-output connection)))
       (ignore-errors (sb-posix:close end)))))
 
-(defun serve-connection (server launch-socket connection)
+(defun serve-connection (server listener connection)
   "What the connection's thread does."
   (unwind-protect
        (handler-case (funcall (socket-server-handler server)
-                              (launch-socket-launch-id launch-socket) connection)
+                              (listener-owner listener) connection)
          (serious-condition (condition)
-           (report server launch-socket "a connection failed" condition)))
-    (release-connection server launch-socket connection)))
+           (report server listener "a connection failed" condition)))
+    (release-connection server listener connection)))
 
-(defun register-connection (server launch-socket connection)
+(defun register-connection (server listener connection)
   "True, or the reason that it got no place: :CLOSED or :FULL."
   (with-lock (server)
-    (cond ((not (registered-p server launch-socket)) :closed)
-          ((>= (length (launch-socket-connections launch-socket)) +connection-limit+) :full)
-          (t (push connection (launch-socket-connections launch-socket))
+    (cond ((not (registered-p server listener)) :closed)
+          ((>= (length (listener-connections listener)) +connection-limit+) :full)
+          (t (push connection (listener-connections listener))
              t))))
 
 (defun refuse-connection (connection)
@@ -361,79 +377,79 @@ client sees the end."
                      :wake-input wake-input :wake-output wake-output
                      :hello-deadline (deadline (socket-server-hello-limit server)))))
 
-(defun place-connection (server launch-socket connection)
-  "Give CONNECTION a place and a thread, or close it. True while the launch is open."
-  (let ((place (register-connection server launch-socket connection)))
+(defun place-connection (server listener connection)
+  "Give CONNECTION a place and a thread, or close it. True while the listener is open."
+  (let ((place (register-connection server listener connection)))
     (if (eq place t)
-        (handler-case (start-thread "connection" launch-socket
+        (handler-case (start-thread "connection" listener
                                     (lambda ()
-                                      (serve-connection server launch-socket connection)))
+                                      (serve-connection server listener connection)))
           (serious-condition (condition)
-            (release-connection server launch-socket connection)
-            (report server launch-socket "a connection got no thread" condition)))
+            (release-connection server listener connection)
+            (report server listener "a connection got no thread" condition)))
         (unwind-protect (when (eq place :full)
                           (refuse-connection connection))
-          (release-connection server launch-socket connection)))
+          (release-connection server listener connection)))
     (not (eq place :closed))))
 
-(defun take-connection (server launch-socket socket)
-  "Serve SOCKET, just accepted, or close it. True while the launch is open, as far as is known."
+(defun take-connection (server listener socket)
+  "Serve SOCKET, just accepted, or close it. True while the listener is open, as far as is known."
   (let ((connection (handler-case (connection-for server socket)
                       (serious-condition (condition)
                         (close-descriptor socket)
-                        (report server launch-socket "a connection got no pipe" condition)
+                        (report server listener "a connection got no pipe" condition)
                         nil))))
     (or (null connection)
-        (place-connection server launch-socket connection))))
+        (place-connection server listener connection))))
 
-(defun post (server launch-id connection message)
+(defun post (server owner connection message)
   "Leave MESSAGE, a wake for example, for CONNECTION's own thread to send as soon as it is not busy.
-Return NIL, or the reason when CONNECTION is no longer one of the launch's. NIL does not mean that
+Return NIL, or the reason when CONNECTION is no longer one of the owner's. NIL does not mean that
 the client gets it: the connection may end first. Any thread may call this, and it never waits for
 a client."
   (with-lock (server)
-    (let ((launch-socket (find-launch-socket server launch-id)))
-      (cond ((not (and launch-socket
-                       (member connection (launch-socket-connections launch-socket))))
+    (let ((listener (find-listener server owner)))
+      (cond ((not (and listener
+                       (member connection (listener-connections listener))))
              "the connection has gone")
             (t (unless (connection-outbox connection)
                  (move-wake-byte #'sb-posix:write (connection-wake-output connection)))
                (push message (connection-outbox connection))
                nil)))))
 
-;;; Launches
+;;; Listeners
 
-(defun shut-down (server launch-socket)
-  "Forget LAUNCH-SOCKET and wake each thread that waits on one of its sockets. A failure stops
+(defun shut-down (server listener)
+  "Forget LISTENER and wake each thread that waits on one of its sockets. A failure stops
 nothing. Return the reasons of all. The caller holds the lock."
-  (remhash (launch-id-text (launch-socket-launch-id launch-socket))
-           (socket-server-launch-sockets server))
+  (remhash (owner-text (listener-owner listener))
+           (socket-server-listeners server))
   (flet ((wake (socket)
            (reason-of (socket-shutdown socket :direction :io))))
-    (remove nil (cons (wake (launch-socket-listener launch-socket))
-                      (loop for connection in (launch-socket-connections launch-socket)
+    (remove nil (cons (wake (listener-socket listener))
+                      (loop for connection in (listener-connections listener)
                             do (setf (connection-ended connection) t)
                             collect (wake (connection-socket connection)))))))
 
-(defun accept-connections (server launch-socket)
-  "What the accept thread does. When it ends without having been told to, the launch must not
-look open: the next check opens it again."
-  (let ((listener (launch-socket-listener launch-socket))
+(defun accept-connections (server listener)
+  "What the accept thread does. When it ends without having been told to, the listener's owner
+must not look open: the next check opens it again."
+  (let ((accepting (listener-socket listener))
         (problem nil)
         (untold nil))
     (unwind-protect
-         (handler-case (loop for socket = (socket-accept listener)
+         (handler-case (loop for socket = (socket-accept accepting)
                              while (or (null socket) ; interrupted
-                                       (take-connection server launch-socket socket)))
+                                       (take-connection server listener socket)))
            (serious-condition (condition)
              (setf problem condition)))
       (with-lock (server)
-        (when (registered-p server launch-socket)
+        (when (registered-p server listener)
           (setf untold t)
-          (shut-down server launch-socket))
-        (close-descriptor listener))
+          (shut-down server listener))
+        (close-descriptor accepting))
       (when untold
-        (report server launch-socket "the socket no longer accepts connections" problem)))))
+        (report server listener "the socket no longer accepts connections" problem)))))
 
 (defun delete-stale-socket (path)
   (handler-case (sb-posix:unlink path)
@@ -467,34 +483,34 @@ in place of the directory is never followed."
     (unwind-protect (listen-in descriptor)
       (sb-posix:close descriptor))))
 
-(defun register-listener (server launch-id listener)
+(defun register-listener (server owner socket)
   "Start to accept connections. The caller holds the lock, so the thread cannot end before it is
 registered."
-  (let ((key (launch-id-text launch-id))
-        (launch-socket (make-launch-socket :launch-id launch-id :listener listener)))
+  (let ((key (owner-text owner))
+        (entry (make-listener :owner owner :socket socket)))
     (handler-bind ((serious-condition (lambda (condition)
                                         (declare (ignore condition))
-                                        (close-descriptor listener))))
-      (start-thread "accept" launch-socket
-                    (lambda () (accept-connections server launch-socket))))
-    (setf (gethash key (socket-server-launch-sockets server)) launch-socket)))
+                                        (close-descriptor socket))))
+      (start-thread "accept" entry
+                    (lambda () (accept-connections server entry))))
+    (setf (gethash key (socket-server-listeners server)) entry)))
 
-(defun open-launch-socket (server launch-id)
-  "NIL when the launch's socket is open now, or else the reason that it is not. One that is open
+(defun open-launch-socket (server owner)
+  "NIL when OWNER's socket is open now, or else the reason that it is not. One that is open
 already stays as it is. A stale socket is replaced, but a missing directory is not created."
   (with-lock (server)
-    (unless (find-launch-socket server launch-id)
+    (unless (find-listener server owner)
       (reason-of
-        (register-listener server launch-id
+        (register-listener server owner
                            (open-listener (launch-directory
-                                           launch-id
+                                           owner
                                            (socket-server-runtime-directory server))))))))
 
-(defun close-launch-socket (server launch-id)
-  "Wake and end the threads that wait on the launch's sockets, without waiting for them. Whatever
-fails, the launch is no longer open. Return NIL, or the reasons of what failed. The file stays."
+(defun close-launch-socket (server owner)
+  "Wake and end the threads that wait on the owner's sockets, without waiting for them. Whatever
+fails, the owner is no longer open. Return NIL, or the reasons of what failed. The file stays."
   (with-lock (server)
-    (let* ((launch-socket (find-launch-socket server launch-id))
-           (reasons (and launch-socket (shut-down server launch-socket))))
+    (let* ((listener (find-listener server owner))
+           (reasons (and listener (shut-down server listener))))
       (and reasons
            (format nil "~{~A~^; ~}" reasons)))))

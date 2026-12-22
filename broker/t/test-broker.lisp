@@ -24,8 +24,8 @@
                             limits)))
         (with-connection ((pomo:query "select current_database()" :single))
           (unwind-protect (funcall work broker directory log)
-            (dolist (id (open-launches (server broker)))
-              (close-launch-socket (server broker) id))
+            (dolist (owner (listener-owners (server broker)))
+              (close-launch-socket (server broker) owner))
             (wait-until (lambda () (null (threads-of ""))))))))))
 
 (defmacro with-broker ((broker directory log &rest settings) &body body)
@@ -196,8 +196,8 @@ checked the launches, so that its sockets are open."
          (next (make-broker store directory #'identity)))
     (unwind-protect (progn (check-launches next)
                            (funcall work next))
-      (dolist (id (open-launches (server next)))
-        (close-launch-socket (server next) id))
+      (dolist (owner (listener-owners (server next)))
+        (close-launch-socket (server next) owner))
       (wait-until (lambda () (null (threads-of ""))))
       (ignore-errors (close-store store)))))
 

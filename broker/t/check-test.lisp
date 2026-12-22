@@ -414,7 +414,7 @@ wakes."
       (setf (car log) '())
       ;; ACCEPT fails from now on, also when the thread calls it only later.
       (sb-bsd-sockets:socket-shutdown
-       (postal-broker/socket-server::launch-socket-listener (launch-socket (server broker) id))
+       (postal-broker/socket-server::listener-socket (launch-socket (server broker) id))
        :direction :io)
       (wait-until (lambda () (car log)))
       (is (logged-p (first (car log)) (launch-id-text id) "no longer accepts"))

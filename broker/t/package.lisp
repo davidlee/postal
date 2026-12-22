@@ -20,7 +20,8 @@
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:open-launch-socket #:close-launch-socket
-                #:socket-open-p #:open-launches #:next-line #:answer #:post)
+                #:socket-open-p #:open-launches #:listener-owners
+                #:next-line #:answer #:post)
   (:import-from #:postal-broker/runtime-files
                 #:runtime-directory #:create-runtime-directories
                 #:take-directory-lock #:directory-in-use

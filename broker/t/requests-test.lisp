@@ -412,7 +412,7 @@
                      (lambda (broker id client) ; the accept thread ends
                        (declare (ignore client))
                        (sb-bsd-sockets:socket-shutdown
-                        (postal-broker/socket-server::launch-socket-listener
+                        (postal-broker/socket-server::listener-socket
                          (launch-socket (server broker) id))
                         :direction :io))))
     (with-broker (broker directory log)
