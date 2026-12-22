@@ -1,0 +1,40 @@
+{
+  "kind": "review",
+  "review": {
+    "awaiting": "responder",
+    "body_lines": 10,
+    "canonical": "RV-043",
+    "concluded": false,
+    "depth": "index",
+    "facet": "design",
+    "finding_count": 1,
+    "findings": [
+      {
+        "id": "F-1",
+        "severity": "minor",
+        "status": "open",
+        "title": "a finding"
+      }
+    ],
+    "outstanding": {
+      "raiser": {
+        "blocker": 0,
+        "major": 0,
+        "minor": 0,
+        "nit": 0
+      },
+      "responder": {
+        "blocker": 0,
+        "major": 0,
+        "minor": 1,
+        "nit": 0
+      }
+    },
+    "raiser": "raiser",
+    "responder": "responder",
+    "rounds": 1,
+    "status": "active",
+    "target": "SL-008",
+    "title": "design review of SL-008"
+  }
+}

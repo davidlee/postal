@@ -1,0 +1,265 @@
+{
+  "kind": "review",
+  "review": {
+    "awaiting": "responder",
+    "body_lines": 22,
+    "canonical": "RV-042",
+    "concluded": true,
+    "depth": "index",
+    "facet": "design",
+    "finding_count": 33,
+    "findings": [
+      {
+        "disposition": "fix-now",
+        "id": "F-1",
+        "severity": "major",
+        "status": "verified",
+        "title": "Stop-check polling must not keep its own referee check pending"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-2",
+        "severity": "major",
+        "status": "verified",
+        "title": "A seen notice during an existing turn falls through both dropped-ball predicates"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-3",
+        "severity": "major",
+        "status": "verified",
+        "title": "Stalled recovery resets budgets without a new hold"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-4",
+        "severity": "major",
+        "status": "verified",
+        "title": "The second nudge can immediately declare a stall before it has a chance to work"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-5",
+        "severity": "major",
+        "status": "verified",
+        "title": "An unbound or subsequently refused rally can silently suppress ordinary mail"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-6",
+        "severity": "major",
+        "status": "verified",
+        "title": "Multiple simultaneous rallies for one launch need a defined stop decision"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-7",
+        "severity": "major",
+        "status": "verified",
+        "title": "The open refusal table allows cross-project no-referee rallies"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-8",
+        "severity": "major",
+        "status": "verified",
+        "title": "No-referee opening creates a first hold without a dropped-ball clock"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-9",
+        "severity": "major",
+        "status": "verified",
+        "title": "End and limit facts contradict the storage constraint and pass-count invariant"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-10",
+        "severity": "major",
+        "status": "verified",
+        "title": "Superseded turn-notice acknowledgement leaves its wake actionable"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-11",
+        "severity": "major",
+        "status": "verified",
+        "title": "Paused and stalled referee rallies cannot observe a silent turn pass"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-12",
+        "severity": "major",
+        "status": "verified",
+        "title": "Persisted ask can be started twice between commit and post-commit effect"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-13",
+        "severity": "major",
+        "status": "verified",
+        "title": "New runs of the same launch can invalidate a rally's project, worktree or jail binding"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-14",
+        "severity": "major",
+        "status": "verified",
+        "title": "Closing with text can pass a turn or fail inconsistently before it ends"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-15",
+        "severity": "major",
+        "status": "verified",
+        "title": "The stalled notification has no effect path in decide-rally"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-16",
+        "severity": "major",
+        "status": "answered",
+        "title": "A stop-attempt ID can be resurrected after a different attempt or turn pass"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-17",
+        "severity": "major",
+        "status": "verified",
+        "title": "Allowing a non-holder's stop cannot share an unconditional stop-allowed timestamp"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-18",
+        "severity": "major",
+        "status": "verified",
+        "title": "Interrupt reports lack the current-run/current-turn check and pi turn identity"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-19",
+        "severity": "major",
+        "status": "answered",
+        "title": "A pause suppresses new nudges but leaves existing waiting rally wakes able to wake the human-interrupted session"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-20",
+        "severity": "major",
+        "status": "verified",
+        "title": "Final pass says the other party was woken although no wake exists"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-21",
+        "severity": "major",
+        "status": "verified",
+        "title": "Referee thread launch or registry lookup failure can strand a claimed generation"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-22",
+        "severity": "major",
+        "status": "verified",
+        "title": "Referee pipe drainage and process-group cleanup require a bounded whole-run contract"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-23",
+        "severity": "minor",
+        "status": "verified",
+        "title": "Codex Interrupt configuration exceeds its documented maximum timeout"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-24",
+        "severity": "major",
+        "status": "verified",
+        "title": "Rally close replay after ending needs access to recorded result before live membership"
+      },
+      {
+        "disposition": "design-wrong",
+        "id": "F-25",
+        "severity": "major",
+        "status": "contested",
+        "title": "Rally status has no defined request path without a message ID"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-26",
+        "severity": "major",
+        "status": "verified",
+        "title": "New notice kinds need end-to-end storage-to-render contracts on existing mail views"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-27",
+        "severity": "major",
+        "status": "answered",
+        "title": "Rally tail events are undefined under existing party and project filters"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-28",
+        "severity": "major",
+        "status": "verified",
+        "title": "Tail history cannot reconstruct rally transition events from the proposed row store"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-29",
+        "severity": "major",
+        "status": "verified",
+        "title": "jj fallback must preserve the existing distinction between outside and broken repositories"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-30",
+        "severity": "major",
+        "status": "verified",
+        "title": "Secondary jj repository reference needs an explicit resolution base"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-31",
+        "severity": "major",
+        "status": "verified",
+        "title": "The referee adapter fixture suite is outside the existing gate's test glob"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-32",
+        "severity": "major",
+        "status": "verified",
+        "title": "The gate budget and verification fallback do not yet cover the expensive real process path"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-33",
+        "severity": "minor",
+        "status": "verified",
+        "title": "Human rally-show/status list needs the same bounded result policy as existing views"
+      }
+    ],
+    "outstanding": {
+      "raiser": {
+        "blocker": 0,
+        "major": 3,
+        "minor": 0,
+        "nit": 0
+      },
+      "responder": {
+        "blocker": 0,
+        "major": 1,
+        "minor": 0,
+        "nit": 0
+      }
+    },
+    "raiser": "reviewer-A",
+    "responder": "author",
+    "rounds": 110,
+    "status": "active",
+    "target": "SL-008",
+    "title": "SL-008 adversarial design review A"
+  }
+}

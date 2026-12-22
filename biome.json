@@ -10,6 +10,7 @@
       "hook/**/*.ts",
       "launcher/**/*.ts",
       "mcp/**/*.ts",
+      "referee/**",
       "tests/**",
       "*.js",
       "*.json",

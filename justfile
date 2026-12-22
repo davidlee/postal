@@ -111,10 +111,11 @@ test-only +names:
 test-core:
   @{{sbcl}} --eval '(asdf:test-system "postal-broker/core")'
 
-# Run the tests of the TypeScript client, the MCP server, the hook and the pi extension. failglob: without a file, `node --test` would pass.
+# Run the tests of the TypeScript client, the MCP server, the hook, the pi extension and the doctrine referee (RV-042 F-31:
+# the referee's fixtures are checked in the gate). failglob: without a file, `node --test` would pass.
 [group('check')]
 test-client:
-  @shopt -s failglob; node --test --test-timeout=20000 cli/*.test.ts client/*.test.ts mcp/*.test.ts hook/*.test.ts harness/pi/*.test.ts
+  @shopt -s failglob; node --test --test-timeout=20000 cli/*.test.ts client/*.test.ts mcp/*.test.ts hook/*.test.ts harness/pi/*.test.ts referee/*.test.ts
 
 # They start brokers side by side, so compile first. Each wait in them has a limit of its own, and a test with several
 # starts can take over 20 s on a busy machine, so the limit for a test is only there for one that hangs.
@@ -127,6 +128,27 @@ test-e2e: db-up compile
 [group('check')]
 test-rally-e2e: db-up compile
   @eval "$(dev-db env)" && node --test --test-timeout=60000 --test-name-pattern='rally without a referee' tests/end-to-end.test.ts
+
+# Prove the doctrine referee against the installed doctrine (RV-045 F-21, IMP-538): the fixtures are recordings, so a
+# change in `doctrine show --json` shows here and not in the gate. Not part of the gate: it needs the host's doctrine
+# and a ledger. Run it from the ledger's worktree: dir defaults to this one.
+[group('check')]
+check-doctrine-contract ref="RV-046" dir=justfile_directory():
+  #!/usr/bin/env bash
+  set -euo pipefail
+  referee=$(nix build .#postal-referee-doctrine-rv --no-link --print-out-paths)/bin/postal-referee-doctrine-rv
+  cd {{quote(dir)}}
+  answer=$("$referee" {{quote(ref)}})
+  echo "$answer"
+  jq -e '(.turn | type == "string" or . == null) and (.over | type == "boolean")
+    and (.parties | length == 2 and all(type == "string" and . != ""))' <<< "$answer" > /dev/null
+  show=$(doctrine show --json -- {{quote(ref)}})
+  jq -e --argjson answer "$answer" '.review as $r
+    | $answer.parties == [$r.raiser, $r.responder]
+    and $answer.over == ($r.awaiting == "none")
+    and $answer.turn == (if $r.awaiting == "raiser" then $r.raiser elif $r.awaiting == "responder" then $r.responder else null end)' \
+    <<< "$show" > /dev/null
+  echo "the referee agrees with doctrine on {{ref}}"
 
 # lint every language
 [group('check')]

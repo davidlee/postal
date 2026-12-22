@@ -88,6 +88,28 @@
         '';
       };
 
+      # The doctrine referee for rallies (SL-008 design §5): maps `doctrine show --json` to whose turn it is. Doctrine itself
+      # is not here: it comes from the PATH of the broker that runs the referee.
+      postal-referee-doctrine-rv = pkgs.stdenvNoCC.mkDerivation {
+        pname = "postal-referee-doctrine-rv";
+        version = "0.1.0";
+        src = ./.; # the flake's tracked files
+        nativeBuildInputs = [pkgs.makeWrapper];
+        dontBuild = true;
+        installPhase = ''
+          install -Dm444 -t $out/lib/postal/referee referee/doctrine-rv.ts
+          makeWrapper ${pkgs.nodejs_24}/bin/node $out/bin/postal-referee-doctrine-rv \
+            --add-flags $out/lib/postal/referee/doctrine-rv.ts
+        '';
+        # Starts the real program once: Node and type stripping load it; a reference outside the grammar fails before doctrine runs.
+        doInstallCheck = true;
+        installCheckPhase = ''
+          status=0; $out/bin/postal-referee-doctrine-rv not-a-ref 2> err || status=$?
+          cat err
+          [ "$status" -eq 1 ] && grep -q 'the reference must be' err
+        '';
+      };
+
       # The broker as a program, for a user service (CHR-007). It starts as
       # `just run` does (docs/development.md), from files compiled here: the
       # store maps to itself, so a start writes no compiled files.

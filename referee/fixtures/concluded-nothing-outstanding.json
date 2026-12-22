@@ -1,0 +1,132 @@
+{
+  "kind": "review",
+  "review": {
+    "awaiting": "none",
+    "body_lines": 10,
+    "canonical": "RV-046",
+    "concluded": true,
+    "depth": "index",
+    "facet": "plan",
+    "finding_count": 14,
+    "findings": [
+      {
+        "disposition": "fix-now",
+        "id": "F-1",
+        "severity": "major",
+        "status": "verified",
+        "title": "A stop attempt never records :party-acted, so it never restarts condition c's clock"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-2",
+        "severity": "major",
+        "status": "verified",
+        "title": ":rally-bound is defined in §3 but emitted by no rule or input row"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-3",
+        "severity": "major",
+        "status": "verified",
+        "title": "A stop while paused or stalled answers pending first, though §2's table says hold false"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-4",
+        "severity": "major",
+        "status": "verified",
+        "title": "Six RV-042 findings have no witness in design §10, contrary to plan.md"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-5",
+        "severity": "minor",
+        "status": "verified",
+        "title": "holder-attempt is the latest attempt, but the tick's deadline needs any unresolved one"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-6",
+        "severity": "minor",
+        "status": "verified",
+        "title": "report-interrupt's store reads are missing from PHASE-07"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-7",
+        "severity": "minor",
+        "status": "verified",
+        "title": ":rally-paused carries :delivery but no phase names its see bodies"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-8",
+        "severity": "minor",
+        "status": "verified",
+        "title": "No stop-check example for hold false inside a live rally"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-9",
+        "severity": "minor",
+        "status": "verified",
+        "title": "Four §10 witness clauses thinned out of their VT expects"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-10",
+        "severity": "minor",
+        "status": "verified",
+        "title": "PHASE-12/VT-2 and VT-5 lack the RV-042 F-31 keyword"
+      },
+      {
+        "disposition": "follow-up",
+        "id": "F-11",
+        "severity": "minor",
+        "status": "verified",
+        "title": "Editorial drift in the design's tables that the plan already follows"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-12",
+        "severity": "nit",
+        "status": "verified",
+        "title": "No typed reader for report-interrupt's answer"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-13",
+        "severity": "nit",
+        "status": "verified",
+        "title": "F-19 pause witness wording drifts"
+      },
+      {
+        "disposition": "fix-now",
+        "id": "F-14",
+        "severity": "minor",
+        "status": "verified",
+        "title": "plan.md still lists PHASE-12/VT-5 as an F-31 witness"
+      }
+    ],
+    "outstanding": {
+      "raiser": {
+        "blocker": 0,
+        "major": 0,
+        "minor": 0,
+        "nit": 0
+      },
+      "responder": {
+        "blocker": 0,
+        "major": 0,
+        "minor": 0,
+        "nit": 0
+      }
+    },
+    "raiser": "seams",
+    "responder": "planner",
+    "rounds": 45,
+    "status": "done",
+    "target": "SL-008",
+    "title": "SL-008 plan review: seams"
+  }
+}
