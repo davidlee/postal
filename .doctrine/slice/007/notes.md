@@ -294,6 +294,29 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   waits until the reader drains or closes (C-104 variance); watch at PHASE-14. `doctrine slice verify-vt 7` still flags
   earlier phases' VT keywords (PHASE-05 VT-1/VT-3, PHASE-11 VT-1/2/4): pre-existing, not PHASE-12's.
 
+### PHASE-13 result
+
+- Gate green, 26 s of 30 (test-broker 21 s, test-program 19 s, test-human 15 s, test-e2e 11 s, test-client 10 s). Checks: core 11577,
+  human 1384, broker 1354, mail 751, wakes 969, program 84; client, e2e pass (`tests/human.test.ts` 5 tests, about 1-2 s each).
+  `nix build .#postal-launcher` passes its install check (`postal-launch` and `postal` both exit 2). `doctrine slice verify-vt 7`:
+  PHASE-13 VT-1 passes (delta recorded for c1cf3a1).
+- Commit c1cf3a1. `flake.nix` changed (package outputs only; `dev-tools` unchanged, so the quotient forms' tools are unchanged).
+- Workers: pi `implement` x4 (T2 `shell/_postal`; T4 documents; T3 fixtures + exchange and one-line tests; T5 spawn refactor,
+  queues wake, cap, reuse, cap-lost tests), about $0.25; no Claude spawn (test code and documents, no trust-boundary code
+  changed). Packaging (`flake.nix`, `justfile`) was mine: smaller than a brief.
+- Found: the launcher package's install check failed at HEAD since PHASE-11 (`lib/postal/postal-launch.ts` imported
+  `../client/runtime-directory.ts`, not installed). `lib/postal` now mirrors `launcher/`, `cli/`, `client/`. `zsh -n a b` checks
+  only `a`, so `lint-sh` runs one `zsh -n` per file (a syntax error in `_postal` fails it; the two-argument form did not).
+- Misses: pi's documents invented a jail check (`/run/postal` holding only `postal.sock`): rewritten from design §3 (a jail mounts
+  only `<runtime>/launches/<id>/`). A duplicated line in install.md removed. pi's tests duplicated the CLI environment and
+  `retires`: now `TestHost.postalChild` and a shared `retires`.
+- Negative controls: the CLI's cap sent with `retransmit: true` fails the lost-cap test (exit 0, not 1: the resend went through);
+  a `flake.nix` without `client/lines.ts` fails the install check; a syntax error in `shell/_postal` fails `lint-sh`.
+- Not done: the database-unchanged check has no injected-write control (a control snapshot pair with nothing between proves the
+  window quiet). `postal list` from the built package reached the host's service broker once (read-only) during the smoke run.
+- For PHASE-14: zsh `fpath` for `share/zsh/site-functions` is unchecked (install.md §2 says how to check). ASM-001, ISS-004 and
+  tail's SIGINT on a stalled pipe (C-104 variance) stay open.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -399,3 +422,12 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   EX-3's negative control discriminating; `publish` waits 500 ms for a drain before it closes at the bound. Tier: decided (flag
   for audit).
 - PHASE-12: gate 27 s, under 30 s; no test dropped. Tier: decided (recorded).
+- PHASE-13: `lib/postal` mirrors the repository's directories (`launcher/`, `cli/`, `client/`) so relative imports hold; the
+  launcher's TypeScript moved from `lib/postal/postal-launch.ts` to `lib/postal/launcher/` (nothing in `~/flakes` names it). Why:
+  the launcher's install check failed since PHASE-11. Tier: decided (flag for audit).
+- PHASE-13: the install check runs `postal` with `POSTAL_RUNTIME_DIR=$TMPDIR`, since `postal` reads its runtime directory before
+  its arguments and the build has none. Why: keeps PHASE-11's order; the check still proves every import loads. Tier: decided.
+- PHASE-13: `tests/relay.ts` gained a socket path argument, `requestLines` and `dropAfter` (drop the answer after a `cap` line and
+  break that connection); `TestHost` gained `postal`, `postalChild`, `recorder`, `snapshot`; `retires` moved to `tests/testing.ts`.
+  Tier: decided (fixtures).
+- PHASE-13: gate 26 s, under 30 s; no test dropped. Tier: decided (recorded).
