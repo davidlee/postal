@@ -1,0 +1,352 @@
+id    = 37
+slug  = "sl-007-incremental-design-review-critical-reviewer-a"
+title = "SL-007 incremental design review — critical reviewer A"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "postal.14"
+responder = "orrery.54"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Reviewed all nine sections at draft revision 32/33 against the SL-007 scope, DEC-035–042, DEC-023/026 and brief §§3–8, with source comparison of mailbox, wake, store, socket server and shared client. Verified F-1–3 at design level; F-4–12 need disposition and re-review. Runtime and implementation verification remain for execution."
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "All nine design sections reviewed through revision 37. Original findings independently rechecked against the revised design and all twelve resolved at design level. The §9 witnesses carry the implementation proof obligations; F-4 witness should contrast A→B with unrelated C→B when checking filtered counts. No implementation or runtime verification claimed."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-007"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "A retried cap write can change a different launch or undo a later operator change"
+detail = """
+Section 3 excludes cap from replay because repeating the same value supposedly has the same effect. But cap accepts bare names, and client/connection.ts:79-83, 280-304 transparently retransmits requests after connection loss. An operator sets cap postal.14 10; the commit succeeds, the reply is lost, that launch retires and a new launch takes its name. The retry can change the new launch, contrary to the launch-scoped override in DEC-042 and brief §4's identity/name-reuse rule. Even for a full launch ID, a concurrent operator's intervening set/clear can be overwritten by replay of the older operation. Either replay mutating cap requests atomically under the original request identity, or explicitly opt cap writes out of retransmission once sent and report uncertain outcome. Keep cap reads retryable. Prove the lost-answer/name-reuse and intervening-write cases using the existing retry seam; repeating a set against unchanged state does not establish safety.
+"""
+disposition = "fix-now"
+response = "Fixed in sec-3 (rev 30, 'None of the four is recorded for replay'): a cap set/clear is never retransmitted. The CLI sends it with the client's retransmission off; a connection lost after the line was written fails with no-answer and points to 'postal cap NAME', a read that retries normally. So a lost answer cannot reach a launch that later took the name, nor overwrite an intervening operator change. §8 will specify the client seam (a per-request no-retransmit option on the shared client), and §9 the tests: lost answer then name reuse, and an intervening set, both via tests/relay.ts breaking the connection after the request is written."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed in sec-3 (rev 30, 'None of the four is recorded for replay'): a cap set/clear is never retransmitted. The CLI sends it with the client's retransmission off; a connection lost after the line was written fails with no-answer and points to 'postal cap NAME', a read that retries normally. So a lost answer cannot reach a launch that later took the name, nor overwrite an intervening operator change. §8 will specify the client seam (a per-request no-retransmit option on the shared client), and §9 the tests: lost answer then name reuse, and an intervening set, both via tests/relay.ts breaking the connection after the request is written."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Design-level repair verified in §§3, 7, 8: cap writes opt out after the first send, preserving original target and later operator updates on lost replies; reads retry. §9 names relay name-reuse proof. Implementation and runtime proof remain pending."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "major"
+title = "Ambiguous displayed UUID prefixes must offer a usable disambiguation"
+detail = """
+Section 3's ambiguous-id diagnostic lists 8-character IDs, time and other party. For two caller-owned delivery UUIDs 12345678-aaaa-... and 12345678-bbbb-..., typing either displayed 12345678 produces candidates both labelled 12345678. Time/party may identify the desired row but give the human no longer prefix to submit. This is especially relevant because the scope guarantees short ID input and DEC-039 requires candidates on ambiguity. Use full UUIDs or minimally distinguishing longer prefixes in the error (and applicable JSON output), while preserving 8-character ordinary display. Bound the candidate diagnostic to the wire line budget and make truncation explicit. Test actual equal-eight-prefix candidates and a successful subsequent reply/status using the offered token.
+"""
+disposition = "fix-now"
+response = "Fixed in sec-3 (rev 30, ambiguous-id row): candidates are listed by full UUID with time and other party, at most 5 then 'and more' (the read takes 6), so equal-8-character UUIDs stay distinguishable and any listed token can be typed back. Ordinary display stays 8 characters. The message is bounded by the 5-candidate cap (well under the line). §9 will test two deliveries sharing their first 8 characters, the refusal, and a successful reply/status with an offered UUID."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed in sec-3 (rev 30, ambiguous-id row): candidates are listed by full UUID with time and other party, at most 5 then 'and more' (the read takes 6), so equal-8-character UUIDs stay distinguishable and any listed token can be typed back. Ordinary display stays 8 characters. The message is bounded by the 5-candidate cap (well under the line). §9 will test two deliveries sharing their first 8 characters, the refusal, and a successful reply/status with an offered UUID."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§3 offers full UUIDs with a bounded candidate set; §8 accepts full IDs. Two equal-eight-prefix candidates are distinguishable and actionable. Verify this path in tests."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "Human and admin listeners need a defined failure recovery path"
+detail = """
+Section 3 says the broker opens these listeners once and the check never opens or closes them. In the reused socket-server.lisp accept-connections path (around lines 423–441), an unexpected accept-loop failure calls shut-down, removes the listener and reports the problem. Existing launch listeners recover because the next check opens them again. The new listeners would remain down while the broker and launch mail continue indefinitely. Define the recovery contract (e.g. supervise/reopen them or terminate the broker for managed restart) and clean up all listeners on a partial startup failure. A failed accept loop must not leave a permanently unserved human/admin endpoint in an apparently healthy broker.
+"""
+disposition = "fix-now"
+response = "Fixed in sec-3 (rev 30, 'Where the sockets are'): every check opens human.sock and admin.sock when they are not open, the same rule as a live launch's socket. A failed first open retries each second with the problem logged once; a failed accept loop forgets the listener (shut-down) and the next check reopens it. stop-broker closes them with the launch sockets. No startup cleanup path is needed: nothing is half-open across checks."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed in sec-3 (rev 30, 'Where the sockets are'): every check opens human.sock and admin.sock when they are not open, the same rule as a live launch's socket. A failed first open retries each second with the problem logged once; a failed accept loop forgets the listener (shut-down) and the next check reopens it. stop-broker closes them with the launch sockets. No startup cleanup path is needed: nothing is half-open across checks."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§3 explicitly recovers a failed first open and failed accept loop on next check; §9 requires recovery test. This removes the indefinite listener outage at design level."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "Project-scoped views lose human exchanges and human acknowledgements"
+detail = """
+SL-007 scope and DEC-035 require the human mailbox to span projects with the other party's project visible; queues/tail cover all projects unless one is named. §8 aggregates queues by recipient using launches.project (human has none) and says --project filters in the broker, yet has no definition for attribution of human deliveries. If project A and B each send to human, filtering queues --project A by the stated recipient project drops both, and even if human is included it can count both. Similarly §5 ack for a human delivery carries by=human, project=null and no sender/project, so the CLI cannot include that ack in --project A without an unbounded client-side delivery map (and cannot reconstruct it after restart or --history). §8 thread's fields omit the other party's project despite the all-project mailbox decision; status similarly omits project. Resolve project membership from the underlying mail/notice and carry the necessary counterpart projects on live and history events, including the human ack. Specify filtering and summary counts for human deliveries, stranded notices and cross-project letters; show the project in applicable line formats. Exercise two projects sending to human, human ack, and project-filtered queues/live/history tail. Project metadata may intentionally use the latest registration, as §4 states.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 37 (sec-8 queues): --project P filters pending deliveries by sec-4's membership rule first, then groups by recipient (human by sender project). A cross-project A→B message counts under --project A and --project B, each time on B's recipient line labelled B; under A that line counts only A's launches' mail to B. Without --project each delivery counts once. read-queues wording matches. A→B witness added to sec-9 F-4 row."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. sec-4 states one membership rule: a delivery belongs to the projects of the launches among its parties (notice: its recipient and the retired launch). Every delivery object and tail event carries both parties and both projects, the human ack included (sec-5 table). queues splits the human's pending mail by sender project so each delivery counts on exactly one line and --project keeps exactly P's lines; stranded summary filtered by the same rule (sec-8). thread and status lines show the other party's project. Witness F-4 in sec-9."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = "Human mail, ack and notice project attribution are repaired. Remaining contradiction: §4 says a cross-project delivery A→B belongs to both projects and every --project keeps it by that rule. §8 aggregates by recipient, labels it B, and says --project A keeps exactly lines of A. Thus A→B can still vanish from queues --project A or count unrelated recipients. State explicitly that the delivery-membership filter applies before aggregation (recipient B still appears on the A-filtered view, with only A-related deliveries) and add a cross-project A→B witness; then F-4 is complete."
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 37 (sec-8 queues): --project P filters pending deliveries by sec-4's membership rule first, then groups by recipient (human by sender project). A cross-project A→B message counts under --project A and --project B, each time on B's recipient line labelled B; under A that line counts only A's launches' mail to B. Without --project each delivery counts once. read-queues wording matches. A→B witness added to sec-9 F-4 row."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Rev 37 §8 explicitly filters deliveries before aggregation, with A→B appearing under both projects on B recipient line and default exactly once. The human ack/notice metadata and both-project rule are intact. The F-4 witness should use unrelated B→B or C→B mail to falsify the A-filtered count; A→B mail itself belongs to both views. Design repair verified."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "major"
+title = "An interrupted initial tail subscription can automatically replay history"
+detail = """
+§5 promises that after any connection loss the CLI prints a gap and resubscribes without history. §3 calls a tail retry harmless; §8 reuses WaitingRequests with retransmit enabled except for cap writes. If the broker commits the initial subscription with history N and the socket drops before its result is received, the pending tail request is automatically resent with history N after reconnect (client/connection.ts sendAll). This violates the no-history reconnect rule and can overlap a separate resubscribe from onState; §5 also allows a subscriber to send another tail request, which can produce overlapping history or duplicate registration. Give tail one explicit subscription owner per connection epoch, disable generic retransmit after subscription submission, and define the initial-loss transition and duplicate-tail behavior. Test loss before and after the first subscription response, including a response and first event in the same read part, with exactly one gap and one history=0 resubscribe; no duplicate subscription or orphan pending request.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 35. tail does not use connectClient/WaitingRequests; it drives openConnection itself, one tail request sent once per connection, history only on the first connection. Any loss, before or after the answer, gives one gap and one history-0 resubscription; never two subscriptions at once. Broker refuses a second tail on a subscribed connection (bad-message). Answer is written before events, so history prints first even when both arrive in one read (sec-5, sec-8). Witness F-5 in sec-9."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. tail does not use connectClient/WaitingRequests; it drives openConnection itself, one tail request sent once per connection, history only on the first connection. Any loss, before or after the answer, gives one gap and one history-0 resubscription; never two subscriptions at once. Broker refuses a second tail on a subscribed connection (bad-message). Answer is written before events, so history prints first even when both arrive in one read (sec-5, sec-8). Witness F-5 in sec-9."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§5 now uses openConnection directly with one request per epoch and no history after the first; duplicate tail refused, witness covers both sides of response and coalesced event."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "major"
+title = "Broker exit can leave the currently running notification child unreaped and alive"
+detail = """
+§6 guarantees a notifier program is killed and reaped after 5 s, then says stop signals the notifier to finish its current entry but the broker uses exit-now and waits for nobody. If POSTAL_NOTIFY is a hung executable that starts immediately before stop-broker, the broker can exit before the worker reaches its watchdog; the child need not die with the broker. Repeated service restarts can leave multiple children, contrary to the one-program bound. Dropping queued entries on shutdown is accepted, but the active child must be terminated/reaped and the worker joined or otherwise provably stopped within a bounded shutdown interval. Test stopping/restarting a broker while the recording notifier is hung and verify no live child remains. If the intended bound only covers the default notify-send, make the supported custom command contract explicit rather than promising every worker is reaped.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 35. sec-6 Stop: stop-broker sets the flag, signals, and joins the notifier for at most 2 s; the worker polls its child every 50 ms and on the flag kills (SIGKILL) and reaps it. The unit's KillMode=control-group (verified with systemctl --user show) covers a broker that dies without a stop. Queued entries are still dropped. Witness F-6 (hung recording notifier, no child left)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. sec-6 Stop: stop-broker sets the flag, signals, and joins the notifier for at most 2 s; the worker polls its child every 50 ms and on the flag kills (SIGKILL) and reaps it. The unit's KillMode=control-group (verified with systemctl --user show) covers a broker that dies without a stop. Queued entries are still dropped. Witness F-6 (hung recording notifier, no child left)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§6 stop signals and joins the child-owning worker with bounded wait; worker kills/reaps current hung child, service cgroup is backstop. §9 tests shutdown under hung child."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "Retired launch history has no discoverable launch ID in the specified CLI output"
+detail = """
+§8 says a retired launch is shown by its full launch ID and that list --all, tail and thread lines give it. But §4 describes list as listing launches with connected ones unless all, preserving current agent semantics: broker/store.lisp read-project-agents filters retired_at is null even with all (the current all controls attachment presence only). §8 thread and tail sample/field tables show names only, and define names as extracted from launch IDs. Consider human sends to old postal.14, old retires, new postal.14 takes the name, and the human later receives a stranded notice. Thread postal.14 now selects new launch and no stated ordinary command exposes the old ID. Define an actual discovery path for the old launch ID (e.g. show full launch ID in retired/stranded entries and relevant thread output, or a human-only directory history option); retain the exact ID in JSON and demonstrate re-entry after name reuse. Correct the inconsistent claim that list --all already gives retired IDs.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 35. Corrected: list --all does not show retired launches. The human's list-agents gains retired:true (newest first, max 500); every delivery object carries full party IDs and retired flags; the CLI prints a retired party by its full launch ID, a live one by name. Worked example of name reuse and re-entry via thread <full ID> in sec-8. Witness F-7 (e2e)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. Corrected: list --all does not show retired launches. The human's list-agents gains retired:true (newest first, max 500); every delivery object carries full party IDs and retired flags; the CLI prints a retired party by its full launch ID, a live one by name. Worked example of name reuse and re-entry via thread <full ID> in sec-8. Witness F-7 (e2e)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§§3,4,8 expose explicit retired lookup and full retired party IDs; §9 tests stranded notice, reuse and exact old thread."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "History cannot reconstruct the advertised hint delivery list"
+detail = """
+§5 says history derives a wake/attempting event from hints.started_at, while the event schema includes deliveries. In migration 0003, hints stores the attempt and its launch, while wakes.hint is only the latest hint covering each delivery; store-fact :hint-started overwrites that pointer. Example: hint H1 fails no-effect for delivery D, retry H2 covers D; history H1's delivery membership cannot be read from the current rows. Do not invent a reconstructed membership. Explicitly omit/mark unavailable delivery membership for older history events (as the design already does for changing wake status), and define formatting/filtering for that case. Test a history query after one retry. Similarly state that registered/retired historical launch metadata comes from the latest row if a run changed it. No new journal is needed.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 35. History wake/wake-result events have count and deliveries null (wakes.hint keeps only the last covering hint; nothing is reconstructed); the CLI prints deliveries=? and filters them by launch. History launch events use the launch row's latest project/harness/confinement. Stated in sec-5 History. Witness F-8."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. History wake/wake-result events have count and deliveries null (wakes.hint keeps only the last covering hint; nothing is reconstructed); the CLI prints deliveries=? and filters them by launch. History launch events use the launch row's latest project/harness/confinement. Stated in sec-5 History. Witness F-8."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§5 marks historical unavailable hint delivery membership null and shows deliveries=?; latest launch metadata explicit. Retry witness present."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "major"
+title = "Full wake event arrays can exceed the 1 MiB frame despite body limits"
+detail = """
+§5's line-size proof only bounds a body (64 KiB escaped). Its wake events include all deliveries of a :hint-started or :wakes-changed fact. read-open-wakes (broker/store.lisp:364) has no limit; core/wakes.lisp:171 passes deliveries-of waiting for the whole backlog. 30,000 pending wakes from a long-disconnected launch produce about 1,170,000 bytes for the UUID JSON array alone (36 characters plus quotes and comma each), beyond client/lines.ts's 1 MiB. Subscriber 8 MiB aggregate cap does not reject a single 1.1 MiB line, so every such event disconnects a healthy reader. Bound each event's encoded line separately, e.g. report delivery count and bounded prefix with explicit truncation for wake lists; do not truncate silently. Apply the same serialized byte accounting to full history and any individual oversized metadata/candidate frames. Test a synthetic large wake list crossing the 1 MiB boundary and subsequent normal event delivery.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 35. Wake events carry count plus at most 100 delivery IDs and truncated; sec-5 Line sizes bounds every event field by field (full event under 410 KiB). History stays fitted to 960 KiB; ambiguous candidates capped at 5. Witness F-9: a 30 000-delivery wake fact, then a normal event."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. Wake events carry count plus at most 100 delivery IDs and truncated; sec-5 Line sizes bounds every event field by field (full event under 410 KiB). History stays fitted to 960 KiB; ambiguous candidates capped at 5. Witness F-9: a 30 000-delivery wake fact, then a normal event."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Wake array count, at most 100 UUIDs and truncation guarantee fit on the 30k-delivery case; §9 tests subsequent normal event."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "major"
+title = "Tail output needs backpressure through the CLI, not just the broker outbox"
+detail = """
+§5 bounds broker subscriber outboxes, but §8's onEvent callback and stdout formatting specify no stdout pressure handling. In the normal invocation postal tail --full | slow-consumer, Node stdout.write may return false while accepting more writes into its own memory. The shared client reads in onread and always returns true (client/connection.ts:205–208). If onEvent keeps printing, the broker sees a fast socket reader and never applies its bound, while the CLI buffers an unbounded stream and may OOM. Tie stdout backpressure to bounded reception (pause socket reads until drain, handling already-decoded events, or disconnect and mark a gap at a bounded CLI queue). Handle EPIPE so the CLI closes its subscription on a closed consumer. Test with a blocked stdout pipe and continued broker mail; bound memory/output backlog and prove eventual gap or resumed ordered output and clean exit. This is the user-facing slow-reader behavior of DEC-040.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 35. Connection gains pause()/resume(); tail pauses the socket when stdout.write returns false and resumes on drain, so at most one read (16 KiB) and one line (1 MiB) are buffered. The paused socket lets the broker's bound/write deadline act, giving a gap. EPIPE on stdout closes the connection and exits 0 (sec-5 In the CLI). Witness F-10 with a blocked pipe."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. Connection gains pause()/resume(); tail pauses the socket when stdout.write returns false and resumes on drain, so at most one read (16 KiB) and one line (1 MiB) are buffered. The paused socket lets the broker's bound/write deadline act, giving a gap. EPIPE on stdout closes the connection and exits 0 (sec-5 In the CLI). Witness F-10 with a blocked pipe."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§5 requires pause until stdout drain, bounded already-read part/line and gap following drain; EPIPE exits. §9 blocked-pipe witness exercises bounded memory, continued mail and ordered output."
+
+[[finding]]
+id = "F-11"
+status = "verified"
+severity = "major"
+title = "Subscriber-only metadata reads can roll back otherwise valid mail"
+detail = """
+§5 step 1 adds read-projects and now() inside the same transaction as store facts, only when a subscriber exists. The stated failure containment wraps only step 2 after commit. If that observer-specific query errors after the message/delivery/wake inserts succeed (e.g. fault injection in read-projects, unexpected representation or query error), PostgreSQL aborts the transaction and the valid send is not committed, although the same request without a subscriber would succeed. This contradicts the slice's observational isolation and §5's 'A failed publication changes nothing else'. Collect optional metadata via a contained savepoint or move the read after the primary commit while retaining the sequencing lock; preserve the original transaction timestamp and drop/mark affected subscribers on error. Demonstrate a failure in metadata collection as well as post/serialization failure, with mail committed and its ordinary reply and notification unaffected. Genuine loss of the store still follows the existing broker recovery semantics.
+"""
+disposition = "fix-now"
+response = "Fixed at rev 35. The subscriber-only context read (now(), projects, delivery parties) runs in a savepoint inside the transaction; on error the store rolls back to it, the change commits exactly as without a subscriber, and every subscriber is dropped with a gap. The original transaction timestamp is kept. A lost store still ends the change as today. Witness F-11 with an injected failure."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Fixed at rev 35. The subscriber-only context read (now(), projects, delivery parties) runs in a savepoint inside the transaction; on error the store rolls back to it, the change commits exactly as without a subscriber, and every subscriber is dropped with a gap. The original transaction timestamp is kept. A lost store still ends the change as today. Witness F-11 with an injected failure."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§5 now isolates optional metadata in a savepoint; rollback does not undo primary facts and subscribers drop after successful commit. Fault witness includes answered send and notification."
+
+[[finding]]
+id = "F-12"
+status = "verified"
+severity = "minor"
+title = "The fixed-field text format has unsplittable fields with ordinary spaces"
+detail = """
+§8 says fields are separated by one space and only the last may contain spaces. Its list record includes project and role before summary; projects derive from directory names, and self-identify accepts clean strings with ordinary spaces (e.g. role 'critical reviewer A'). oneLine only replaces controls/separators/bidi, so those fields can contain spaces (and replacement itself can introduce spaces). This also affects queues project fields. Specify an unambiguous encoding for non-final field whitespace (including escapes for any quoting/escape syntax), while retaining the readable escaped preview as the last field and JSON as the opt-in structured output. Test a project and role containing spaces and escaping characters. Keep diagnostics safe when rendering broker-supplied reason text as well.
+"""
+disposition = "fix-now"
+response = 'Fixed at rev 35. sec-8 Fields: every non-final field from outside is oneLine-cleaned, then backslash as \\, space as \s; empty is -, a literal - is \-. Records split on single spaces and decode back; free text only in the last field; broker error messages and reasons go to stderr through oneLine. Witness F-12.'
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = 'Fixed at rev 35. sec-8 Fields: every non-final field from outside is oneLine-cleaned, then backslash as \\, space as \s; empty is -, a literal - is \-. Records split on single spaces and decode back; free text only in the last field; broker error messages and reasons go to stderr through oneLine. Witness F-12.'
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "§8 explicitly encodes spaces/backslashes and distinguishes literal dash from absence; diagnostics escaped; §9 round-trip witness covers original counterexample."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.
