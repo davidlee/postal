@@ -89,12 +89,13 @@ to the process that it names."
   (make-process-identity :pid pid :boot boot
                          :pid-namespace 4026531836 :start-ticks 48211734))
 
-(defun stored (&key conversation retired-p turn (sends 0) send-cap)
+(defun stored (&key conversation retired-p turn (sends 0) send-cap cap-override project)
   "The row of the launch that PARSE-EXAMPLE registered."
   (make-stored-launch :boot *boot-uuid* :pid-namespace 4026531836
                       :start-ticks 48211734 :run *run-uuid*
-                      :conversation conversation :turn turn :sends sends
-                      :send-cap send-cap :retired-p retired-p))
+                      :project project :conversation conversation :turn turn :sends sends
+                      :send-cap send-cap :cap-override cap-override
+                      :retired-p retired-p))
 
 (defun state-of (stored &key attachments socket-open-p (launch-id *launch-id*))
   (make-state :launch-id launch-id :stored stored
@@ -488,23 +489,28 @@ says for REQUEST."
       "~A: ~A" label (sb-ext:octets-to-string (message-line answer))))
 
 (defun expect-mail-decision (stored request reads facts outcome label
-                             &key (launch-id *launch-id*))
+                             &key (launch-id *launch-id*) notifies)
   "Check the decision with the socket closed and open: the FACTS, the memory kept, and the
-one effect, which answers connection :b."
-  (dolist (socket-open-p '(nil t))
-    (let ((attachments (attached '(:a))))
-      (destructuring-bind (actual-facts memory effects)
-          (multiple-value-list
-           (decide (state-of stored :attachments attachments :socket-open-p socket-open-p
-                                    :launch-id launch-id)
-                   (make-mail-received :b request reads)))
-        (is (bodies-match-p facts actual-facts) "~A: facts ~S" label actual-facts)
-        (is (equal '(:a) (mapcar #'attachment-connection memory)) "~A: memory" label)
-        (is (and (= 1 (length effects)) (eq :answer (first (first effects)))
-                 (eq :b (second (first effects))))
-            "~A: effects ~S" label effects)
-        (when (= 1 (length effects))
-          (expect-mail-answer (third (first effects)) request outcome label))))))
+answer effect followed by NOTIFIES, each a (:notify TITLE BODY)."
+  (let ((notifies (or notifies '())))
+    (dolist (socket-open-p '(nil t))
+      (let ((attachments (attached '(:a))))
+        (destructuring-bind (actual-facts memory effects)
+            (multiple-value-list
+             (decide (state-of stored :attachments attachments :socket-open-p socket-open-p
+                                      :launch-id launch-id)
+                     (make-mail-received :b request reads)))
+          (is (bodies-match-p facts actual-facts) "~A: facts ~S" label actual-facts)
+          (is (equal '(:a) (mapcar #'attachment-connection memory)) "~A: memory" label)
+          (let ((answer-effect (first effects)))
+            (is (and (= (1+ (length notifies)) (length effects))
+                     (eq :answer (first answer-effect))
+                     (eq :b (second answer-effect))
+                     (equal notifies (rest effects)))
+                "~A: effects ~S" label effects)
+            (when (and answer-effect (eq :answer (first answer-effect))
+                       (eq :b (second answer-effect)))
+              (expect-mail-answer (third answer-effect) request outcome label))))))))
 
 (defun mail-decisions ()
   "Rows (label kind request reads facts outcome) for a live launch of *LAUNCH-ID* whose
@@ -588,9 +594,13 @@ conversation is *CONVERSATION*: each type accepted, four refused, and four repla
      replays)))
 
 (test a-live-launch-decides-a-mail-request-with-the-mail-rules
-  (loop for (label kind request plist facts outcome) in (mail-decisions)
-        do (expect-mail-decision (stored :conversation *conversation*) request
-                                 (decision-reads kind plist) facts outcome label)))
+  (let ((stored (stored :conversation *conversation* :project "pro<j>")))
+    (loop for (label kind request plist facts outcome) in (mail-decisions)
+          for notifies = (when (equal label "a send to the human")
+                           (list (list :notify "postal: postal.2 (pro&lt;j&gt;)"
+                                       "d:aaaaaaaa Please review.")))
+          do (expect-mail-decision stored request (decision-reads kind plist)
+                                   facts outcome label :notifies notifies))))
 
 (test a-mail-request-is-decided-for-the-launch-of-the-state
   (let ((launch-id (parse-launch-id "postal.3@4242-1797296380" "/tmp/x"))
@@ -654,6 +664,236 @@ conversation is *CONVERSATION*: each type accepted, four refused, and four repla
            '(:send-counted :launch "postal.2@1707857-1797296380" :sends 10)
            recorded)
      `(:accepted ,(sent-value)) "a send counts to its cap of 10")))
+
+;;; Notifications are effects of committed mail to the human.
+
+(test a-committed-send-to-human-gives-one-notify-effect
+  (let* ((request (mail-request :send "to" "\"human\""))
+         (facts `((:message-sent :launch ,*caller-launch* :message ,*new-message*
+                                 :kind "message" :text "Please review." :quiet nil
+                                 :follows nil :delivery ,*new-delivery*
+                                 :recipient "human" :reply-to nil :wake nil)
+                  (:send-counted :launch ,*caller-launch* :sends 1)
+                  ,(recorded-fact request (sent-value "quiet")))))
+    (expect-mail-decision
+     (stored :conversation *conversation* :project "pro<j>")
+     request (send-reads :recipient :live) facts
+     `(:accepted ,(sent-value "quiet")) "a send to human"
+     :notifies (list (list :notify "postal: postal.2 (pro&lt;j&gt;)"
+                           "d:aaaaaaaa Please review.")))))
+
+(test a-replayed-send-to-human-gives-no-facts-and-no-notify
+  (let* ((request (mail-request :send "to" "\"human\""))
+         (record (mail-record "send" (json-copy (recorded-request-content request)))))
+    (expect-mail-decision
+     (stored :conversation *conversation* :project "pro<j>")
+     request (send-reads :record record :recipient :live) '()
+     (list :accepted *stored-result-text*) "a replay of a send to human"
+     :notifies '())))
+
+(test a-send-to-another-launch-or-from-the-human-gives-no-notify
+  (let* ((request (mail-request :send))
+         (facts `((:message-sent :launch ,*caller-launch* :message ,*new-message*
+                                 :kind "message" :text "Please review." :quiet nil
+                                 :follows nil :delivery ,*new-delivery*
+                                 :recipient ,*peer-launch* :reply-to nil :wake t)
+                  (:send-counted :launch ,*caller-launch* :sends 1)
+                  ,(recorded-fact request (sent-value)))))
+    (expect-mail-decision
+     (stored :conversation *conversation* :project "pro<j>")
+     request (send-reads :recipient :live) facts
+     `(:accepted ,(sent-value)) "a send to another launch" :notifies '()))
+  (let* ((request (human-mail-request :send))
+         (reads (send-reads :recipient :live))
+         (message-sent `(:message-sent :launch "human" :message ,*new-message*
+                                      :kind "message" :text "Please review." :quiet nil
+                                      :follows nil :delivery ,*new-delivery*
+                                      :recipient ,*peer-launch* :reply-to nil :wake t)))
+    (expect-human-decision
+     request reads
+     (list message-sent (human-recorded-fact request (sent-value)))
+     `(:accepted ,(sent-value)) "the human's own send")))
+
+(test a-reply-to-the-humans-letter-gives-one-notify
+  (let* ((request (mail-request :reply))
+         (reads (reply-reads :original (mail-original :recipient *caller-launch*
+                                                      :sender "human" :state :pending)))
+         (message-sent `(:message-sent :launch ,*caller-launch* :message ,*new-message*
+                                      :kind "message" :text "Thanks." :quiet nil
+                                      :follows ,*message-uuid* :delivery ,*new-delivery*
+                                      :recipient "human" :reply-to ,*delivery-uuid*
+                                      :wake nil))
+         (facts (list message-sent
+                      `(:delivery-acknowledged :launch ,*caller-launch*
+                                               :delivery ,*delivery-uuid*)
+                      (recorded-fact request (reply-value "quiet")))))
+    (expect-mail-decision
+     (stored :conversation *conversation* :project "pro<j>")
+     request reads facts `(:accepted ,(reply-value "quiet"))
+     "a reply to the human's letter"
+     :notifies (list (list :notify "postal: postal.2 (pro&lt;j&gt;)"
+                           "d:aaaaaaaa Thanks.")))))
+
+;;; The cap request.
+
+(defun cap-decision (stored request &key (launch-id *launch-id*))
+  "Decide cap REQUEST on STORED, and return its facts, effects and answer object."
+  (let* ((attachments (attached '(:a)))
+         (results (multiple-value-list
+                   (decide (state-of stored :attachments attachments :launch-id launch-id)
+                           (make-cap-received :c request)))))
+    (destructuring-bind (facts memory effects) results
+      (is (eq attachments memory) "cap leaves the memory unchanged")
+      (is (and (listp effects) (= 1 (length effects)))
+          "one answer effect and no close: ~S" effects)
+      (is (not (some (lambda (effect) (eq (first effect) :close-connection)) effects))
+          "cap never closes the connection")
+      (let ((answer (first effects)))
+        (is (and answer (eq :answer (first answer)) (eq :c (second answer)))
+            "the answer effect on :c: ~S" answer)
+        (values facts effects
+                (and answer (eq :answer (first answer))
+                     (read-object (message-line (third answer)))))))))
+
+(defun expect-cap-value (object launch cap source sends turn label)
+  (let ((value (and (hash-table-p object) (gethash "value" object))))
+    (is (and (hash-table-p object)
+             (equal "result" (gethash "type" object))
+             (hash-table-p value)
+             (= 5 (hash-table-count value))
+             (equal launch (gethash "launch" value))
+             (eql cap (gethash "cap" value))
+             (equal source (gethash "source" value))
+             (eql sends (gethash "sends" value))
+             (eq turn (gethash "turn" value)))
+        "~A: ~S" label object)))
+
+(defun expect-cap-refusal (object code message label)
+  (is (and (hash-table-p object)
+           (equal "error" (gethash "type" object))
+           (equal code (gethash "code" object))
+           (equal message (gethash "message" object)))
+      "~A: ~S" label object))
+
+(test decide-cap-is-a-function
+  (is (fboundp 'decide-cap) "DECIDE-CAP is defined"))
+
+(test decide-cap-decides-every-branch-without-changing-memory
+  (let* ((ghost (parse-launch-id *ghost-launch* "/tmp/x"))
+         (request (lambda (launch set) (make-cap *mail-id* launch set))))
+    ;; No stored launch, retired, absent, set, set to the same override, and clear.
+    (multiple-value-bind (facts effects object)
+        (cap-decision nil (funcall request *ghost-launch* 10) :launch-id ghost)
+      (declare (ignore effects))
+      (is (null facts))
+      (expect-cap-refusal object "no-such-launch"
+                          (no-such-launch-message *ghost-launch*) "no stored launch"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :retired-p t :turn *turn-uuid* :sends 1)
+                      (funcall request *caller-launch* 10))
+      (declare (ignore effects))
+      (is (null facts))
+      (expect-cap-refusal object "recipient-retired"
+                          (recipient-retired-message *caller-launch*) "retired"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :turn nil :sends 0)
+                      (funcall request *caller-launch* :absent))
+      (declare (ignore effects))
+      (is (null facts))
+      (expect-cap-value object *caller-launch* 3 "default" 0 nil "absent, default"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :send-cap 5 :turn *turn-uuid* :sends 2)
+                      (funcall request *caller-launch* :absent))
+      (declare (ignore effects))
+      (is (null facts))
+      (expect-cap-value object *caller-launch* 5 "launch" 2 t "absent, launch"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :send-cap 5 :cap-override 7 :turn *turn-uuid* :sends 4)
+                      (funcall request *caller-launch* :absent))
+      (declare (ignore effects))
+      (is (null facts))
+      (expect-cap-value object *caller-launch* 7 "override" 4 t "absent, override"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :turn *turn-uuid* :sends 3)
+                      (funcall request *caller-launch* 10))
+      (declare (ignore effects))
+      (is (equal (list (list :cap-set :launch *caller-launch* :cap 10)) facts))
+      (expect-cap-value object *caller-launch* 10 "override" 3 t "set 10"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :send-cap 5 :cap-override 7 :turn *turn-uuid* :sends 1)
+                      (funcall request *caller-launch* 7))
+      (declare (ignore effects))
+      (is (equal (list (list :cap-set :launch *caller-launch* :cap 7)) facts))
+      (expect-cap-value object *caller-launch* 7 "override" 1 t
+                        "set to the current override"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :send-cap 5 :cap-override 7 :turn *turn-uuid* :sends 2)
+                      (funcall request *caller-launch* nil))
+      (declare (ignore effects))
+      (is (equal (list (list :cap-set :launch *caller-launch* :cap nil)) facts))
+      (expect-cap-value object *caller-launch* 5 "launch" 2 t "clear to send_cap"))
+    (multiple-value-bind (facts effects object)
+        (cap-decision (stored :send-cap nil :cap-override 7 :turn nil :sends 2)
+                      (funcall request *caller-launch* nil))
+      (declare (ignore effects))
+      (is (equal (list (list :cap-set :launch *caller-launch* :cap nil)) facts))
+      (expect-cap-value object *caller-launch* 3 "default" 2 nil "clear to default")))
+  (let* ((attachments (attached '(:a)))
+         (state (state-of (stored :send-cap 5 :turn *turn-uuid* :sends 2)
+                          :attachments attachments)))
+    (multiple-value-bind (facts effects)
+        (decide-cap
+         state (make-cap-received
+                :c (make-cap *mail-id* *caller-launch* :absent)))
+      (is (null facts))
+      (is (= 1 (length effects)))
+      (is (eq :answer (first (first effects)))))))
+
+(test cap-changes-apply-to-the-turn-in-progress
+  (let ((request (mail-request :send))
+        (reads (send-reads :recipient :live)))
+    ;; cap 3, sends 3 refused; set 10 makes the next counted send accepted.
+    (expect-refused
+     (make-launch-caller *caller-launch*
+                         (stored :conversation *conversation* :turn *turn-uuid* :sends 3))
+     request reads :cap-reached *cap-3-message* "cap 3, sends 3")
+    (expect-accepted
+     (make-launch-caller *caller-launch*
+                         (stored :conversation *conversation* :turn *turn-uuid* :sends 3
+                                 :cap-override 10))
+     request reads (list (sent-body) '(:send-counted :sends 4)) (sent-value)
+     "after set 10")
+    ;; cap 10, sends 5 accepted; set 4 refuses the next counted send.
+    (expect-accepted
+     (make-launch-caller *caller-launch*
+                         (stored :conversation *conversation* :turn *turn-uuid* :sends 5
+                                 :send-cap 10))
+     request reads (list (sent-body) '(:send-counted :sends 6)) (sent-value)
+     "cap 10, sends 5")
+    (expect-refused
+     (make-launch-caller *caller-launch*
+                         (stored :conversation *conversation* :turn *turn-uuid* :sends 5
+                                 :send-cap 10 :cap-override 4))
+     request reads :cap-reached (cap-message "this turn has sent its 4 messages.")
+     "after set 4")
+    ;; override 10, sends 2 accepted; cleared with send_cap NIL accepted at 2, refused at 3.
+    (expect-accepted
+     (make-launch-caller *caller-launch*
+                         (stored :conversation *conversation* :turn *turn-uuid* :sends 2
+                                 :send-cap nil :cap-override 10))
+     request reads (list (sent-body) '(:send-counted :sends 3)) (sent-value)
+     "override 10, sends 2")
+    (expect-accepted
+     (make-launch-caller *caller-launch*
+                         (stored :conversation *conversation* :turn *turn-uuid* :sends 2
+                                 :send-cap nil :cap-override nil))
+     request reads (list (sent-body) '(:send-counted :sends 3)) (sent-value)
+     "cleared, sends 2")
+    (expect-refused
+     (make-launch-caller *caller-launch*
+                         (stored :conversation *conversation* :turn *turn-uuid* :sends 3
+                                 :send-cap nil :cap-override nil))
+     request reads :cap-reached *cap-3-message* "cleared, sends 3")))
 
 ;;; The human as a caller.
 
@@ -952,6 +1192,35 @@ UNDELIVERED."
 ;;; Retirement settles the wakes of the launch that retires.
 
 (defparameter *retiring-launch* "postal.2@1707857-1797296380")
+
+(test a-retiring-launch-notifies-the-human-of-its-stranded-letter
+  (let* ((attachments (attached '(:a)))
+         (state (state-of (stored :project "pro<j>") :attachments attachments))
+         (results (multiple-value-list
+                   (decide state
+                           (checked-with-mail
+                            (parse-example) '(:gone :process-ended)
+                            (list (undelivered-example 1 :sender "human" :standing :live))))))
+         (facts (first results))
+         (memory (second results))
+         (effects (third results))
+         (notice-title "postal: postal.2 retired (pro&lt;j&gt;)")
+         (notice-body (format nil "d:~A your message m:~A was not acknowledged"
+                              (subseq (numbered-uuid 301) 0 8)
+                              (subseq (numbered-uuid 101) 0 8))))
+    (is (equal `((:launch-retired :launch ,*retiring-launch* :evidence :process-ended)
+                 (:delivery-stranded :launch ,*retiring-launch*
+                                     :delivery ,(numbered-uuid 1))
+                 (:notice-sent :launch ,*retiring-launch*
+                               :message ,(numbered-uuid 201)
+                               :notice-of ,(numbered-uuid 101)
+                               :delivery ,(numbered-uuid 301)
+                               :recipient "human" :wake nil))
+               facts))
+    (is (eq attachments memory))
+    (is (equal `((:close-socket) (:delete-files)
+                 (:notify ,notice-title ,notice-body))
+               effects))))
 
 (defun checked-with-wakes (file conclusion wake-reads &optional undelivered)
   "The check of FILE and CONCLUSION, as in *EVERY-CONCLUSION*, that also read WAKE-READS."

@@ -25,3 +25,13 @@
           (is (refusal-p (exchange client line) "bad-message" hello-id)))
         (let ((line (request-line "inbox" '())))
           (is (refusal-p (exchange client line) "hello-required" (line-id line))))))))
+
+(test a-broker-without-a-notifier-answers-mail-to-human-and-keeps-the-connection
+  (with-broker (broker directory log)
+    (is (null (postal-broker/broker::broker-notifier broker)))
+    (let ((id (make-live broker directory "a")))
+      (with-client (client (socket-path id directory))
+        (is (greeted-p client))
+        (is (accepted-p client (request-line "send" (list "to" "human"
+                                                          "text" "hello human"))))
+        (is (accepted-p client (request-line "inbox" '())))))))

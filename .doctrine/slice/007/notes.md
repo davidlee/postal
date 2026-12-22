@@ -86,6 +86,14 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - For PHASE-05: the shell must build `candidate`s (time, other party) for every prefix read, and set `follows-known-p` when
   `follows` resolves to one candidate (the core takes it from the reads).
 
+### PHASE-04 result
+
+- Gate green, 25 s of 30 (test-broker 20 s). Checks: core 11337, human 70, broker 1354, mail 751, wakes 969, program 63; e2e 145.
+- Workers: pi `implement` ×2 (tests; code), about $0.23; no Claude spawn. I simplified the `:notify` clause and made `decide-cap`'s
+  refusals name the launch by its ID (the state's), not the request's text, which may be a name.
+- Negative controls: `notify-arguments` without `--` fails the F-5 test (2 checks); `carry-out` without `:notify` fails the
+  `:human` test of mail to human on a broker without a notifier.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -98,3 +106,5 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   party; §4 leaves the read shapes open; keeps scope. Tier: decided.
 - PHASE-03: resolution is one step (`resolve-request`) after replay and before the existing rules, for the human caller only; the
   record keeps the request as typed. Why: §4 "replay comes before resolution"; one rule path. Tier: decided.
+- PHASE-04: `:notify` effects come after every other effect (the answer, or `:close-socket` `:delete-files`); the human's own requests
+  give none. Why: §4/§6 leave the order open; the sender is answered first. Tier: decided.

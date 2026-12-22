@@ -14,6 +14,7 @@
                (:file "attachments")
                (:file "wakes")
                (:file "mail")
+               (:file "notification")
                (:file "decide"))
   :in-order-to ((test-op (test-op "postal-broker/core/tests"))))
 
@@ -32,6 +33,7 @@
                (:file "attachments-test")
                (:file "wakes-test")
                (:file "mail-test")
+               (:file "notification-test")
                (:file "decide-test")
                (:file "examples-test"))
   :perform (test-op (o c)

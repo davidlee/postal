@@ -62,6 +62,7 @@ and still have effects to carry out."
   (store nil :read-only t)
   (directory nil :type string :read-only t)
   (log nil :type function :read-only t)
+  (notifier nil)
   (server nil)
   (lock (sb-thread:make-mutex :name "postal state") :read-only t)
   (log-lock (sb-thread:make-mutex :name "postal log") :read-only t)
@@ -155,7 +156,10 @@ return NIL instead."
         (:delete-files (delete-launch-files (broker-directory broker) launch-id))
         (:wake (post (broker-server broker) launch-id (second effect) (third effect)))
         (:answer (answer (second effect) (third effect)) nil)
-        (:close-connection (end-connection (second effect)) nil))
+        (:close-connection (end-connection (second effect)) nil)
+        ;; Nothing without a notifier, so mail never fails for want of one (§6). PHASE-07 pushes
+        ;; the entry to the broker's notifier when it has one.
+        (:notify nil))
     (error (condition) (condition-text condition))))
 
 (defun store-usable-p (broker)

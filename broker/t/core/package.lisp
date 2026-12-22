@@ -38,7 +38,7 @@
                 #:queues #:queues-name #:queues-project #:queues-stranded
                 #:thread #:thread-address #:thread-limit #:thread-full
                 #:tail #:tail-history #:tail-full
-                #:cap #:cap-launch #:cap-set
+                #:cap #:make-cap #:cap-launch #:cap-set
                 #:recorded-request #:recorded-request-content #:make-result
                 #:protocol-error #:make-protocol-error #:protocol-error-id
                 #:protocol-error-code #:protocol-error-message
@@ -67,7 +67,10 @@
                 #:make-check #:make-hello-received #:make-report-received
                 #:make-mail-received #:make-human-mail-received #:make-wake-result-received
                 #:make-connection-closed
-                #:process-to-check #:names-another-process-p #:decide #:decide-human)
+                #:process-to-check #:names-another-process-p
+                #:decide #:decide-human #:decide-cap #:make-cap-received)
+  (:import-from #:postal-broker/core/notification
+                #:notification-text #:notification #:notify-arguments #:+preview-limit+)
   (:export #:run-suite-or-fail))
 
 (in-package #:postal-broker/core/tests)

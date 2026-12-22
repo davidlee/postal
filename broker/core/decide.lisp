@@ -4,7 +4,7 @@
   (:use #:cl)
   (:import-from #:postal-broker/core/fields #:uuid)
   (:import-from #:postal-broker/core/launch-id
-                #:launch-id #:launch-id-pid #:launch-id-text)
+                #:launch-id #:launch-id-pid #:launch-id-text #:launch-id-name)
   (:import-from #:postal-broker/core/process #:make-process-identity)
   (:import-from #:postal-broker/core/registration
                 #:registration #:registration-run #:registration-boot
@@ -17,6 +17,7 @@
                 #:report-conversation #:report-conversation-conversation
                 #:report-turn #:report-turn-turn #:report-notice #:report-notice-deliveries
                 #:list-agents #:send #:inbox #:reply #:ack #:status
+                #:cap #:cap-set
                 #:make-protocol-error #:closes-connection-p
                 #:hello-result #:report-result #:turn-result #:make-result
                 #:wake-result #:wake-result-outcome #:wake-result-reason)
@@ -25,7 +26,9 @@
                 #:wake-reads #:wake-reads-hint #:hint-id
                 #:settle-retired #:take-result #:next-step #:see)
   (:import-from #:postal-broker/core/mail
-                #:make-caller #:caller-address #:+human-caller+ #:answer-mail #:strand #:*old-run-message*)
+                #:make-caller #:caller-address #:+human-caller+ #:answer-mail #:strand
+                #:*old-run-message* #:+default-send-cap+)
+  (:import-from #:postal-broker/core/notification #:notification)
   (:export #:stored-launch #:make-stored-launch #:make-launch-caller
            #:stored-launch-boot #:stored-launch-pid-namespace
            #:stored-launch-start-ticks #:stored-launch-run
@@ -39,7 +42,7 @@
            #:make-mail-received #:make-human-mail-received #:make-wake-result-received
            #:make-connection-closed
            #:process-to-check #:names-another-process-p
-           #:decide #:decide-human))
+           #:decide #:decide-human #:decide-cap #:make-cap-received))
 
 (in-package #:postal-broker/core/decide)
 
@@ -93,6 +96,14 @@ WAKE-READS only when the launch is stored and live."
 (defstruct (request-received (:constructor nil) (:predicate nil) (:copier nil))
   (connection nil :read-only t)
   (request nil :type request :read-only t))
+
+(defstruct (cap-received
+            (:constructor make-cap-received (connection request))
+            (:predicate nil)
+            (:copier nil))
+  "The admin's cap request on CONNECTION, for REQUEST."
+  (connection nil :read-only t)
+  (request nil :type cap :read-only t))
 
 (defstruct (hello-received
             (:include request-received (request nil :type hello :read-only t))
@@ -200,6 +211,16 @@ launch share its process, so this makes the file a bad one."
   "BODIES, which come from the mail rules, as facts of the launch of STATE."
   (stamped-by (launch-id-text (state-launch-id state)) bodies))
 
+(defun notify-effects (facts name project)
+  "The :notify effects of the human's FACTS of the launch NAME in PROJECT."
+  (loop for fact in facts
+        when (destructuring-bind (kind &key recipient &allow-other-keys) fact
+               (and (member kind '(:message-sent :notice-sent))
+                    (equal recipient "human")))
+          collect (multiple-value-bind (title body)
+                      (notification fact name project)
+                    (list :notify title body))))
+
 (defun run-values (registration)
   (list :run (registration-run registration)
         :project (registration-project registration)
@@ -263,10 +284,14 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
     (cond ((and stored (stored-launch-retired-p stored))
            (values '() attachments '((:delete-files))))
           ((and stored (eq conclusion :gone))
-           (values (cons (fact :launch-retired state :evidence (check-evidence check))
-                         (stamped state (retirement-bodies state check)))
-                   (attachments-after-retirement state check)
-                   '((:close-socket) (:delete-files))))
+           (let* ((facts (cons (fact :launch-retired state :evidence (check-evidence check))
+                               (stamped state (retirement-bodies state check))))
+                  (notifies (notify-effects facts
+                                            (launch-id-name (state-launch-id state))
+                                            (stored-launch-project stored))))
+             (values facts
+                     (attachments-after-retirement state check)
+                     (append '((:close-socket) (:delete-files)) notifies))))
           ((and stored (new-run-p state registration))
            (values (list (run-started state registration)) attachments open-if-closed))
           (stored
@@ -280,15 +305,26 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
           (t
            (values '() attachments '())))))
 
+(defun input-connection (input)
+  "The connection that INPUT answers on."
+  (etypecase input
+    (cap-received (cap-received-connection input))
+    (request-received (request-received-connection input))))
+
+(defun input-request (input)
+  "The request of INPUT."
+  (etypecase input
+    (cap-received (cap-received-request input))
+    (request-received (request-received-request input))))
+
 (defun answer-effects (input answer)
-  (list (list :answer (request-received-connection input) answer)))
+  (list (list :answer (input-connection input) answer)))
 
 (defun refusal-effects (input code message)
-  (let ((answer (make-protocol-error code message
-                                     (request-id (request-received-request input)))))
+  (let ((answer (make-protocol-error code message (request-id (input-request input)))))
     (append (answer-effects input answer)
             (and (closes-connection-p answer)
-                 (list (list :close-connection (request-received-connection input)))))))
+                 (list (list :close-connection (input-connection input)))))))
 
 (defun decide-hello (state input)
   (let ((hello (request-received-request input))
@@ -311,8 +347,9 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
                    (stored-launch-send-cap stored))
                t))
 
-(defun mail-decision (input caller)
-  "The facts and the effects of the mail request of INPUT from CALLER."
+(defun mail-decision (input caller &optional name project)
+  "The facts and the effects of the mail request of INPUT from CALLER. With NAME and
+PROJECT, the accepted facts also notify the human of the launch's mail."
   (let* ((request (request-received-request input))
          (outcome (answer-mail caller request (mail-received-reads input))))
     (ecase (first outcome)
@@ -321,13 +358,19 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
          (values '() (refusal-effects input code message))))
       (:accepted
        (destructuring-bind (bodies value) (rest outcome)
-         (values (stamped-by (caller-address caller) bodies)
-                 (answer-effects input (make-result (request-id request) value))))))))
+         (let* ((facts (stamped-by (caller-address caller) bodies))
+                (answer (answer-effects input (make-result (request-id request) value)))
+                (notifies (and name (notify-effects facts name project))))
+           (values facts (append answer notifies))))))))
 
 (defun decide-mail (state input)
   "The facts and the effects."
-  (mail-decision input (make-launch-caller (launch-id-text (state-launch-id state))
-                                           (state-stored state))))
+  (let ((stored (state-stored state))
+        (launch-id (state-launch-id state)))
+    (mail-decision input
+                   (make-launch-caller (launch-id-text launch-id) stored)
+                   (launch-id-name launch-id)
+                   (stored-launch-project stored))))
 
 (defun human-request (request)
   "REQUEST when the human socket takes its type; otherwise an error."
@@ -385,6 +428,49 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
                      (wake-result-reason request))
       (values (stamped state bodies) memory '()))))
 
+(defun cap-in-force (override send-cap)
+  "The cap in force and its source: OVERRIDE, else SEND-CAP, else the default."
+  (cond (override (values override "override"))
+        (send-cap (values send-cap "launch"))
+        (t (values +default-send-cap+ "default"))))
+
+(defun cap-value (state stored override)
+  "The JSON value of the cap of STORED in STATE with OVERRIDE in force."
+  (multiple-value-bind (cap source)
+      (cap-in-force override (stored-launch-send-cap stored))
+    (let ((object (make-hash-table :test #'equal)))
+      (setf (gethash "launch" object) (launch-id-text (state-launch-id state))
+            (gethash "cap" object) cap
+            (gethash "source" object) source
+            (gethash "sends" object) (stored-launch-sends stored)
+            (gethash "turn" object) (not (null (stored-launch-turn stored))))
+      object)))
+
+(defun decide-cap (state input)
+  "The facts and the effects of the cap request of INPUT."
+  (let* ((request (cap-received-request input))
+         (launch (launch-id-text (state-launch-id state)))
+         (new-cap (cap-set request))
+         (stored (state-stored state)))
+    (cond ((null stored)
+           (values '()
+                   (refusal-effects input :no-such-launch
+                                    (format nil "no launch was ever registered with the ID ~A"
+                                            launch))))
+          ((stored-launch-retired-p stored)
+           (values '()
+                   (refusal-effects input :recipient-retired
+                                    (format nil "the launch ~A has retired" launch))))
+          (t
+           (let ((override (if (eq new-cap :absent)
+                               (stored-launch-cap-override stored)
+                               new-cap)))
+             (values (unless (eq new-cap :absent)
+                       (list (fact :cap-set state :cap new-cap)))
+                     (answer-effects input
+                                     (make-result (request-id request)
+                                                  (cap-value state stored override)))))))))
+
 (defun decide (state input)
   "What INPUT changes, as three values: the facts to store, the new memory, and the
 effects to carry out in order once the facts are stored. The facts, as lists:
@@ -416,7 +502,8 @@ designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The e
   (:delete-files)                  of this launch
   (:wake CONNECTION WAKE-REQUEST)  the hint that has just started
   (:answer CONNECTION ANSWER)
-  (:close-connection CONNECTION)"
+  (:close-connection CONNECTION)
+  (:notify TITLE BODY)             a notification, after every other effect"
   (flet ((with-same-memory (facts effects)
            (values facts (state-attachments state) effects)))
     (etypecase input
@@ -426,6 +513,8 @@ designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The e
        (values '()
                (detach (state-attachments state) (connection-closed-connection input))
                '()))
+      (cap-received
+       (multiple-value-call #'with-same-memory (decide-cap state input)))
       (request-received
        (let ((stored (or (state-stored state)
                          (error "A request came for a launch that is not stored."))))

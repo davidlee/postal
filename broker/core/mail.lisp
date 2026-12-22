@@ -24,7 +24,7 @@
            #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
            #:make-agent #:agent-launch #:make-self-identify-reads #:make-undelivered #:make-candidate
            #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
-           #:+inbox-limit+))
+           #:+inbox-limit+ #:+default-send-cap+))
 
 (in-package #:postal-broker/core/mail)
 
