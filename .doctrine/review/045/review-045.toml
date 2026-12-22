@@ -61,6 +61,13 @@ note = """
 Verified the six responses against committed c14ee3f and the present source tree. Verified five at plan level, contested F-38 because the parallel drafting instruction and graph still omit the review gate, and raised one defect in the newly added host hook trace. Checked the committed plan order and all structured criterion references. No suites, gate, install or host trial ran.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Reviewed F-38 and F-39 against committed 31b576d, the locked event contract and the broker publication path. Verified the PHASE-12 review dependency. Contested the preflight witness because the revised criterion asks tail to emit a Stop refusal that belongs in the broker log. No separate new findings and no suite, gate or host trial ran.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
@@ -1235,7 +1242,7 @@ PHASE-13/EX-5 now carries a selectable required-check recipe and the consent/evi
 
 [[finding]]
 id = "F-38"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "PHASE-12 is still permitted to start before the user reviews the trial"
 detail = """
@@ -1267,6 +1274,13 @@ role = "responder"
 disposition = "fix-now"
 response = "plan.md no longer lists PHASE-12 as writable any time: it starts only after PHASE-18's review; the graph draws P18 --> P12."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified against 31b576d. plan.md:93 adds the solid P18 to P12 dependency and lines 105-106 remove PHASE-12 from the parallel drafting candidates. PHASE-12/EN-1 still requires the recorded review and retains the distinct PHASE-01/13 merge prerequisites.
+"""
+
 [[finding]]
 id = "F-39"
 status = "answered"
@@ -1278,7 +1292,7 @@ Inference: a preflight that just invokes the new hooks in fresh sessions cannot 
 Fix: make EN-3's check a separate pre-opening preflight with an open no-referee rally and a reported current turn for each tested holder. Verify the Stop attempt in the broker log and the Interrupt's pause via log or tail, then close the preflight rally before the autonomous trial. Alternatively collect explicit request/response evidence at the hook boundary without adding facts to the production broker.
 """
 disposition = "fix-now"
-response = "PHASE-18/EX-1: a preflight rally, opened and closed before the trial's opening prompt and outside EX-2, makes both hooks observable: with each harness's session holding, its Stop is refused and the user's Esc pauses the rally, both seen in postal tail. EX-2's no-input rule applies to the trial rally only."
+response = "PHASE-18/EX-1: the Stop refusal is observed as the broker's words in the session and in the broker log (stop facts give no tail event); the Esc pause as a rally-paused event in live postal tail."
 
 [[finding.turn]]
 act = "raise"
@@ -1289,6 +1303,19 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-18/EX-1: a preflight rally, opened and closed before the trial's opening prompt and outside EX-2, makes both hooks observable: with each harness's session holding, its Stop is refused and the user's Esc pauses the rally, both seen in postal tail. EX-2's no-input rule applies to the trial rally only."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+31b576d correctly puts the holder preflight before the autonomous trial, but PHASE-18/EX-1 now requires both refused Stop and Esc pause to be seen in postal tail (plan.toml:337). The locked event contract explicitly keeps stop-* out of tail and in the broker log (design.md:819-833), as PHASE-09/EX-3 also requires. The current commit path logs each fact separately from live publication (broker/broker.lisp:263-267). Thus a correct Stop refusal cannot meet the new tail-only criterion. Observe the matched stop-refused fact in the broker log (or correlate the hook block output with the attempt); observe the Esc pause in live postal tail with the subscription active before interrupt. Keep both checks in the separate preflight.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-18/EX-1: the Stop refusal is observed as the broker's words in the session and in the broker log (stop facts give no tail event); the Esc pause as a rally-paused event in live postal tail."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
