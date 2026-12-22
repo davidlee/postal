@@ -633,6 +633,18 @@ void test("the broker accepts its registration", async (t) => {
   await shell.connected();
 });
 
+void test("starts the broker with a blank notifier unless one is given", async (t) => {
+  const host = new TestHost(t);
+  const broker = await host.startBroker();
+  assert.equal(broker.environment["POSTAL_NOTIFY"], "");
+});
+
+void test("gives the broker the notifier it is given", async (t) => {
+  const host = new TestHost(t);
+  const broker = await host.startBroker({ notify: "/x/rec" });
+  assert.equal(broker.environment["POSTAL_NOTIFY"], "/x/rec");
+});
+
 void test("refuses any zmx but the fake, and any runtime directory but its own", (t) => {
   const host = new TestHost(t);
   const { bin, directory } = host;

@@ -3,9 +3,9 @@
 ;;;; The broker as a program. Each process gets a runtime directory and a database of its own, and
 ;;;; never one of the user's.
 
-(defun broker-environment (directory database interval)
+(defun broker-environment (directory database interval &key (notify ""))
   "The whole environment of a broker. Nothing of ours that could lead to another directory or
-database is passed on."
+database is passed on. POSTAL_NOTIFY is NOTIFY, blank unless given."
   (unless (and (eql 0 (search "/tmp/postal-" directory))
                (eql 0 (search "postal_test_" database)))
     (error "~A and ~A are not a test's own directory and database." directory database))
@@ -17,7 +17,8 @@ database is passed on."
                 collect (format nil "~A=~A" name (required-env name)))
           (list (format nil "PGDATABASE=~A" database)
                 (format nil "POSTAL_RUNTIME_DIR=~A" directory)
-                (format nil "POSTAL_CHECK_INTERVAL_MS=~A" interval))))
+                (format nil "POSTAL_CHECK_INTERVAL_MS=~A" interval)
+                (format nil "POSTAL_NOTIFY=~A" notify))))
 
 (defparameter *end-with-the-test*
   "(sb-thread:make-thread (lambda ()
@@ -32,7 +33,8 @@ database is passed on."
          (asdf:load-system \"postal-broker\")))")
   "What the start script does too. Only a broker with FORMS needs it earlier.")
 
-(defun call-with-broker-process (work directory database &key forms (interval 100) (log :stream))
+(defun call-with-broker-process (work directory database &key forms (interval 100) (log :stream)
+                                                  (notify ""))
   (call-with-process work "sbcl"
                      `("--noinform" "--non-interactive"
                        ,@(loop for form in `(,*end-with-the-test*
@@ -40,7 +42,7 @@ database is passed on."
                                collect "--eval" collect form)
                        "--load" ,(namestring (asdf:system-relative-pathname
                                               "postal-broker" "scripts/start.lisp")))
-                     :environment (broker-environment directory database interval)
+                     :environment (broker-environment directory database interval :notify notify)
                      :error log))
 
 (defmacro with-broker-process ((broker directory database &rest settings) &body body)

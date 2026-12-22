@@ -66,6 +66,55 @@
       (signals error (postal-broker/main::database (apply #'getenv-of (remove variable needed))))
       (signals error (postal-broker/main::database (apply #'getenv-of (list (first variable) "") needed))))))
 
+(test notify-command-reads-POSTAL_NOTIFY-itself
+  (is (equal "/run/current-system/sw/bin/notify-send" (notify-command (getenv-of))))
+  (is (equal "/abs/x" (notify-command (getenv-of '("POSTAL_NOTIFY" "/abs/x")))))
+  (is (equal "/x" (notify-command (getenv-of '("POSTAL_NOTIFY" " /x ")))))
+  (is (null (notify-command (getenv-of '("POSTAL_NOTIFY" "")))))
+  (let ((condition (handler-case
+                       (progn (notify-command (getenv-of '("POSTAL_NOTIFY" "notify-send")))
+                              nil)
+                     (error (condition) condition))))
+    (is (typep condition 'error))
+    (is (search "POSTAL_NOTIFY" (condition-text condition)))
+    (is (search "notify-send" (condition-text condition)))))
+
+(test a-blank-POSTAL_NOTIFY-is-logged-off-once
+  (with-place (directory database)
+    (with-broker-process (broker directory database)
+      (let ((lines '()))
+        (labels ((read-until (text)
+                   (within (5)
+                     (loop for line = (read-line (sb-ext:process-error broker) nil)
+                           while line
+                           do (push line lines)
+                              (when (search text line)
+                                (return line))
+                           finally (error "The log ended without ~S." text)))))
+          (read-until "notifications are off")
+          (read-until "the broker has started")
+          (send-signal broker)
+          (is (eql 0 (await-exit broker)))
+          (loop for line = (read-line (sb-ext:process-error broker) nil)
+                while line
+                do (push line lines))
+          (is (= 1 (count-if (lambda (line)
+                               (search "notifications are off" line))
+                             lines))))))))
+
+(test broker-environment-passes-POSTAL_NOTIFY-blank-by-default
+  (flet ((notify-env (environment)
+           (remove-if-not (lambda (variable)
+                            (eql 0 (search "POSTAL_NOTIFY=" variable)))
+                          environment)))
+    (let ((directory "/tmp/postal-test")
+          (database "postal_test_x"))
+      (is (equal '("POSTAL_NOTIFY=")
+                 (notify-env (broker-environment directory database 100))))
+      (is (equal '("POSTAL_NOTIFY=/x/rec")
+                 (notify-env (broker-environment directory database 100
+                                                  :notify "/x/rec")))))))
+
 (test the-arguments-reach-the-broker
   (with-place (directory database)
     (let ((seen '()))
@@ -82,6 +131,18 @@
         (close-store (postal-broker/broker::broker-store broker))))))
 
 ;;; Failures
+
+(test a-relative-POSTAL_NOTIFY-stops-the-broker-before-it-starts
+  (with-place (directory database)
+    (with-broker-process (broker directory database :notify "notify-send")
+      (is (eql 1 (await-exit broker)))
+      (let ((lines (loop for line = (read-line (sb-ext:process-error broker) nil)
+                         while line
+                         collect line)))
+        (is (some (lambda (line) (search "POSTAL_NOTIFY" line)) lines))
+        (is (some (lambda (line) (search "not an absolute path" line)) lines))
+        (is (notany (lambda (line) (search "has started" line)) lines)))
+      (is (eq :none (recorded-in database))))))
 
 (test a-lost-database-ends-the-broker
   (with-place (directory database)
@@ -181,6 +242,30 @@ about it."
       (is (= inode (inode-of (launch-directory id directory))))
       (with-connection (database)
         (is (live-p id))))))
+
+(test sigterm-kills-a-hanging-notifier
+  (with-place (directory database)
+    (with-temporary-directory (scratch)
+      (let* ((script (make-recorder scratch :name "hang" :hang t))
+             (pid-file (recorder-pid-file scratch "hang"))
+             (id (register directory "a")))
+        (with-started-broker (broker directory database
+                              :interval 60000
+                              :notify script)
+          (with-open-client (client (await-launch id directory))
+            (is (greeted-p client))
+            (is (hash-table-p
+                 (value-of (exchange client
+                                     (request-line "send"
+                                                   (list "to" "human"
+                                                         "text" "notify me")))))))
+          (let* ((pid (await-recorder-pid pid-file))
+                 (proc (format nil "/proc/~D" pid)))
+            (is (exists-p proc))
+            (send-signal broker)
+            (is (eql 0 (await-exit broker 2)))
+            (is (not (exists-p proc))
+                "the hung recorder is gone after the stop")))))))
 
 (test sigterm-finishes-the-transaction
   (with-place (directory database)

@@ -491,7 +491,7 @@ says for REQUEST."
 (defun expect-mail-decision (stored request reads facts outcome label
                              &key (launch-id *launch-id*) notifies)
   "Check the decision with the socket closed and open: the FACTS, the memory kept, and the
-answer effect followed by NOTIFIES, each a (:notify TITLE BODY)."
+answer effect followed by NOTIFIES, each a (:notify TITLE BODY DELIVERY)."
   (let ((notifies (or notifies '())))
     (dolist (socket-open-p '(nil t))
       (let ((attachments (attached '(:a))))
@@ -598,7 +598,8 @@ conversation is *CONVERSATION*: each type accepted, four refused, and four repla
     (loop for (label kind request plist facts outcome) in (mail-decisions)
           for notifies = (when (equal label "a send to the human")
                            (list (list :notify "postal: postal.2 (pro&lt;j&gt;)"
-                                       "d:aaaaaaaa Please review.")))
+                                       "d:aaaaaaaa Please review."
+                                       *new-delivery*)))
           do (expect-mail-decision stored request (decision-reads kind plist)
                                    facts outcome label :notifies notifies))))
 
@@ -680,7 +681,8 @@ conversation is *CONVERSATION*: each type accepted, four refused, and four repla
      request (send-reads :recipient :live) facts
      `(:accepted ,(sent-value "quiet")) "a send to human"
      :notifies (list (list :notify "postal: postal.2 (pro&lt;j&gt;)"
-                           "d:aaaaaaaa Please review.")))))
+                           "d:aaaaaaaa Please review."
+                           *new-delivery*)))))
 
 (test a-replayed-send-to-human-gives-no-facts-and-no-notify
   (let* ((request (mail-request :send "to" "\"human\""))
@@ -732,7 +734,8 @@ conversation is *CONVERSATION*: each type accepted, four refused, and four repla
      request reads facts `(:accepted ,(reply-value "quiet"))
      "a reply to the human's letter"
      :notifies (list (list :notify "postal: postal.2 (pro&lt;j&gt;)"
-                           "d:aaaaaaaa Thanks.")))))
+                           "d:aaaaaaaa Thanks."
+                           *new-delivery*)))))
 
 ;;; The cap request.
 
@@ -1219,7 +1222,7 @@ UNDELIVERED."
                facts))
     (is (eq attachments memory))
     (is (equal `((:close-socket) (:delete-files)
-                 (:notify ,notice-title ,notice-body))
+                 (:notify ,notice-title ,notice-body ,(numbered-uuid 301)))
                effects))))
 
 (defun checked-with-wakes (file conclusion wake-reads &optional undelivered)

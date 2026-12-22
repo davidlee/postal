@@ -12,8 +12,10 @@
                 #:runtime-directory #:create-runtime-directories #:take-directory-lock)
   (:import-from #:postal-broker/store #:open-store)
   (:import-from #:postal-broker/broker
-                #:make-broker #:log-line #:check-launches #:request-stop #:stopping-p #:stop-broker)
-  (:export #:write-log #:run-broker #:main))
+                #:make-broker #:log-line #:check-launches #:request-stop #:stopping-p #:stop-broker
+                #:broker-notifier)
+  (:import-from #:postal-broker/notifier #:make-notifier)
+  (:export #:write-log #:run-broker #:notify-command #:main))
 
 (in-package #:postal-broker/main)
 
@@ -72,14 +74,19 @@ take no lock."
           do (check-launches broker)
              (sb-sys:wait-until-fd-usable wakened :input interval nil))))
 
-(defun run-broker (directory connection-arguments log &key (interval 1) limits)
+(defun run-broker (directory connection-arguments log &key (interval 1) limits notify-command)
   "Run a broker on the runtime directory DIRECTORY and the database of CONNECTION-ARGUMENTS, those
 of CONNECT, and return once a signal has stopped it. INTERVAL is the seconds between two checks. LOG
-and LIMITS are the last arguments of MAKE-BROKER. Both locks are taken before anything changes, and
-last until the process ends: nothing may close their descriptors. Call this once in a process."
+and LIMITS are the last arguments of MAKE-BROKER. NOTIFY-COMMAND is the notification program, or NIL
+for none. Both locks are taken before anything changes, and last until the process ends: nothing may
+close their descriptors. Call this once in a process."
   (create-runtime-directories directory)
   (take-directory-lock directory)
   (let ((broker (apply #'make-broker (open-store connection-arguments) directory log limits)))
+    (if notify-command
+        (setf (broker-notifier broker)
+              (make-notifier notify-command (lambda (text) (log-line broker text))))
+        (log-line broker "notifications are off: POSTAL_NOTIFY is blank"))
     (check-until-stopped broker interval)
     (log-line broker "the broker stops")
     (stop-broker broker)))
@@ -99,6 +106,17 @@ last until the process ends: nothing may close their descriptors. Call this once
     (unless (and (digits-p text) (plusp (parse-integer text)))
       (error "POSTAL_CHECK_INTERVAL_MS is ~A, not a positive number." text))
     (/ (parse-integer text) 1000)))
+
+(defun notify-command (&optional (getenv #'sb-posix:getenv))
+  "POSTAL_NOTIFY: unset is the system notify-send, blank is NIL (notifications off), an
+absolute path is itself, and anything else is an error."
+  (let ((value (funcall getenv "POSTAL_NOTIFY")))
+    (cond ((null value) "/run/current-system/sw/bin/notify-send")
+          (t
+           (let ((trimmed (string-trim '(#\Space #\Tab #\Newline #\Return #\Page) value)))
+             (cond ((string= "" trimmed) nil)
+                   ((char= (char trimmed 0) #\/) trimmed)
+                   (t (error "POSTAL_NOTIFY is ~A, not an absolute path." trimmed))))))))
 
 (defun database (&optional (getenv #'sb-posix:getenv))
   "The arguments of CONNECT, from PostgreSQL's usual variables. Only the port has a default, so that
@@ -121,6 +139,7 @@ a signal ends it at once, and PostgreSQL undoes a migration that has not been co
   (on-stop-signal (lambda () (exit-now 0)))
   (let ((code 1))
     (unwind-protect (progn (run-broker (runtime-directory) (database) #'write-log
-                                       :interval (check-interval))
+                                       :interval (check-interval)
+                                       :notify-command (notify-command))
                            (setf code 0))
       (exit-now code))))

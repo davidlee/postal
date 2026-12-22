@@ -144,6 +144,27 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   path is safe with memory-key NIL.
 - For PHASE-08/09: `not-served-yet` lists `queues thread tail`.
 
+### PHASE-07 result
+
+- Gate green, 25 s before the review fixes and 27 s after, of 30 (test-broker 21 s, test-program 18 s, test-human 10 s). Checks:
+  core 11337, human 583, broker 1354, mail 751, wakes 969, program 84; client, e2e pass.
+- Workers: pi `implement` x4 (T1 Lisp contract tests and the broker-process fixture; T3 TypeScript fixture in parallel; T2
+  code; T4 review fixes), about $0.26. Opus `capsule-worker` reviewed the diff (reason: thread, bounded queue, child timeouts and
+  reaping; charter marked it earned): no blocker; 2 major, 7 minor.
+- Misses: pi's T1 declared `log` ignored and then used it (lint warning; fixed). pi's T2 passed the raw `write-log` to the
+  notifier (bypassing the log lock) and reached `broker-notifier` with `::`: I exported `broker-notifier` and pass a `log-line`
+  closure; I folded run-entry's three reap-and-log branches into one log, the `unwind-protect` reaping.
+- Review findings settled (all fixed in T4): no test of the broker wiring (blank logged once; SIGTERM with a hung notifier leaves
+  no child) → tests added; FIFO untested → test added; stop test passed with SIGTERM → recorder ignores TERM; grandchildren
+  survived a kill → the process group is killed; `notify` after stop queued → returns; drop logged under the mutex → logged
+  after release; a signalled child logged as an exit status → `killed by signal N`; `notify-command` trimmed inconsistently →
+  trimmed once; the no-replay test proved absence by a sleep → sentinel entry. Accepted: a non-`error` condition ends the thread
+  (the `unwind-protect` still reaps; the broker then drops with a log line).
+- Negative controls: a notifier without `"--"` fails 4 `:human` tests (both exact-argv ones among them); a `notify-command` that
+  accepts a relative path fails 4 `:program` checks; `stop-broker` without `stop-notifier` fails `sigterm-kills-a-hanging-notifier`.
+- TestHost: `startBroker({ notify })` passes `POSTAL_NOTIFY` blank unless given; `TestProcess.environment` exposes the child's
+  environment; `client/testing.ts` starts no Lisp broker (a Node fake), unchanged.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -180,3 +201,13 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   path, refusals answered by the core (`cap-target`). Realisation variance on C-61 / EX-1 ("via change-launch"); flag for audit.
   Tier: decided.
 - PHASE-06: `name-refusal` (`core/mail.lisp`) holds the `no-such-name`/`ambiguous-name` texts for send and cap. Why: DRY. Tier: decided.
+- PHASE-07: the `:notify` effect carries the delivery ID, `(:notify TITLE BODY DELIVERY)`, so a failure line names `d:<8>` with
+  no title or body (RSK-003); four PHASE-04 expectations in `decide-test` changed to the four-element form. Why: §6 asks for the
+  delivery's short ID in the log and the effect had none. Tier: decided (design detail; flag for audit).
+- PHASE-07: `make-notifier` takes `:queue-limit :run-limit :join-limit` keywords; the defaults are the bounds (100, 5 s, 2 s; poll
+  50 ms) and a test asserts them. Why: tests of kill, drop and join run in under a second each. Tier: decided.
+- PHASE-07: the notifier kills the child's process group (run-program makes the child a group leader), not only its PID. Why:
+  Opus review probe: a wrapper's grandchild outlived the kill. Stronger than §6 ("kills it"). Tier: decided.
+- PHASE-07: whitespace-only `POSTAL_NOTIFY` counts as blank, and the value is trimmed. Why: §6 is silent; matches `setting`. Tier:
+  decided.
+- PHASE-07: recorder helpers moved to `broker/t/recorder.lisp` (shared by notifier and process tests). Tier: decided.

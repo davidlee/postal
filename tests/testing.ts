@@ -66,6 +66,8 @@ export async function until(
 /** A process of the test, with a process group of its own, so that its children end with it. It prints JSON lines. */
 export class TestProcess {
   readonly pid: number;
+  /** The environment it was started with. */
+  readonly environment: Environment;
   /** The exit code, or null after a signal, once all of its output has been read. */
   readonly ended: Promise<number | null>;
   /** What it wrote to standard error until now. */
@@ -77,6 +79,7 @@ export class TestProcess {
   constructor(command: readonly string[], directory: string, environment: Environment) {
     const [program = "", ...rest] = command;
     this.#child = spawn(program, rest, { cwd: directory, env: environment, detached: true });
+    this.environment = environment;
     this.ended = new Promise((resolve) => {
       this.#child.on("close", resolve);
     });
@@ -600,7 +603,13 @@ export class TestHost {
    * Starts the real broker on this host's runtime directory and a scratch database. After another one has ended, this is
    * a restart. The interval, in milliseconds, is the time between two checks.
    */
-  async startBroker({ checkInterval = 50 } = {}): Promise<Broker> {
+  async startBroker({
+    checkInterval = 50,
+    notify,
+  }: {
+    checkInterval?: number;
+    notify?: string;
+  } = {}): Promise<Broker> {
     this.#ensureDatabase();
     // PostgreSQL may hold the lock of a killed broker for a moment.
     const connections = `select count(*) from pg_stat_activity where datname = '${this.#database}'`;
@@ -620,6 +629,7 @@ export class TestHost {
       PGDATABASE: this.#database,
       POSTAL_RUNTIME_DIR: this.runtime,
       POSTAL_CHECK_INTERVAL_MS: String(checkInterval),
+      POSTAL_NOTIFY: notify ?? "",
     });
     this.#cleanups.push(() => broker.kill());
     await until(() => broker.errors.includes("the broker has started"), "the broker starts");

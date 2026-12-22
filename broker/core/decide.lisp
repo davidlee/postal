@@ -219,7 +219,7 @@ launch share its process, so this makes the file a bad one."
                     (equal recipient "human")))
           collect (multiple-value-bind (title body)
                       (notification fact name project)
-                    (list :notify title body))))
+                    (list :notify title body (getf (rest fact) :delivery)))))
 
 (defun run-values (registration)
   (list :run (registration-run registration)
@@ -518,7 +518,7 @@ designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The e
   (:wake CONNECTION WAKE-REQUEST)  the hint that has just started
   (:answer CONNECTION ANSWER)
   (:close-connection CONNECTION)
-  (:notify TITLE BODY)             a notification, after every other effect"
+  (:notify TITLE BODY DELIVERY)    a notification, after every other effect; DELIVERY is the full ID text"
   (flet ((with-same-memory (facts effects)
            (values facts (state-attachments state) effects)))
     (etypecase input

@@ -36,6 +36,7 @@
                 #:protocol-error #:make-protocol-error #:owner-hello-result
                 #:queues #:thread #:tail #:cap #:cap-launch)
   (:import-from #:postal-broker/condition-text #:condition-text)
+  (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
   (:import-from #:postal-broker/store
                 #:with-store-transaction #:live-launches #:read-launch #:store-fact #:usable-p
                 #:new-id #:read-request-record #:read-standing #:read-name-holder
@@ -54,7 +55,7 @@
                 #:listener-owners #:owner-text #:socket-server-answer-limit
                 #:next-line #:answer #:post #:end-connection #:connection-role)
   (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
-           #:request-stop #:stopping-p #:stop-broker))
+           #:request-stop #:stopping-p #:stop-broker #:broker-notifier))
 
 (in-package #:postal-broker/broker)
 
@@ -187,9 +188,12 @@ times NIL."
         (:wake (post (broker-server broker) owner (second effect) (third effect)))
         (:answer (answer (second effect) (third effect)) nil)
         (:close-connection (end-connection (second effect)) nil)
-        ;; Nothing without a notifier, so mail never fails for want of one (§6). PHASE-07 pushes
-        ;; the entry to the broker's notifier when it has one.
-        (:notify nil))
+        ;; Nothing without a notifier, so mail never fails for want of one (§6).
+        (:notify
+         (let ((notifier (broker-notifier broker)))
+           (when notifier
+             (notify notifier (second effect) (third effect) (fourth effect))))
+         nil))
     (error (condition) (condition-text condition))))
 
 (defun store-usable-p (broker)
@@ -605,6 +609,9 @@ that nobody uses it."
   (request-stop broker)
   (with-state-lock (broker))            ; whoever had it has committed or failed
   (await-effects broker)
+  (let ((notifier (broker-notifier broker)))
+    (when notifier
+      (stop-notifier notifier)))
   (dolist (owner (listener-owners (broker-server broker)))
     (let ((reason (close-launch-socket (broker-server broker) owner)))
       (when reason
