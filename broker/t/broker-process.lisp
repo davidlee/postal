@@ -3,22 +3,27 @@
 ;;;; The broker as a program. Each process gets a runtime directory and a database of its own, and
 ;;;; never one of the user's.
 
-(defun broker-environment (directory database interval &key (notify ""))
+(defun broker-environment (directory database interval &key (notify "") environment)
   "The whole environment of a broker. Nothing of ours that could lead to another directory or
-database is passed on. POSTAL_NOTIFY is NOTIFY, blank unless given."
+database is passed on. POSTAL_NOTIFY is NOTIFY, blank unless given. ENVIRONMENT, a list of
+NAME=value texts, is added last: a variable of it replaces one of the same name."
   (unless (and (eql 0 (search "/tmp/postal-" directory))
                (eql 0 (search "postal_test_" database)))
     (error "~A and ~A are not a test's own directory and database." directory database))
   (append (remove-if (lambda (variable)
                        (some (lambda (prefix) (eql 0 (search prefix variable)))
-                             '("PG" "POSTAL_" "XDG_RUNTIME_DIR=")))
+                             (append '("PG" "POSTAL_" "XDG_RUNTIME_DIR=")
+                                     (mapcar (lambda (entry)
+                                               (subseq entry 0 (1+ (position #\= entry))))
+                                             environment))))
                      (sb-ext:posix-environ))
           (loop for name in '("PGHOST" "PGPORT" "PGUSER")
                 collect (format nil "~A=~A" name (required-env name)))
           (list (format nil "PGDATABASE=~A" database)
                 (format nil "POSTAL_RUNTIME_DIR=~A" directory)
                 (format nil "POSTAL_CHECK_INTERVAL_MS=~A" interval)
-                (format nil "POSTAL_NOTIFY=~A" notify))))
+                (format nil "POSTAL_NOTIFY=~A" notify))
+          environment))
 
 (defparameter *end-with-the-test*
   "(sb-thread:make-thread (lambda ()
@@ -34,7 +39,7 @@ database is passed on. POSTAL_NOTIFY is NOTIFY, blank unless given."
   "What the start script does too. Only a broker with FORMS needs it earlier.")
 
 (defun call-with-broker-process (work directory database &key forms (interval 100) (log :stream)
-                                                  (notify ""))
+                                                  (notify "") environment)
   (call-with-process work "sbcl"
                      `("--noinform" "--non-interactive"
                        ,@(loop for form in `(,*end-with-the-test*
@@ -42,7 +47,8 @@ database is passed on. POSTAL_NOTIFY is NOTIFY, blank unless given."
                                collect "--eval" collect form)
                        "--load" ,(namestring (asdf:system-relative-pathname
                                               "postal-broker" "scripts/start.lisp")))
-                     :environment (broker-environment directory database interval :notify notify)
+                     :environment (broker-environment directory database interval :notify notify
+                                                                           :environment environment)
                      :error log))
 
 (defmacro with-broker-process ((broker directory database &rest settings) &body body)

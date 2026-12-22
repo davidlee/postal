@@ -65,7 +65,8 @@
                 #:listener-owners #:owner-text #:socket-server-answer-limit
                 #:next-line #:answer #:post #:end-connection #:cut-off #:connection-role)
   (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
-           #:request-stop #:stopping-p #:stop-broker #:broker-notifier))
+           #:request-stop #:stopping-p #:stop-broker #:broker-notifier
+           #:broker-referees #:broker-referee-limit))
 
 (in-package #:postal-broker/broker)
 
@@ -77,16 +78,20 @@
   (connection (error "CONNECTION is required.") :read-only t)
   (full nil :type boolean :read-only t))
 
-(defstruct (broker (:constructor %make-broker (store directory log)) (:predicate nil) (:copier nil))
+(defstruct (broker (:constructor %make-broker (store directory log referees referee-limit))
+                   (:predicate nil) (:copier nil))
   "MEMORY maps the text of a launch ID to the launch's attachments, if it has any. PROBLEMS holds
 the keys of what the last check found wrong; only the check uses it. UNDETACHED lists the launch ID
 and the connection of each detach that failed. SUBSCRIBERS lists the tail connections, guarded by
 the state lock. UNFINISHED counts the changes that have committed and still have effects to carry
-out."
+out. REFEREES is the registry, a list of (name . path), and REFEREE-LIMIT the seconds that a
+referee may run."
   (store nil :read-only t)
   (directory nil :type string :read-only t)
   (log nil :type function :read-only t)
   (notifier nil)
+  (referees '() :type list :read-only t)
+  (referee-limit 10 :read-only t)
   (server nil)
   (lock (sb-thread:make-mutex :name "postal state") :read-only t)
   (log-lock (sb-thread:make-mutex :name "postal log") :read-only t)
@@ -130,11 +135,21 @@ out."
                   unless (eq key :launch)
                     collect key and collect (fact-value key value)))))
 
-(defun make-broker (store directory log &rest limits)
+(defun without-keys (keys plist)
+  "PLIST without the entries for KEYS."
+  (loop for (key value) on plist by #'cddr
+        unless (member key keys)
+          collect key and collect value))
+
+(defun make-broker (store directory log &rest limits &key referees (referee-limit 10)
+                    &allow-other-keys)
   "A broker on STORE and the runtime directory DIRECTORY, without any open socket. LOG is called
 with one line of text, from any thread, but never twice at once. A change that logs a fact calls
-it with the state lock held, so it should not wait. LIMITS are keys of MAKE-SOCKET-SERVER."
-  (let ((broker (%make-broker store directory log)))
+it with the state lock held, so it should not wait. REFEREES is the registry, a list of
+(name . path), and REFEREE-LIMIT the seconds that a referee may run. The other keys, LIMITS, are
+those of MAKE-SOCKET-SERVER."
+  (let ((broker (%make-broker store directory log referees referee-limit))
+        (limits (without-keys '(:referees :referee-limit) limits)))
     (setf (broker-server broker)
           (apply #'make-socket-server directory
                  (lambda (owner connection)

@@ -547,3 +547,67 @@ parties' last act and their launches' turn start, the notice's delivery and wake
                 do (dolist (row *rally-matrix*)
                      (is (matrix-row-holds-p client role row)
                          "~A of ~A" (first row) role))))))))
+
+;;; The referee registry (PHASE-06): POSTAL_REFEREE_<NAME> read once at start
+
+(defun registry-error-text (environment)
+  "The text of the error that REFEREES signals for ENVIRONMENT, or NIL when it signals none."
+  (handler-case (progn (postal-broker/main:referees environment) nil)
+    (error (condition) (condition-text condition))))
+
+(test referees-maps-each-POSTAL_REFEREE_-name-one-to-one-and-ignores-blank-values
+  (is (equal '(("a-b" . "/x/a-b") ("doctrine-rv" . "/x/rv") ("one" . "/y"))
+             (postal-broker/main:referees
+              '("POSTAL_REFEREE_ONE= /y " "POSTAL_REFEREE_DOCTRINE_RV=/x/rv" "POSTAL_REFEREE_A_B=/x/a-b"
+                "POSTAL_REFEREE_BLANK=" "POSTAL_REFEREE_SPACES=  " "POSTAL_REFEREED=/x" "PATH=/bin"
+                "NO-EQUALS")))
+      "names are lower case with - for _, in order, values trimmed")
+  (is (null (postal-broker/main:referees '("PATH=/bin" "POSTAL_NOTIFY=/x/notify"))))
+  (is (null (postal-broker/main:referees '()))))
+
+(test referees-stops-on-a-bad-name-or-a-relative-value-naming-the-variable-RV-042-F-21
+  "A bad name or a relative path stops the broker naming the variable (RV-042 F-21)."
+  (loop for (environment variable) in '((("POSTAL_REFEREE_foo=/x") "POSTAL_REFEREE_foo")
+                                        (("POSTAL_REFEREE_A-B=/x") "POSTAL_REFEREE_A-B")
+                                        (("POSTAL_REFEREE__A=/x") "POSTAL_REFEREE__A")
+                                        (("POSTAL_REFEREE_=/x") "POSTAL_REFEREE_")
+                                        (("POSTAL_REFEREE_OK=/x" "POSTAL_REFEREE_REL=bin/rv")
+                                         "POSTAL_REFEREE_REL"))
+        for text = (registry-error-text environment)
+        do (is (stringp text) "~S is refused" environment)
+           (is (search variable (or text "")) "the error names ~A: ~S" variable text)))
+
+(test a-broker-keeps-its-registry-and-referee-limit-with-defaults
+  (with-broker (broker directory log)
+    (is (null (postal-broker/broker:broker-referees broker)))
+    (is (= 10 (postal-broker/broker:broker-referee-limit broker))))
+  (with-broker (broker directory log :limits '(:referees (("rv" . "/x/rv")) :referee-limit 0.5
+                                               :hello-limit 7))
+    (is (equal '(("rv" . "/x/rv")) (postal-broker/broker:broker-referees broker)))
+    (is (= 0.5 (postal-broker/broker:broker-referee-limit broker)))
+    (is (= 7 (first (limits (server broker)))) "the socket limits still pass")))
+
+(test a-broker-child-with-a-good-registry-starts-and-logs-the-names-RV-045-F-6
+  "A broker child with a good registry starts and logs the names (RV-045 F-6)."
+  (with-place (directory database)
+    (with-broker-process (broker directory database
+                          :environment '("POSTAL_REFEREE_DOCTRINE_RV=/bin/true"
+                                         "POSTAL_REFEREE_B2=/bin/true" "POSTAL_REFEREE_OFF="))
+      (is (search "referees: b2 doctrine-rv" (await-log broker "referees:")))
+      (await-log broker "has started")
+      (send-signal broker)
+      (is (eql 0 (await-exit broker))))))
+
+(test a-broker-child-with-a-bad-registry-refuses-to-start-naming-the-variable-RV-045-F-6
+  "A broker child with POSTAL_REFEREE_foo or a relative path refuses to start (RV-045 F-6)."
+  (with-place (directory database)
+    (loop for (variable value) in '(("POSTAL_REFEREE_foo" "/bin/true")
+                                    ("POSTAL_REFEREE_RV" "bin/true"))
+          do (with-broker-process (broker directory database
+                                   :environment (list (format nil "~A=~A" variable value)))
+               (is (eql 1 (await-exit broker)))
+               (let ((lines (loop for line = (read-line (sb-ext:process-error broker) nil)
+                                  while line collect line)))
+                 (is (some (lambda (line) (search variable line)) lines)
+                     "the log names ~A: ~S" variable lines)
+                 (is (notany (lambda (line) (search "has started" line)) lines)))))))

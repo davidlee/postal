@@ -15,7 +15,7 @@
                 #:make-broker #:log-line #:check-launches #:request-stop #:stopping-p #:stop-broker
                 #:broker-notifier)
   (:import-from #:postal-broker/notifier #:make-notifier)
-  (:export #:write-log #:run-broker #:notify-command #:main))
+  (:export #:write-log #:run-broker #:notify-command #:referees #:main))
 
 (in-package #:postal-broker/main)
 
@@ -74,19 +74,23 @@ take no lock."
           do (check-launches broker)
              (sb-sys:wait-until-fd-usable wakened :input interval nil))))
 
-(defun run-broker (directory connection-arguments log &key (interval 1) limits notify-command)
+(defun run-broker (directory connection-arguments log &key (interval 1) limits notify-command referees)
   "Run a broker on the runtime directory DIRECTORY and the database of CONNECTION-ARGUMENTS, those
 of CONNECT, and return once a signal has stopped it. INTERVAL is the seconds between two checks. LOG
 and LIMITS are the last arguments of MAKE-BROKER. NOTIFY-COMMAND is the notification program, or NIL
-for none. Both locks are taken before anything changes, and last until the process ends: nothing may
+for none. REFEREES is the registry, a list of (name . path), as REFEREES reads it. Both locks are taken before anything changes, and last until the process ends: nothing may
 close their descriptors. Call this once in a process."
   (create-runtime-directories directory)
   (take-directory-lock directory)
-  (let ((broker (apply #'make-broker (open-store connection-arguments) directory log limits)))
+  (let ((broker (apply #'make-broker (open-store connection-arguments) directory log
+                          :referees referees limits)))
     (if notify-command
         (setf (broker-notifier broker)
               (make-notifier notify-command (lambda (text) (log-line broker text))))
         (log-line broker "notifications are off: POSTAL_NOTIFY is blank"))
+    (log-line broker (if referees
+                         (format nil "referees: ~{~A~^ ~}" (mapcar #'car referees))
+                         "no referees are registered: no POSTAL_REFEREE_<NAME> is set"))
     (check-until-stopped broker interval)
     (log-line broker "the broker stops")
     (stop-broker broker)))
@@ -118,6 +122,41 @@ absolute path is itself, and anything else is an error."
                    ((char= (char trimmed 0) #\/) trimmed)
                    (t (error "POSTAL_NOTIFY is ~A, not an absolute path." trimmed))))))))
 
+(defparameter *referee-prefix* "POSTAL_REFEREE_"
+  "What a variable that registers a referee starts with. The rest of its name is the referee's.")
+
+(defun referee-name-p (text)
+  "Whether TEXT has the form of the end of a referee's variable: [A-Z0-9][A-Z0-9_]*."
+  (and (plusp (length text))
+       (every (lambda (character)
+                (or (char<= #\A character #\Z) (char<= #\0 character #\9) (char= #\_ character)))
+              text)
+       (char/= #\_ (char text 0))))
+
+(defun referee-entry (variable value)
+  "The (name . path) that VARIABLE, a POSTAL_REFEREE_ variable with the non-blank VALUE, registers."
+  (let ((suffix (subseq variable (length *referee-prefix*))))
+    (unless (referee-name-p suffix)
+      (error "~A is not a referee's variable: its name is not [A-Z0-9][A-Z0-9_]*." variable))
+    (unless (char= (char value 0) #\/)
+      (error "~A is ~A, not an absolute path." variable value))
+    (cons (substitute #\- #\_ (string-downcase suffix)) value)))
+
+(defun referees (&optional (environment (sb-ext:posix-environ)))
+  "The registry, as a list of (name . path) in the order of the names, from ENVIRONMENT, a list of
+NAME=value texts: every non-blank POSTAL_REFEREE_<NAME> registers <NAME> in lower case with - for _.
+The mapping is one to one. A bad <NAME>, or a value that is not an absolute path, is an error."
+  (sort (loop for entry in environment
+              for equals = (position #\= entry)
+              for variable = (and equals (subseq entry 0 equals))
+              for value = (and equals (string-trim '(#\Space #\Tab #\Newline #\Return #\Page)
+                                                   (subseq entry (1+ equals))))
+              when (and variable
+                        (eql 0 (search *referee-prefix* variable))
+                        (string/= "" value))
+                collect (referee-entry variable value))
+        #'string< :key #'car))
+
 (defun database (&optional (getenv #'sb-posix:getenv))
   "The arguments of CONNECT, from PostgreSQL's usual variables. Only the port has a default, so that
 a broker never finds a database that nobody named."
@@ -140,6 +179,7 @@ a signal ends it at once, and PostgreSQL undoes a migration that has not been co
   (let ((code 1))
     (unwind-protect (progn (run-broker (runtime-directory) (database) #'write-log
                                        :interval (check-interval)
-                                       :notify-command (notify-command))
+                                       :notify-command (notify-command)
+                                       :referees (referees))
                            (setf code 0))
       (exit-now code))))

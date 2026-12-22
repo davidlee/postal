@@ -4,6 +4,7 @@
   (:use #:cl)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/core/notification #:notify-arguments)
+  (:import-from #:postal-broker/process-runner #:run-program-with-deadline #:+poll-interval+)
   (:export #:make-notifier #:notify #:stop-notifier
            #:+queue-limit+ #:+run-limit+ #:+poll-interval+ #:+join-limit+))
 
@@ -14,9 +15,6 @@
 
 (defconstant +run-limit+ 5
   "The seconds a notification program may run before it is killed.")
-
-(defconstant +poll-interval+ 0.05
-  "The seconds between two looks at a running notification program.")
 
 (defconstant +join-limit+ 2
   "The most seconds STOP-NOTIFIER waits for its thread.")
@@ -80,61 +78,33 @@
              (sb-thread:condition-wait (notifier-condition notifier)
                                        (notifier-mutex notifier)))))))
 
-(defun wait-for-process (notifier process deadline)
-  "The exit code of PROCESS, or :STOPPED or :TIMEOUT. DEADLINE is internal real time."
-  (loop
-    (cond ((not (sb-ext:process-alive-p process))
-           (return (sb-ext:process-exit-code process)))
-          ((stop-requested-p notifier)
-           (return :stopped))
-          ((>= (get-internal-real-time) deadline)
-           (return :timeout))
-          (t
-           (sleep +poll-interval+)))))
-
-(defun reap-process (process)
-  "Kill PROCESS's process group with SIGKILL if it is alive, reap it, and close it."
-  (when process
-    (when (sb-ext:process-alive-p process)
-      (sb-ext:process-kill process sb-posix:sigkill :process-group))
-    (sb-ext:process-wait process)
-    (sb-ext:process-close process)))
+(defun outcome-text (notifier outcome)
+  "The log's words for OUTCOME, the outcome of a notification program that did not exit with 0."
+  (cond ((eq outcome :timeout)
+         (format nil "killed after ~A s" (notifier-run-limit notifier)))
+        ((eq outcome :stopped) "killed: the notifier stopped")
+        ((eq outcome :start-failed) "failed: the program could not start")
+        ((consp outcome) (format nil "failed: killed by signal ~D" (second outcome)))
+        (t (format nil "failed: exit status ~D" outcome))))
 
 (defun run-entry (notifier entry)
-  "Run one queued ENTRY, killing its process if needed. Log a failure and go on."
+  "Run one queued ENTRY, killing its process group at the end. Log a failure and go on."
   (destructuring-bind (title body delivery) entry
-    (let ((process nil))
-      (handler-case
-          (unwind-protect
-               (progn
-                 (setf process
-                       (sb-ext:run-program
-                        (notifier-program notifier)
-                        (notify-arguments title body)
-                        :wait nil :search nil :input nil :output nil :error nil))
-                 (let* ((deadline
-                          (+ (get-internal-real-time)
-                             (round (* (notifier-run-limit notifier)
-                                       internal-time-units-per-second))))
-                        (outcome (wait-for-process notifier process deadline)))
-                   (unless (eql outcome 0)
-                     (log-notification
-                      notifier
-                      (format nil "notification d:~A ~A" (delivery-prefix delivery)
-                              (case outcome
-                                (:timeout (format nil "killed after ~A s"
-                                                  (notifier-run-limit notifier)))
-                                (:stopped "killed: the notifier stopped")
-                                (t (if (eq (sb-ext:process-status process) :signaled)
-                                       (format nil "failed: killed by signal ~D" outcome)
-                                       (format nil "failed: exit status ~D" outcome)))))))))
-            (reap-process process))
-        (error (condition)
-          (log-notification
-           notifier
-           (format nil "notification d:~A failed: ~A"
-                   (delivery-prefix delivery)
-                   (condition-text condition))))))))
+    (handler-case
+        (let ((outcome (run-program-with-deadline
+                        (notifier-program notifier) (notify-arguments title body)
+                        :limit (notifier-run-limit notifier)
+                        :stop-p (lambda () (stop-requested-p notifier)))))
+          (unless (eql outcome 0)
+            (log-notification notifier
+                              (format nil "notification d:~A ~A" (delivery-prefix delivery)
+                                      (outcome-text notifier outcome)))))
+      (error (condition)
+        (log-notification
+         notifier
+         (format nil "notification d:~A failed: ~A"
+                 (delivery-prefix delivery)
+                 (condition-text condition)))))))
 
 (defun notifier-loop (notifier)
   "Take and run the queued notifications of NOTIFIER until it stops."

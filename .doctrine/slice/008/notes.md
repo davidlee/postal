@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-05 completed · next PHASE-06
+fresh-as-of: 2026-12-23 · PHASE-06 completed · next PHASE-07
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -51,10 +51,12 @@ fresh-as-of: 2026-12-23 · PHASE-05 completed · next PHASE-06
 - PHASE-03: `core/rally.lisp` part 1 (open-answer, transition rules 1–10/15, turn-pass/end/bind bodies, ask-bodies, parse-answer, notice-text, close/stop answers); IMP-007
 - PHASE-04: `core/rally.lisp` part 2 (dropped-ball a/b/c, rules 11–14, rally-tick-bodies, stop-check-answer, interrupt-answer, hook-reads)
 - PHASE-05: rally mail in `mail.lisp`, `decide-rally` and launch inputs in `decide.lisp`, `rally-retirement-bodies`, stamping fix
+- PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
 - migration SQL comments must not contain `;`: `pomo:read-queries` splits on it
+- a string `defconstant` breaks lint on reload; use `defparameter`
 - broker sees turn start only; wakes exist only per delivery (research.md Thread 2)
 - all three harnesses can refuse a stop and continue (research.md addendum); CON-001 still forbids relying on it alone
 - RV-037 records the wrong responder (ISS-004)
@@ -115,3 +117,8 @@ fresh-as-of: 2026-12-23 · PHASE-05 completed · next PHASE-06
 - PHASE-05 · rally-open/close/stop resolve via `answer-mail` (replay, request-conflict); `answer-mail` now carries effects · decided
 - PHASE-05 · gate 29 (worker), 30 s (orchestrator); within budget · decided
 - PHASE-05 · for PHASE-07: store builds the new reads (`send/reply-reads :rally :rally-reads`, `ack-reads :rally`, `turn-reads` rally, `check`/`hello-received` rally + rally-reads, `hook-received`, `open/close/stop-request-reads`, `referee-answered`, `rally-ticked`); `(:ask-referee rally generation)` follows `:answer`, before `:notify`, needs `commit-change` handling; rally-open replay reads the request record first · deferred to PHASE-07 (in scope)
+- PHASE-06 · worker = Sonnet capsule-worker · tightly specified runner/registry contract; no failures, no Opus · decided
+- PHASE-06 · local readings, scope unchanged: blank `POSTAL_REFEREE_<bad>` ignored (blank checked first); values trimmed like `POSTAL_NOTIFY`, registry sorted by name; `referees` takes the environment list (whole-env read), not getenv; runner `limit` required, `:start-failed` for any `run-program` error (missing program or directory); notifier logs "failed: the program could not start" for it; `+poll-interval+` moved to the runner and re-exported by the notifier (an unchanged notifier test asserts it); `make-broker :referees :referee-limit` (10 s) stored on read-only slots · decided
+- PHASE-06 · orchestrator added docstrings carrying the literal VT-2 keywords "RV-042 F-21"/"RV-045 F-6" (test names had them hyphenated) · decided
+- PHASE-06 · gate 28/30 s (worker), 28 s (orchestrator); within budget; test-rally alone ~3.5 → 5.7 s, off the critical path · decided
+- PHASE-06 · for PHASE-08: `(run-program-with-deadline path (list path reference) :directory worktree :limit (broker-referee-limit broker) :capture t :stop-p …)` → (values outcome stdout-octets stderr-head); look up with `(cdr (assoc name (broker-referees broker) :test #'string=))` · deferred to PHASE-08 (in scope)

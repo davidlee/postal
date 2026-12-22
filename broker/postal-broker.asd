@@ -50,6 +50,7 @@
   :depends-on ("postmodern" "postal-broker/core" "sb-posix" "sb-bsd-sockets")
   :serial t
   :components ((:file "condition-text")
+               (:file "process-runner")
                (:file "notifier")
                (:file "store")
                (:file "runtime-files")
@@ -72,6 +73,7 @@
                (:file "store-test")
                (:file "runtime-files-test")
                (:file "processes-test")
+               (:file "process-runner-test")
                (:file "test-threads")
                (:file "condition-text-test")
                (:file "test-clients")

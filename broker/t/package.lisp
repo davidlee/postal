@@ -70,6 +70,7 @@
   (:import-from #:postal-broker/notifier
                 #:make-notifier #:notify #:stop-notifier
                 #:+queue-limit+ #:+run-limit+ #:+poll-interval+ #:+join-limit+)
+  (:import-from #:postal-broker/process-runner #:run-program-with-deadline)
   (:export #:run-suites #:run-tests))
 (in-package #:postal-broker/tests)
 
