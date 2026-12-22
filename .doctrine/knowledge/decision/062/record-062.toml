@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 62
+slug = "referee-reference-grammar-read-only"
+title = "The broker checks a referee reference and role labels against a fixed grammar; a referee must only read"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "The referee runs as the broker, outside any jail, in a worktree jailed parties can write (DEC-055), with a reference an agent chose (DEC-047). Passing arguments without a shell stops shell injection, not option injection (a reference such as --foo). DEC-046 allows two jailed parties to open a rally (RV-041 F-5)."
+choice = "A reference is 1 to 64 characters of [A-Za-z0-9._:-], starting with a letter or digit. A role label (DEC-049) is 1 to 64 characters of [a-z0-9._-], starting with a letter or digit. rally-open refuses anything else with bad-message. The command runs with exactly its path and the reference (DEC-054), and gets no environment from the parties. A referee must only read the worktree and run no program taken from it; docs say so where referees are registered. Jailed pairs may open rallies with a referee."
+alternatives = ["Refuse a referee when the opener is jailed: safe, but jailed pairs lose reviews with a referee, the main use", "Trust the referee to validate: every referee would repeat the same check, and one that forgets is exposed"]
+rationale = "The grammar closes option injection at the broker for every referee; the read-only rule bounds what jail-written files can make the unjailed referee do."
+consequences = ["Protocol examples for each refusal", "RSK-001 records that rallies with a referee let jailed parties choose what the unjailed referee reads, bounded by this grammar and the read-only rule", "doctrine-rv meets the rule: doctrine show starts no child process"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes = ["Human chose allow with validation, 2026-12-22, answering RV-041 F-5", "strace -f -e execve of `doctrine show RV-037 --json`, 2026-12-22: one execve, doctrine itself"]
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

@@ -12,10 +12,10 @@ tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
 context = "Wakes exist only per delivery (DEC-026..028); a turn may pass to a party with no mail. DEC-028 holds later mail for up to 10 min behind an outstanding requested hint whose mail is unseen."
-choice = "When the turn passes, the broker delivers a turn-notice: a sender-less broker message, like stranded-notice, in fixed words built by a pure core function (DEC-032), with a wake row. It gets hints, attempts, seen and outcomes from the existing path. No carve-out from the DEC-028 hold: a held notice belongs to a party whose next turn start lists it with its pending mail. A turn-notice superseded by a newer one in the same rally is acknowledged by the broker."
+choice = "When the turn passes, the broker delivers a turn-notice: a sender-less broker message, like stranded-notice, in fixed words built by a pure core function (DEC-032), with a wake row. It gets hints, attempts, seen and outcomes from the existing path. No carve-out from the DEC-028 hold: a held notice belongs to a party whose next turn start lists it with its pending mail. A turn-notice superseded by a newer one in the same rally is acknowledged by the broker. The words carry everything needed to act after a context loss (/clear, compaction): the rally ID, the other party's name, the referee and reference (or no referee), the party's role label, the round (n/limit), and the next action (act in the referee's system, send to the other party, or rally-close). They carry no peer or referee text."
 alternatives = ["turn-notice exempt from the DEC-028 hold: needs a DEC-028 revision and risks two wakes close together", "Wake from the rally row with no delivery: a second wake path (hints, seen, retries), a parallel implementation"]
 rationale = "One wake path, no new exception; the case the hold delays (a requested wake the harness never acted on) is the backstops (inq-22)."
-consequences = ["messages.kind gains turn-notice (migration)", "client/inbox-text.ts renders it", "Supersession acknowledges old notices, so a rally leaves at most one pending per party"]
+consequences = ["messages.kind gains turn-notice (migration)", "client/inbox-text.ts renders it", "Supersession acknowledges old notices, so a rally leaves at most one pending per party", "One pure core function builds all rally notice words; tests cover each state (RV-041 F-9)"]
 decided_by = "user"
 decided_on = "2026-12-22"
 

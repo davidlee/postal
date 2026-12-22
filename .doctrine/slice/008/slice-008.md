@@ -43,7 +43,7 @@ Agreed with the human (2026-12-22):
 5. **Referee contract.** A referee is a command the human defines in the broker's config, picked by agents by name (`doctrine-rv`) with a reference (`RV-037`). It runs
    in the opener's worktree (DEC-055) with a timeout. The reference is passed as an argument, never through a shell. It prints `{turn, over, parties}` as JSON.
    Agents never supply a command.
-6. **Binding at open.** The broker looks up the referee's party names to live launches, fixes them for the rally's life, and refuses to open on a mismatch.
+6. **Binding at open.** The opener names its own and the other party's role label; the broker binds the referee's labels to the two launches, fixes them for the rally's life, and refuses to open on a mismatch (DEC-049).
 7. **Dropped ball.** Prevent it: an end-of-turn hook refuses to let the party holding the turn stop, and continues it with fixed broker words (Claude and
    Codex `Stop`, pi `agent_before_settle`; the human's idea, 2026-12-22). Backstop: a party that holds the turn and goes idle anyway (Esc, hook failure) is woken
    again with a nudge, a bounded number of times.
@@ -89,7 +89,7 @@ Design decisions: DEC-043 to DEC-060 (design run dr-01a29b57). Split out: IDE-00
 
 - The RV-037 sequence replayed end to end with two test launches and a stub referee: no stall, the rally ends when the stub reports `over`.
 - Each ending (referee, closing message, human stop, round limit) and each referee failure has a test.
-- Binding: a referee naming a retired or unknown launch is refused at open.
+- Binding: a referee whose parties differ from the declared role labels, or that answers over, is refused at open (DEC-049).
 - A real run: a doctrine review between a Claude and a Codex session completes with no human input after the opening prompt.
 
 ## Summary

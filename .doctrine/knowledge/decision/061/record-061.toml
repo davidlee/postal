@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 61
+slug = "rally-party-gone-and-restart"
+title = "A rally ends as party-gone when either party's launch retires; after a broker restart every live rally is asked again"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "No decision covered a party that retires mid-rally, or a broker restart with referee runs in flight (RV-041 F-3). A retired holder would be nudged into the void, stall, and never end, with the referee asked every 60 s. Referee runs, pending and the again-flag (DEC-048) live only in memory."
+choice = "When a launch retires, each of its rallies that is binding, open, paused or stalled ends with reason party-gone; the other party gets the quiet end notice of DEC-052, and status and tail show it. At broker start, each binding or open rally is marked to be asked, as rally activity (DEC-048), so a binding rally completes and stale turns are refreshed; until that run ends, stop-check answers pending true (the hook's 3 s deadline, DEC-058, still bounds it). Nudge and dropped-ball timers (DEC-059) are computed from stored times, so they survive a restart."
+alternatives = ["Stall the rally and notify the human, who stops it: the rally cannot continue without the party, so this only adds a human step", "Store run state: a run is a child process that does not survive the broker; re-asking is simpler and idempotent"]
+rationale = "A rally needs both parties; a retired launch never returns (names are reused, launches are not). Re-asking after restart costs one referee run per rally."
+consequences = ["Rally end reasons: closed, stopped, over, limit, faulted, refused, party-gone", "Launch retirement gains a rally consequence in decide", "Broker start marks live rallies to be asked"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes = ["Human chose end as party-gone, 2026-12-22, answering RV-041 F-3"]
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

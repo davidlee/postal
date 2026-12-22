@@ -1,0 +1,189 @@
+id    = 41
+slug  = "sl-008-design-sufficiency-review-dec-043060"
+title = "SL-008 design sufficiency review (DEC-043..060)"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "design"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-008"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "blocker"
+title = "Binding by name rests on free-text doctrine labels (DEC-049, DEC-056)"
+detail = """Evidence: ~/dev/doctrine/src/review/verbs.rs:132-137 — raiser/responder are labels from --raiser/--responder, defaulting to the literal words "raiser"/"responder". RV-037's postal.14/orrery.54 were typed by an agent. Effect: DEC-049's binding (referee parties must map to live launch names) refuses every ledger created with defaults, and the "guard against ISS-004" only checks that an agent typed names correctly. Proposal (human chose, 2026-12-22): bind roles, not names — at open the opener states which party holds which referee label; the referee reports turn as a label; the broker maps through the stored binding. Revise DEC-049 and DEC-056; DEC-056's evidence note ("raiser and responder as session names") is wrong."""
+disposition = "fix-now"
+response = "DEC-049 revised in place: rally-open carries mine/theirs role labels; binding matches the referee's parties to the labels as a set; refusals already-over and roles-differ. Scope item 6 and its verification line reworded. DEC-056 evidence note corrected (labels, not session names)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "DEC-049 revised in place: rally-open carries mine/theirs role labels; binding matches the referee's parties to the labels as a set; refusals already-over and roles-differ. Scope item 6 and its verification line reworded. DEC-056 evidence note corrected (labels, not session names)."
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "major"
+title = "doctrine-rv mapping misreads awaiting/concluded (DEC-056)"
+detail = """Evidence: ~/dev/doctrine/src/review_ledger/derive.rs:43-66 and src/review/turn.rs Baton doc. (1) awaiting is "a priority summary, never a gate"; (2) concluded can be true with open findings, then awaiting=responder; (3) awaiting=none iff concluded with nothing outstanding, so DEC-056's "none and not concluded -> turn null" branch is dead. DEC-056 states no precedence between concluded and awaiting. Human chose (2026-12-22): open findings win — turn responder; over only when awaiting is none. Inference, to accept consciously: awaiting flips to responder on the raiser's first raise, so the 60 s timer or a stop-check wakes the responder mid-pass; the rally converges but spends extra turn passes against DEC-044's limit. IMP-538 must cover these semantics, not only field names."""
+disposition = "fix-now"
+response = "DEC-056 revised: map awaiting alone (responder/raiser/none->over); concluded not read; dead null branch removed; contract allows turn null only with over. Early handoff accepted, DEC-044 stays 20; debounce left to tuning after the real run (human, 2026-12-22)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "DEC-056 revised: map awaiting alone (responder/raiser/none->over); concluded not read; dead null branch removed; contract allows turn null only with over. Early handoff accepted, DEC-044 stays 20; debounce left to tuning after the real run (human, 2026-12-22)."
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "major"
+title = "No decision for party retirement or broker restart mid-rally"
+detail = "Evidence: no DEC in 043..060 mentions launch retirement or broker restart (grep). Effect: a retired holder gets nudges to a dead launch, the rally goes stalled and notifies the human but never ends, and the referee is asked every 60 s indefinitely. Restart: in-flight referee runs, the pending/again flags and binding rallies have no stated recovery. Human chose (2026-12-22): a retired party ends the rally as party-gone. Restart needs a rule: run state is not stored; rallies in binding/open are re-asked by the normal triggers."
+disposition = "fix-now"
+response = "New DEC-061: retirement of either party ends the rally as party-gone; at broker start live rallies are re-asked; timers derive from stored times."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New DEC-061: retirement of either party ends the rally as party-gone; at broker start live rallies are re-asked; timers derive from stored times."
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "major"
+title = "Dropped-ball rule (b) false-alarms on long working turns (DEC-059)"
+detail = 'DEC-059 (b): nothing from H (rally mail, report-turn, stop-check) for 5 min with the referee unchanged = dropped. A holder fixing findings and running tests emits none of these for >5 min. Result: 2 nudges injected into a running turn (tokens), then stalled + desktop notification at ~10-15 min while H works. The broker can already tell "notice unseen, no turn started" from "turn started, no stop-check since". Human chose (2026-12-22): 5 min applies only while the turn notice is unseen; once H has started a turn, a 30 min ceiling (first value) before a nudge.'
+disposition = "fix-now"
+response = "DEC-059 revised: (b) unseen notice after 5 min; (c) started turn silent for 30 min. Nudge limits, paused and stalled unchanged."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "DEC-059 revised: (b) unseen notice after 5 min; (c) started turn silent for 30 min. Nudge limits, paused and stalled unchanged."
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "major"
+title = "Unjailed referee runs on jail-writable inputs; reference is unvalidated (DEC-047, DEC-055)"
+detail = '''DEC-046 allows jailed-to-jailed rallies; the referee runs as the broker (unjailed) in the opener's worktree, which jailed agents can write, with a reference string the agent chose. Argv without a shell stops shell injection, not flag injection (a reference "--x" reaches doctrine as an option). Needed: broker validates the reference grammar at open (no leading '-', restricted charset); the adapter checks ^RV-\d+$ and passes it after '--' if doctrine accepts that; confirm `doctrine show` executes nothing from repo-local config; record the exposure on RSK-001.'''
+disposition = "fix-now"
+response = "New DEC-062: reference and label grammar checked at open; referee must only read; jailed pairs allowed. DEC-056: adapter checks ^RV-[0-9]+$ and calls doctrine show --json -- ref (verified). doctrine show spawns no child (strace). RSK-001 amended."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "New DEC-062: reference and label grammar checked at open; referee must only read; jailed pairs allowed. DEC-056: adapter checks ^RV-[0-9]+$ and calls doctrine show --json -- ref (verified). doctrine show spawns no child (strace). RSK-001 amended."
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "minor"
+title = "Notifier runner reuse is more than an extraction; one shared thread couples rallies (DEC-048)"
+detail = "Evidence: broker/notifier.lisp:111-113 runs with :output nil, no :directory, one queue and thread. The referee needs bounded stdout capture, a working directory, and its own thread. Inference: if all referee runs share one thread, one slow referee (10 s timeout, DEC-053) pushes other rallies' stop-checks past their 3 s deadline (DEC-058), the guard allows those stops, and they count as dropped balls. Extract the wait/kill/reap core; give each run its own thread (at most one per rally already holds)."
+disposition = "fix-now"
+response = "DEC-048 amended: extract the start/wait/kill/reap routine from notifier.lisp; each referee run on its own thread, in the rally worktree, stdout capped at 64 KiB (over = fault)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "DEC-048 amended: extract the start/wait/kill/reap routine from notifier.lisp; each referee run on its own thread, in the rally worktree, stdout capped at 64 KiB (over = fault)."
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "minor"
+title = "Stale framing: DEC-045 and the scope's Risks section"
+detail = """SL-007 is implemented through PHASE-13 (notifier.lisp, 0005-human.sql exist); DEC-045's "built on SL-007's design, not the code as it is today" no longer holds — design should cite code. slice-008.md Risks still lists turn end, waking without mail and referee failure as open/likely; DEC-048, DEC-051 and DEC-053 settle them. DEC-047's "rally's directory" is in practice superseded by DEC-055."""
+disposition = "follow-up"
+response = "Scope item 6 updated now. Remaining stale framing (DEC-045's design-not-code wording, scope Risks section) to be refreshed when design.md is written."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "Scope item 6 updated now. Remaining stale framing (DEC-045's design-not-code wording, scope Risks section) to be refreshed when design.md is written."
+
+[[finding]]
+id = "F-8"
+status = "answered"
+severity = "major"
+title = "Rally state machine undefined across DECs; inq-24 open; verification gaps"
+detail = "States binding, open, paused, stalled, ended{closed, stopped, over, limit, faulted, refused, party-gone} are spread over DEC-049/052/053/059 with no transition table. Undefined: does paused/stalled count toward the limit; may a party close or the human stop a binding rally; what stop-check answers while paused; does a referee answer while paused or stalled move the turn and resume. inq-24 (surface) is open; no design.md. Scope verification lacks paused/stalled/nudge/retirement/restart tests. Timers (60 s, 5 min, 30 min, 250 ms x 3 s) need an injected clock to fit POL-001 (gate under 30 s; SL-007 already ~23 s)."
+disposition = "follow-up"
+response = "Belongs to design.md: rally state transition table, inq-24 surface, verification list (paused/stalled/nudge/retirement/restart), injected clock for POL-001. DEC-061/062 still need placing in the design run's inquiry map."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "Belongs to design.md: rally state transition table, inq-24 surface, verification list (paused/stalled/nudge/retirement/restart), injected clock for POL-001. DEC-061/062 still need placing in the design run's inquiry map."
+
+[[finding]]
+id = "F-9"
+status = "answered"
+severity = "nit"
+title = "Turn notice must be self-sufficient after /clear or compaction"
+detail = "A session that lost its context no longer knows it is in a rally. Turn-notice and nudge words (fixed, DEC-032) should carry rally ID, the other party, referee name and reference, the party's role, and the next action (act in doctrine / send / rally-close). Also: without a referee each pass yields two deliveries (message + turn notice); keeping one wake path is acceptable."
+disposition = "fix-now"
+response = "DEC-051 amended: notice words carry rally ID, other party, referee and reference, role label, round n/limit, next action; one pure core function builds them."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "DEC-051 amended: notice words carry rally ID, other party, referee and reference, role label, round n/limit, next action; one pure core function builds them."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

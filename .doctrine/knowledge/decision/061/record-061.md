@@ -1,0 +1,1 @@
+The user chose this on 2026-12-22, answering SL-008 design review RV-041 F-3. Drafted as R4/R5 in .doctrine/slice/008/rv-041-revisions.md.
