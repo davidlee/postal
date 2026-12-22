@@ -17,6 +17,7 @@ import {
   writeSync,
 } from "node:fs";
 import { basename } from "node:path";
+import { nonEmpty, runtimeDirectory, withoutLastSlash } from "../client/runtime-directory.ts";
 
 /** What only tests change. Nothing outside the code can: no variable and no argument. */
 export interface Settings {
@@ -105,17 +106,6 @@ function messagingRuntimeDirectory(environment: NodeJS.ProcessEnv): string | und
     return undefined;
   }
   return runtimeDirectory(environment);
-}
-
-/** The broker's rule, `runtime-directory` in broker/runtime-files.lisp. */
-function runtimeDirectory(environment: NodeJS.ProcessEnv): string | undefined {
-  const own = nonEmpty(environment["POSTAL_RUNTIME_DIR"]);
-  const xdg = nonEmpty(environment["XDG_RUNTIME_DIR"]);
-  const directory = own ?? (xdg === undefined ? undefined : `${withoutLastSlash(xdg)}/postal`);
-  if (directory?.startsWith("/") === false) {
-    throw new Error(`the runtime directory ${directory} is not an absolute path`);
-  }
-  return directory === undefined ? undefined : withoutLastSlash(directory);
 }
 
 /**
@@ -398,14 +388,6 @@ function checkAgainstBroker(fields: { harness: string; project: string; worktree
 }
 
 // Small things
-
-function withoutLastSlash(path: string): string {
-  return path.replace(/\/+$/, "");
-}
-
-function nonEmpty(value: string | undefined): string | undefined {
-  return value === undefined || value === "" ? undefined : value;
-}
 
 function without(environment: NodeJS.ProcessEnv, names: string[]): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(environment).filter(([name]) => !names.includes(name)));

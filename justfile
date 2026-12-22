@@ -110,7 +110,7 @@ test-core:
 # Run the tests of the TypeScript client, the MCP server, the hook and the pi extension. failglob: without a file, `node --test` would pass.
 [group('check')]
 test-client:
-  @shopt -s failglob; node --test --test-timeout=20000 client/*.test.ts mcp/*.test.ts hook/*.test.ts harness/pi/*.test.ts
+  @shopt -s failglob; node --test --test-timeout=20000 cli/*.test.ts client/*.test.ts mcp/*.test.ts hook/*.test.ts harness/pi/*.test.ts
 
 # They start brokers side by side, so compile first. Each wait in them has a limit of its own, and a test with several
 # starts can take over 20 s on a busy machine, so the limit for a test is only there for one that hangs.

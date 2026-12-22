@@ -232,6 +232,30 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   (without it, an event is answered `unknown-type` as before); `Connection.pause()`/`resume()`. A foreground client holds the
   process only while a request waits: `tail` (openConnection directly) must hold its own process (§8).
 
+### PHASE-11 result
+
+- Gate green, 27 s of 30 (test-broker 22 s, test-program 19 s, test-human 15 s, test-client 11 s). Checks: human 1348,
+  broker 1354, mail pass, wakes 969, program 84; TypeScript 611 tests (cli 38 new); e2e pass.
+- Workers: pi `implement` x6 (T1 format tests; T3 command tests A + `cli/testing.ts`; T2 `cli/format.ts`; T4 command tests B;
+  T5 spawned tests + `runNode` `limit`; T6 code; T7 refactor), pi `judgement` x1 (side task), about $0.30; no Claude spawn
+  (TypeScript only, no trust boundary beyond the refusal, which a spawned test covers).
+- Misses: pi's T6 looked commands up in a plain object (`postal constructor` reached `Object`'s members): T7 uses a `Map`,
+  with a test. T6 left dead `type`/`fields`/`retransmit` in the request spec and repeated the `--json`/`more` branch in every
+  printer: T7 centralised them (`jsonKey`). Test files lacked `void test(...)` (lint): fixed. My T3 brief's bad-tag case had
+  no positionals (masked by arity): fixed the test. `npx biome` resolves an unrelated npm package; use the `biome` on PATH.
+- Negative controls: a cap write sent with retransmission fails EX-4 (the resend reaches the second connection);
+  `foreground: false` fails the four spawned liveness tests; a refusal that ignores a blank `POSTAL_SOCKET` fails the blank
+  and before-parsing tests.
+- Side task (`:human` count 1346-1348): `tail-history-and-live-partition-concurrent-sends-without-loss-or-duplicates`
+  asserts once per live event and how many of 16 concurrent sends land in history is a race: a loop counting checks.
+  Found too: `history-and-live-ack-of-a-notice-…` skips six checks if the live message event is missed (`when live-message`,
+  no prior assertion): ISS-006.
+- For PHASE-12: `cli/commands.ts` has a `Map` command table (`usage`, `options`, `socket`, `request`, `print`, `jsonKey`);
+  `tail` is not in it. `cli/format.ts` has `party`, `field`, `oneLine`, `preview`, `time`, `shortId`, `launchName` and the
+  record builders; tail's per-kind table goes there. `cli/testing.ts`: `startRuntime`, `runPostal(argv, runtime, times?,
+  now?)`, `serveOne`, `acceptHello`. `runNode`/`runScript` take a watchdog `limit`. `runtimeDirectory` lives in
+  `client/runtime-directory.ts`.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -307,3 +331,17 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - PHASE-10: `WaitingRequests.lose()` holds the no-retransmit rule, called from the connection's `onEnd` (at once) and from
   `sendAll` (§8). Tier: decided.
 - PHASE-10: gate 26 s, under 30 s; no test dropped. Tier: decided (recorded).
+- PHASE-11: details §8 leaves open fixed in `.doctrine/state/slice/007/p11-spec.md`: `oneLine` cuts to the limit then appends
+  `…` (201 code points shown at most); ages as `d h m s` with leading zero units dropped; `--json` prints `agents[]`,
+  `deliveries[]`, `entries[]` one per line and every other answer's value as one line; `--names` asks `all: true` and prints
+  each live name once; usage errors connect to nothing. Tier: decided.
+- PHASE-11: inbox sender and status recipient print by full launch ID (no retired flag in those objects); inbox's `re` slot
+  is `-` when absent; queues-with-name puts `wake=` before the preview; unreachable texts name CLI commands. Realisation
+  variances C-143, C-144, C-148, C-130 recorded; flag for audit. Tier: decided.
+- PHASE-11: status objects lack `to_project` (C-77 says every delivery object carries both projects) and the human's inbox
+  and status lack retired flags: the CLI prints `-` / full IDs; broker fix → ISS-007. Tier: deferred.
+- PHASE-11: `runtimeDirectory` (+ `nonEmpty`, `withoutLastSlash`) moved to `client/runtime-directory.ts`; the launcher
+  imports it. Why: §3 "by the same rule", no copy. Tier: decided.
+- PHASE-11: side task: `:human` check-count variance is a loop counting checks (decided); a timing-skippable assertion in
+  `tail-test.lisp` → ISS-006, not fixed here (PHASE-09's test). Tier: decided / deferred.
+- PHASE-11: gate 27 s, under 30 s; no test dropped. Tier: decided (recorded).

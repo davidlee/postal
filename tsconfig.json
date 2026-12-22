@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["client", "harness", "hook", "launcher", "mcp", "tests", "eslint.config.js"]
+  "include": ["cli", "client", "harness", "hook", "launcher", "mcp", "tests", "eslint.config.js"]
 }

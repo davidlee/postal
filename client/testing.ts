@@ -218,19 +218,21 @@ interface Start {
   input?: string | Promise<string>;
   /** A descriptor for standard output, in place of a pipe. `output` then holds standard error only. */
   stdout?: number;
+  /** In milliseconds, for the watchdog. */
+  limit?: number;
 }
 
 /** Runs Node in a process of its own, which is killed if it does not end by itself. */
 export function runNode(
   t: TestContext,
   args: readonly string[],
-  { environment = {}, input = "", stdout }: Start = {},
+  { environment = {}, input = "", stdout, limit = LIMIT }: Start = {},
 ): Promise<Ended> {
   const child = spawn(process.execPath, args, {
     cwd: import.meta.dirname, // For imports such as "./report.ts".
     env: environment,
     stdio: ["pipe", stdout ?? "pipe", "pipe"],
-    timeout: LIMIT,
+    timeout: limit,
     killSignal: "SIGKILL",
   });
   t.after(() => child.kill("SIGKILL"));
@@ -259,6 +261,10 @@ export function runScript(
   t: TestContext,
   source: string,
   environment: Record<string, string> = {},
+  limit?: number,
 ): Promise<Ended> {
-  return runNode(t, ["--input-type=module-typescript", "--eval", source], { environment });
+  return runNode(t, ["--input-type=module-typescript", "--eval", source], {
+    environment,
+    ...(limit === undefined ? {} : { limit }),
+  });
 }

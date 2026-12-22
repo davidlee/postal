@@ -2852,3 +2852,39 @@ proves = ["PHASE-15/EX-1"]
 [[proof]]
 criterion = "PHASE-15/VA-1"
 proves = ["PHASE-15/EX-3"]
+
+[[variance]]
+commitment = "C-143"
+class = "realisation"
+change = "sec-8 F-7 shows a party by name while live and by full launch ID once retired. The human's inbox letters (from) and status deliveries (recipient) carry no retired flag, so PHASE-11 prints those parties by full launch ID always; thread, queues and list use the flags. A name never stands for an old launch (F-7's aim); the line is longer."
+basis = "PHASE-11: the broker objects lack the flag (ISS-007); the CLI must not guess liveness."
+phase = "PHASE-11"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-144"
+class = "realisation"
+change = "sec-8's inbox row shows [`re m:`…] as optional. PHASE-11 always writes the slot: `re m:<8>`, or `-` when the letter follows nothing, as thread does, so a record splits into fixed fields before its free text (F-12)."
+basis = "PHASE-11: one shape for inbox and thread; text that begins with `re m:` cannot be misread."
+phase = "PHASE-11"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-148"
+class = "realisation"
+change = "sec-8: queues with a name prints each delivery in thread's format, then wake=status. PHASE-11 puts `wake=<status>` just before the preview, so the free text stays the last field (F-12)."
+basis = "PHASE-11: F-12 allows spaces only in the last field."
+phase = "PHASE-11"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-130"
+class = "realisation"
+change = "sec-8: an unreachable broker prints PostalUnavailable's text. That text names the MCP tools (postal_status, postal_inbox). PHASE-11 prints the same reason (`not-sent`/`no-answer`) with a text naming the CLI's commands (`postal status`, `postal inbox`; a cap write: `postal cap NAME`)."
+basis = "PHASE-11: the human types commands, not MCP tool names."
+phase = "PHASE-11"
+retires = false
+successor = ""

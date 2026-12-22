@@ -3,6 +3,7 @@
   "linter": { "enabled": false },
   "files": {
     "includes": [
+      "cli/**",
       "client/**",
       "harness/**/*.ts",
       "harness/**/*.json",
