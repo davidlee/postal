@@ -21,18 +21,20 @@ Map: `doctrine design tree SL-008` (inq-1..inq-24). Summary only; the map is the
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-22 · design (no run started) · after c1d774c
+fresh-as-of: 2026-12-22 · design run dr-01a29b57 drafting rev 66 · after d8292a9
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
 - backlog: ISS-005, IDE-001, IDE-002, RSK-004; RSK-001 amended; doctrine IMP-538 (a267bbb59)
+- DEC-043..063 (5a147aa, 37809db); RV-041 (concluded, 5a147aa); RV-042 (37809db, d8292a9); `design.md` §1–§11 (run rev 66)
 
 ### Learned
 - broker sees turn start only; wakes exist only per delivery (research.md Thread 2)
 - all three harnesses can refuse a stop and continue (research.md addendum); CON-001 still forbids relying on it alone
 - RV-037 records the wrong responder (ISS-004)
+- `read-inbox` builds a stranded notice for any non-`message` kind (store.lisp:378–411) — new kinds need a third branch (RV-042 F-26)
 
 ### Open
-- human decisions 2026-12-22, in scope prose only (no DEC yet): any agent may open; limit 20 round trips; referee = config command chosen by name; jail downwards only; SL-007 needed first — design to mint DECs
-- defaults awaiting design: referee runs in opener's worktree; `POSTAL_REFEREE_<NAME>` env registry; cap unchanged
-- design questions: research.md § Design-input deltas, addendum Open list, RSK-004 context threshold
+- RV-042: F-16, F-19, F-27 re-disposed, awaiting reviewer A's verification; F-25 contested — scope item 1 (`postal status`) vs `postal rally show` needs the human's assent in-session, then sync scope + DEC-063
+- RV-041 F-7, F-8 follow-ups: refresh scope Risks and DEC-045 "design not code" framing
+- design run: `drafting-ready` act withheld until RV-042 settles; then reviewing (human-only)
