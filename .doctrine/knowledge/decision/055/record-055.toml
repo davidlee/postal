@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 55
+slug = "referee-runs-in-shared-worktree"
+title = "The referee runs in the opener's worktree; a referee rally between parties in different worktrees or jj workspaces is refused"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A doctrine review ledger and baton are files in a worktree (SL-008 research finding 7, unverified here). If parties sit in different worktrees, the responder's acts never reach the referee's copy, and the rally stalls without any fault. launches.worktree is stored at registration (migration 0001)."
+choice = "The referee runs in the opener's worktree as stored on its launch at open, fixed for the rallys life. A rally with a referee is refused at open when the two parties worktrees differ. A worktree is the root of a git worktree or of a jj workspace, colocated or not: when git finds no repository, the launcher asks `jj workspace root`, and takes the project from the main workspace that `.jj/repo` points to. A rally without a referee has no worktree rule."
+alternatives = ["Allow differing worktrees and tell agents to act in the opener's: relies on agents remembering, the ISS-005 failure again", "The opener names a directory: an agent-chosen path for a broker-run command, against DEC-047"]
+rationale = "A clear refusal at open instead of a silent stall."
+consequences = ["launcher/postal-launch.ts projectAndWorktree learns jj workspaces (added to SL-008s affected surface)", "Fixes todays wrong project for a non-colocated jj workspace, which registers under its directory basename", "rally-open gains a synchronous worktree check"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

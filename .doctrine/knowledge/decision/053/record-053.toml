@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 53
+slug = "referee-fault-policy"
+title = "A referee fault holds the turn and is retried by the normal triggers; three consecutive faults end the rally as faulted"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "The referee is an external command run as an effect (DEC-048). A rally must not spin on a broken referee, and the stop guard refuses the holder while a rally is open (scope item 7)."
+choice = "Faults: the command cannot start; it passes its timeout (first value 10 s) and is killed; it exits non-zero; its output is not valid JSON of the contract shape; after binding its parties differ from the bound pair; its turn names a non-party. A fault is a fact :referee-faulted {rally, code, exit}; the turn is unchanged and nobody is woken. The normal triggers (activity, the 60 s timer) retry it. Three consecutive faults (first value) end the rally as faulted, with quiet end notices (DEC-052). Any good answer resets the count. The code shows in rally show, status and tail; the referee's stderr goes only to the broker log, cut to 200 characters (RSK-003)."
+alternatives = ["Hold and never end; the human stops it: no loss on a long outage, but a stuck open rally keeps the stop guard refusing", "End on the first fault: simplest, but one slow doctrine show ends a review"]
+rationale = "Transient faults heal; a broken referee ends the rally within about three minutes."
+consequences = ["Rally row keeps a consecutive-fault count", "Timeout and fault limit are first values, one constant each"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

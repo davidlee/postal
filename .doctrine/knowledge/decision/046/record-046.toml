@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 46
+slug = "rally-jail-downwards-only"
+title = "Rallies cross the jail boundary downwards only"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A jailed sender can already wake an unjailed agent once per send (RSK-001). A rally wakes on every turn, up to the round limit, which widens that risk."
+choice = "An unjailed agent may open a rally with a jailed one. A jailed agent may not open one with an unjailed one: the broker refuses at open. Once an unjailed agent has opened a rally, the jailed party's turns wake it, up to the round limit; the opener accepted that by opening."
+alternatives = ["Refuse every rally across the boundary: safest, but blocks reviews between a host agent and a jailed worker", "Allow both directions and accept under RSK-001: a jailed agent could then start repeated wakes of an unjailed one"]
+rationale = "The less confined party decides whether to accept repeated wakes from the more confined one."
+consequences = ["Open checks both parties' confinement", "Recorded on RSK-001"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

@@ -41,7 +41,7 @@ Agreed with the human (2026-12-22):
    by default, and the opener may ask for fewer.
 4. **No referee.** The turn passes on each rally message.
 5. **Referee contract.** A referee is a command the human defines in the broker's config, picked by agents by name (`doctrine-rv`) with a reference (`RV-037`). It runs
-   in the rally's project directory with a timeout. The reference is passed as an argument, never through a shell. It prints `{turn, over, parties}` as JSON.
+   in the opener's worktree (DEC-055) with a timeout. The reference is passed as an argument, never through a shell. It prints `{turn, over, parties}` as JSON.
    Agents never supply a command.
 6. **Binding at open.** The broker looks up the referee's party names to live launches, fixes them for the rally's life, and refuses to open on a mismatch.
 7. **Dropped ball.** Prevent it: an end-of-turn hook refuses to let the party holding the turn stop, and continues it with fixed broker words (Claude and
@@ -62,7 +62,9 @@ Agreed with the human (2026-12-22):
 ## Affected surface (coarse)
 
 `broker/core/` (mail, wakes, protocol, decide), `broker/` (store, broker, processes), `broker/migrations/`, `client/` (tools, protocol), `hook/`, `harness/`, `mcp/`,
-`protocol/examples/`, `docs/`, `tests/`.
+`protocol/examples/`, `docs/`, `tests/`; `launcher/` (jj workspace roots, DEC-055), `referee/` and `flake.nix` (the doctrine adapter, DEC-056).
+
+Design decisions: DEC-043 to DEC-060 (design run dr-01a29b57). Split out: IDE-003 (referee config file), IMP-006 (context size and threshold).
 
 ## Risks, assumptions, open questions
 

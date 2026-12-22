@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 54
+slug = "referee-env-registry"
+title = "Referees are registered as POSTAL_REFEREE_<NAME> env vars holding an absolute path, read at broker start"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "DEC-047: referees are commands the human defines, chosen by name. The broker reads settings only from env vars (main.lisp setting); SL-007 adds POSTAL_NOTIFY with absolute path or refuse start."
+choice = "A referee name is lower-case letters, digits and hyphens. POSTAL_REFEREE_<NAME>, with NAME upper-cased and hyphens as underscores, holds the command's absolute path; doctrine-rv is POSTAL_REFEREE_DOCTRINE_RV. The broker reads them once at start; a value that is not an absolute path stops the broker. The command is run with exactly two arguments: its path and the reference. Anything more needs a wrapper script."
+alternatives = ["A config file such as ~/.config/postal/referees.toml: one list, per-referee options, but a new format, parser, location rule and reload rules (IDE-003)"]
+rationale = "Follows the broker's only settings mechanism and SL-007's POSTAL_NOTIFY rule; no new format."
+consequences = ["Adding or changing a referee needs a broker restart", "Referees are set in the broker's user unit through ~/flakes", "IDE-003 holds the config-file alternative"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

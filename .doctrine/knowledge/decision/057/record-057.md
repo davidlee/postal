@@ -1,0 +1,1 @@
+The user chose option A on 2026-12-22, in the SL-008 design (inq-10). It makes the design independent of whether a Stop-hook continuation starts a new turn (inq-20), which the harness docs leave unsettled.

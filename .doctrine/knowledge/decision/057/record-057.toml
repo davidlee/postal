@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 57
+slug = "rally-turn-passing-message-free"
+title = "Rally mail counts against the send cap as today, except the message that passes the turn, which is free"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Cap: 3 sends per harness turn, reset at turn start; the first reply and acks are free (DEC-029, DEC-030, DEC-042). Without a referee the holder passes the turn by sending (DEC-052). A Stop-hook continuation may or may not start a new turn (docs ambiguous), so a holder at its cap could be continued with no way to pass the turn."
+choice = "Rally mail counts against the cap as ordinary mail does, except a message that passes the turn (in a rally without a referee, the holder's message to the other party), which is free like the first reply. With a referee, the turn passes through the referee, so no message is free."
+alternatives = ["Count as today and run the spike first: a stall at the cap remains possible if continuations keep the turn", "Exempt all rally mail: wakes are bounded by the round limit, but a runaway party could flood its peers inbox with quiet mail"]
+rationale = "One free message per hold removes the cap stall whatever the harness does on continuation."
+consequences = ["cap-refusal learns the rally exception", "inq-20 becomes a plan verification item, not a design blocker"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

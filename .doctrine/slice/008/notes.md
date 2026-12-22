@@ -4,6 +4,21 @@ Durable per-slice scratchpad — tracked in git. The place to lift anything from
 disposable phase sheet (`.doctrine/state/.../phase-NN.md`) that must survive
 `rm -rf` before the slice close-out audit harvests it.
 
+## Design triage (2026-12-22, run dr-01a29b57)
+
+Map: `doctrine design tree SL-008` (inq-1..inq-24). Summary only; the map is the record.
+
+- **Shaping decisions (human, 2026-12-22), to become DECs:** any agent opens (inq-2); 20 round trips, opener may lower (inq-3);
+  referee = config command by name (inq-13); jail downwards only (inq-11); SL-007 first (inq-7).
+- **Defaults to confirm:** referee in opener's worktree (inq-15); `POSTAL_REFEREE_<NAME>` env registry (inq-14); cap as today (inq-10).
+- **Design questions:** two-step open, as ADR-001 forbids waiting on the referee in a request (inq-4); rally membership of mail (inq-5);
+  close and human stop (inq-6); turn-notice wake + DEC-028 carve-out (inq-9); referee as effect then fact (inq-16); failures (inq-17);
+  doctrine adapter under ADR-002 (inq-18); backstop nudge under CON-001 (inq-22); surface (inq-24).
+- **Spike candidates:** continuation turn ID and cap reset (inq-20); stop-guard speed and stale turn (inq-21); RSK-004 context threshold (inq-23).
+- **Risks:** RSK-001 (widened by repeated wakes; bounded by jail rule), RSK-004 (cost), ISS-004 (wrong session in ledger; binding check guards).
+- **Constraining governance:** ADR-001, ADR-002, CON-001, DEC-007/022, DEC-011/012, DEC-021/036, DEC-028, DEC-029/030/042, DEC-032,
+  DEC-038, DEC-040, POL-001, RSK-002; SL-007 design §3, §5, §6.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-22 · design (no run started) · after c1d774c

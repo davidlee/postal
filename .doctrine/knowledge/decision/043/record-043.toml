@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 43
+slug = "any-agent-opens-rally"
+title = "Any agent may open a rally"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A rally lets one agent wake another repeatedly until it ends. Someone must be allowed to start one (IDE-002)."
+choice = "Any registered agent may open a rally with one other party. The opener is the launch whose socket the request arrives on (ADR-001). The jail rule (separate DEC) still limits which pairs are allowed."
+alternatives = ["Only the human opens rallies: safest, but every review loop needs the human at its start, which is what ISS-005 set out to remove", "Only agents named in the referee's answer may open one: ties opening to a referee, and leaves no-referee rallies without an opener"]
+rationale = "Agents start reviews today by mail; the rally replaces the stalled mail loop, so the same agents must be able to start it."
+consequences = ["The round limit and the jail rule are the bounds on what an opener can cause", "RSK-001 and RSK-004 apply to every opener"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

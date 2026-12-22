@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 60
+slug = "no-context-threshold-v1"
+title = "Rallies have no context threshold in v1; rally show and status give each party's time since its last turn start"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "RSK-004: a wake after the prompt cache expires re-sends the whole context at full price. The broker knows no context size today; each harness would need its own measure. Within a rally, continuations (DEC-058) and nudges (DEC-059) already fall inside Claudes 1 h window."
+choice = "No context threshold and no held wakes in v1. rally show and status give each party's time since its last turn start (from report-turn), a proxy for its cache age. The open tools description advises opening rallies with fresh sessions. RSK-004 stays open; IMP-006 holds context reporting and a threshold at open."
+alternatives = ["Hooks report context size and open refuses or warns above a threshold: a spike per harness and a threshold with no data", "Hold turn notices for a party idle over 1 h: saves tokens but stalls rallies with long turns, and needs a release rule"]
+rationale = "Keeps the options open without building on unmeasured numbers."
+consequences = ["Status and rally show gain time since last turn per party", "IMP-006 opened"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

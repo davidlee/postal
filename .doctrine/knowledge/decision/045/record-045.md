@@ -1,0 +1,1 @@
+The human decided this on 2026-12-22 while scoping SL-008 (slice-008.md, Scope and Risks). Recorded at design, run dr-01a29b57.

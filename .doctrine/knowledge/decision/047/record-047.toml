@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 47
+slug = "referee-is-named-config-command"
+title = "A referee is a command the human defines in broker config, chosen by agents by name with a reference"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A referee decides whose turn it is and whether a rally is over (IDE-002). Letting an agent name a command would let it run any program as the broker."
+choice = "The human defines each referee as a command in the broker's configuration, under a name (such as doctrine-rv). An agent opening a rally gives a referee name and a reference (such as RV-037). The broker runs the command with the reference as an argument, never through a shell, in the rally's directory with a timeout. The command prints {turn, over, parties} as JSON. Agents never supply a command."
+alternatives = ["Agents pass a command line: lets any agent run any program as the broker", "Referees linked into the broker: couples postal to doctrine's code and language"]
+rationale = "The human controls what runs; agents only choose among what the human allowed. The contract keeps postal and doctrine uncoupled."
+consequences = ["The registry's form and the working directory are design questions (inq-14, inq-15)", "A small doctrine adapter ships with postal (inq-18)"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

@@ -1,0 +1,1 @@
+The user chose option A on 2026-12-22, in the SL-008 design (inq-21). Measured at design: `doctrine show RV-037 --json` takes about 3 ms.

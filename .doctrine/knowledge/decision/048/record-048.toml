@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 48
+slug = "referee-asked-on-activity"
+title = "The referee is asked after rally activity and on a slow timer; its answer returns as an input and is stored as a fact"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "ADR-001 forbids a request waiting on a child; DEC-012 decides in a pure core, then commits, then acts. The turn moves when the holder acts in doctrine mid-turn, so turn end is not needed to pass it (SL-008 research, finding 1). CON-001 forbids relying on an end event alone."
+choice = "The core decides when a rally needs its referee asked: after rally mail, an ack, a report-turn of either party, at open, and on a slow timer (first value 60 s) while the rally is open and quiet, decided by the 1 s check loop. That yields an :ask-referee effect. At most one run per rally is in flight; activity during a run marks the rally to be asked again when it ends. The referee runs on its own runner thread, sharing the run-with-timeout routine extracted from SL-007's notifier, so a slow referee never delays notifications. Its answer or fault comes back through the change path as an internal input (referee-answered), and decide turns it into facts: turn passed, rally ended, or unchanged."
+alternatives = ["Timer only: simpler, but every pass waits up to N s and idle rallies are asked as often as busy ones", "Only at turn end from a Stop hook: CON-001 forbids it as the sole signal, so the timer would be needed anyway", "Share the notifier thread: one runner, but a slow referee would delay desktop notifications"]
+rationale = "The turn passes within about a second of the act that moves it; idle cost is one process a minute; the mechanism mirrors the notifier."
+consequences = ["A new internal input, referee-answered, and a per-rally again-flag", "SL-007's notifier child-run routine is extracted for reuse (no parallel implementation)", "Two-step open (inq-4) and the stop guard (inq-21) build on this"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 56
+slug = "doctrine-referee-adapter"
+title = "The doctrine referee is a TypeScript program shipped with postal, mapping doctrine show --json to the referee contract"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "DEC-047: referees are external commands printing {turn, over, parties}; the first is doctrine's review ledger. ADR-002 allows Lisp (broker) and TypeScript (clients); a third language needs a decision. Doctrines JSON is not yet a stable contract (IMP-538)."
+choice = "referee/doctrine-rv.ts with a shell wrapper, packaged by flake.nix beside postal-launch as postal-referee-doctrine-rv. It runs `doctrine show <ref> --json` and maps .review: awaiting raiser -> {turn: raiser, over: false}; awaiting responder -> {turn: responder, over: false}; concluded -> {turn: null, over: true}; awaiting none and not concluded -> {turn: null, over: false}, which the broker reads as turn unchanged; parties always [raiser, responder]. Anything else exits non-zero (a fault, DEC-053). The mapping is a pure function tested in the gate against recorded fixtures; `just check-doctrine-contract` runs it against the installed doctrine, outside the gate."
+alternatives = ["Shell plus jq: tiny, but a de facto third language, untestable in the TS suite, and a jq dependency", "In the broker: against DEC-047, couples the broker to doctrine's JSON"]
+rationale = "Follows the launcher's pattern within ADR-002; a pure mapping with fixtures pins doctrine's fields until IMP-538."
+consequences = ["New referee/ directory and a flake output", "The referee contract allows turn null meaning unchanged", "A recipe outside the gate checks the live doctrine"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

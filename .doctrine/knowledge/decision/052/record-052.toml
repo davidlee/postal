@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 52
+slug = "rally-close-and-stop"
+title = "A party ends a rally with rally-close; the human with rally-stop on the human socket; end notices are quiet"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Scope item 3 lists the ends: referee over, a closing message from either party, the human stopping it, the round limit. DEC-050 keeps rally fields off send. SL-007 introduces the human socket (DEC-038). RSK-004: every wake can cost a whole context."
+choice = "Either party sends rally-close {rally} on its launch socket: the rally ends as closed by that party; a final message, if any, is sent first as ordinary rally mail. The human sends rally-stop {rally} on the human socket (postal rally stop R; short IDs per DEC-039): ended as stopped. Other ends: over (referee), limit (DEC-044), faulted, refused (DEC-049). Every end gives each party a quiet broker notice of how it ended, seen at its next turn start; the stop guard stops refusing at once since it reads stored state. Without a referee, the opener holds the first turn and its first message passes it."
+alternatives = ["A closes flag on send and reply: one step, but a rally field on mail (against DEC-050) and a forgotten flag runs to the limit", "Closing keyword in message text: fragile, and peer text would drive broker state (DEC-032)"]
+rationale = "Close is explicit and separate from mail; nobody is woken only to be told a rally ended."
+consequences = ["Launch socket gains rally-close; human socket gains rally-stop (DEC-038 table)", "Rally end reasons: closed, stopped, over, limit, faulted, refused"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

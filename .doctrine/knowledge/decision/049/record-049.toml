@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 49
+slug = "rally-two-step-open"
+title = "A rally with a referee opens in two steps: binding, then open or refused"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Scope item 6 binds the referee's party names to live launches at open; ADR-001 and DEC-024 forbid the open request waiting on the referee, and DEC-048 makes the referee run an effect. ISS-004: a ledger can name the wrong session."
+choice = "rally-open checks synchronously what needs no referee (the other party is live, the jail rule DEC-046, the referee name is registered, the limit is within DEC-044) and answers {rally, state: binding}. The broker then asks the referee. If its parties map to exactly the opener and the named party among live launches, the rally becomes open with the referee's turn, and the holder gets a turn notice; otherwise it becomes refused with a reason code and is over. The other party is never woken before binding. The opener gets a broker notice of the outcome in fixed words plus a reason code (DEC-032); rally show and status show it too. A rally without a referee is open at once."
+alternatives = ["Open at once and verify on the first answer: no binding state, but the other party may be woken for a rally about to be refused (the ISS-004 case)", "Wait in the request for the referee: forbidden by ADR-001 and DEC-024"]
+rationale = "No party is woken on a wrong binding, and no request waits."
+consequences = ["Rally states include binding and refused", "A broker-authored rally notice reaches the opener"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

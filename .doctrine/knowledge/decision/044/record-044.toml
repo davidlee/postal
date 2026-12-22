@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 44
+slug = "rally-round-limit"
+title = "A rally ends after 20 round trips by default; the opener may ask for fewer"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "A rally wakes parties until it ends. A referee or the parties may never end it, so the broker needs its own limit (IDE-002, RSK-004)."
+choice = "Each rally has a round limit of 20 round trips by default. The opener may set a lower limit at open, never a higher one. A round trip is the turn passing to the other party and back. At the limit the broker ends the rally."
+alternatives = ["No limit when a referee is present: the referee may be wrong or stuck", "A limit the opener may raise: an agent could then make a rally unbounded"]
+rationale = "Twenty round trips covers a real adversarial review (RV-037 needed fewer) and caps the wakes one rally can cause."
+consequences = ["The broker counts turn passes per rally", "Raising the limit needs the human (a later admin request), not the opener"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

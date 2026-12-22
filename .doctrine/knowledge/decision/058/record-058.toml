@@ -1,0 +1,33 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 58
+slug = "stop-guard-polls-stop-check"
+title = "The stop guard polls the broker with stop-check until no referee run is pending, then blocks the holder's stop at most three times per hold"
+record_kind = "decision"
+status = "accepted"
+created = "2026-12-22"
+updated = "2026-12-22"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+context = "Scope item 7: an end-of-turn hook (Claude and Codex Stop, pi agent_before_settle) refuses to let the turn holder stop. The holder passes the turn by acting in doctrine, which postal does not see, so the stored turn can be stale at the moment of the stop. ADR-001 forbids a request waiting on a child. CON-001: Esc fires no stop hook."
+choice = "The hook sends stop-check on the launch socket. The broker answers at once from stored state with {hold, rally, pending, words}; a stop-check counts as rally activity, so it triggers a referee run (DEC-048), and pending is true while one is queued or running. The hook re-asks every 250 ms until pending is false or 3 s pass. hold false, or the deadline: allow the stop. hold true and not pending: block, with the reason set to fixed broker words (DEC-032). The broker counts refusals per hold; after 3, stop-check answers hold false with a reason and the backstop nudge (inq-22) takes over. All three numbers are first values."
+alternatives = ["Read the stored turn only: simplest, but a wrong your-turn after every turn-passing act just before a stop", "Hold the answer until the referee replies: fresh without polling, but a request waiting on a child (ADR-001)"]
+rationale = "Fresh within about half a second; nothing waits inside the broker; refusals are bounded."
+consequences = ["New launch-socket request stop-check", "Hooks: Claude and Codex gain a Stop entry, pi an agent_before_settle handler", "Per-hold refusal count on the rally"]
+decided_by = "user"
+decided_on = "2026-12-22"
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = []
+contradicts = []
+notes       = []
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
+
+[[relation]]
+label = "shapes"
+target = "SL-008"

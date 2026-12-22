@@ -1,0 +1,1 @@
+The user chose option A on 2026-12-22, in the SL-008 design (inq-18), including the mapping. Shape checked at design: `doctrine show RV-037 --json` gives .review.{awaiting, concluded, raiser, responder}, with raiser and responder as session names.

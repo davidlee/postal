@@ -1,0 +1,1 @@
+The user chose option A on 2026-12-22, in the SL-008 design (inq-14): "A for now, backlog B as an IDE". The config-file alternative is IDE-003.

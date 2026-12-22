@@ -1,0 +1,3 @@
+The user chose option A on 2026-12-22, in the SL-008 design (inq-15): "A but needs to work with jj workspaces".
+
+Evidence (design, 2026-12-22, jj 0.47.1): in a colocated jj repo a secondary workspace also has .git, and `git rev-parse --show-toplevel --git-common-dir` gives its root and the main repo's .git, so the launcher records it correctly today. In a non-colocated workspace (e.g. ~/dev/orrery-sl005-audit, whose .jj/repo is a file `../../orrery/.jj/repo`) git fails, and `projectAndWorktree` (launcher/postal-launch.ts:285) falls back to cwd for both: worktree is the launch directory, possibly a subdirectory, and project is its basename. `jj workspace root` gives the workspace root from any subdirectory.
