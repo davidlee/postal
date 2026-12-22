@@ -1,8 +1,8 @@
 ;;;; Rallies: the view of one, and the rules that act on it (SL-008, design sections 2 and 4). Pure,
 ;;;; without a clock: ages come as numbers. It may use wakes.lisp and never mail.lisp, which calls it.
-;;;; This part holds the rules that do not depend on time: the open's refusals, the transition table
-;;;; for answers, passes and ends, the notices, and the referee's answer. Rules 11 to 14, the tick and
-;;;; the stop attempt are SL-008 PHASE-04: they join TRANSITION as clauses before the last row.
+;;;; It holds the open's refusals, the transition table (rules 1 to 15), the notices, the referee's
+;;;; answer, the tick of the check loop, the stop attempt and the interrupt. The rules that need a
+;;;; time read ages from the view, as numbers.
 
 (defpackage #:postal-broker/core/rally
   (:use #:cl)
@@ -31,7 +31,8 @@
            #:make-rally-reads #:rally-reads-open-wakes #:rally-reads-notice-pending-p
            #:rally-reads-notices
            #:transition #:transition-bodies #:turn-pass-bodies #:turn-notice-bodies #:end-bodies
-           #:notice-text #:ask-bodies #:activity-bodies
+           #:notice-text #:ask-bodies #:activity-bodies #:dropped-ball-p #:rally-tick-bodies
+           #:make-hook-reads #:stop-check-answer #:interrupt-answer
            #:parse-answer #:referee-answer-turn #:referee-answer-over #:referee-answer-parties
            #:answered-bodies #:close-answer #:stop-answer))
 
@@ -93,6 +94,16 @@ acknowledged. STOP-ALLOWED-SINCE-NOTICE-P: the holder's stop attempt was allowed
   "The nudges that a hold has before a dropped ball stalls the rally (DEC-059).")
 (defconstant +fault-limit+ 3
   "The faults in a row that end a rally as faulted (DEC-053).")
+
+(defconstant +unseen-notice-limit+ 300
+  "The seconds after which an unseen turn notice is a dropped ball (DEC-059 b), and the least
+spacing of two nudges.")
+(defconstant +idle-limit+ 1800
+  "The seconds without an act of the holder, since its notice, that are a dropped ball (DEC-059 c).")
+(defconstant +stop-deadline+ 5
+  "The seconds after which an unresolved stop attempt of the holder is recorded as allowed.")
+(defconstant +answer-timer+ 60
+  "The seconds after which a referee that is not running is asked again.")
 
 (defun refusal (code message)
   "The outcome of a request that is refused."
@@ -338,13 +349,21 @@ now N. IDS is its (MESSAGE . DELIVERY)."
                      :wake t)
         (list :rally-noticed :rally (rally-view-id view) :delivery (cdr ids))))
 
+(defun pending-notice (view reads)
+  "The delivery of the holder's turn notice when it is still unacknowledged, else NIL."
+  (and (rally-reads-notice-pending-p reads) (rally-view-notice view)))
+
+(defun see-notice-bodies (view reads)
+  "The bodies that stand down the wake of the holder's pending turn notice, as an ack does."
+  (let ((notice (pending-notice view reads)))
+    (and notice (see (rally-reads-open-wakes reads) (list notice)))))
+
 (defun settle-notice-bodies (view reads)
   "The bodies that acknowledge the holder's pending turn notice and settle its wake, as an ack does."
-  (let ((notice (rally-view-notice view)))
+  (let ((notice (pending-notice view reads)))
     (and notice
-         (rally-reads-notice-pending-p reads)
          (cons (list :delivery-acknowledged :launch (rally-view-holder view) :delivery notice)
-               (see (rally-reads-open-wakes reads) (list notice))))))
+               (see-notice-bodies view reads)))))
 
 ;;; Ends, binds and passes
 
@@ -398,7 +417,7 @@ with no turn notice. A paused or a stalled rally opens again."
         (append (list (list :turn-passed :rally (rally-view-id view) :holder to-launch
                                          :passes passes))
                 (and (not (eq (rally-view-state view) :open))
-                     (list (list :rally-state-changed :rally (rally-view-id view) :state :open)))
+                     (list (state-changed-body view :open)))
                 (turn-notice-bodies view :turn to (other-party view to) (minted-notice reads 0)
                                     passes)
                 (settle-notice-bodies view reads)))))
@@ -424,17 +443,43 @@ holder's message in a rally without a referee."
                        (string= (getf (rest event) :from) holder)
                        (rally-party-launch (other-party view (party-of view holder)))))))))
 
+(defun dropped-ball-p (view)
+  "True when the holder of the open rally VIEW has dropped the ball (design section 2, DEC-059),
+measured from N, the latest turn notice of the hold. N counts as seen when it is the open itself,
+which has no notice. a: a stop of the holder was allowed since N. b: N is unseen, no turn of the
+holder has started since N, and N is 5 minutes old. c: the holder is engaged with N, seen or a turn
+started since, and 30 minutes have passed since the later of N and its last act."
+  (let ((age (rally-view-notice-age view))
+        (holder (party-of view (rally-view-holder view))))
+    (and (eq (rally-view-state view) :open) holder age
+         (let* ((turn-age (rally-party-turn-age holder))
+                (turned-p (and turn-age (< turn-age age)))
+                (seen-p (or (null (rally-view-notice view)) (rally-view-notice-seen-p view))))
+           (or (rally-view-stop-allowed-since-notice-p view)
+               (and (not seen-p) (not turned-p) (>= age +unseen-notice-limit+))
+               (and (or seen-p turned-p)
+                    (>= (min age (or (rally-party-act-age holder) age)) +idle-limit+)))))))
+
+(defun nudge-due-p (view)
+  "True when the hold has had fewer than 2 nudges, the last (which is N) 5 minutes ago."
+  (and (< (rally-view-nudges view) +nudge-limit+)
+       (or (zerop (rally-view-nudges view))
+           (>= (rally-view-notice-age view) +unseen-notice-limit+))))
+
 (defun transition (view event)
-  "Design section 2's table, rules 1 to 10 and 15, for EVENT on VIEW, as values: :END with a reason
-and, for a refusal, its kind; :BIND with the new holder's launch; :PASS with the launch that the turn
-goes to; or :UNCHANGED. The first row that matches applies, so the clauses keep the table's order.
-EVENT is (:PARTY-GONE), (:STOP), (:CLOSE), (:FAULT), (:ANSWER :TURN label :OVER flag :PARTIES labels)
-or (:MESSAGE :FROM launch). Rules 11 to 14 (interrupt, resume, the dropped ball) join before the last
-clause."
-  (let ((kind (first event))
-        (binding-p (eq (rally-view-state view) :binding))
-        (over-p (getf (rest event) :over))
-        (target (pass-target view event)))
+  "Design section 2's table for EVENT on VIEW, as values: :END with a reason and, for a refusal, its
+kind; :BIND with the new holder's launch; :PASS with the launch that the turn goes to; :PAUSE,
+:RESUME, :NUDGE or :STALL; or :UNCHANGED. The first row that matches applies, so the clauses keep the
+table's order. EVENT is (:PARTY-GONE), (:STOP), (:CLOSE), (:FAULT), (:ANSWER :TURN label :OVER flag
+:PARTIES labels), (:MESSAGE :FROM launch), (:INTERRUPT :FROM launch), (:TURN-START :FROM launch) or
+(:TICK)."
+  (let* ((kind (first event))
+         (state (rally-view-state view))
+         (binding-p (eq state :binding))
+         (over-p (getf (rest event) :over))
+         (target (pass-target view event))
+         (holder-p (equal (getf (rest event) :from) (rally-view-holder view)))
+         (dropped-p (and (eq kind :tick) (dropped-ball-p view))))
     (cond ((not (rally-live-p view)) :unchanged)
           ((eq kind :party-gone) (values :end :party-gone))                          ; 1
           ((eq kind :stop) (values :end :stopped))                                   ; 2
@@ -456,7 +501,38 @@ clause."
            (values :end :over))                                                      ; 8
           ((and target (final-pass-p view)) (values :end :limit))                    ; 9
           (target (values :pass target))                                             ; 10
+          ((and (eq kind :interrupt) (eq state :open) holder-p) :pause)              ; 11
+          ((and (eq kind :turn-start) (eq state :paused) holder-p) :resume)          ; 12
+          ((and dropped-p (nudge-due-p view)) :nudge)                                ; 13
+          ((and dropped-p (>= (rally-view-nudges view) +nudge-limit+)) :stall)       ; 14
           (t :unchanged))))                                                          ; 15
+
+(defun state-changed-body (view state)
+  (list :rally-state-changed :rally (rally-view-id view) :state state))
+
+(defun pause-bodies (view reads)
+  "Rule 11: the rally pauses and the wake of the pending turn notice stands down. The notice stays
+unacknowledged: the holder reads it at its next turn start, which resumes the rally."
+  (cons (list :rally-paused :rally (rally-view-id view) :delivery (rally-view-notice view))
+        (see-notice-bodies view reads)))
+
+(defun nudge-bodies (view reads)
+  "Rule 13: a nudge is a new turn notice to the holder, which is N from now on, and the superseded
+notice is settled."
+  (let* ((holder (party-of view (rally-view-holder view)))
+         (nudges (1+ (rally-view-nudges view))))
+    (append (turn-notice-bodies view :nudge holder (other-party view holder)
+                                (minted-notice reads 0) (rally-view-passes view))
+            (list (list :rally-nudged :rally (rally-view-id view) :nudges nudges))
+            (settle-notice-bodies view reads))))
+
+(defun stall-bodies (view reads)
+  "Rule 14: the rally stalls for the rest of the hold, and the human gets a rally notice."
+  (let ((holder (party-of view (rally-view-holder view))))
+    (list (state-changed-body view :stalled)
+          (notice-body "rally-notice" "human"
+                       (notice-text :stalled view holder (other-party view holder))
+                       (minted-notice reads 0) (rally-view-id view)))))
 
 (defun transition-bodies (view event reads &key (settle-p t))
   "The bodies of the transition of EVENT on VIEW. SETTLE-P NIL leaves the pending turn notice of an
@@ -466,7 +542,11 @@ end to the caller, which strands it."
       (:unchanged '())
       (:end (end-bodies view first reads :refusal second :settle-p settle-p))
       (:bind (bind-bodies view first reads))
-      (:pass (turn-pass-bodies view first reads)))))
+      (:pass (turn-pass-bodies view first reads))
+      (:pause (pause-bodies view reads))
+      (:resume (list (state-changed-body view :open)))
+      (:nudge (nudge-bodies view reads))
+      (:stall (stall-bodies view reads)))))
 
 ;;; Asking the referee
 
@@ -602,3 +682,155 @@ whole close, its bodies come before the end. A party is read from the party rows
   "The outcome of a fresh rally-stop of the rally VIEW, NIL when none is stored. The human sees every
 rally."
   (ending-answer view t '(:stop) reads nil))
+
+;;; The tick
+
+(defun tick-ask (view claims fresh)
+  "Steps 1 and 2 of the tick, as bodies and effects: a run that is outstanding with no claim is
+restarted, else a rally that is FRESH or has waited for 60 seconds with no run is asked. CLAIMS and
+FRESH are lists of rally IDs."
+  (let ((id (rally-view-id view))
+        (outstanding-p (> (rally-view-asked view) (rally-view-answered view))))
+    (cond ((or (null (rally-view-referee view)) (not (rally-live-p view)))
+           (values '() '()))
+          ((and outstanding-p (not (member id claims :test #'string=)))
+           (values '() (list (list :ask-referee id (rally-view-asked view)))))
+          ((member id fresh :test #'string=)
+           (ask-bodies view))
+          ((and (not outstanding-p) (rally-view-answered-age view)
+                (>= (rally-view-answered-age view) +answer-timer+))
+           (ask-bodies view))
+          (t (values '() '())))))
+
+(defun stop-deadline-bodies (view)
+  "Step 3 of the tick: the holder's stop attempt in this hold is still unresolved 5 seconds after it
+began, so its hook has given up: the attempt is allowed, and that is the holder's drop marker."
+  (let* ((holder (rally-view-holder view))
+         (party (and holder (party-of view holder)))
+         (attempt (and party (rally-party-holder-attempt party))))
+    (and (eq (rally-view-state view) :open) attempt
+         (null (stop-attempt-outcome attempt))
+         (= (stop-attempt-hold attempt) (rally-view-passes view))
+         (>= (stop-attempt-age attempt) +stop-deadline+)
+         (list (list :stop-resolved :launch holder :attempt (stop-attempt-id attempt)
+                                    :outcome :allowed)
+               (list :stop-allowed :rally (rally-view-id view))))))
+
+(defun rally-tick-bodies (view reads &key claims fresh)
+  "The bodies and the effects, as two values, of one tick of the live rally VIEW, in the order of
+design section 4: the ask (restart, fresh or timer), the stop deadline, the dropped ball. The deadline
+and the dropped ball are exclusive in one tick: a :STOP-ALLOWED of the same transaction would count as
+\"since N\" for the nudge that it came with, so the drop is found by the next tick. CLAIMS are the IDs of
+the rallies with a run, FRESH those not yet asked since the broker started. A tick that changes nothing
+gives no bodies."
+  (multiple-value-bind (ask effects) (tick-ask view claims fresh)
+    (let ((deadline (stop-deadline-bodies view)))
+      (values (append ask
+                      (or deadline (transition-bodies view '(:tick) reads)))
+              effects))))
+
+;;; Hooks: the stop attempt and the interrupt
+
+(defstruct (hook-reads (:predicate nil) (:copier nil))
+  "What a hook request of a launch reads besides its rally view. RUN-CURRENT-P: the connection's run
+is the launch's current run. TURN: the launch's stored current turn. ATTEMPT: the stop attempt that
+the launch stored under the request's ID, and ATTEMPT-RALLY the rally that it belongs to."
+  (run-current-p t :type boolean :read-only t)
+  (turn nil :type (or null string) :read-only t)
+  (attempt nil :type (or null stop-attempt) :read-only t)
+  (attempt-rally nil :type (or null string) :read-only t))
+
+(defun stop-value (view launch &key hold pending)
+  "The answer of a stop-check: the HOLD and PENDING flags, and while LAUNCH is in the live rally VIEW
+its ID and the words."
+  (let ((party (and view (rally-live-p view) (party-of view launch))))
+    (apply #'json-object
+           "hold" hold
+           (append (and party (list "rally" (rally-view-id view)))
+                   (list "pending" pending)
+                   (and party (list "words" (notice-text :stop-check view party
+                                                         (other-party view party))))))))
+
+(defun may-refuse-p (view launch)
+  "True when LAUNCH holds the open rally VIEW and has refusals left in the hold."
+  (and (eq (rally-view-state view) :open)
+       (equal launch (rally-view-holder view))
+       (< (rally-view-refusals view) +refusal-limit+)))
+
+(defun stop-resolution (view launch attempt)
+  "The bodies and the outcome, as two values, of resolving ATTEMPT of LAUNCH now: refused while
+the open rally's holder has refusals left, else allowed. Only an allowed stop of the holder of an
+open rally is the drop marker (condition a)."
+  (let ((id (rally-view-id view))
+        (refused-p (may-refuse-p view launch)))
+    (values (append (list (list :stop-resolved :launch launch :attempt (stop-attempt-id attempt)
+                                               :outcome (if refused-p :refused :allowed)))
+                    (cond (refused-p
+                           (list (list :stop-refused :rally id
+                                                     :refusals (1+ (rally-view-refusals view)))))
+                          ((and (eq (rally-view-state view) :open)
+                                (equal launch (rally-view-holder view)))
+                           (list (list :stop-allowed :rally id)))))
+            (if refused-p :refused :allowed))))
+
+(defun stop-decision (view launch attempt bodies effects)
+  "Rules 5 and 6 for ATTEMPT, after BODIES and EFFECTS of its first request: pending while it waits
+for a generation above the answered one, whoever holds, else resolved now."
+  (if (and (stop-attempt-generation attempt)
+           (> (stop-attempt-generation attempt) (rally-view-answered view)))
+      (acceptance bodies (stop-value view launch :pending t) effects)
+      (multiple-value-bind (resolution outcome) (stop-resolution view launch attempt)
+        (acceptance (append bodies resolution)
+                    (stop-value view launch :hold (eq outcome :refused))
+                    effects))))
+
+(defun new-stop-attempt (view launch attempt-id)
+  "Rule 4: the stop attempt that LAUNCH makes now, its bodies and the effects of its ask."
+  (multiple-value-bind (ask effects) (and (rally-view-referee view) (ask-bodies view))
+    (let ((generation (and (rally-view-referee view) (1+ (rally-view-asked view)))))
+      (values (make-stop-attempt :id attempt-id :hold (rally-view-passes view)
+                                 :generation generation :age 0)
+              (cons (list :stop-attempted :rally (rally-view-id view) :launch launch
+                                          :attempt attempt-id :hold (rally-view-passes view)
+                                          :generation generation)
+                    ask)
+              effects))))
+
+(defun stored-stop-check (view launch attempt reads)
+  "Rule 3: the answer for an ATTEMPT that LAUNCH made before."
+  (cond ((or (null view) (not (equal (hook-reads-attempt-rally reads) (rally-view-id view))))
+         (acceptance '() (stop-value view launch)))            ; its rally has ended
+        ((/= (stop-attempt-hold attempt) (rally-view-passes view))
+         (acceptance '() (json-object "expired" t)))
+        ((stop-attempt-outcome attempt)
+         (acceptance '() (stop-value view launch :hold (eq (stop-attempt-outcome attempt) :refused))))
+        (t (stop-decision view launch attempt '() '()))))
+
+(defun stop-check-answer (view launch attempt-id reads)
+  "The outcome of a stop-check ATTEMPT-ID by LAUNCH, in design section 7's order. VIEW is the live
+rally of LAUNCH, NIL if none, and READS a hook-reads. The first request of an attempt stores it and
+asks the referee, the polls only read."
+  (let ((attempt (hook-reads-attempt reads)))
+    (cond ((not (hook-reads-run-current-p reads))                     ; 1
+           (acceptance '() (stop-value nil launch)))
+          (attempt (stored-stop-check view launch attempt reads))     ; 3
+          ((null view) (acceptance '() (stop-value nil launch)))      ; 2
+          (t (multiple-value-bind (new bodies effects) (new-stop-attempt view launch attempt-id)
+               (stop-decision view launch new bodies effects))))))    ; 4, 5, 6
+
+(defun interrupt-answer (view launch turn reads rally-reads)
+  "The outcome of a report-interrupt of TURN by LAUNCH, whose live rally is VIEW, NIL if none.
+It pauses (rule 11) only from the current run, naming the stored current turn of a holder of an open
+rally. Anything else is answered and changes nothing. The value is {rally, state} of the rally
+that LAUNCH is in, else empty. RALLY-READS are those of a pass."
+  (let* ((event (list :interrupt :from launch))
+         (pause-p (and view
+                       (hook-reads-run-current-p reads)
+                       (hook-reads-turn reads)
+                       (equal turn (hook-reads-turn reads))
+                       (eq :pause (transition view event)))))
+    (acceptance (and pause-p (transition-bodies view event rally-reads))
+                (if view
+                    (json-object "rally" (rally-view-id view)
+                                 "state" (state-word (if pause-p :paused (rally-view-state view))))
+                    (json-object)))))

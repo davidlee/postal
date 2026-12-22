@@ -82,6 +82,7 @@
                 #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults
                 #:make-open-launch #:make-open-reads #:open-answer
                 #:make-rally-reads #:transition #:transition-bodies #:turn-pass-bodies
+                #:rally-tick-bodies #:make-hook-reads #:stop-check-answer #:interrupt-answer
                 #:end-bodies #:notice-text #:ask-bodies #:activity-bodies
                 #:parse-answer #:referee-answer-turn #:referee-answer-over
                 #:referee-answer-parties #:answered-bodies #:close-answer #:stop-answer)

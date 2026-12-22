@@ -728,3 +728,479 @@ minted notices."
   (is (eq :no-such-rally (outcome-code (stop-answer nil (reads-fixture)))))
   (is (eq :rally-ended (outcome-code (stop-answer (referee-rally :state :ended :holder nil)
                                                   (reads-fixture))))))
+
+;;;; The rules that depend on time and on the stop guard (SL-008 PHASE-04): the dropped ball and
+;;;; rules 11 to 14, the tick, the stop attempt and the interrupt. Ages are plain numbers. Each test
+;;;; names its exit criterion and the RV-042 finding it witnesses.
+
+;;; Fixtures
+
+(defun drop-attempt (&key (id "attempt-1") (hold 0) generation (age 0) outcome)
+  (make-stop-attempt :id id :hold hold :generation generation :age age :outcome outcome))
+
+(defun drop-rally (&rest changes
+                   &key (referee t) notice-age act-age turn-age attempt (notice "d-notice")
+                     (seen nil)
+                   &allow-other-keys)
+  "An open rally held by the opener, whose notice is NOTICE-AGE seconds old and SEEN or not. The
+holder's last act was ACT-AGE seconds ago and its last turn start TURN-AGE, ATTEMPT is its latest stop
+attempt. Other keys go to the view, put first."
+  (let ((parties (list (rally-party-fixture :launch *alice* :name "postal.14" :opener-p t
+                                            :label (and referee "raiser") :act-age act-age
+                                            :turn-age turn-age :holder-attempt attempt)
+                       (rally-party-fixture :launch *bob* :name "postal.17" :opener-p nil
+                                            :label (and referee "responder")))))
+    (apply #'rally-view-fixture
+           (append (loop for (key value) on changes by #'cddr
+                         unless (member key '(:referee :notice-age :act-age :turn-age :attempt
+                                              :notice :seen))
+                           append (list key value))
+                   (list :id *the-rally* :holder *alice* :parties parties :notice notice
+                         :notice-age notice-age :notice-seen-p seen
+                         :referee (and referee "doctrine-rv") :reference (and referee "RV-042")
+                         :asked 1 :answered 1)))))
+
+(defun drop-reads (&key (pending t))
+  "The reads of a nudge or a pause: the opener's notice d-notice is pending with a waiting wake."
+  (reads-fixture :pending pending :wakes (list (waiting-wake "d-notice"))))
+
+(defun drop-kind (view)
+  "What the tick does to VIEW: :nudge, :stall or :unchanged."
+  (first (decision view '(:tick))))
+
+(defun drop-bodies (view &optional (event '(:tick)))
+  (transition-bodies view event (drop-reads)))
+
+;;; The dropped ball (EX-1, VT-1)
+
+(test dropped-ball-b-nudges-an-unseen-notice-after-five-minutes ; EX-1, VT-1, notice-age, RV-042 F-8
+  (is (eq :nudge (drop-kind (drop-rally :notice-age 300))))
+  (is (eq :unchanged (drop-kind (drop-rally :notice-age 299))))
+  ;; a turn start since N is not an unseen notice: it is c's 30 minutes
+  (is (eq :unchanged (drop-kind (drop-rally :notice-age 1799 :turn-age 10))))
+  (is (eq :nudge (drop-kind (drop-rally :notice-age 1800 :turn-age 10))))
+  ;; a turn start before N is no engagement with it
+  (is (eq :nudge (drop-kind (drop-rally :notice-age 300 :turn-age 400)))))
+
+(test dropped-ball-c-measures-thirty-minutes-from-the-later-of-notice-and-act ; EX-1, VT-1, RV-042 F-2
+  (is (eq :nudge (drop-kind (drop-rally :seen t :notice-age 1800))))
+  (is (eq :unchanged (drop-kind (drop-rally :seen t :notice-age 1799))))
+  ;; the act is later than N: 29 minutes since the act is no drop, 30 is
+  (is (eq :unchanged (drop-kind (drop-rally :seen t :notice-age 4000 :act-age 1799))))
+  (is (eq :nudge (drop-kind (drop-rally :seen t :notice-age 4000 :act-age 1800))))
+  ;; an act before N does not count
+  (is (eq :unchanged (drop-kind (drop-rally :seen t :notice-age 1000 :act-age 9000)))))
+
+(test dropped-ball-a-nudges-a-holder-whose-stop-was-allowed ; EX-1, VT-1, RV-042 F-8
+  (is (eq :nudge (drop-kind (drop-rally :notice-age 20 :stop-allowed-since-notice-p t))))
+  (is (eq :unchanged (drop-kind (drop-rally :notice-age 20 :seen t)))))
+
+(test dropped-ball-nudges-keep-five-minutes-apart ; EX-1, EX-2, VT-1
+  (is (eq :nudge (drop-kind (drop-rally :nudges 1 :notice-age 300 :stop-allowed-since-notice-p t))))
+  (is (eq :unchanged (drop-kind (drop-rally :nudges 1 :notice-age 299
+                                            :stop-allowed-since-notice-p t)))))
+
+(test the-opener-s-first-hold-without-a-referee-counts-its-open-as-seen ; EX-1, VT-1, RV-042 F-8
+  (flet ((first-hold (age) (drop-rally :referee nil :notice nil :notice-age age)))
+    (is (eq :unchanged (drop-kind (first-hold 1799))))     ; not b's five minutes
+    (is (eq :nudge (drop-kind (first-hold 1800))))))       ; a hook that failed: c
+
+(test dropped-ball-is-found-only-in-an-open-rally ; EX-1, EX-3
+  (dolist (state '(:paused :stalled :binding :ended))
+    (is (eq :unchanged (drop-kind (drop-rally :state state :notice-age 99999))) "~S" state)))
+
+;;; Rules 13 and 14 (EX-2, VT-2, VT-7)
+
+(test rule-13-a-nudge-is-a-turn-notice-that-supersedes-the-old-one ; rule 13, EX-2, VT-7, :rally-nudged
+  (let* ((bodies (drop-bodies (drop-rally :nudges 1 :notice-age 300)))
+         (sent (body-named :message-sent bodies)))
+    (is (equal '(:message-sent :rally-noticed :rally-nudged :delivery-acknowledged :mail-seen
+                 :wakes-changed)
+               (names-of bodies)))
+    (is (equal (list "turn-notice" *alice* t) (list (getf (rest sent) :kind)
+                                                    (getf (rest sent) :recipient)
+                                                    (getf (rest sent) :wake))))
+    (is (search "reminder" (getf (rest sent) :text)))
+    (is (equal (cdr (minted 1)) (fact-value :rally-noticed :delivery bodies)))
+    (is (eql 2 (fact-value :rally-nudged :nudges bodies)))
+    (is (equal "d-notice" (fact-value :delivery-acknowledged :delivery bodies)))
+    (is (null (bodies-named :turn-passed bodies)) "a nudge passes nothing")))
+
+(test rule-13-with-an-acknowledged-notice-settles-nothing ; rule 13, EX-2, VT-7
+  (is (equal '(:message-sent :rally-noticed :rally-nudged)
+             (names-of (transition-bodies (drop-rally :notice-age 300) '(:tick)
+                                          (drop-reads :pending nil))))))
+
+(test rule-14-the-drop-after-two-nudges-stalls-the-rally ; rule 14, EX-2, VT-2, VT-7, :stalled, "human"
+  (let* ((bodies (drop-bodies (drop-rally :nudges 2 :notice-age 300)))
+         (sent (body-named :message-sent bodies)))
+    (is (equal '(:rally-state-changed :message-sent) (names-of bodies)))
+    (is (eq :stalled (fact-value :rally-state-changed :state bodies)))
+    (is (equal (list "rally-notice" "human" nil)
+               (list (getf (rest sent) :kind) (getf (rest sent) :recipient) (getf (rest sent) :wake))))
+    (is (search "stalled" (getf (rest sent) :text)))
+    (is (search "postal.14" (getf (rest sent) :text)))
+    (is (null (bodies-named :delivery-acknowledged bodies)) "the holder keeps its notice")))
+
+(test a-nudge-restarts-every-condition ; EX-2, VT-2, RV-042 F-4, :rally-nudged, :stalled
+  ;; the drop held before the second nudge: it nudges, and a healthy wake after it is no drop
+  (is (eq :nudge (drop-kind (drop-rally :nudges 1 :notice-age 300))))
+  (is (eq :unchanged (drop-kind (drop-rally :nudges 2 :notice-age 10))))
+  (is (eq :unchanged (drop-kind (drop-rally :nudges 2 :notice-age 299))))   ; b, delayed wake
+  (is (eq :unchanged (drop-kind (drop-rally :nudges 2 :seen t :notice-age 1799))))
+  ;; it holds again after the second nudge: now it stalls
+  (is (eq :stall (drop-kind (drop-rally :nudges 2 :notice-age 300))))
+  (is (eq :stall (drop-kind (drop-rally :nudges 2 :seen t :notice-age 1800))))
+  (is (eq :stall (drop-kind (drop-rally :nudges 2 :notice-age 5 :stop-allowed-since-notice-p t)))))
+
+;;; A stall, a pause (EX-3, VT-3)
+
+(test a-stalled-holder-s-acts-change-nothing ; EX-3, VT-3, :stalled, RV-042 F-3
+  (let ((stalled (drop-rally :state :stalled :nudges 2 :notice-age 99999)))
+    (dolist (event (list '(:tick) (list :turn-start :from *alice*) (list :message :from *alice*)
+                         (list :answer :turn "raiser" :over nil :parties '("raiser" "responder"))))
+      (is (equal '(:unchanged) (decision stalled event)) "~S" event))
+    ;; the human, the other party and the referee's pass still leave it
+    (is (equal '(:end :stopped) (decision stalled '(:stop))))
+    (is (equal (list :pass *bob*)
+               (decision stalled (list :answer :turn "responder" :over nil
+                                       :parties '("raiser" "responder")))))
+    (is (equal (list :pass *bob*) (decision (drop-rally :referee nil :state :stalled)
+                                            (list :message :from *alice*))))
+    (is (find :turn-passed (drop-bodies stalled (list :answer :turn "responder" :over nil
+                                                      :parties '("raiser" "responder")))
+              :key #'first))))
+
+(test a-pause-and-a-stall-count-for-nothing ; EX-3, VT-3, :paused, :stalled, RV-042 F-3
+  (flet ((passes-nothing-p (bodies)
+           (and (null (bodies-named :turn-passed bodies))
+                (notany (lambda (body) (member :passes (rest body))) bodies))))
+    (is (passes-nothing-p (drop-bodies (drop-rally :nudges 2 :notice-age 300))))
+    (is (passes-nothing-p (drop-bodies (drop-rally :nudges 1 :notice-age 300))))
+    (is (passes-nothing-p (drop-bodies (drop-rally) (list :interrupt :from *alice*))))
+    (is (passes-nothing-p (drop-bodies (drop-rally :state :paused) (list :turn-start :from *alice*))))
+    ;; the counts are the view's, and no body of a pause or its end writes them
+    (is (null (bodies-named :rally-nudged
+                            (append (drop-bodies (drop-rally) (list :interrupt :from *alice*))
+                                    (drop-bodies (drop-rally :state :paused)
+                                                 (list :turn-start :from *alice*))))))))
+
+;;; Rules 11 and 12 (EX-6, VT-6, VT-7)
+
+(test rule-11-the-holder-s-interrupt-pauses-an-open-rally ; rule 11, EX-6, VT-7, :paused
+  (is (equal '(:pause) (decision (drop-rally) (list :interrupt :from *alice*))))
+  (is (equal '(:unchanged) (decision (drop-rally) (list :interrupt :from *bob*))))
+  (dolist (state '(:paused :stalled :binding))
+    (is (equal '(:unchanged) (decision (drop-rally :state state) (list :interrupt :from *alice*)))
+        "~S" state)))
+
+(test rule-12-the-holder-s-turn-start-resumes-a-paused-rally ; rule 12, EX-6, VT-7, :paused
+  (is (equal '(:resume) (decision (drop-rally :state :paused) (list :turn-start :from *alice*))))
+  (is (equal '(:unchanged) (decision (drop-rally :state :paused) (list :turn-start :from *bob*))))
+  (is (equal '(:unchanged) (decision (drop-rally) (list :turn-start :from *alice*))))
+  (let ((bodies (drop-bodies (drop-rally :state :paused) (list :turn-start :from *alice*))))
+    (is (equal '(:rally-state-changed) (names-of bodies)))
+    (is (eq :open (fact-value :rally-state-changed :state bodies)))))
+
+;;; The tick (EX-4, VT-4)
+
+(defun tick-run (view &rest keys)
+  "The bodies and the effects of a tick of VIEW, as a list, with the default drop reads."
+  (multiple-value-list (apply #'rally-tick-bodies view (drop-reads) keys)))
+
+(defun ask-effect (generation)
+  (list :ask-referee *the-rally* generation))
+
+(test the-tick-restarts-a-run-that-has-no-claim ; EX-4, VT-4, rally-tick, :ask-referee
+  (is (equal (list nil (list (ask-effect 2)))
+             (tick-run (drop-rally :asked 2 :answered 1))))
+  (is (equal '(nil nil) (tick-run (drop-rally :asked 2 :answered 1) :claims (list *the-rally*))))
+  (is (equal '(nil nil) (tick-run (drop-rally :asked 2 :answered 1)
+                                  :claims (list "another-rally" *the-rally*)))))
+
+(test the-tick-asks-a-fresh-rally-once ; EX-4, VT-4, fresh, :ask-referee
+  (destructuring-bind (bodies effects) (tick-run (drop-rally) :fresh (list *the-rally*))
+    (is (equal '(:referee-asked) (names-of bodies)))
+    (is (eql 2 (fact-value :referee-asked :generation bodies)))
+    (is (equal (list (ask-effect 2)) effects)))
+  ;; step 1 restarted it: no second ask
+  (is (equal (list nil (list (ask-effect 2)))
+             (tick-run (drop-rally :asked 2 :answered 1) :fresh (list *the-rally*))))
+  (is (equal '(nil nil) (tick-run (drop-rally) :fresh (list "another-rally")))))
+
+(test the-tick-s-timer-asks-after-sixty-seconds ; EX-4, VT-4, answered-age, RV-042 F-11
+  (dolist (state '(:binding :open :paused :stalled))
+    (destructuring-bind (bodies effects)
+        (tick-run (drop-rally :state state :answered-age 60))
+      (is (equal '(:referee-asked) (names-of bodies)) "~S" state)
+      (is (equal (list (ask-effect 2)) effects) "~S" state))
+    (is (equal '(nil nil) (tick-run (drop-rally :state state :answered-age 59))) "~S" state))
+  (is (equal '(nil nil) (tick-run (drop-rally :answered-age 600 :asked 2 :answered 1)
+                                  :claims (list *the-rally*)))
+      "a run is outstanding")
+  (is (equal '(nil nil) (tick-run (drop-rally :referee nil :answered-age 600))) "no referee")
+  (is (equal '(nil nil) (tick-run (drop-rally :state :ended :answered-age 600)))))
+
+(test the-tick-resolves-a-holder-s-stop-attempt-five-seconds-old ; EX-4, VT-4, EX-1, :stop-allowed
+  (flet ((deadline (&rest changes)
+           (first (tick-run (apply #'drop-rally :attempt (drop-attempt :age 5) changes)))))
+    (let ((bodies (deadline)))
+      (is (equal '(:stop-resolved :stop-allowed) (names-of bodies)))
+      (is (equal (list *alice* "attempt-1" :allowed)
+                 (list (fact-value :stop-resolved :launch bodies)
+                       (fact-value :stop-resolved :attempt bodies)
+                       (fact-value :stop-resolved :outcome bodies))))
+      (is (equal *the-rally* (fact-value :stop-allowed :rally bodies))))
+    (is (null (first (tick-run (drop-rally :attempt (drop-attempt :age 4.9))))))
+    (is (null (first (tick-run (drop-rally :attempt (drop-attempt :age 9 :outcome :refused))))))
+    (is (null (first (tick-run (drop-rally :attempt (drop-attempt :age 9 :hold 1))))) "an old hold")
+    (dolist (state '(:paused :stalled))
+      (is (null (deadline :state state)) "~S" state))))
+
+(test the-tick-nudges-and-stalls-through-rules-13-and-14 ; EX-4, VT-4
+  (destructuring-bind (bodies effects) (tick-run (drop-rally :notice-age 300))
+    (is (equal '(:message-sent :rally-noticed :rally-nudged :delivery-acknowledged :mail-seen
+                 :wakes-changed)
+               (names-of bodies)))
+    (is (null effects)))
+  (is (equal '(:rally-state-changed :message-sent)
+             (names-of (first (tick-run (drop-rally :nudges 2 :notice-age 300)))))))
+
+(test the-tick-runs-its-steps-in-order ; EX-4, VT-4
+  ;; the ask of steps 1 and 2 comes before the nudge of step 4
+  (destructuring-bind (bodies effects)
+      (tick-run (drop-rally :notice-age 300) :fresh (list *the-rally*))
+    (is (equal '(:referee-asked :message-sent :rally-noticed :rally-nudged :delivery-acknowledged
+                 :mail-seen :wakes-changed)
+               (names-of bodies)))
+    (is (equal (list (ask-effect 2)) effects)))
+  ;; the deadline's :stop-allowed would count as "since N" for the nudge it comes with:
+  ;; the drop is found by the next tick
+  (is (equal '(:stop-resolved :stop-allowed)
+             (names-of (first (tick-run (drop-rally :notice-age 300 :attempt (drop-attempt :age 6))))))))
+
+(test an-idle-tick-gives-no-bodies ; EX-4, VT-4
+  (is (equal '(nil nil) (tick-run (drop-rally :notice-age 10 :seen t :answered-age 10))))
+  (is (equal '(nil nil) (tick-run (drop-rally :referee nil :notice-age 10 :seen t))))
+  (is (equal '(nil nil) (tick-run (drop-rally :state :ended)))))
+
+;;; Interrupts (EX-6, VT-6)
+
+(defun hook-reads-fixture (&key (current t) turn attempt (attempt-rally *the-rally*))
+  (make-hook-reads :run-current-p current :turn turn :attempt attempt
+                   :attempt-rally attempt-rally))
+
+(defun hook-interrupt (view launch turn &key (current t) (stored-turn "T2") (pending t) wakes)
+  "The outcome of report-interrupt TURN by LAUNCH, whose stored turn is STORED-TURN."
+  (interrupt-answer view launch turn (hook-reads-fixture :current current :turn stored-turn)
+                    (reads-fixture :pending pending :wakes wakes)))
+
+(defun interrupt-state (outcome)
+  (list (outcome-value outcome "rally") (outcome-value outcome "state")))
+
+(test report-interrupt-pauses-the-open-holder-s-current-turn ; EX-6, VT-6, :paused, RV-042 F-18
+  (let* ((outcome (hook-interrupt (drop-rally) *alice* "T2"
+                                  :wakes (list (waiting-wake "d-notice"))))
+         (bodies (second outcome)))
+    (is (eq :accepted (first outcome)))
+    (is (equal '(:rally-paused :mail-seen :wakes-changed) (names-of bodies)))
+    (is (equal (list *the-rally* "d-notice")
+               (list (fact-value :rally-paused :rally bodies)
+                     (fact-value :rally-paused :delivery bodies))))
+    (is (equal '("d-notice") (fact-value :mail-seen :deliveries bodies)))
+    (is (eq :unneeded (fact-value :wakes-changed :status bodies)))
+    (is (null (bodies-named :delivery-acknowledged bodies)) "the notice stays unacknowledged")
+    (is (equal (list *the-rally* "paused") (interrupt-state outcome)))))
+
+(test report-interrupt-leaves-a-seen-or-absent-wake-alone ; EX-6, VT-6, RV-042 F-19
+  (is (equal '(:rally-paused)
+             (names-of (second (hook-interrupt (drop-rally) *alice* "T2")))) "no open wake")
+  (is (equal '(:rally-paused)
+             (names-of (second (hook-interrupt
+                                (drop-rally) *alice* "T2"
+                                :wakes (list (make-wake :delivery "d-notice" :status :waiting
+                                                        :attempts 0 :seen-p t)))))))
+  (is (equal '(:rally-paused)
+             (names-of (second (hook-interrupt (drop-rally :notice nil) *alice* "T2"))))
+      "the opener's first hold has no notice")
+  (is (equal '(:rally-paused)
+             (names-of (second (hook-interrupt (drop-rally) *alice* "T2" :pending nil
+                                               :wakes (list (waiting-wake "d-notice"))))))
+      "an acknowledged notice has no wake to stand down"))
+
+(test report-interrupt-of-anything-else-changes-nothing ; EX-6, VT-6, RV-042 F-18
+  (flet ((unchanged (outcome state)
+           (is (eq :accepted (first outcome)))
+           (is (null (second outcome)))
+           (is (equal (list *the-rally* state) (interrupt-state outcome)))))
+    (unchanged (hook-interrupt (drop-rally) *alice* "T1") "open")               ; T1 after T2
+    (unchanged (hook-interrupt (drop-rally) *alice* "T2" :current nil) "open")  ; an old run
+    (unchanged (hook-interrupt (drop-rally) *alice* "T2" :stored-turn nil) "open")
+    (unchanged (hook-interrupt (drop-rally) *bob* "T2") "open")                 ; not the holder
+    (unchanged (hook-interrupt (drop-rally :state :paused) *alice* "T2") "paused")
+    (unchanged (hook-interrupt (drop-rally :state :stalled) *alice* "T2") "stalled")
+    (unchanged (hook-interrupt (drop-rally :state :binding :holder nil) *alice* "T2") "binding"))
+  (let ((outcome (hook-interrupt nil *alice* "T2")))
+    (is (null (second outcome)))
+    (is (zerop (hash-table-count (third outcome))) "no rally, an empty answer")))
+
+;;; The stop attempt (EX-5, VT-5)
+
+(defun hook-stop (view launch &key (id "attempt-1") attempt (current t)
+                                (attempt-rally *the-rally*))
+  "The outcome of stop-check ID by LAUNCH, with the stored ATTEMPT of that ID, if any."
+  (stop-check-answer view launch id (hook-reads-fixture :current current :attempt attempt
+                                                        :attempt-rally attempt-rally)))
+
+(defun stop-flags (outcome)
+  "The hold and the pending of a stop answer, and whether it names the rally and carries words."
+  (list (outcome-value outcome "hold") (outcome-value outcome "pending")
+        (and (outcome-value outcome "rally") (stringp (outcome-value outcome "words")) t)))
+
+(defun stop-bodies (outcome)
+  (names-of (second outcome)))
+
+(defun stop-effects (outcome)
+  (fourth outcome))
+
+(test stop-check-from-an-old-run-holds-nothing-and-stores-nothing ; EX-5, VT-5, rules 1, RV-042 F-18
+  (let ((outcome (hook-stop (referee-rally) *alice* :current nil)))
+    (is (equal '(nil nil nil) (stop-flags outcome)))
+    (is (null (second outcome)))
+    (is (null (stop-effects outcome))))
+  (let ((outcome (hook-stop (referee-rally) *alice* :current nil
+                                                    :attempt (drop-attempt :outcome :refused))))
+    (is (equal '(nil nil nil) (stop-flags outcome)))))
+
+(test stop-check-in-no-live-rally-with-an-unknown-id-holds-nothing ; EX-5, VT-5, rule 2
+  (let ((outcome (hook-stop nil *alice*)))
+    (is (equal '(nil nil nil) (stop-flags outcome)))
+    (is (null (second outcome)))))
+
+(test stop-check-of-an-ended-rally-s-attempt-holds-nothing ; EX-5, VT-5, rule 3
+  (is (equal '(nil nil nil)
+             (stop-flags (hook-stop nil *alice* :attempt (drop-attempt :outcome :refused)))))
+  ;; the attempt belongs to a rally that ended: the caller is in another, which it names
+  (let ((outcome (hook-stop (plain-rally :id "another-rally") *alice*
+                            :attempt (drop-attempt :outcome :refused))))
+    (is (equal '(nil nil t) (stop-flags outcome)))
+    (is (null (second outcome)))))
+
+(test stop-check-of-another-hold-is-expired-and-stores-nothing ; EX-5, VT-5, expired, RV-042 F-16
+  (let ((outcome (hook-stop (referee-rally :passes 3) *alice*
+                            :attempt (drop-attempt :hold 2 :generation 1))))
+    (is (eq t (outcome-value outcome "expired")))
+    (is (null (outcome-value outcome "hold")))
+    (is (null (second outcome)))
+    (is (null (stop-effects outcome)))))
+
+(test stop-check-answers-a-resolved-attempt-with-its-stored-outcome ; EX-5, VT-5, RV-042 F-1
+  (let ((refused (hook-stop (referee-rally) *alice*
+                            :attempt (drop-attempt :generation 1 :outcome :refused)))
+        (allowed (hook-stop (referee-rally) *alice*
+                            :attempt (drop-attempt :generation 1 :outcome :allowed))))
+    (is (equal '(t nil t) (stop-flags refused)))
+    (is (equal '(nil nil t) (stop-flags allowed)))
+    (is (null (second refused)))
+    (is (null (second allowed)))))
+
+(test stop-check-stores-a-first-request-and-asks-the-referee-once ; EX-5, VT-5, :pending, RV-042 F-1
+  (let ((outcome (hook-stop (referee-rally :asked 1 :answered 1) *alice*)))
+    (is (equal '(:stop-attempted :referee-asked) (stop-bodies outcome)))
+    (is (equal (list *the-rally* *alice* "attempt-1" 0 2)
+               (list (fact-value :stop-attempted :rally (second outcome))
+                     (fact-value :stop-attempted :launch (second outcome))
+                     (fact-value :stop-attempted :attempt (second outcome))
+                     (fact-value :stop-attempted :hold (second outcome))
+                     (fact-value :stop-attempted :generation (second outcome)))))
+    (is (equal (list (ask-effect 2)) (stop-effects outcome)))
+    (is (equal '(nil t t) (stop-flags outcome))))
+  ;; behind a running generation the follow-up is the target and it asks to ask again
+  (let ((outcome (hook-stop (referee-rally :asked 2 :answered 1) *alice*)))
+    (is (equal '(:stop-attempted :referee-again) (stop-bodies outcome)))
+    (is (eql 3 (fact-value :stop-attempted :generation (second outcome))))
+    (is (null (stop-effects outcome)))))
+
+(test stop-check-polls-of-a-slow-referee-never-ask ; EX-5, VT-5, :pending, RV-042 F-1
+  (let ((attempt (drop-attempt :generation 2)))
+    (dotimes (n 10)
+      (let ((outcome (hook-stop (referee-rally :asked 2 :answered 1) *alice* :attempt attempt)))
+        (is (equal '(nil t t) (stop-flags outcome)) "poll ~D" n)
+        (is (null (second outcome)))
+        (is (null (stop-effects outcome)))))))
+
+(test an-earlier-run-does-not-resolve-a-later-attempt ; EX-5, VT-5, RV-042 F-1
+  ;; the attempt waits for generation 3: the answer to generation 2 is not its answer
+  (let ((outcome (hook-stop (referee-rally :asked 3 :answered 2) *alice*
+                            :attempt (drop-attempt :generation 3))))
+    (is (equal '(nil t t) (stop-flags outcome)))
+    (is (null (second outcome)))))
+
+(test a-fast-referee-resolves-an-attempt-once-and-ten-polls-charge-one-refusal ; EX-5, VT-5, :stop-refused, RV-042 F-1
+  (let* ((view (referee-rally :asked 2 :answered 2))
+         (first-poll (hook-stop view *alice* :attempt (drop-attempt :generation 2))))
+    (is (equal '(:stop-resolved :stop-refused) (stop-bodies first-poll)))
+    (is (equal (list *alice* "attempt-1" :refused)
+               (list (fact-value :stop-resolved :launch (second first-poll))
+                     (fact-value :stop-resolved :attempt (second first-poll))
+                     (fact-value :stop-resolved :outcome (second first-poll)))))
+    (is (eql 1 (fact-value :stop-refused :refusals (second first-poll))))
+    (is (equal '(t nil t) (stop-flags first-poll)))
+    ;; once stored as resolved, ten more polls charge nothing
+    (dotimes (n 10)
+      (let ((poll (hook-stop view *alice* :attempt (drop-attempt :generation 2 :outcome :refused))))
+        (is (null (second poll)) "poll ~D" n)
+        (is (equal '(t nil t) (stop-flags poll)))))))
+
+(test the-answer-of-the-fresh-run-decides-who-holds ; EX-5, VT-5, RV-042 F-17
+  ;; stored while alice held, the answer passed the turn to bob: bob's attempt is refused
+  (let ((outcome (hook-stop (referee-rally :asked 2 :answered 2 :holder *bob* :passes 1) *bob*
+                            :attempt (drop-attempt :generation 2 :hold 1))))
+    (is (equal '(:stop-resolved :stop-refused) (stop-bodies outcome)))
+    (is (equal '(t nil t) (stop-flags outcome))))
+  ;; and alice, no longer the holder, is let go without touching the holder's marker
+  (let ((outcome (hook-stop (referee-rally :asked 2 :answered 2 :holder *bob* :passes 1) *alice*
+                            :attempt (drop-attempt :generation 2 :hold 1))))
+    (is (equal '(:stop-resolved) (stop-bodies outcome)))
+    (is (eq :allowed (fact-value :stop-resolved :outcome (second outcome))))
+    (is (equal '(nil nil t) (stop-flags outcome)))))
+
+(test without-a-referee-an-attempt-resolves-at-once ; EX-5, VT-5
+  (let ((outcome (hook-stop (plain-rally) *alice*)))
+    (is (equal '(:stop-attempted :stop-resolved :stop-refused) (stop-bodies outcome)))
+    (is (null (fact-value :stop-attempted :generation (second outcome))))
+    (is (null (stop-effects outcome)))
+    (is (equal '(t nil t) (stop-flags outcome)))))
+
+(test the-fourth-stop-of-a-hold-is-allowed-and-marks-the-drop ; EX-5, VT-5, :stop-allowed
+  (dolist (refusals '(0 1 2))
+    (let ((outcome (hook-stop (plain-rally :refusals refusals) *alice*)))
+      (is (equal '(:stop-attempted :stop-resolved :stop-refused) (stop-bodies outcome)) "~D" refusals)
+      (is (eql (1+ refusals) (fact-value :stop-refused :refusals (second outcome))))))
+  (let ((outcome (hook-stop (plain-rally :refusals 3) *alice*)))
+    (is (equal '(:stop-attempted :stop-resolved :stop-allowed) (stop-bodies outcome)))
+    (is (eq :allowed (fact-value :stop-resolved :outcome (second outcome))))
+    (is (equal *the-rally* (fact-value :stop-allowed :rally (second outcome))))
+    (is (equal '(nil nil t) (stop-flags outcome)))))
+
+(test the-other-party-and-a-stop-out-of-an-open-hold-are-allowed-without-the-marker ; EX-5, VT-5, RV-042 F-17
+  (flet ((marker-free-allowed (view launch)
+           (let ((outcome (hook-stop view launch)))
+             (is (equal '(:stop-attempted :stop-resolved) (stop-bodies outcome)))
+             (is (eq :allowed (fact-value :stop-resolved :outcome (second outcome))))
+             (is (equal '(nil nil t) (stop-flags outcome))))))
+    (marker-free-allowed (plain-rally) *bob*)                                  ; the other party
+    (marker-free-allowed (plain-rally :state :paused) *alice*)
+    (marker-free-allowed (plain-rally :state :stalled :nudges 2) *alice*)
+    (marker-free-allowed (plain-rally :state :binding :holder nil) *alice*)))
+
+(test a-stop-while-paused-stalled-or-binding-with-a-referee-answers-pending-then-allowed ; EX-5, VT-5, :pending, RV-042 F-17
+  (dolist (state '(:paused :stalled :binding))
+    (let* ((view (referee-rally :state state :asked 1 :answered 1))
+           (first-request (hook-stop view *alice*)))
+      (is (equal '(:stop-attempted :referee-asked) (stop-bodies first-request)) "~S" state)
+      (is (equal '(nil t t) (stop-flags first-request)) "~S" state)
+      (let ((poll (hook-stop (referee-rally :state state :asked 2 :answered 2) *alice*
+                             :attempt (drop-attempt :generation 2))))
+        (is (equal '(:stop-resolved) (stop-bodies poll)) "~S" state)
+        (is (equal '(nil nil t) (stop-flags poll)) "~S" state)))))

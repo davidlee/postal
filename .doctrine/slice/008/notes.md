@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-03 completed · next PHASE-04
+fresh-as-of: 2026-12-23 · PHASE-04 completed · next PHASE-05
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -49,6 +49,7 @@ fresh-as-of: 2026-12-23 · PHASE-03 completed · next PHASE-04
 - DEC-043..063 (5a147aa, 37809db); RV-041 (concluded, 3a9ec19); RV-042 (37809db, d8292a9); `design.md` §1–§11 (run rev 66)
 - PHASE-01: migration 0006, `core/rally.lisp` view structs, rally facts and reads, `read-inbox` notice branch, suite `:rally` (column readings in the Autonomy log)
 - PHASE-03: `core/rally.lisp` part 1 (open-answer, transition rules 1–10/15, turn-pass/end/bind bodies, ask-bodies, parse-answer, notice-text, close/stop answers); IMP-007
+- PHASE-04: `core/rally.lisp` part 2 (dropped-ball a/b/c, rules 11–14, rally-tick-bodies, stop-check-answer, interrupt-answer, hook-reads)
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
@@ -102,3 +103,8 @@ fresh-as-of: 2026-12-23 · PHASE-03 completed · next PHASE-04
 - PHASE-03 · gate 30/31/29 s (worker) and 28 s (orchestrator) warm; one 31 s overrun, test-broker 23–25 s critical path; per user ruling logged, not halting · decided
 - PHASE-03 · for PHASE-05: decide's `stamped-by` puts `:launch` first via `list*`; facts already carrying `:launch` (old-holder `:delivery-acknowledged`, sender-less notices `:launch nil`) must not be re-stamped or the messages CHECK breaks · deferred to PHASE-05 (in scope)
 - PHASE-03 · friction: all core test files share one package, so same-named helpers silently redefine each other (worker hit `json-value`, `body-value`, `*rally-id*`) · deferred to IMP-007
+- PHASE-04 · worker = Sonnet capsule-worker · criteria transcription with readings pre-resolved in plan.md; no Opus needed (no failures) · decided
+- PHASE-04 · local readings, scope unchanged: `rally-tick-bodies (view reads &key claims fresh)` takes claims/fresh as rally-ID lists; one ask per tick (restart, else fresh, else 60 s timer); steps 3 (stop deadline) and 4 (drop) exclusive in one tick, the drop found at the next tick (a same-transaction `:stop-allowed` would count as since N); stop-check target generation = asked+1 (holds with or without a run outstanding); new `hook-reads` (run-current-p, turn, attempt, attempt-rally) for per-request reads; `words` ride every stop-check answer while L is in a live rally; report-interrupt answers `{rally, state}` whenever L is in a live rally, `{}` otherwise (PHASE-02 `paused` example unchanged, still correct); null notice counts as seen in condition b; stall's human notice is a `rally-notice` `:message-sent` with `:launch nil` · decided
+- PHASE-04 · gate 28 (worker), 29/28 s (orchestrator) warm; within budget · decided
+- PHASE-04 · for PHASE-05: first stop-check of the holder emits no `:party-acted` (uses `ask-bodies`); decide adds it per the planning reading (C-156); `:stop-attempted`/`:stop-resolved` carry explicit `:launch`, do not re-stamp · deferred to PHASE-05 (in scope)
+- PHASE-04 · `notice-text :stop-check` words address the holder even in answers to a non-holder (hook ignores them unless `hold`) · deferred to PHASE-11 (in scope)
