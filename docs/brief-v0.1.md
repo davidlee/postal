@@ -156,6 +156,15 @@ Agent tools:
 | `reply` | Answer a delivery. Sends to its sender and acknowledges it in one transaction. If the sender has retired, it does neither, and tells the agent to use `ack`. |
 | `ack` | Acknowledge one or more of the caller's deliveries. Repeating it is harmless. |
 | `status` | For a sent message: each delivery's state and wake status (§6). |
+| `rally-open` | Start a rally with one other agent (see "Rallies" below). Optional: a limit of round trips (20 at most), and a referee, its reference and the two role labels, all together or none. |
+| `rally-close` | End a rally that the caller is in, by its ID. Optional text goes to the other agent as a final quiet message. |
+| `rally-show` | The caller's rally, or one given: state, round, holder, role labels, referee and reference, fault. |
+
+**Rallies.** A rally is a turn-taking exchange between two agents that the broker drives: it keeps whose turn it is, and wakes the
+new holder when the turn passes, even if that agent has no mail. Without a referee, the holder's first message to the other agent
+passes the turn. With a referee, a program that the human has registered by name (`docs/install.md`, "Referees") says whose turn it is.
+While an agent holds the turn, its end-of-turn hook refuses a stop, up to three times. A rally ends when its referee says it is over,
+when a party closes it, when the human stops it, at its round limit (20 by default), or when a party's session ends.
 
 **Retries.** The adapter gives each `send`, `reply` and `ack` call a request ID, and reuses it when it retries after a lost
 connection or broker restart. A repeat with the same launch and request ID returns the first result, even if the recipient has
@@ -170,6 +179,7 @@ Human CLI. `queues` and `tail` matter most and are built first:
 | `postal tail` | Follow messages, acknowledgements, wake results and launches arriving or retiring, as they happen. Shows a short preview of each body; a flag shows it in full. Optionally start with recent history. |
 | `postal cap` | Show or change a running session's send cap. Uses the admin socket. |
 | `postal list`, `send`, `inbox`, `reply`, `ack`, `status` | The same operations as the agent tools, as `human`. |
+| `postal rally show`, `rally stop` | Show rallies, or end one. |
 
 `queues` and `tail` cover all projects unless one is named, and never acknowledge anything. `tail` is a live view. It can
 miss events while disconnected, and is not a log to build on.
@@ -248,6 +258,11 @@ works (EVD-010), but it needs a warning accepted by hand at startup.
 Everything else is quiet, including replies to replies and to group or broadcast messages, and the sender is told so. This stops
 two agents from waking each other indefinitely by replying.
 
+**In a rally** the turn decides, not the message type. Mail between the two parties of an open rally never wakes by itself, and a
+message that passes the turn wakes nobody directly. The broker sends the new holder a turn notice, a message from postal with no
+sender, and that notice wakes it. A nudge, which repeats the notice to a holder that has dropped the ball, wakes it too. Rally
+notices about how a rally ended are quiet. Before a rally is open, while it is still binding its roles, mail keeps the rules above.
+
 To continue an exchange, such as asking for a second review, send a new message that names the earlier one. It wakes the
 recipient and counts towards the cap.
 
@@ -259,7 +274,8 @@ owner    ── send "fixed, please recheck" ▶ reviewer   wakes; follows up th
 
 **Send cap.** Three sends per turn by default, as a starting value to tune. It can be set per session, for example for an orchestrator with
 more than three peers: for now only at launch (`POSTAL_SEND_CAP`, 1 to 1000), and later also while running (`postal cap`, which comes with the CLI). Agents have no tool to change it. The
-first reply to each delivery is free, as are acknowledgements. A group or broadcast message counts once. The human has no cap.
+first reply to each delivery is free, as are acknowledgements. In a rally without a referee, the message that passes the turn is
+not counted and not refused. A group or broadcast message counts once. The human has no cap.
 
 No cap applies while the current turn is unknown: before the first report of a turn, and after a new harness has started in the session.
 

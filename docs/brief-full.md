@@ -255,6 +255,8 @@ Allow one automatic round trip per direct request. A can wake B by direct messag
 
 Apply the send budget independently. When wake eligibility runs out, deliver quietly and report the suppression to the sender and journal. Consume the return allowance atomically with the eligible reply.
 
+**Rally exception (SL-008).** Q16 stays for ordinary mail, and for mail sent while a rally is still binding its roles. Between the two parties of an open rally, the turn decides who is woken, not the message type: such mail never wakes by itself, and the broker's turn notice wakes the new holder. In a rally without a referee, the message that passes the turn is not counted against the send cap and not refused by it. Every other rally message counts as usual.
+
 ### Q17 · What if one wake covers several requests? — Decided
 
 **Revised.** v0.1 has no return-wake allowance. Q16's revised rule applies to each delivery.

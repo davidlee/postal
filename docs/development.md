@@ -32,8 +32,8 @@ spikes/    throwaway probes from SL-001; not linted
   Each file is one package with an explicit export list.
 - **Tests** use FiveAM. `just test-core` runs the core's tests in a Lisp that loads nothing else of ours. `just test` starts
   the dev database and runs the rest, one Lisp for each suite, side by side. `just test-only NAME...` runs single broker tests.
-- **Five suites** of broker tests: `:broker` (`just test-broker`), `:mail` (`just test-mail`, the mailbox), `:wakes` (`just test-wakes`, wakes
-  over a database and sockets, the outbox included) and `:human` (`just test-human`, the human's mailbox and the CLI's sockets, over a database and sockets) stay inside one Lisp, and `:program` (`just test-program`) starts the broker as a program, which takes about 0.6 s each time. `in-suite` at the top of a file chooses. Another suite needs a name in `run-suites` and a part in the `justfile`.
+- **Six suites** of broker tests: `:broker` (`just test-broker`), `:mail` (`just test-mail`, the mailbox), `:wakes` (`just test-wakes`, wakes
+  over a database and sockets, the outbox included), `:human` (`just test-human`, the human's mailbox and the CLI's sockets, over a database and sockets) and `:rally` (`just test-rally`, rallies, over a database) stay inside one Lisp, and `:program` (`just test-program`) starts the broker as a program, which takes about 0.6 s each time. `in-suite` at the top of a file chooses. Another suite needs a name in `run-suites` and a part in the `justfile`.
 - **PostgreSQL** is reached through Postmodern. The broker's threads share one connection, which holds the database's lock, and only one
   thread may use it at a time. A new thread has no current connection: `with-store-transaction` binds it. A notification that arrives
   while a query runs is only signalled as a warning, so `LISTEN` needs a connection of its own.
@@ -102,7 +102,7 @@ spikes/    throwaway probes from SL-001; not linted
 - **Lint** (`just lint-ts`) is typescript-eslint's strict rules with zero warnings, copied from malebolge. `just typecheck`
   runs `tsc --noEmit`.
 - **Formatter:** Biome (`just fmt`), from the flake. npm's Biome binary does not start on NixOS.
-- **Test runner:** `node --test`. `just test-client` runs the tests in `cli/`, `client/`, `mcp/`, `hook/` and `harness/pi/`, and needs no broker and no database. `just test-e2e` runs
+- **Test runner:** `node --test`. `just test-client` runs the tests in `cli/`, `client/`, `mcp/`, `hook/`, `harness/pi/` and `referee/` (the doctrine referee, against recorded fixtures), and needs no broker and no database. `just test-e2e` runs
   `tests/*.test.ts` and needs both.
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
@@ -121,7 +121,7 @@ spikes/    throwaway probes from SL-001; not linted
 - **The MCP server** is `mcp/postal-mcp.ts --harness claude|codex`, a process on standard input and output. `mcp/server.ts` serves any two streams, so its
   tests need no process. Standard output is for the protocol alone. A failed call is a result with `isError`, which the agent reads; only a message that is
   no request, or an unknown method, gets a JSON-RPC error. It ends when its input closes.
-- **The hook** is `hook/postal-hook.ts`, for `SessionStart` and `UserPromptSubmit` of both harnesses. It ends within 1 s of the start of its process and exits 0, whatever
+- **The hook** is `hook/postal-hook.ts`, for `SessionStart`, `UserPromptSubmit`, `Stop` and `Interrupt` of both harnesses (the last two are the rally's stop guard and interrupt report). It ends within 1 s of the start of its process (a `Stop` within 4 s, which it spends polling the broker for the stop attempt) and exits 0, whatever
   happens: the harness waits for it, and gives its output to the agent. At a prompt with a turn's ID it reports the turn. If mail waits then, it prints the notice as one JSON object, and only when that is
   written does it send `report-notice`. At a session's start, and at a prompt without a turn's ID, it reports the conversation. It prints nothing but that notice, and nothing on standard error.
 - **The fragments** of Claude's and Codex's settings in `harness/` name both programs by their place in the installed home. `tests/blanking.test.ts` runs each command of them.
@@ -154,6 +154,9 @@ harness that says what it was started with and connects with the real client.
 
 `tests/end-to-end.test.ts` has one test for each case of the SL-003 design, section 6: the real broker as a process, a scratch database, the real client and
 the shipped runner, shim and launcher. `just test-e2e` runs it together with the launcher's tests.
+
+`just test-rally-e2e` runs only the two end-to-end tests of rallies: one without a referee, and one with a stub referee (the RV-037 case). Run it when
+you change rallies, the hooks or the referee path. It is also part of the gate, through `test-e2e`.
 
 - **A restart** is a second `TestHost.startBroker`, on the same directory and database. End the first one with `stop()` (SIGTERM, gives the exit code) or
   `kill()` (a crash). `startBroker` waits until PostgreSQL has let go of the last broker's connection, and so of its lock.
@@ -212,6 +215,11 @@ Put the versions with which the checks passed into `docs/harness-capabilities.md
 
 **When:** at a slice's audit, and after changing the sockets, the launcher or the CLI's refusal.
 
+- **The doctrine referee against the installed doctrine:** `just check-doctrine-contract [ref] [dir]`. The referee's fixtures are recordings of
+  `doctrine show --json`, so a change in doctrine shows here and not in the gate. The recipe builds `postal-referee-doctrine-rv`, runs it on the
+  review `ref` (`RV-046` unless given) in `dir` (this checkout unless given), and checks the shape of its answer. It needs the host's `doctrine`
+  and a ledger, so run it from the ledger's worktree. Run it after an upgrade of doctrine, and before registering the referee
+  (`docs/install.md`, "Referees").
 - **From a real jail:** neither `human.sock` nor `admin.sock` can be reached, and `postal` is not installed. A jail mounts only its
   launch's directory, `<runtime>/launches/<id>/` (design SL-007 §3; `~/flakes/agents/postal-launch.nix`). In an agent's shell in a
   jail, with `<runtime>` the host's runtime directory (`$XDG_RUNTIME_DIR/postal` unless `POSTAL_RUNTIME_DIR` is set):

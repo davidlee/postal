@@ -171,8 +171,9 @@ for home in ~ "$jail"; do
 done
 ```
 
-The diff adds one `SessionStart` entry with `CLAUDE_ENV_FILE` (unless it was there), and one `SessionStart` and one `UserPromptSubmit`
-entry with `postal-hook.ts`. It removes nothing except that a line before an added entry may gain a comma.
+The diff adds one `SessionStart` entry with `CLAUDE_ENV_FILE` (unless it was there), and one each of `SessionStart`, `UserPromptSubmit`,
+`Stop` and `Interrupt` with `postal-hook.ts`. `Stop` has a timeout of 5 s and `Interrupt` of 2 s: `Stop` is the guard that refuses to end the
+turn of a holder in a rally, and `Interrupt` reports that the user interrupted the turn. It removes nothing except that a line before an added entry may gain a comma.
 
 Let Claude itself add the server, because a running Claude also writes to `.claude.json`. `command` avoids the zsh function of step 2:
 
@@ -223,7 +224,7 @@ for home in ~ "$jail"; do
 done
 ```
 
-The diff adds one `SessionStart` and one `UserPromptSubmit` entry with `postal-hook.ts`.
+The diff adds one each of `SessionStart`, `UserPromptSubmit`, `Stop` and `Interrupt` with `postal-hook.ts`, with the same timeouts as Claude's.
 
 **From an install of 094478f or earlier**, postal's hooks are also at the end of `.codex/config.toml`: the comment "postal: report the
 conversation", then `[[hooks.SessionStart]]`, `[[hooks.SessionStart.hooks]]`, `type` and `command`, and the same four lines for
@@ -245,7 +246,7 @@ and `[hooks.state."<home>/.codex/config.toml:user_prompt_submit:0:0"]`, are then
 
 **Approve the hooks.** Codex runs a hook only when its user has approved it, and `codex exec` does not mention one that it skips (EVD-039). So
 start Codex once in each home: `codex` on the host and `jcx` in a project with jails. It shows "Hooks need review". Choose "Review
-hooks", check that both commands are `node ~/.local/lib/postal/hook/postal-hook.ts`, and trust them. Do this again whenever a hook's command or
+hooks", check that every command is `node ~/.local/lib/postal/hook/postal-hook.ts`, and trust them. Do this again whenever a hook's command or
 the configuration file that declares it changes: hooks moved from `config.toml` to `hooks.json` need approval again. An update of postal's files does not need it.
 
 If Codex warns that it loads hooks from both `hooks.json` and `config.toml`, a hook table is left in `config.toml`: take it out as above.
@@ -293,15 +294,15 @@ Do these on the first start of each harness after step 3, with the broker runnin
 
    pi blanks the variable only if its postal extension loads. pi starts even when a pinned package fails to install, so check
    every pi home.
-2. In Claude and in Codex, on the host and in the jail, `/mcp` lists the server `postal` as connected, with 7 tools.
+2. In Claude and in Codex, on the host and in the jail, `/mcp` lists the server `postal` as connected, with 10 tools.
 3. In each of the seven starts, tell the agent: "Call postal_self_identify with the role test." The result must say `"applied":true`. That
    shows the tools, the broker and the report of the conversation together. `false` means that the broker does not know this conversation as the launch's
    current one, so the hook, or in pi the extension, did not run or failed:
 
    | harness | look at |
    |---|---|
-   | Codex | `/hooks` shows whether both hooks are approved. "hook exited with code 127" means that a login shell finds no `node`; 1, that postal's files are missing. |
-   | Claude | `/hooks` lists both hooks. `claude --debug` shows how each run ended. |
+   | Codex | `/hooks` shows whether all the hooks are approved. "hook exited with code 127" means that a login shell finds no `node`; 1, that postal's files are missing. |
+   | Claude | `/hooks` lists all the hooks. `claude --debug` shows how each run ended. |
    | all | The broker's log has a line `conversation-changed` for each new conversation: `journalctl --user -u postal-broker`. |
 
 4. Check a wake, as in step 5, "Wakes and the send cap".
@@ -327,7 +328,7 @@ requires `services.postgresql`.
   is its own journal stream, so the log never waits (RV-025 F-9). Rebuild with `just home-switch`.
 
 The broker applies its migrations when it opens the database. The second one adds the mailbox. From then on the database holds mail that exists
-nowhere else; "Backups" below is about its copies. The third adds wakes and the send cap. It keeps all mail, and mail from before it wakes nobody. The fourth adds an index only.
+nowhere else; "Backups" below is about its copies. The third adds wakes and the send cap. It keeps all mail, and mail from before it wakes nobody. The fourth adds an index only. The fifth adds the human address, and the sixth the rallies (step 6, "To rallies").
 
 Check:
 
@@ -356,6 +357,27 @@ and its body is `d:<8> your message m:<8> was not acknowledged`. The program is 
 ends non-zero or is killed is logged, and the mail stays. Notifications are not replayed for mail that was there before the broker
 started. Set `POSTAL_NOTIFY` in the broker's environment before it starts; `journalctl --user -u postal-broker` shows the log line
 for a blank setting or a failure.
+
+### Referees
+
+A rally can have a *referee*: a program that the broker runs to learn whose turn it is, and whether the exchange is over. The human
+registers each one by name; an agent chooses it by that name when it opens a rally. The broker has none until one is set.
+
+- **Registering.** Set `POSTAL_REFEREE_<NAME>` to the absolute path of the program, in the broker's environment before it starts, as for
+  `POSTAL_NOTIFY`, through `~/flakes`. `<NAME>` is `[A-Z0-9][A-Z0-9_]*`. It registers the name in lower case with `-` for `_`, so
+  `POSTAL_REFEREE_DOCTRINE_RV` is the referee `doctrine-rv`. A blank value registers nothing. A value that is not an absolute path, or
+  a `<NAME>` outside that form, stops the broker, and the message names the variable. The broker logs the registered names at start:
+  `journalctl --user -u postal-broker | grep referees`.
+- **The doctrine referee** is the flake output `postal-referee-doctrine-rv`. It reads a doctrine review ledger (RV): the rally ends when
+  nothing in the review is outstanding. Set `POSTAL_REFEREE_DOCTRINE_RV=/…/bin/postal-referee-doctrine-rv`, the output's path.
+- **`doctrine` must be on the broker's `PATH`.** The doctrine referee runs `doctrine show --json`, and finds `doctrine` on the `PATH`
+  that it gets from the broker. `doctrine show` starts no child process.
+- **A referee only reads (DEC-062).** The broker runs it with the reference as its only argument, in the opener's worktree, with the
+  broker's own environment, and ends it after 10 s. It must run nothing that it finds in the worktree. Register nothing that writes.
+- **Check it** against the installed doctrine, from the worktree of a ledger, before registering it, and again after each upgrade of
+  doctrine: `just check-doctrine-contract` (`docs/development.md`, "Checks outside the gate").
+
+A referee that fails holds the turn where it is, and three failures in a row end the rally as faulted. `postal rally show` names the fault.
 
 ### Backups
 
@@ -488,14 +510,26 @@ or by reading its inbox, and then becomes `unneeded`. If the harness is started 
   such report on, that is, from the next prompt. The tools' old descriptions say nothing of it: the agent learns of the cap from the refusal, `cap-reached`.
 - **pi** gives no notice and reports no turn, so no cap applies. Prompt it to look at its inbox.
 
+### To rallies
+
+For an installed postal whose last migration is `0005`. The points above hold, in their order, and this comes with them.
+
+- **The broker** migrates to `0006` when it restarts, so back the database up first (step 5, "Backups"). An older broker refuses a database at
+  migration 6 (`newer-database`).
+- **The hooks** gain `Stop` and `Interrupt` entries, which the commands of step 3 add to `settings.json` and `hooks.json`. Codex needs the new
+  entries approved ("Approve the hooks" in step 3). A running session reads them at its next event; the guard, in a session that started before, works from then on.
+- **The adapters** of Claude, Codex and pi carry the three rally tools, and pi's extension the stop guard: start each harness again to get them.
+  Until then a session has no tool to open, close or show a rally.
+- **A referee**, if you want one: "Referees", in step 5.
+
 ## 7. Go back
 
 **Harnesses only.** This needs no change of the broker or the database, and is usually enough. For a commit that has no `mcp/` or `hook/`, first take postal's
 entries out of the homes, or Codex does not start:
 
-1. Claude: remove the two entries with `postal-hook.ts` from `.claude/settings.json`, and run
+1. Claude: remove the entries with `postal-hook.ts` from `.claude/settings.json`, and run
    `HOME=<home> command claude mcp remove --scope user postal`.
-2. Codex: remove the table `[mcp_servers.postal]` from `.codex/config.toml`, and the two entries with `postal-hook.ts` from `.codex/hooks.json`.
+2. Codex: remove the table `[mcp_servers.postal]` from `.codex/config.toml`, and the entries with `postal-hook.ts` from `.codex/hooks.json`.
    An install of 094478f or earlier has those hooks in `config.toml` instead; take them out as in step 3, "Codex".
 3. Leave the entries that blank `POSTAL_SOCKET`.
 
@@ -512,6 +546,9 @@ back the migrations that the older one does not have, the newest first, and then
 ```sh
 systemctl --user stop postal-broker
 ```
+
+**Past migration 6.** Migration `0006` adds rallies. An older broker refuses a database at migration 6 (`newer-database`), and there is no
+script to take it back: restore the backup from before the upgrade (step 5, "Backups", "Restore").
 
 **Past migration 5.** Migration `0005` adds the human address, cap overrides and the new indexes. An older broker refuses a
 database at migration 5 (`newer-database`: "The database has a newer migration than this broker"). There is no script to take it
