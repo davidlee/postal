@@ -12,7 +12,7 @@ tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
 context = "A referee decides whose turn it is and whether a rally is over (IDE-002). Letting an agent name a command would let it run any program as the broker."
-choice = "The human defines each referee as a command in the broker's configuration, under a name (such as doctrine-rv). An agent opening a rally gives a referee name and a reference (such as RV-037). The broker runs the command with the reference as an argument, never through a shell, in the rally's directory with a timeout. The command prints {turn, over, parties} as JSON. Agents never supply a command."
+choice = "The human defines each referee as a command in the broker's configuration, under a name (such as doctrine-rv). An agent opening a rally gives a referee name and a reference (such as RV-037). The broker runs the command with the reference as an argument, never through a shell, in the opener's worktree (DEC-055) with a timeout. The command prints {turn, over, parties} as JSON. Agents never supply a command."
 alternatives = ["Agents pass a command line: lets any agent run any program as the broker", "Referees linked into the broker: couples postal to doctrine's code and language"]
 rationale = "The human controls what runs; agents only choose among what the human allowed. The contract keeps postal and doctrine uncoupled."
 consequences = ["The registry's form and the working directory are design questions (inq-14, inq-15)", "A small doctrine adapter ships with postal (inq-18)"]

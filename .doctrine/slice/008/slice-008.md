@@ -25,7 +25,7 @@ Origin: IDE-002 (the shape and its reasons), ISS-005 (the stall, with the broker
 | Reply wake rule | Only the first reply to a delivery that is not a reply wakes (Q16). | `broker/core/mail.lisp` `reply-wakes-p`; `docs/brief-full.md` Q16 |
 | Wakes | One per delivery: a wake exists to get mail seen. Nothing wakes an agent that has no mail. | `broker/core/wakes.lisp` |
 | Turn signal | The hook runs on `SessionStart` and `UserPromptSubmit`: the broker sees a turn start, **not its end**. | `hook/postal-hook.ts` |
-| Processes | The broker already runs child processes (the notifier in SL-007's design). | `broker/processes.lisp` |
+| Processes | The broker already runs child processes: SL-007's notifier. | `broker/notifier.lisp` |
 | Doctrine read | `doctrine show RV-NNN --json` gives `awaiting` (`raiser`/`responder`/`none`), `concluded`, `raiser`, `responder`. Declared one read shape in doctrine SPEC-032; external stability requested in doctrine IMP-538. | `~/dev/doctrine/src/review_ledger/derive.rs:56` |
 | Identity | A ledger can name the wrong session (RV-037 names `orrery.54` for postal.15, ISS-004). Names are reused after a launch retires. | ISS-004 |
 
@@ -61,35 +61,42 @@ Agreed with the human (2026-12-22):
 
 ## Affected surface (coarse)
 
-`broker/core/` (mail, wakes, protocol, decide), `broker/` (store, broker, processes), `broker/migrations/`, `client/` (tools, protocol), `hook/`, `harness/`, `mcp/`,
+`broker/core/` (mail, wakes, protocol, decide, a new rally module), `broker/` (store, broker, a process runner taken from the notifier), `broker/migrations/`, `client/` (tools, protocol), `hook/`, `harness/`, `mcp/`,
 `protocol/examples/`, `docs/`, `tests/`; `launcher/` (jj workspace roots, DEC-055), `referee/` and `flake.nix` (the doctrine adapter, DEC-056).
 
-Design decisions: DEC-043 to DEC-060 (design run dr-01a29b57). Split out: IDE-003 (referee config file), IMP-006 (context size and threshold).
+Design decisions: DEC-043 to DEC-063 (design run dr-01a29b57); the design is `design.md`. Split out: IDE-003 (referee config file), IMP-006 (context size and threshold).
 
 ## Risks, assumptions, open questions
 
-- **Turn end is not observed (open, for research).** "Ask the referee at turn end" assumed the broker sees turn ends. It does not. Candidates: a `Stop` hook per harness
-  (support in Claude, Codex and pi to be checked); or ask at each turn start, rally message and acknowledgement, plus a slow timer for a dropped ball. A wake sent to a
-  busy agent is held by its harness until it is idle (to confirm), which would make timer-based checks safe.
-- **Waking without mail (open, for design).** Wakes are per delivery. Likely shape: the broker delivers a rally notice ("your turn in rally R") and wakes for it, like
-  the stranded notice. Keeps one wake path.
-- **Send cap.** Does rally mail count against the cap of 3 per turn? A review turn can answer several findings in one message, so probably as today.
-- **Jail (RSK-001). Decided by the human, 2026-12-22: downwards only.** An unjailed agent may open a rally with a jailed one. A jailed agent may not open
-  one with an unjailed one: the broker refuses. Once an unjailed agent has opened a rally, the jailed party's turns wake it, up to the round limit; the opener
-  accepted that by opening. Recorded on RSK-001.
-- **Order. Decided by the human, 2026-12-22:** SL-007 is a hard prerequisite (human socket for stopping a rally; the notifier's child-process runner).
-- **Token cost (RSK-004).** Every rally turn and nudge is a wake. Waking a large session after its prompt cache expired re-sends its whole context at
-  full price. Rallies multiply this; design must weigh a context threshold at open, or holding nudges after the cache window.
-- **Referee failure.** Timeout, bad JSON, non-zero exit: the rally must not spin. Likely: hold the turn, record a fault, show it in status.
-- **Overlap with SL-007** (Human CLI, at `plan`). Both change the protocol and status output. Assumed: SL-007 lands first; rallies then show in its `tail`/`thread`.
-- **Doctrine contract.** The adapter breaks silently if doctrine renames a field, until IMP-538 is done. A contract test on the postal side covers the adapter's
-  mapping.
+Settled by the design (each line names where):
+
+- **Turn end.** The broker does not see a turn end. An end-of-turn hook polls `stop-check` and blocks the holder's stop (DEC-058); a
+  timer asks the referee and finds a dropped ball (DEC-048, DEC-059).
+- **Waking without mail.** A turn pass delivers a turn notice and wakes for it on the existing wake path (DEC-051).
+- **Send cap.** Rally mail counts as today, except the message that passes the turn (DEC-057).
+- **Jail (RSK-001).** Downwards only, as the human decided (DEC-046).
+- **Order.** SL-007 first; it has landed, and this slice builds on its code (DEC-045).
+- **Referee failure.** A fault holds the turn and is retried; three in a row end the rally as faulted (DEC-053).
+- **Party gone or restarted.** The rally ends as party-gone; after a broker restart every live rally is asked again (DEC-061).
+- **Doctrine contract.** A contract test on recorded `doctrine show --json` output, plus a check against the installed doctrine
+  (DEC-056).
+
+Still open:
+
+- **Token cost (RSK-004).** Every turn and nudge is a wake, and a wake after the prompt cache expired re-sends the whole context. v1 has
+  no context threshold; it shows each party's time since its last turn start (DEC-060). Thresholds are IMP-006.
+- **Tuning.** Nudge spacing, the stall clock and the refusal budget are first guesses (DEC-059); the human expects to tune them after
+  watching real rallies.
+- **One live rally per launch** is a v1 limit (DEC-050), not a principle.
+- **Gate budget (POL-001).** The new test parts are estimated, not measured; the end-to-end rally test must stay a required check
+  (design §10).
 
 ## Verification / closure intent
 
 - The RV-037 sequence replayed end to end with two test launches and a stub referee: no stall, the rally ends when the stub reports `over`.
 - Each ending (referee, closing message, human stop, round limit) and each referee failure has a test.
 - Binding: a referee whose parties differ from the declared role labels, or that answers over, is refused at open (DEC-049).
+- The witnesses in design §10, including those named for review findings RV-041 and RV-042.
 - A real run: a doctrine review between a Claude and a Codex session completes with no human input after the opening prompt.
 
 ## Summary

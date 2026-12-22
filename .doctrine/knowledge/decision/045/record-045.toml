@@ -12,7 +12,7 @@ tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)
 context = "SL-008 needs a human socket to stop a rally, and a child-process runner to run the referee. SL-007's design introduces both (human socket, tail, notifier)."
-choice = "SL-007 lands first. SL-008 is designed and built on SL-007's design (sockets, tail events, notifier's runner), not on the code as it is today."
+choice = "SL-007 lands first. SL-008 is designed and built on SL-007 as implemented (human socket, tail events, the notifier's process code in broker/notifier.lisp, migration 0005), and its design cites that code."
 alternatives = ["Build in parallel and merge: two slices change the protocol, status and the socket table at once", "SL-008 first with its own runner and stop path: a parallel implementation SL-007 would then duplicate"]
 rationale = "Reuse SL-007's runner and human socket instead of building them twice."
 consequences = ["SL-008 cannot be planned to execute before SL-007 phases that it builds on have landed", "Rally facts show in SL-007's tail and thread"]

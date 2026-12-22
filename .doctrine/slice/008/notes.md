@@ -19,6 +19,19 @@ Map: `doctrine design tree SL-008` (inq-1..inq-24). Summary only; the map is the
 - **Constraining governance:** ADR-001, ADR-002, CON-001, DEC-007/022, DEC-011/012, DEC-021/036, DEC-028, DEC-029/030/042, DEC-032,
   DEC-038, DEC-040, POL-001, RSK-002; SL-007 design §3, §5, §6.
 
+## Review passes (2026-12-22, run revision 72)
+
+- RV-041: review of the decisions before drafting; 9 findings, concluded.
+- RV-042: adversarial review of every section as drafted (reviewer A, a separate Claude session); 33 findings, all verified,
+  concluded at run revision 68.
+- RV-043: the run's reviewing-stage ledger; no findings yet.
+
+What a further pass would probe: the draft was patched finding by finding across §2–§10, so the risk now is seams between sections, not
+missing mechanism. A pass should read the stop attempt (§3 `stop_attempts`, §4 tick step 3, §6 replay column, §7 rules 1–6) and the
+pause (§2 rule 11, §3 `:rally-paused`, §7 Interrupts) end to end for one consistent story, check that every §3 fact appears in a §4
+input row, and check that every §10 witness names something the sections define. It does not need to re-open mechanism RV-042 verified.
+Worth doing before lock, and cheap: one reader, one sitting.
+
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
 fresh-as-of: 2026-12-22 · design run dr-01a29b57 drafting rev 66 · after d8292a9
