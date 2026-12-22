@@ -33,12 +33,19 @@ note = """
 Round 3 reviewed all eleven answered findings against committed revision b0a752c, the locked design, the current fixture paths and Doctrine source. Replayed dependency placement, socket and no-op cutovers, historical fixture state, ASDF registration, stop cleanup, and phase and criterion order. Eight verified at plan level, three contested and one newly introduced sequencing finding raised. No suites or gate ran.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Round 4 checked all four answered findings against committed revision 5e0eaac and the current tree. Expanded every needs edge by satisfaction site in plan array order, checked the moved criterion lineage against the original plan, and replayed the direct-tick effect witness and acknowledgement timing boundary. Three original findings verified and one contested. One new finding is confined to the new C-544 proof mapping. No tests or gate ran.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
 
 [[finding]]
 id = "F-1"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The commitment ledger has no dependency graph to enforce"
 detail = """
@@ -82,6 +89,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "C-454 narrowed to PHASE-01/EX-7 (suite and recipe creation; later registrations stay on C-455). C-150 has no needs any more: its pure decision takes the names as input. New implicit C-544 (the dispatch-only read of 'registered referee names', PHASE-07/EX-1) needs C-249 (registry) and C-542 (the interim socket-matrix refusal being cut over), gated by PHASE-07/EN-1. A script checks that no needs edge points to a later phase: none does."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Expanded all five needs edges through every satisfaction site in 5e0eaac using plan array order, then checked the relying ENs. C-454 is now satisfied only at PHASE-01/EX-7 and no earlier pure C-150 site needs the PHASE-06 registry. The PHASE-07-only C-544 edges go back to PHASE-06/EX-3 and PHASE-02/EX-4, both named by PHASE-07/EN-1, and the PHASE-08 runner/registry dependencies are backward. No edge points to a later site.
+"""
 
 [[finding]]
 id = "F-2"
@@ -266,7 +280,7 @@ PHASE-06/EX-5 explicitly registers the runner test after the process helpers in 
 
 [[finding]]
 id = "F-8"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-07 needs a real intermediate no-op witness and a PHASE-08 cutover"
 detail = """
@@ -310,6 +324,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-16/EX-5: the direct tick yields exactly one (:ask-referee rally g) for the outstanding generation, observed reaching carry-out through test-broker.lisp's call observation, with no process invoked; phase-local observations go in the phase sheet. PHASE-16/VT-3 states both outcomes (PHASE-16: no invocation; after PHASE-08: one invocation and a bind), keywords :ask-referee and carry-out. PHASE-08/EX-7 cuts over both the request and tick parts."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-16/EX-5 now requires exactly one matching :ask-referee invocation of carry-out, which the existing call wrapper can observe (broker/t/test-broker.lisp:175-184, broker/broker.lisp:269-274), even though the child marker must remain absent at this boundary. VT-3 records the two outcomes and PHASE-08/EX-7 explicitly flips both the request and direct-tick cases to one real child and a bind. This catches a tick that silently drops the effect.
+"""
 
 [[finding]]
 id = "F-9"
@@ -940,7 +961,7 @@ PHASE-08/EX-9 and VT-7 put bounded stop/join and the failing-before-release fixt
 
 [[finding]]
 id = "F-30"
-status = "answered"
+status = "verified"
 severity = "minor"
 title = "The split reused criterion identifiers for different obligations"
 detail = """
@@ -972,6 +993,13 @@ role = "responder"
 disposition = "fix-now"
 response = "The false EX-6 attribution is removed from PHASE-08/EX-6; plan.md has an old-to-new table: 07/EX-2 to 16/EX-2, 07/EX-3 to 16/EX-1, 07/EX-5's dropped-ball part to 16/EX-3, 08/EX-3 to 17/EX-2, 08/EX-4 to 17/EX-3 plus 08/EX-9, 08/EX-5 to 17/EX-1 with witnesses at 08/EX-7 and 08/EX-8."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Compared f8348f9 and 5e0eaac. The restored PHASE-07/08 criterion IDs still describe the original surviving obligations and PHASE-08/EX-6 no longer claims it held the moved referee cases. plan.md:12-21 gives the original IDs and their correct new sites. Structured plan/proof references resolve, and the retired IDs in that table are explicitly historical.
+"""
+
 [[finding]]
 id = "F-31"
 status = "answered"
@@ -983,7 +1011,7 @@ Inference: a PHASE-04 executor can enter without a decision or a real ack path. 
 Fix: keep PHASE-04/VT-1 about the pure age boundary. Require the recorded choice at the earliest affected entrance, align PHASE-04/EX-1 with it, and put the real ack-to-clock witness at PHASE-05 after ack is wired (and over the persisted path in PHASE-16 if needed). Assert the chosen effect on :party-acted and on a subsequent tick, with source evidence from both call paths.
 """
 disposition = "fix-now"
-response = "PHASE-04/VT-1 now tests only the pure age boundary (30 min from the later of N and the last act; 29 min does not). New PHASE-05/EN-2 requires the user's answer to be recorded as the variances' basis before PHASE-05 starts. New PHASE-05/VT-5 (decide-test.lisp) witnesses ack's :party-acted, or its absence, as chosen, and a tick after it; PHASE-16/EX-3 adds the same over the store."
+response = "PHASE-04/EX-1's condition c now reads 'no act of H for 30 min since the later of N and its last act', reading last_act_at without deciding which inputs record it: a rally message, report-turn and stop attempt do, and an ack does or not as PHASE-05/EN-2 records."
 
 [[finding.turn]]
 act = "raise"
@@ -994,6 +1022,41 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "PHASE-04/VT-1 now tests only the pure age boundary (30 min from the later of N and the last act; 29 min does not). New PHASE-05/EN-2 requires the user's answer to be recorded as the variances' basis before PHASE-05 starts. New PHASE-05/VT-5 (decide-test.lisp) witnesses ack's :party-acted, or its absence, as chosen, and a tick after it; PHASE-16/EX-3 adds the same over the store."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+The new PHASE-05/EN-2 gate and PHASE-05/VT-5 and PHASE-16/EX-3 correctly move acknowledgement wiring and its witnesses to reachable phases. PHASE-04/EX-1 still explicitly limits condition c to a rally message, report-turn or stop attempt (plan.toml:112), while PHASE-05/EX-3 (144) and PHASE-16/EX-3 (216) permit the choice that ack also restarts the clock. That leaves a binding PHASE-04 exit encoding one side before assent. Make PHASE-04/EX-1 use the later of N and the supplied last qualifying activity, with qualification defined by PHASE-05 after EN-2. For the persisted witness, place the ack strictly between N and the 30-minute tick and state the expected nudge/no-nudge for the recorded choice so the same timing fixture rejects the other behavior.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-04/EX-1's condition c now reads 'no act of H for 30 min since the later of N and its last act', reading last_act_at without deciding which inputs record it: a rally message, report-turn and stop attempt do, and an ack does or not as PHASE-05/EN-2 records."
+
+[[finding]]
+id = "F-32"
+status = "answered"
+severity = "minor"
+title = "New C-544 credits the socket cutover with a registry read it does not verify"
+detail = """
+Observed in 5e0eaac: the new dispatch-only C-544 credits PHASE-07/EX-1 with filling the parsed open's registered-name read from make-broker (commitment-ledger.toml:6439-6449). EX-1 requires dispatch and a positive same-socket success, and EX-6 adds a positive registered-stub case; the transaction-read criterion EX-7 does not name the registered-name read. The current broker constructs typed inputs inside its transaction (broker/broker.lisp:318-323,445-465). PHASE-03's pure registry refusal tests only prove the decision given a supplied list. Inference: a dispatch adapter that admits every syntactically valid referee name could satisfy the cited positive cutover and the pure refusal test while violating the newly tracked dispatch-only obligation.
+Fix: cite the actual locked design heading "Each input" (design.md:452-456), require the live registry read in PHASE-07/EX-7, and add a real-socket well-formed but unregistered name case next to the registered success. Assert no-such-referee, no binding row and a still-usable socket. Bind C-544 and its proof to the read and cutover criteria.
+"""
+disposition = "fix-now"
+response = "PHASE-07/EX-1 adds a real-socket case: rally-open naming a well-formed unregistered referee answers no-such-referee and stores no rally, and a registered name opens one. PHASE-07/VT-1 gains keywords no-such-referee and RV-045 F-32."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-07/EX-1 adds a real-socket case: rally-open naming a well-formed unregistered referee answers no-such-referee and stores no rally, and a registered name opens one. PHASE-07/VT-1 gains keywords no-such-referee and RV-045 F-32."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
