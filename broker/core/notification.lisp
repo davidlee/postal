@@ -2,6 +2,7 @@
 
 (defpackage #:postal-broker/core/notification
   (:use #:cl)
+  (:import-from #:postal-broker/core/fields #:short-id)
   (:export #:notification-text #:notification #:notify-arguments #:+preview-limit+))
 
 (in-package #:postal-broker/core/notification)
@@ -31,10 +32,6 @@
                       (write-string "&gt;" out))
                      (t
                       (write-char character out)))))))
-
-(defun short-id (id)
-  "The first 8 characters of the ID text ID."
-  (subseq id 0 (min 8 (length id))))
 
 (defun notification (fact name project)
   "The title and body of the notification for FACT, of the launch NAME in PROJECT."

@@ -4,9 +4,13 @@
   (:use #:cl)
   (:export #:field-problem #:unknown-field-problem #:uuid-p #:uuid-prefix-p #:uuid
            #:clean-string-p #:control-character-p #:ascii-digit-p #:ascii-letter-p
-           #:ascii-lower-case-p #:digits-p))
+           #:ascii-lower-case-p #:digits-p #:short-id))
 
 (in-package #:postal-broker/core/fields)
+
+(defun short-id (id)
+  "The first 8 characters of the ID text ID."
+  (subseq id 0 (min 8 (length id))))
 
 (defun ascii-digit-p (character)
   "DIGIT-CHAR-P would also accept the digits of other scripts."

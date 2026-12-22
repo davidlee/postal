@@ -3,7 +3,8 @@
 (defpackage #:postal-broker/core/mail
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
-  (:import-from #:postal-broker/core/json #:json-equal)
+  (:import-from #:postal-broker/core/json #:json-equal #:json-object)
+  (:import-from #:postal-broker/core/rally #:refusal #:acceptance)
   (:import-from #:postal-broker/core/fields #:uuid)
   (:import-from #:postal-broker/core/wakes #:wake-status #:see)
   (:import-from #:postal-broker/core/launch-id
@@ -259,13 +260,6 @@ reply."
 (defconstant +default-send-cap+ 3
   "The send cap of a turn when the launch has no send_cap of its own.")
 
-(defun json-object (&rest keys-and-values)
-  "The JSON object with KEYS-AND-VALUES as alternating keys and values."
-  (let ((object (make-hash-table :test #'equal)))
-    (loop for (key value) on keys-and-values by #'cddr
-          do (setf (gethash key object) value))
-    object))
-
 (defun json-array (items)
   "ITEMS as a JSON array, never NIL."
   (make-array (length items) :initial-contents items))
@@ -297,12 +291,6 @@ reply."
 (defun launch-name-p (recipient)
   "True when RECIPIENT is a launch name, not a launch ID or :HUMAN."
   (and (stringp recipient) (not (launch-id-from recipient))))
-
-(defun refusal (code message)
-  (list :refused code message))
-
-(defun acceptance (bodies value)
-  (list :accepted bodies value))
 
 (defun cap-refusal (caller)
   "The refusal of a request that counts when the turn of CALLER has reached its cap, or NIL.

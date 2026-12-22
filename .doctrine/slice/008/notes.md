@@ -41,13 +41,14 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-02 completed · next PHASE-03
+fresh-as-of: 2026-12-23 · PHASE-03 completed · next PHASE-04
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
 - backlog: ISS-005, IDE-001, IDE-002, RSK-004; RSK-001 amended; doctrine IMP-538 (a267bbb59)
 - DEC-043..063 (5a147aa, 37809db); RV-041 (concluded, 3a9ec19); RV-042 (37809db, d8292a9); `design.md` §1–§11 (run rev 66)
 - PHASE-01: migration 0006, `core/rally.lisp` view structs, rally facts and reads, `read-inbox` notice branch, suite `:rally` (column readings in the Autonomy log)
+- PHASE-03: `core/rally.lisp` part 1 (open-answer, transition rules 1–10/15, turn-pass/end/bind bodies, ask-bodies, parse-answer, notice-text, close/stop answers); IMP-007
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
@@ -95,3 +96,9 @@ fresh-as-of: 2026-12-23 · PHASE-02 completed · next PHASE-03
 - PHASE-02 · interim guard `*unlanded-request-types*` (broker/broker.lisp) + `*rally-matrix*` (broker/t/rally-test.lisp); PHASE-07/09 remove entries and flip rows · decided
 - PHASE-02 · gate 28/27 s warm; within 30 s budget · no action · decided
 - PHASE-02 · inbox notices render via `inbox-text.ts`'s unknown-entry fallback until PHASE-10/11 (§8) · deferred to those phases (in scope)
+- PHASE-03 · worker = Sonnet capsule-worker · close transcription of EX-1..8 into pure core + contract tests · decided
+- PHASE-03 · DRY moves outside rally.lisp, behaviour unchanged: `json-object` mail→json.lisp, `short-id` notification→fields.lisp, `rally-open-problem` in protocol.lisp shared by `rally-open-from` and `open-answer`; `refusal`/`acceptance` now live in rally.lisp, imported by mail.lisp · decided
+- PHASE-03 · local readings, scope unchanged: `turn-pass-bodies (view to-launch reads)` with a `rally-reads` struct (old holder's open wakes, `notice-pending-p`, pre-minted notice IDs; C-543); notice-pending-p is a read, not a view slot (seen ≠ acknowledged); `transition` takes plain-list events and returns `:end reason`/`:bind`/`:pass`/`:unchanged`, rules 11–14 slot before the default row; no-referee message passes only from the holder; `parse-answer` returns `(values answer fault)`, binding-time role mismatch goes to rule 6 `roles-differ`, after binding it is the fault; limit 1–20 is the request type (no separate open refusal); `end-bodies :settle-p nil` is PHASE-05/EX-5's `:gone` stranding hook; `turn` words are generic ("Act on <ref> in its own system"), not doctrine-specific · decided
+- PHASE-03 · gate 30/31/29 s (worker) and 28 s (orchestrator) warm; one 31 s overrun, test-broker 23–25 s critical path; per user ruling logged, not halting · decided
+- PHASE-03 · for PHASE-05: decide's `stamped-by` puts `:launch` first via `list*`; facts already carrying `:launch` (old-holder `:delivery-acknowledged`, sender-less notices `:launch nil`) must not be re-stamped or the messages CHECK breaks · deferred to PHASE-05 (in scope)
+- PHASE-03 · friction: all core test files share one package, so same-named helpers silently redefine each other (worker hit `json-value`, `body-value`, `*rally-id*`) · deferred to IMP-007

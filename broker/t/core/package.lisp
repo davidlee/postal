@@ -1,7 +1,7 @@
 (defpackage #:postal-broker/core/tests
   (:use #:cl #:fiveam)
   (:import-from #:postal-broker/core/json
-                #:read-object #:json-equal)
+                #:read-object #:json-equal #:json-object)
   (:import-from #:postal-broker/core/fields
                 #:field-problem #:unknown-field-problem #:uuid-p #:uuid #:clean-string-p
                 #:uuid-prefix-p)
@@ -39,7 +39,7 @@
                 #:thread #:make-thread #:thread-address #:thread-limit #:thread-full
                 #:tail #:make-tail #:tail-history #:tail-full
                 #:cap #:make-cap #:cap-launch #:cap-set
-                #:rally-open #:rally-open-with #:rally-open-limit #:rally-open-referee
+                #:rally-open #:make-rally-open #:rally-open-with #:rally-open-limit #:rally-open-referee
                 #:rally-open-reference #:rally-open-mine #:rally-open-theirs
                 #:rally-close #:rally-close-rally #:rally-close-text
                 #:rally-stop #:rally-stop-rally
@@ -79,7 +79,12 @@
                 #:rally-view-notice-age #:rally-view-notice-seen-p
                 #:rally-view-stop-allowed-since-notice-p #:rally-view-refusals
                 #:rally-view-nudges #:rally-view-asked #:rally-view-answered
-                #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults)
+                #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults
+                #:make-open-launch #:make-open-reads #:open-answer
+                #:make-rally-reads #:transition #:transition-bodies #:turn-pass-bodies
+                #:end-bodies #:notice-text #:ask-bodies #:activity-bodies
+                #:parse-answer #:referee-answer-turn #:referee-answer-over
+                #:referee-answer-parties #:answered-bodies #:close-answer #:stop-answer)
   (:import-from #:postal-broker/core/decide
                 #:make-stored-launch #:make-state
                 #:stored-launch-turn #:stored-launch-sends #:stored-launch-send-cap

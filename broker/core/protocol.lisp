@@ -32,6 +32,7 @@
            #:cap #:make-cap #:cap-launch #:cap-set
            #:rally-open #:make-rally-open #:rally-open-with #:rally-open-limit
            #:rally-open-referee #:rally-open-reference #:rally-open-mine #:rally-open-theirs
+           #:rally-open-problem
            #:rally-close #:make-rally-close #:rally-close-rally #:rally-close-text
            #:rally-stop #:make-rally-stop #:rally-stop-rally
            #:rally-show #:make-rally-show #:rally-show-rally
@@ -932,24 +933,33 @@ or else a string, or a list for an array."
                     ((eq set 'null) nil)
                     (t set)))))
 
+(defun rally-open-problem (referee reference mine theirs)
+  "Why the referee's four fields of a rally-open cannot stand, as a message, or NIL: they come all
+four or none, in their grammars, and the labels differ."
+  (cond ((not (member (count nil (list referee reference mine theirs)) '(0 4)))
+         "referee, ref, mine and theirs come all four or none")
+        ((null referee) nil)
+        ((not (and (referee-name-p referee) (reference-p reference)
+                   (label-p mine) (label-p theirs)))
+         "referee, ref, mine and theirs must each be a word of their kind")
+        ((string= mine theirs)
+         "mine and theirs must differ")))
+
 (defun rally-open-from (object)
   "The request, or the error when the referee's fields are not all four or none, or the labels
 are one."
-  (let ((referee (gethash "referee" object))
-        (reference (gethash "ref" object))
-        (mine (gethash "mine" object))
-        (theirs (gethash "theirs" object)))
-    (flet ((refuse (message)
-             (make-protocol-error :bad-message message (valid-id object))))
-      (cond ((not (member (count nil (list referee reference mine theirs)) '(0 4)))
-             (refuse "referee, ref, mine and theirs come all four or none"))
-            ((and mine (string= mine theirs))
-             (refuse "mine and theirs must differ"))
-            (t (make-rally-open (gethash "id" object)
-                                (recorded-content object)
-                                (launch-id-from (gethash "with" object))
-                                (gethash "limit" object)
-                                referee reference mine theirs))))))
+  (let* ((referee (gethash "referee" object))
+         (reference (gethash "ref" object))
+         (mine (gethash "mine" object))
+         (theirs (gethash "theirs" object))
+         (problem (rally-open-problem referee reference mine theirs)))
+    (if problem
+        (make-protocol-error :bad-message problem (valid-id object))
+        (make-rally-open (gethash "id" object)
+                         (recorded-content object)
+                         (launch-id-from (gethash "with" object))
+                         (gethash "limit" object)
+                         referee reference mine theirs))))
 
 (defun rally-close-from (object)
   (make-rally-close (gethash "id" object)

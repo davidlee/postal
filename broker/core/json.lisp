@@ -3,7 +3,7 @@
 (defpackage #:postal-broker/core/json
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
-  (:export #:read-object #:json-equal))
+  (:export #:read-object #:json-equal #:json-object))
 
 (in-package #:postal-broker/core/json)
 
@@ -20,6 +20,13 @@
         ((and (realp a) (realp b))
          (= a b))
         (t (equal a b))))
+
+(defun json-object (&rest keys-and-values)
+  "The JSON object with KEYS-AND-VALUES as alternating keys and values."
+  (let ((object (make-hash-table :test #'equal)))
+    (loop for (key value) on keys-and-values by #'cddr
+          do (setf (gethash key object) value))
+    object))
 
 (defun surrogate-p (character)
   (<= #xD800 (char-code character) #xDFFF))
