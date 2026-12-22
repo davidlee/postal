@@ -345,3 +345,6 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - PHASE-11: side task: `:human` check-count variance is a loop counting checks (decided); a timing-skippable assertion in
   `tail-test.lisp` → ISS-006, not fixed here (PHASE-09's test). Tier: decided / deferred.
 - PHASE-11: gate 27 s, under 30 s; no test dropped. Tier: decided (recorded).
+- Seat, after PHASE-11: ISS-007 (C-77 unmet: `status` deliveries lack `to_project`; no retired flags for the CLI's party names) is a gap in this
+  slice's own explicit commitment, additive and in scope. Fix it as the first commit of the PHASE-12 charter (broker + examples + CLI), with a test
+  that would have caught it; then close ISS-007. Tier: decided.
