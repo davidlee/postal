@@ -47,7 +47,7 @@
            #:make-check #:make-hello-received #:make-report-received
            #:make-mail-received #:make-human-mail-received #:make-wake-result-received
            #:make-connection-closed
-           #:process-to-check #:names-another-process-p
+           #:process-to-check #:names-another-process-p #:new-run-p
            #:make-hook-received #:make-referee-answered #:make-rally-ticked
            #:decide #:decide-human #:decide-rally #:decide-cap #:cap-target #:make-cap-received))
 

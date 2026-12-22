@@ -17,6 +17,7 @@
   (:import-from #:postal-broker/core/decide
                 #:make-state #:make-check #:decide #:process-to-check #:names-another-process-p
                 #:state-stored #:stored-launch-retired-p
+                #:stored-launch-run #:stored-launch-turn #:new-run-p #:make-hook-received
                 #:make-hello-received #:make-report-received #:make-mail-received
                 #:make-wake-result-received #:make-connection-closed
                 #:make-human-mail-received #:decide-human
@@ -25,7 +26,10 @@
   (:import-from #:postal-broker/core/mail
                 #:make-send-reads #:make-reply-reads #:make-ack-reads #:make-status-reads
                 #:make-inbox-reads #:make-list-agents-reads #:make-self-identify-reads
+                #:make-open-request-reads #:make-close-request-reads
                 #:+inbox-limit+ #:candidate-id)
+  (:import-from #:postal-broker/core/rally
+                #:make-open-reads #:make-rally-reads #:rally-other-launch)
   (:import-from #:postal-broker/core/views
                 #:view-address-kind #:view-address #:thread-answer #:queues-answer
                 #:make-queues-reads #:+queues-shown-limit+)
@@ -41,8 +45,8 @@
                 #:queues #:queues-name #:queues-project #:queues-stranded
                 #:thread #:thread-address #:thread-limit #:tail #:tail-history #:tail-full
                 #:cap #:cap-launch #:message-line
-                #:rally-open #:rally-close #:rally-show #:stop-check #:report-interrupt
-                #:rally-stop)
+                #:rally-open #:rally-open-with #:rally-close #:rally-close-rally #:rally-close-text
+                #:rally-show #:stop-check #:stop-check-attempt #:report-interrupt #:rally-stop)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
   (:import-from #:postal-broker/store
@@ -54,7 +58,9 @@
                 #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
-                #:read-strandings #:read-event-context #:read-history)
+                #:read-strandings #:read-event-context #:read-history
+                #:read-rally-view #:read-launch-rally #:read-rally-reads #:read-hook-reads
+                #:read-open-launch)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -311,6 +317,8 @@ Return READ's value, or NIL when the broker is stopping."
         (:wake (post (broker-server broker) owner (second effect) (third effect)))
         (:answer (answer (second effect) (third effect)) nil)
         (:close-connection (end-connection (second effect)) nil)
+        ;; The referee is not run yet (SL-008 PHASE-08): the rally stays as it was committed.
+        (:ask-referee nil)
         ;; Nothing without a notifier, so mail never fails for want of one (§6).
         (:notify
          (let ((notifier (broker-notifier broker)))
@@ -356,16 +364,45 @@ committed all the same: the connection can end before the reply to a COMMIT arri
 ;;; along the path. A hello that the path refuses, because the launch has retired, ends the
 ;;; connection.
 
-(defun send-reads (launch request)
-  (let* ((to (send-to request))
-         (launch-p (not (eq to :human)))
-         (follows (send-follows request)))
-    (make-send-reads :record (read-request-record launch (request-id request))
+(defun send-reads-to (launch record to follows &key rally rally-reads)
+  "The reads of a message from LAUNCH to TO, a launch ID or :human, that follows FOLLOWS, when RECORD
+is the stored request. RALLY is the live rally of LAUNCH, and RALLY-READS those of a pass."
+  (let ((launch-p (not (eq to :human))))
+    (make-send-reads :record record
                      :recipient (if launch-p (read-standing to) (read-standing "human"))
                      :name-holder (and launch-p (read-name-holder (launch-id-name to)))
                      :follows-known-p (and follows (message-known-p launch follows))
                      :message (new-id)
-                     :delivery (new-id))))
+                     :delivery (new-id)
+                     :rally rally
+                     :rally-reads (or rally-reads (make-rally-reads)))))
+
+(defun send-reads (launch request)
+  (let ((rally (read-launch-rally launch)))
+    (send-reads-to launch (read-request-record launch (request-id request))
+                   (send-to request) (send-follows request)
+                   :rally rally :rally-reads (read-rally-reads rally))))
+
+(defun open-reads (broker launch request)
+  "What a rally-open of LAUNCH reads: both launches, the registered referees and the new rally's ID."
+  (make-open-reads :caller (read-open-launch launch)
+                   :other (read-open-launch (launch-id-text (rally-open-with request)))
+                   :referees (mapcar #'car (broker-referees broker))
+                   :rally (new-id)))
+
+(defun close-reads (launch request record)
+  "What a rally-close of LAUNCH reads: the named rally, live or not, what its end reads, and, when
+the close has a text for the other party, the reads of that message."
+  (let* ((view (read-rally-view (rally-close-rally request)))
+         (other (and (rally-close-text request) (rally-other-launch view launch))))
+    (make-close-request-reads
+     :record record :rally view :rally-reads (read-rally-reads view)
+     :send-reads (and other (send-reads-to launch nil (launch-id-from other) nil)))))
+
+(defun launch-rally-with-reads (launch)
+  "The live rally of LAUNCH, an ID text, or NIL, and what its end reads, as two values."
+  (let ((rally (read-launch-rally launch)))
+    (values rally (read-rally-reads rally))))
 
 (defun inbox-reads (address)
   (make-inbox-reads (read-inbox address (1+ +inbox-limit+)) ; one more than is shown
@@ -384,14 +421,21 @@ committed all the same: the connection can end before the reply to a COMMIT arri
              (read-request-record launch (request-id request))))
       (etypecase request
         (send (send-reads launch request))
-        (reply (make-reply-reads :record (record)
-                                 :original (read-original (reply-delivery request))
-                                 :open-wakes (read-open-wakes launch)
-                                 :message (new-id)
-                                 :delivery (new-id)))
+        (rally-open (make-open-request-reads :record (record)
+                                             :open (open-reads broker launch request)))
+        (rally-close (close-reads launch request (record)))
+        (reply (let ((rally (read-launch-rally launch)))
+                 (make-reply-reads :record (record)
+                                   :original (read-original (reply-delivery request))
+                                   :open-wakes (read-open-wakes launch)
+                                   :message (new-id)
+                                   :delivery (new-id)
+                                   :rally rally
+                                   :rally-reads (read-rally-reads rally))))
         (ack (make-ack-reads :record (record)
                              :deliveries (read-deliveries (ack-deliveries request))
-                             :open-wakes (read-open-wakes launch)))
+                             :open-wakes (read-open-wakes launch)
+                             :rally (read-launch-rally launch)))
         (status (let ((message (status-message request)))
                   (make-status-reads :sender (read-sender message)
                                      :deliveries (read-status-deliveries message))))
@@ -459,14 +503,22 @@ committed all the same: the connection can end before the reply to a COMMIT arri
       (list-agents (make-list-agents-reads
                     (read-human-agents (list-agents-retired request) (attached-p-in broker)))))))
 
+(defun ending-rally (launch-id state registration)
+  "The live rally of the launch, and what its end reads, as two values, when the launch of STATE
+starts the run that REGISTRATION names: the rally that the new run ends. Else NIL."
+  (when (and (state-stored state) (new-run-p state registration))
+    (launch-rally-with-reads (launch-id-text launch-id))))
+
 (defun request-input (broker launch-id connection run request)
   "A function for CHANGE-LAUNCH. Each hello reads the launch's file, and no other request does."
   (lambda (state)
-    (declare (ignore state))
     (etypecase request
       (hello
-       (make-hello-received connection request
-                            (values (read-registration (broker-directory broker) launch-id))))
+       (let ((registration (values (read-registration (broker-directory broker) launch-id))))
+         (multiple-value-bind (rally rally-reads) (ending-rally launch-id state registration)
+           (if rally
+               (make-hello-received connection request registration rally rally-reads)
+               (make-hello-received connection request registration)))))
       (report-turn
        (make-report-received connection run request
                              (read-turn-reads (launch-id-text launch-id))))
@@ -478,6 +530,17 @@ committed all the same: the connection can end before the reply to a COMMIT arri
       (wake-result
        (make-wake-result-received connection request
                                   (read-wake-reads (launch-id-text launch-id))))
+      ((or stop-check report-interrupt)
+       (let* ((launch (launch-id-text launch-id))
+              (stored (state-stored state))
+              (rally (read-launch-rally launch)))
+         (make-hook-received connection request rally
+                             (read-hook-reads launch
+                                              (and (typep request 'stop-check)
+                                                   (stop-check-attempt request))
+                                              (equal run (stored-launch-run stored))
+                                              (stored-launch-turn stored))
+                             (read-rally-reads rally))))
       (request
        (make-mail-received connection request (mail-reads broker launch-id run request))))))
 
@@ -630,7 +693,7 @@ is stopping and has not started on the request."
 ;;; they serve out of this list.
 
 (defparameter *unlanded-request-types*
-  '(rally-open rally-close rally-show stop-check report-interrupt rally-stop)
+  '(rally-show rally-stop)
   "The request types that the broker reads and does not yet decide.")
 
 (defun unlanded-p (request)
@@ -736,7 +799,8 @@ observed is that process's own."
 
 (defun read-check (directory launch-id state note)
   "The input of a check: what the launch's file and its process say now, the mail that its
-retirement leaves, and the wakes of a stored live launch."
+retirement leaves, the wakes of a stored live launch, and the rally that its retirement or a new run
+ends."
   (multiple-value-bind (registration bad-file) (read-registration directory launch-id)
     (let ((bad-file (if (names-another-process-p state registration)
                         (reject-registration directory launch-id
@@ -745,8 +809,12 @@ retirement leaves, and the wakes of a stored live launch."
       (when bad-file
         (note-bad-file note bad-file)))
     (multiple-value-bind (conclusion evidence) (conclusion state registration)
-      (make-check registration conclusion evidence (undelivered launch-id state conclusion)
-                  (wake-reads launch-id state)))))
+      (multiple-value-bind (rally rally-reads)
+          (and (stored-live-p state)
+               (or (eq conclusion :gone) (new-run-p state registration))
+               (launch-rally-with-reads (launch-id-text launch-id)))
+        (make-check registration conclusion evidence (undelivered launch-id state conclusion)
+                    (wake-reads launch-id state) rally (or rally-reads (make-rally-reads)))))))
 
 (defun check-launch (broker launch-id note)
   "A failure of this launch alone is noted. Without the store no launch can be checked, so then the

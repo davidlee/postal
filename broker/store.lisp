@@ -14,7 +14,9 @@
                 #:make-letter #:make-notice #:make-rally-notice #:make-agent #:make-undelivered
                 #:make-candidate #:wake-word)
   (:import-from #:postal-broker/core/rally
-                #:make-stop-attempt #:make-rally-party #:make-rally-view)
+                #:make-stop-attempt #:make-rally-party #:make-rally-view #:make-open-launch
+                #:make-rally-reads #:make-hook-reads #:rally-view-id #:rally-view-state
+                #:rally-view-holder)
   (:import-from #:postal-broker/core/views #:make-view-row #:make-queue-line)
   (:import-from #:postal-broker/core/events
                 #:make-event-context #:make-event-launch #:make-event-delivery
@@ -28,7 +30,8 @@
            #:read-status-deliveries #:read-inbox #:read-turn-reads #:read-agent
            #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
-           #:read-rally-view #:read-launch-rally
+           #:read-rally-view #:read-launch-rally #:read-rally-reads #:read-hook-reads
+           #:read-open-launch
            #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
            #:read-event-context #:read-history))
 
@@ -571,8 +574,8 @@ count without the limit, for PROJECT when given. Returns the rows and the count.
                  filter :single))))
 
 (defun read-turn-reads (launch)
-  "How much mail is pending for LAUNCH, notices included, and the oldest of it in the order of
-READ-INBOX."
+  "How much mail is pending for LAUNCH, notices included, the oldest of it in the order of
+READ-INBOX, and the live rally of LAUNCH."
   (let ((rows (pomo:query "select d.id, count(*) over ()
                            from pending_deliveries d
                            join messages m on m.id = d.message
@@ -580,7 +583,8 @@ READ-INBOX."
                            order by m.sent_at, d.id limit $2"
                           launch +turn-reads-limit+)))
     (make-turn-reads (or (second (first rows)) 0) ; counted before the limit
-                     (mapcar #'first rows))))
+                     (mapcar #'first rows)
+                     (read-launch-rally launch))))
 
 (defun agents-where (condition parameters connected-p &key (order "l.id") limit)
   "The agents whose launch L meets CONDITION, a piece of SQL in which PARAMETERS are $1 and up.
@@ -761,6 +765,55 @@ NIL when none. One query."
 (defun read-launch-rally (launch)
   "The RALLY-VIEW of the live rally that LAUNCH is a party to, or NIL."
   (rally-view-where "r.id = (select rally from rally_parties where launch = $1 and live)" launch))
+
+(defun read-rally-reads (view)
+  "The RALLY-READS of a pass or an end of the live rally VIEW: the open wakes of its holder, whether
+its turn notice is unacknowledged, and the IDs of two notices, (MESSAGE . DELIVERY) each, that a bind
+or an end of two parties uses (a pass uses the first). Nothing for no rally, or an ended one."
+  (if (and view (not (eq (rally-view-state view) :ended)))
+      (destructuring-bind (pending-p &rest ids)
+          (pomo:query "select r.notice is not null
+                              and not exists (select 1 from acknowledgements a
+                                              where a.delivery = r.notice),
+                              gen_random_uuid(), gen_random_uuid(),
+                              gen_random_uuid(), gen_random_uuid()
+                       from rallies r where r.id = $1"
+                      (rally-view-id view) :row)
+        (make-rally-reads :open-wakes (and (rally-view-holder view)
+                                           (read-open-wakes (rally-view-holder view)))
+                          :notice-pending-p pending-p
+                          :notices (list (cons (first ids) (second ids))
+                                         (cons (third ids) (fourth ids)))))
+      (make-rally-reads)))
+
+(defun read-hook-reads (launch attempt run-current-p turn)
+  "The HOOK-READS of a hook request of LAUNCH: RUN-CURRENT-P and the stored TURN of the launch, and
+the stop attempt that LAUNCH stored under the ID ATTEMPT, if any, with the ID of its rally."
+  (let ((row (and attempt
+                  (pomo:query (format nil "select a.id, a.hold, a.generation, ~A, a.outcome, a.rally
+                                           from stop_attempts a
+                                           where a.launch = $1 and a.id = $2"
+                                      (age-sql "a.started_at"))
+                              launch attempt :row))))
+    (destructuring-bind (&optional id hold generation age outcome rally) row
+      (make-hook-reads :run-current-p run-current-p :turn turn
+                       :attempt (and id (make-stop-attempt :id id :hold hold
+                                                           :generation (known generation)
+                                                           :age age
+                                                           :outcome (keyword-of outcome)))
+                       :attempt-rally rally))))
+
+(defun read-open-launch (launch)
+  "The OPEN-LAUNCH of the launch with the ID text LAUNCH, or NIL when it has no row."
+  (let ((row (pomo:query "select retired_at is not null, project, confinement, worktree,
+                                 exists (select 1 from rally_parties p
+                                         where p.launch = l.id and p.live)
+                          from launches l where l.id = $1"
+                         launch :row)))
+    (when row
+      (destructuring-bind (retired-p project confinement worktree busy-p) row
+        (make-open-launch :address launch :standing (standing retired-p) :project project
+                          :confinement confinement :worktree worktree :busy-p busy-p)))))
 
 ;;; Events. The context of a change's facts and the history before a subscription.
 
