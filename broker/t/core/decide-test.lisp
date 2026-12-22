@@ -1533,3 +1533,403 @@ UNDELIVERED."
   (is (needs-every-argument-p #'make-state
                               (list :launch-id *launch-id* :stored nil
                                     :attachments '() :socket-open-p nil))))
+
+;;; Rally inputs (SL-008 PHASE-05). The rules are in rally-test and mail-test: here each input
+;;; reaches them, its facts are stamped once and only where a launch made them, and its effects
+;;; follow the answer. A rally of the caller and the peer is that of mail-test (MAIL-RALLY).
+
+(defparameter *rd-alice-id* (parse-launch-id *alice* "/tmp/x")
+  "The launch of the rally fixtures of DROP-RALLY: it holds the turn.")
+
+(defun rd-decision (input &key (stored (stored :conversation *conversation* :turn *turn-uuid*
+                                               :project "proj"))
+                            (launch-id *launch-id*))
+  "The facts of the decision of INPUT, then its effects but the answer, then the JSON object of
+the answer, as a list."
+  (destructuring-bind (facts memory effects)
+      (multiple-value-list
+       (decide (state-of stored :attachments (attached '(:a)) :socket-open-p t
+                               :launch-id launch-id)
+               input))
+    (declare (ignore memory))
+    (let ((answer (find :answer effects :key #'first)))
+      (list facts (remove answer effects)
+            (and answer (read-object (message-line (third answer))))))))
+
+(defun rd-value (decision key)
+  "The KEY of the value of the answer in DECISION, an RD-DECISION."
+  (gethash key (gethash "value" (third decision))))
+
+(defun rd-code (decision)
+  "The code of the error that DECISION answers."
+  (gethash "code" (third decision)))
+
+(defun rd-launches (facts name)
+  "The :LAUNCH of each fact of FACTS named NAME, `:none` for one that has none."
+  (loop for fact in facts
+        when (eq (first fact) name)
+          collect (getf (rest fact) :launch :none)))
+
+(defun rd-doubled-key-p (fact)
+  (let ((keys (loop for key in (rest fact) by #'cddr collect key)))
+    (/= (length keys) (length (remove-duplicates keys)))))
+
+(defun rd-mail (request reads &rest keys)
+  (apply #'rd-decision (make-mail-received :b request reads) keys))
+
+(defun rd-record (request)
+  "A stored record of REQUEST with the content that it has, as a retry shows it."
+  (mail-record (request-type-name request) (json-copy (recorded-request-content request))))
+
+(defun rd-other-record (request)
+  (mail-record (request-type-name request) (json-value "{\"other\":1}")))
+
+;;; Stamping
+
+(test a-fact-that-names-its-launch-or-no-launch-is-stamped-once ; EX-3, rally-retirement-bodies
+  (let ((decision (rd-mail (read-message :rally-close)
+                           (make-close-request-reads :record nil :rally (mail-referee-rally)
+                                                     :rally-reads (mail-rally-reads))
+                           :stored (stored :conversation *conversation* :turn *turn-uuid*))))
+    (is (notany #'rd-doubled-key-p (first decision)) "~S" (first decision))
+    (is (equal (list *caller-launch*) (rd-launches (first decision) :delivery-acknowledged))
+        "the old holder's acknowledgement keeps its own launch")
+    (is (equal '(nil nil) (rd-launches (first decision) :message-sent))
+        "a notice from postal has no sender")
+    (is (equal '(:none) (rd-launches (first decision) :rally-ended))
+        "a fact of the rally names no launch")
+    (is (equal (list *caller-launch*) (rd-launches (first decision) :request-recorded))
+        "a launch's own fact is stamped")))
+
+;;; rally-open
+
+(defun rd-open-reads (&key record referees busy-p)
+  (make-open-request-reads
+   :record record
+   :open (make-open-reads :caller (open-launch-fixture *caller-launch*)
+                          :other (open-launch-fixture *peer-launch* :busy-p busy-p)
+                          :referees referees :rally *the-rally*)))
+
+(test rally-open-opens-a-rally-without-a-referee ; EX-3, VT-2, rally-open
+  (let ((decision (rd-mail (read-message :rally-open) (rd-open-reads))))
+    (is (equal '(:rally-opened :request-recorded) (names-of (first decision))))
+    (is (equal '(:none) (rd-launches (first decision) :rally-opened)))
+    (is (equal *caller-launch* (fact-value :rally-opened :holder (first decision))))
+    (is (null (second decision)) "no ask without a referee")
+    (is (equal (list *the-rally* "open") (list (rd-value decision "rally") (rd-value decision "state"))))))
+
+(test rally-open-with-a-referee-binds-and-asks-after-the-answer ; EX-3, VT-2, rally-open
+  (let ((decision (rd-mail (read-message :rally-open :set (rally-open-fields))
+                           (rd-open-reads :referees '("doctrine-rv")))))
+    (is (equal '(:rally-opened :referee-asked :request-recorded) (names-of (first decision))))
+    (is (equal `((:ask-referee ,*the-rally* 1)) (second decision)))
+    (is (equal "binding" (rd-value decision "state")))))
+
+(test rally-open-refuses-with-its-code-and-stores-nothing ; EX-3, VT-2, rally-open
+  (let ((decision (rd-mail (read-message :rally-open) (rd-open-reads :busy-p t))))
+    (is (null (first decision)))
+    (is (equal "rally-busy" (rd-code decision)))))
+
+(test rally-open-and-rally-close-replay-whatever-has-happened-since ; EX-3, VT-2, request-conflict, RV-042 F-24
+  (let* ((open (read-message :rally-open))
+         (close (read-message :rally-close))
+         (stored-result (json-value *stored-result-text*)))
+    ;; an open retried while its caller is in another rally, or the other busy, is its stored result
+    (let ((decision (rd-mail open (rd-open-reads :record (rd-record open) :busy-p t))))
+      (is (null (first decision)))
+      (is (json-equal stored-result (gethash "value" (third decision)))))
+    ;; a close retried after the rally ended, or after another opened, or with no rally at all
+    (dolist (view (list (mail-rally :state :ended :holder nil) (mail-referee-rally) nil))
+      (let ((decision (rd-mail close (make-close-request-reads :record (rd-record close)
+                                                               :rally view))))
+        (is (null (first decision)) "~S" view)
+        (is (json-equal stored-result (gethash "value" (third decision))) "~S" view)))
+    ;; the same ID with other content is a conflict
+    (is (equal "request-conflict"
+               (rd-code (rd-mail open (rd-open-reads :record (rd-other-record open))))))
+    (is (equal "request-conflict"
+               (rd-code (rd-mail close (make-close-request-reads
+                                        :record (rd-other-record close) :rally (mail-rally))))))))
+
+;;; rally-close
+
+(defun rd-close-reads (view &key (rally-reads (mail-rally-reads)) text)
+  (make-close-request-reads :record nil :rally view :rally-reads rally-reads
+                            :send-reads (and text (send-reads :recipient :live))))
+
+(defun rd-close-request (&optional text)
+  (read-message :rally-close :set (and text `(("text" . ,(json-string text))))))
+
+(test rally-close-ends-the-rally-and-settles-the-notice ; EX-3, VT-2, rally-close
+  (let ((decision (rd-mail (rd-close-request) (rd-close-reads (mail-rally)))))
+    (is (equal '(:rally-ended :delivery-acknowledged :mail-seen :wakes-changed :message-sent
+                 :message-sent :request-recorded)
+               (names-of (first decision))))
+    (is (null (second decision)))
+    (is (equal (list *the-rally* "ended" "closed")
+               (list (rd-value decision "rally") (rd-value decision "state")
+                     (rd-value decision "reason"))))))
+
+(test rally-close-with-text-runs-the-send-rules-and-the-cap-refuses-the-whole-close ; EX-3, VT-2, cap-reached, RV-045 F-4
+  (let ((decision (rd-mail (rd-close-request "Done.")
+                           (rd-close-reads (mail-rally) :text t)
+                           :stored (stored :conversation *conversation* :turn *turn-uuid*
+                                           :sends 1))))
+    (is (equal '(:message-sent :send-counted :rally-ended :delivery-acknowledged :mail-seen
+                 :wakes-changed :message-sent :message-sent :request-recorded)
+               (names-of (first decision))))
+    (is (equal (list *caller-launch* *the-rally* nil)
+               (let ((sent (body-named :message-sent (first decision))))
+                 (list (getf (rest sent) :launch) (getf (rest sent) :rally)
+                       (getf (rest sent) :wake)))))
+    (is (equal *new-message* (rd-value decision "message"))))
+  (let ((decision (rd-mail (rd-close-request "Done.")
+                           (rd-close-reads (mail-rally) :text t)
+                           :stored (stored :conversation *conversation* :turn *turn-uuid*
+                                           :sends 3))))
+    (is (null (first decision)) "nothing changes")
+    (is (equal "cap-reached" (rd-code decision)))))
+
+(test rally-close-refuses-a-non-party-and-an-ended-rally ; EX-3, VT-2
+  (is (equal "no-such-rally" (rd-code (rd-mail (rd-close-request) (rd-close-reads nil)))))
+  (is (equal "rally-ended"
+             (rd-code (rd-mail (rd-close-request)
+                               (rd-close-reads (mail-rally :state :ended :holder nil)))))))
+
+;;; stop-check and report-interrupt
+
+(defun rd-hook (request view &key (turn *turn-uuid*) attempt (rally-reads (mail-rally-reads))
+                           (launch-id *launch-id*))
+  (rd-decision (make-hook-received :b request view
+                                   (make-hook-reads :run-current-p t :turn turn :attempt attempt
+                                                    :attempt-rally *the-rally*)
+                                   rally-reads)
+               :launch-id launch-id))
+
+(test a-stop-attempt-by-the-holder-records-party-acted ; EX-3, VT-5, :party-acted, stop-check
+  (let ((decision (rd-hook (read-message :stop-check) (mail-rally))))
+    (is (equal '(:stop-attempted :party-acted :stop-resolved :stop-refused)
+               (names-of (first decision))))
+    (is (equal (list *caller-launch*) (rd-launches (first decision) :party-acted)))
+    (is (equal (list *caller-launch*) (rd-launches (first decision) :stop-attempted))
+        "its own launch, once")
+    (is (equal '(:none) (rd-launches (first decision) :stop-refused)))
+    (is (equal t (rd-value decision "hold")))
+    (is (notany #'rd-doubled-key-p (first decision))))
+  ;; the other party's attempt is no act of the holder
+  (let ((decision (rd-hook (read-message :stop-check) (mail-rally :holder *peer-launch*))))
+    (is (equal '(:stop-attempted :stop-resolved) (names-of (first decision))))
+    (is (null (rd-value decision "hold"))))
+  ;; a poll of the stored attempt records nothing
+  (let ((decision (rd-hook (read-message :stop-check) (mail-rally)
+                           :attempt (make-stop-attempt :id *attempt-id* :hold 0 :age 1
+                                                       :outcome :refused))))
+    (is (null (first decision)))))
+
+(test a-stop-attempt-with-a-referee-records-the-act-and-asks-once ; EX-3, VT-5, :party-acted, stop-check
+  (let ((decision (rd-hook (read-message :stop-check) (mail-referee-rally))))
+    (is (equal '(:stop-attempted :party-acted :referee-asked) (names-of (first decision))))
+    (is (equal `((:ask-referee ,*the-rally* 2)) (second decision)))
+    (is (equal t (rd-value decision "pending")))))
+
+(test report-interrupt-pauses-the-rally-and-stands-down-the-wake ; EX-3, VT-2, report-interrupt
+  (let ((decision (rd-hook (read-message :report-interrupt) (mail-rally))))
+    (is (equal '(:rally-paused :mail-seen :wakes-changed) (names-of (first decision))))
+    (is (equal '(:none) (rd-launches (first decision) :rally-paused)))
+    (is (equal (list *the-rally* "paused")
+               (list (rd-value decision "rally") (rd-value decision "state")))))
+  (let ((decision (rd-hook (read-message :report-interrupt) (mail-rally) :turn "other")))
+    (is (null (first decision)) "not the stored current turn")
+    (is (equal "open" (rd-value decision "state")))))
+
+;;; ack and report-turn
+
+(test an-ack-asks-the-referee-and-records-no-party-acted ; EX-3, VT-2, VT-5, ack, :party-acted, RV-045 F-31
+  (let ((decision (rd-mail (ack-request 1)
+                           (make-ack-reads :record nil :deliveries (list (owned 1)) :open-wakes ()
+                                           :rally (mail-referee-rally)))))
+    (is (equal '(:delivery-acknowledged :referee-asked :request-recorded) (names-of (first decision))))
+    (is (equal `((:ask-referee ,*the-rally* 2)) (second decision)))
+    (is (null (rd-launches (first decision) :party-acted)))))
+
+(defun rd-turn-report (view &key (stored-turn "other"))
+  (rd-decision (make-report-received :b *run-uuid* (read-message :report-turn)
+                                     (make-turn-reads 0 '() view))
+               :stored (stored :conversation *conversation* :turn stored-turn)))
+
+(test report-turn-records-the-act-asks-and-resumes-a-paused-rally ; EX-3, VT-2, :party-acted, report-turn
+  (let ((decision (rd-turn-report (mail-referee-rally))))
+    (is (equal '(:turn-started :party-acted :referee-asked) (names-of (first decision))))
+    (is (equal (list *caller-launch*) (rd-launches (first decision) :party-acted)))
+    (is (equal `((:ask-referee ,*the-rally* 2)) (second decision))))
+  (let ((decision (rd-turn-report (mail-rally :state :paused))))
+    (is (equal '(:turn-started :rally-state-changed :party-acted) (names-of (first decision))))
+    (is (eq :open (fact-value :rally-state-changed :state (first decision)))))
+  ;; the same turn reported again starts none, so a pause stands
+  (let ((decision (rd-turn-report (mail-rally :state :paused) :stored-turn *turn-uuid*)))
+    (is (equal '(:party-acted) (names-of (first decision)))))
+  (is (equal '(:turn-started) (names-of (first (rd-turn-report nil))))))
+
+;;; decide-rally
+
+(defun rd-rally (input)
+  "The facts and the effects of decide-rally for INPUT, as a list."
+  (multiple-value-list (decide-rally input)))
+
+(defun rd-stop (view &key record (reads (reads-fixture :pending t
+                                                       :wakes (list (waiting-wake "d-notice")))))
+  (rd-rally (make-human-mail-received
+             :b (read-message :rally-stop :owner :human :role :human)
+             (make-stop-request-reads :record record :rally view :rally-reads reads))))
+
+(test decide-rally-stops-a-rally-for-the-human ; EX-4, VT-3, decide-rally
+  (destructuring-bind (facts effects) (rd-stop (drop-rally))
+    (is (equal '(:rally-ended :delivery-acknowledged :mail-seen :wakes-changed :message-sent
+                 :message-sent :request-recorded)
+               (names-of facts)))
+    (is (eq :stopped (fact-value :rally-ended :reason facts)))
+    (is (equal '("human") (rd-launches facts :request-recorded)))
+    (is (equal '(:none) (rd-launches facts :rally-ended)))
+    (is (equal '(:answer) (mapcar #'first effects)))))
+
+(test decide-rally-replays-a-stop-and-refuses-the-rest ; EX-4, VT-3, decide-rally, request-conflict, RV-042 F-24
+  (let* ((request (read-message :rally-stop :owner :human :role :human))
+         (code (lambda (effects)
+                 (gethash "code" (read-object (message-line (third (first effects))))))))
+    (destructuring-bind (facts effects)
+        (rd-rally (make-human-mail-received
+                   :b request (make-stop-request-reads :record (rd-record request)
+                                                       :rally (drop-rally :state :ended))))
+      (is (null facts) "replayed whatever has happened since")
+      (is (json-equal (json-value *stored-result-text*)
+                      (gethash "value" (read-object (message-line (third (first effects))))))))
+    (is (equal "request-conflict"
+               (funcall code (second (rd-rally (make-human-mail-received
+                                                :b request
+                                                (make-stop-request-reads
+                                                 :record (rd-other-record request)
+                                                 :rally (drop-rally))))))))
+    (is (equal "no-such-rally" (funcall code (second (rd-stop nil)))))
+    (is (equal "rally-ended" (funcall code (second (rd-stop (drop-rally :state :ended))))))))
+
+(defun rd-referee-answered (view generation &rest input)
+  (rd-rally (apply #'make-referee-answered view generation (reads-fixture) input)))
+
+(test decide-rally-applies-the-referee-s-answer-for-the-outstanding-generation ; EX-4, VT-3, referee-answered
+  (let ((view (referee-rally :asked 2 :answered 1)))
+    (destructuring-bind (facts effects)
+        (apply #'rd-referee-answered view 2 (good-run))
+      (is (equal '(:referee-answered :turn-passed :message-sent :rally-noticed) (names-of facts)))
+      (is (equal '(:none) (rd-launches facts :turn-passed)) "no launch makes a pass")
+      (is (null effects)))
+    (is (equal '(nil nil) (apply #'rd-referee-answered view 1 (good-run))) "a late answer")
+    (destructuring-bind (facts effects) (rd-referee-answered view 2 :failure :timeout)
+      (is (equal '(:referee-faulted) (names-of facts)))
+      (is (null effects)))))
+
+(defun rd-ticked (view &rest keys)
+  (rd-rally (apply #'make-rally-ticked view (drop-reads) keys)))
+
+(test decide-rally-ticks-and-a-stall-carries-one-notify ; EX-4, VT-3, rally-tick, :notify, RV-042 F-15
+  (destructuring-bind (facts effects) (rd-ticked (drop-rally :nudges 2 :notice-age 300))
+    (is (equal '(:rally-state-changed :message-sent) (names-of facts)))
+    (is (equal '(nil) (rd-launches facts :message-sent)))
+    (is (equal '(:notify) (mapcar #'first effects)))
+    (destructuring-bind (title body delivery) (rest (first effects))
+      (is (equal "postal: rally notice" title))
+      (is (search "stalled" body))
+      (is (equal (cdr (minted 1)) delivery))))
+  (destructuring-bind (facts effects) (rd-ticked (drop-rally :notice-age 300))
+    (is (equal '(:message-sent :rally-noticed :rally-nudged :delivery-acknowledged :mail-seen
+                 :wakes-changed)
+               (names-of facts)))
+    (is (null effects) "a nudge notifies no one"))
+  (is (equal '(nil nil) (rd-ticked (drop-rally :notice-age 10 :seen t))))
+  (destructuring-bind (facts effects) (rd-ticked (drop-rally :notice-age 10 :seen t)
+                                                 :fresh (list *the-rally*))
+    (is (equal '(:referee-asked) (names-of facts)))
+    (is (equal `((:ask-referee ,*the-rally* 2)) effects))))
+
+(test an-ack-does-not-restart-condition-c-and-a-stop-attempt-does ; VT-5, RV-045 F-31, :party-acted, ack
+  ;; The holder (alice) saw its notice 30 minutes ago. At 10 minutes ago it acks, or it tries to stop.
+  (flet ((tick-after (facts)
+           (let ((acted (find-if (lambda (fact)
+                                   (and (eq :party-acted (first fact))
+                                        (equal *alice* (getf (rest fact) :launch))))
+                                 facts)))
+             (names-of (first (rd-ticked (drop-rally :referee nil :seen t :notice-age 1800
+                                                     :act-age (and acted 600))))))))
+    (let ((ack (rd-mail (ack-request 1)
+                        (make-ack-reads :record nil :open-wakes ()
+                                        :deliveries
+                                        (list (make-stored-delivery (numbered-uuid 1) *alice*
+                                                                    :pending nil))
+                                        :rally (drop-rally :referee nil :seen t :notice-age 1800))
+                        :launch-id *rd-alice-id*))
+          (stop (rd-hook (read-message :stop-check) (drop-rally :referee nil :seen t
+                                                                :notice-age 1800)
+                         :launch-id *rd-alice-id*)))
+      (is (null (rd-launches (first ack) :party-acted)) "an ack is no act")
+      (is (equal (list *alice*) (rd-launches (first stop) :party-acted)))
+      (is (member :rally-nudged (tick-after (first ack))) "the ack leaves c's clock at N: it nudges")
+      (is (null (tick-after (first stop))) "the stop attempt restarts it: 10 minutes is no drop"))
+    ;; and 30 minutes after the stop attempt it is a drop again
+    (is (member :rally-nudged
+                (names-of (first (rd-ticked (drop-rally :referee nil :seen t :notice-age 4000
+                                                        :act-age 1800))))))))
+
+;;; Retirement and new runs
+
+(test a-gone-launch-ends-its-rally-party-gone-in-the-same-change ; EX-5, VT-4, rally-retirement-bodies, party-gone, RV-042 F-13
+  ;; alice retires holding the turn: its notice is stranded with its other mail, silently
+  (let* ((undelivered (make-undelivered :delivery (numbered-uuid 5) :message (numbered-uuid 2)
+                                        :kind "turn-notice" :sender nil :sender-standing nil
+                                        :reply-p nil :notice (numbered-uuid 3)
+                                        :notice-delivery (numbered-uuid 4)))
+         (check (make-check nil :gone :process-ended (list undelivered) nil
+                            (drop-rally :notice (numbered-uuid 5)) (drop-reads)))
+         (facts (decide (state-of (stored) :launch-id *rd-alice-id*) check)))
+    (is (equal '(:launch-retired :delivery-stranded :rally-ended :message-sent)
+               (names-of facts))
+        "stranded silently, no settling, a notice to the other party only")
+    (is (eq :party-gone (fact-value :rally-ended :reason facts)))
+    (is (equal (list *bob*) (list (getf (rest (body-named :message-sent facts)) :recipient))))
+    (is (notany #'rd-doubled-key-p facts)))
+  ;; bob retires while alice holds the turn: alice's notice is settled and alice told
+  (let* ((check (make-check nil :gone :process-ended '() nil (drop-rally) (drop-reads)))
+         (facts (decide (state-of (stored) :launch-id (parse-launch-id *bob* "/tmp/x")) check)))
+    (is (equal '(:launch-retired :rally-ended :delivery-acknowledged :mail-seen :wakes-changed
+                 :message-sent)
+               (names-of facts)))
+    (is (equal (list *alice*) (list (getf (rest (body-named :message-sent facts)) :recipient))))
+    (is (equal (list *alice*) (rd-launches facts :delivery-acknowledged)))))
+
+(test a-new-run-ends-its-rally-party-gone-and-settles-its-own-notice ; EX-5, VT-4, decide-hello, party-gone, RV-042 F-13
+  (let ((registration (new-run-file)))
+    ;; through a check
+    (let ((facts (decide (state-of (stored) :launch-id *rd-alice-id*)
+                         (make-check registration :present nil nil nil
+                                     (drop-rally) (drop-reads)))))
+      (is (equal '(:run-started :rally-ended :delivery-acknowledged :mail-seen :wakes-changed
+                   :message-sent)
+                 (names-of facts)))
+      (is (eq :party-gone (fact-value :rally-ended :reason facts)))
+      (is (equal (list *alice*) (rd-launches facts :delivery-acknowledged))
+          "the holder settles its own notice")
+      (is (equal (list *bob*) (list (getf (rest (body-named :message-sent facts)) :recipient)))
+          "and only the other party is told"))
+    ;; through a hello
+    (let ((facts (decide (state-of (stored) :launch-id *rd-alice-id*)
+                         (make-hello-received :b (adapter-hello) registration
+                                              (drop-rally) (drop-reads)))))
+      (is (equal '(:run-started :rally-ended :delivery-acknowledged :mail-seen :wakes-changed
+                   :message-sent)
+                 (names-of facts)))
+      (is (notany #'rd-doubled-key-p facts)))
+    ;; a hello of the same run, or a launch with no rally, ends nothing
+    (is (equal '(:run-started)
+               (names-of (decide (state-of (stored) :launch-id *rd-alice-id*)
+                                 (make-hello-received :b (adapter-hello) registration)))))
+    (is (null (decide (state-of (stored) :launch-id *rd-alice-id*)
+                      (make-hello-received :b (adapter-hello) (parse-example)
+                                           (drop-rally) (drop-reads)))))))

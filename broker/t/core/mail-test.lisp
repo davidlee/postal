@@ -66,11 +66,12 @@
   (make-candidate :id id :at at :direction direction :party party))
 
 (defun send-reads (&key record (recipient :live) name-holder follows-known-p holders
-                     follows-candidates (message *new-message*) (delivery *new-delivery*))
+                     follows-candidates (message *new-message*) (delivery *new-delivery*)
+                     rally (rally-reads (make-rally-reads)))
   (make-send-reads :record record :recipient recipient :name-holder name-holder
                    :follows-known-p follows-known-p :holders holders
                    :follows-candidates follows-candidates
-                   :message message :delivery delivery))
+                   :message message :delivery delivery :rally rally :rally-reads rally-reads))
 
 (defun mail-original (&key (id *delivery-uuid*) (recipient *caller-launch*) (state :pending)
                         (message *message-uuid*) (kind "message") (sender *peer-launch*)
@@ -80,9 +81,10 @@
                  :reply-p reply-p :replied-p replied-p))
 
 (defun reply-reads (&key record original open-wakes candidates (message *new-message*)
-                      (delivery *new-delivery*))
+                      (delivery *new-delivery*) rally (rally-reads (make-rally-reads)))
   (make-reply-reads :record record :original original :open-wakes open-wakes
-                    :candidates candidates :message message :delivery delivery))
+                    :candidates candidates :message message :delivery delivery
+                    :rally rally :rally-reads rally-reads))
 
 (defun mail-agent (&rest changes)
   "The agent that a claim finds, with CHANGES to what it says."
@@ -110,9 +112,9 @@
   (ecase kind
     (:send (apply #'send-reads plist))
     (:reply (apply #'reply-reads plist))
-    (:ack (destructuring-bind (&key record deliveries open-wakes candidates) plist
+    (:ack (destructuring-bind (&key record deliveries open-wakes candidates rally) plist
             (make-ack-reads :record record :deliveries deliveries :open-wakes open-wakes
-                            :candidates candidates)))
+                            :candidates candidates :rally rally)))
     (:status (destructuring-bind (&key sender deliveries candidates) plist
                (make-status-reads :sender sender :deliveries deliveries
                                   :candidates candidates)))
@@ -1614,3 +1616,206 @@ difference shows only over a socket, because no rule here is told of it."
         (is (not (refuses-p (symbol-function constructor) arguments)) "~A as given" constructor)
         (is (needs-every-argument-p (symbol-function constructor) arguments)
             "~A leaves out no argument" constructor)))))
+
+;;; Rally mail (SL-008 PHASE-05): the rally of the caller and the recipient changes what a message
+;;; does. Rally fixtures are those of rally-test.
+
+(defun mail-rally-parties (&key labels)
+  "The caller, who opened the rally, and the peer; LABELS gives them the roles of a referee."
+  (list (rally-party-fixture :launch *caller-launch* :name "postal.2" :opener-p t
+                             :label (and labels "raiser"))
+        (rally-party-fixture :launch *peer-launch* :name "worker" :opener-p nil
+                             :label (and labels "responder"))))
+
+(defun mail-rally (&rest changes)
+  "An open rally without a referee, the caller holding; CHANGES, put first, replace its slots."
+  (apply #'rally-view-fixture
+         (append changes
+                 (list :id *the-rally* :holder *caller-launch* :notice "d-notice"
+                       :parties (mail-rally-parties)))))
+
+(defun mail-referee-rally (&rest changes)
+  "An open rally with the referee doctrine-rv, the caller holding, no run outstanding."
+  (apply #'mail-rally
+         (append changes
+                 (list :referee "doctrine-rv" :reference "RV-042" :asked 1 :answered 1
+                       :parties (mail-rally-parties :labels t)))))
+
+(defun mail-rally-reads ()
+  "The reads of a pass by the caller: its pending turn notice has a waiting wake."
+  (reads-fixture :pending t :wakes (list (waiting-wake "d-notice"))))
+
+(defun rally-sent (view &key (request (mail-request :send)) (caller (mail-caller)))
+  "The outcome of a send, in the rally VIEW, by CALLER."
+  (answer-mail caller request
+               (send-reads :recipient :live :rally view :rally-reads (mail-rally-reads))))
+
+(defun rally-turn (outcome)
+  "The members of the \"rally\" value of an accepted OUTCOME: its turn, and `woken` and `reason`."
+  (let ((rally (gethash "rally" (third outcome))))
+    (list (gethash "id" rally) (gethash "turn" rally) (gethash "woken" rally)
+          (gethash "reason" rally))))
+
+(defun counted-sends (outcome)
+  (remove :send-counted (second outcome) :key #'first :test-not #'eq))
+
+(test rally-mail-never-wakes-by-type-or-quiet ; EX-1, VT-1, reply-wakes-p, DEC-050
+  (dolist (view (list (mail-rally) (mail-referee-rally)
+                      (mail-rally :state :paused) (mail-rally :state :stalled)))
+    (dolist (request (list (mail-request :send) (mail-request :send "quiet" "true")))
+      (let ((outcome (rally-sent view :request request)))
+        (is (null (fact-value :message-sent :wake (second outcome))))
+        (is (equal *the-rally* (fact-value :message-sent :rally (second outcome))))
+        (is (equal "quiet" (outcome-value outcome "wake"))))))
+  ;; the first reply to a delivery that is no reply wakes when it is ordinary (reply-wakes-p), not here
+  (let ((ordinary (answer-mail (mail-caller) (mail-request :reply)
+                               (reply-reads :original (mail-original))))
+        (in-rally (answer-mail (mail-caller) (mail-request :reply)
+                               (reply-reads :original (mail-original) :rally (mail-referee-rally)))))
+    (is (eq t (fact-value :message-sent :wake (second ordinary))))
+    (is (null (fact-value :message-sent :wake (second in-rally))))
+    (is (equal *the-rally* (fact-value :message-sent :rally (second in-rally))))
+    (is (equal "quiet" (outcome-value in-rally "wake")))
+    (is (equal '(:ask-referee) (mapcar #'first (fourth in-rally))))))
+
+(test the-holder-s-first-message-without-a-referee-passes-the-turn-free-of-the-cap ; EX-1, EX-2, VT-1, cap-refusal, "passed"
+  (let* ((at-cap (mail-caller :turn *turn-uuid* :sends 3))
+         (outcome (rally-sent (mail-rally) :caller at-cap)))
+    (is (eq :accepted (first outcome)))
+    (is (equal `(:message-sent :turn-passed :message-sent :rally-noticed :delivery-acknowledged
+                 :mail-seen :wakes-changed :request-recorded)
+               (names-of (second outcome)))
+        "the message, the pass, the notice, the old one settled, nothing counted: ~S"
+        (names-of (second outcome)))
+    (is (equal `(,*the-rally* "passed" "worker" nil) (rally-turn outcome)))
+    (is (equal *peer-launch* (fact-value :turn-passed :holder (second outcome))))
+    (is (equal 1 (fact-value :turn-passed :passes (second outcome))))
+    (is (null (counted-sends outcome)))
+    ;; the same send without a rally, or by the other party, is refused at the cap
+    (is (eq :cap-reached (outcome-code (answer-mail at-cap (mail-request :send)
+                                                    (send-reads :recipient :live)))))
+    (is (eq :cap-reached
+            (outcome-code (rally-sent (mail-rally :holder *peer-launch*) :caller at-cap))))))
+
+(test a-second-message-and-the-other-party-s-message-pass-nothing ; EX-1, VT-1
+  (let ((outcome (rally-sent (mail-rally :holder *peer-launch*))))
+    (is (equal `(:message-sent :party-acted :send-counted :request-recorded)
+               (names-of (second outcome))))
+    (is (equal `(,*the-rally* "unchanged" nil nil) (rally-turn outcome)))
+    (is (equal `(:party-acted :rally ,*the-rally* :launch ,*caller-launch*)
+               (body-named :party-acted (second outcome))))
+    (is (null (fourth outcome)) "no ask without a referee")))
+
+(test with-a-referee-a-message-is-activity-and-asks ; EX-1, EX-2, VT-1, "referee"
+  (let ((outcome (rally-sent (mail-referee-rally))))
+    (is (equal `(:message-sent :party-acted :referee-asked :send-counted :request-recorded)
+               (names-of (second outcome))))
+    (is (equal `(,*the-rally* "referee" nil nil) (rally-turn outcome)))
+    (is (equal 2 (fact-value :referee-asked :generation (second outcome))))
+    (is (equal `((:ask-referee ,*the-rally* 2)) (fourth outcome))))
+  (let ((outcome (rally-sent (mail-referee-rally :asked 2))))
+    (is (equal '(:message-sent :party-acted :referee-again :send-counted :request-recorded)
+               (names-of (second outcome))))
+    (is (null (fourth outcome)) "a run is outstanding: it is asked again later")))
+
+(test the-final-pass-answers-ended-limit-with-no-wake ; EX-1, EX-2, VT-1, "ended", RV-042 F-20
+  (let* ((view (mail-rally :round-limit 1 :passes 1))
+         (outcome (rally-sent view :caller (mail-caller :turn *turn-uuid* :sends 3))))
+    (is (equal `(,*the-rally* "ended" nil "limit") (rally-turn outcome)))
+    (is (equal "quiet" (outcome-value outcome "wake")))
+    (is (null (fact-value :message-sent :wake (second outcome))))
+    (is (equal :limit (fact-value :rally-ended :reason (second outcome))))
+    (is (null (body-named :turn-passed (second outcome))))
+    (is (null (counted-sends outcome)) "the pass is free of the cap")
+    (is (equal '("rally-notice" "rally-notice")
+               (loop for body in (bodies-named :message-sent (second outcome))
+                     for kind = (getf (rest body) :kind)
+                     unless (equal kind "message") collect kind)))))
+
+(test binding-mail-keeps-the-ordinary-rules ; EX-1, VT-1, reply-wakes-p, RV-042 F-5
+  (let* ((binding (mail-referee-rally :state :binding :holder nil))
+         (sent (rally-sent binding))
+         (replied (answer-mail (mail-caller) (mail-request :reply)
+                               (reply-reads :original (mail-original) :rally binding))))
+    (is (eq t (fact-value :message-sent :wake (second sent))))
+    (is (null (body-named :rally-ended (second sent))))
+    (is (null (fact-value :message-sent :rally (second sent))))
+    (is (null (gethash "rally" (third sent))))
+    (is (equal "waiting" (outcome-value sent "wake")))
+    (is (equal '(:send-counted) (names-of (counted-sends sent))))
+    (is (eq t (fact-value :message-sent :wake (second replied))))
+    (is (eq :cap-reached
+            (outcome-code (rally-sent binding :caller (mail-caller :turn *turn-uuid* :sends 3)))))
+    ;; a rally refused afterwards leaves the wake that the mail made as it is
+    (let ((ended (end-bodies binding :refused
+                             (reads-fixture :wakes (list (waiting-wake *new-delivery*)))
+                             :refusal :already-over)))
+      (is (equal '(:rally-ended :message-sent) (names-of ended)))
+      (is (null (body-named :mail-seen ended))))))
+
+(test mail-outside-the-pair-or-an-ended-rally-is-ordinary ; EX-1, VT-1
+  (let ((elsewhere (answer-mail (mail-caller) (mail-request :send "to" (json-string *other-launch*))
+                                (send-reads :recipient :live :rally (mail-rally))))
+        (ended (rally-sent (mail-rally :state :ended :holder nil)))
+        (human (answer-mail (mail-caller) (mail-request :send "to" "\"human\"")
+                            (send-reads :recipient :live :rally (mail-rally)))))
+    (dolist (outcome (list elsewhere ended human))
+      (is (null (fact-value :message-sent :rally (second outcome))))
+      (is (null (gethash "rally" (third outcome)))))
+    (is (eq t (fact-value :message-sent :wake (second elsewhere))))))
+
+(test a-reply-to-a-notice-from-postal-is-not-replyable ; EX-2, VT-1, not-replyable
+  (dolist (kind '("turn-notice" "rally-notice"))
+    (let ((original (mail-original :kind kind :sender nil :sender-standing nil)))
+      (is (equal `(:refused :not-replyable "a notice from postal cannot be replied to; use ack")
+                 (answer-mail (mail-caller) (mail-request :reply)
+                              (reply-reads :original original :rally (mail-rally))))
+          "~A" kind)))
+  (is (equal (list :refused :not-replyable *not-replyable-message*)
+             (answer-mail (mail-caller) (mail-request :reply)
+                          (reply-reads :original (mail-original :kind "stranded-notice"
+                                                                :sender nil
+                                                                :sender-standing nil))))))
+
+(test the-holder-s-reply-without-a-referee-passes-the-turn-free-of-the-cap ; EX-1, VT-1, cap-refusal
+  (let ((outcome (answer-mail (mail-caller :turn *turn-uuid* :sends 3) (mail-request :reply)
+                              (reply-reads :original (mail-original :replied-p t)
+                                           :rally (mail-rally)
+                                           :rally-reads (mail-rally-reads)))))
+    (is (eq :accepted (first outcome)))
+    (is (equal `(,*the-rally* "passed" "worker" nil) (rally-turn outcome)))
+    (is (null (counted-sends outcome)))
+    (is (eq :cap-reached
+            (outcome-code (answer-mail (mail-caller :turn *turn-uuid* :sends 3)
+                                       (mail-request :reply)
+                                       (reply-reads :original (mail-original :replied-p t)
+                                                    :rally (mail-rally :holder *peer-launch*)))))
+        "the other party's reply counts as any other")))
+
+(test an-ack-asks-the-referee-and-records-no-act ; EX-3, VT-5, :party-acted, ack, RV-045 F-31
+  (let ((outcome (answer-mail (mail-caller) (ack-request 1)
+                              (make-ack-reads :record nil :deliveries (list (owned 1))
+                                              :open-wakes () :rally (mail-referee-rally)))))
+    (is (equal `((:ask-referee ,*the-rally* 2)) (fourth outcome)))
+    (is (equal '(:delivery-acknowledged :referee-asked :request-recorded) (names-of (second outcome))))
+    (is (null (body-named :party-acted (second outcome))))))
+
+(test a-close-text-is-rally-mail-with-no-wake-pass-or-ask ; EX-3, VT-1, "closed"
+  (let* ((request (read-message :rally-close :set '(("text" . "\"Done, thanks.\""))))
+         (reads (make-close-request-reads :record nil :rally (mail-referee-rally)
+                                          :rally-reads (mail-rally-reads)
+                                          :send-reads (send-reads :recipient :live)))
+         (outcome (answer-mail (mail-caller) request reads))
+         (sent (body-named :message-sent (second outcome))))
+    (is (equal '(:message-sent :send-counted :rally-ended :delivery-acknowledged :mail-seen
+                 :wakes-changed :message-sent :message-sent :request-recorded)
+               (names-of (second outcome))))
+    (is (equal `(t nil "Done, thanks." ,*the-rally* ,*peer-launch*)
+               (list (getf (rest sent) :quiet) (getf (rest sent) :wake) (getf (rest sent) :text)
+                     (getf (rest sent) :rally) (getf (rest sent) :recipient))))
+    (is (equal :closed (fact-value :rally-ended :reason (second outcome))))
+    (is (null (fourth outcome)) "a close asks no one")
+    (is (equal `(,*the-rally* "ended" "closed" ,*new-message* ,*new-delivery*)
+               (list (outcome-value outcome "rally") (outcome-value outcome "state")
+                     (outcome-value outcome "reason") (outcome-value outcome "message")
+                     (outcome-value outcome "delivery"))))))

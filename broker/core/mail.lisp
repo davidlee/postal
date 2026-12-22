@@ -4,7 +4,11 @@
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
   (:import-from #:postal-broker/core/json #:json-equal #:json-object)
-  (:import-from #:postal-broker/core/rally #:refusal #:acceptance)
+  (:import-from #:postal-broker/core/rally
+                #:refusal #:acceptance #:rally-view #:rally-reads #:make-rally-reads #:open-reads
+                #:ask-bodies #:open-answer #:close-answer #:stop-answer #:rally-other-launch
+                #:rally-mail-share #:close-share #:mail-share-rally #:mail-share-bodies
+                #:mail-share-effects #:mail-share-value #:mail-share-free-p)
   (:import-from #:postal-broker/core/fields #:uuid)
   (:import-from #:postal-broker/core/wakes #:wake-status #:see)
   (:import-from #:postal-broker/core/launch-id
@@ -16,6 +20,7 @@
                 #:reply #:make-reply #:reply-delivery #:reply-text
                 #:ack #:make-ack #:ack-deliveries
                 #:status #:make-status #:status-message
+                #:rally-open #:rally-close #:rally-close-text #:rally-stop
                 #:self-identify #:self-identify-conversation #:self-identify-role
                 #:self-identify-summary #:self-identify-refs
                 #:inbox #:list-agents #:list-agents-all #:list-agents-retired
@@ -25,6 +30,7 @@
            #:make-reply-reads #:make-original #:make-ack-reads #:make-status-reads
            #:make-inbox-reads #:make-letter #:make-notice #:make-rally-notice #:make-list-agents-reads
            #:make-agent #:agent-launch #:make-self-identify-reads #:make-undelivered #:make-candidate
+           #:make-open-request-reads #:make-close-request-reads #:make-stop-request-reads
            #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
            #:+inbox-limit+ #:+inbox-line-limit+ #:+default-send-cap+ #:name-refusal
            #:name-holder #:no-such-launch-message
@@ -79,7 +85,13 @@ AT its time, and PARTY the other address, which the mail came FROM or went TO (D
   "RECORD is the stored request of this caller and request ID, or NIL."
   (record (error "RECORD is required.") :type (or null request-record) :read-only t))
 
-(defstruct (send-reads (:include recorded-reads) (:predicate nil) (:copier nil))
+(defstruct (rallied-reads (:include recorded-reads) (:constructor nil) (:predicate nil) (:copier nil))
+  "The reads of a message that may be rally mail. RALLY is the rally of the caller and the recipient,
+a rally-view, NIL when they have none, and RALLY-READS what a pass of its turn reads."
+  (rally nil :type (or null rally-view) :read-only t)
+  (rally-reads (make-rally-reads) :type rally-reads :read-only t))
+
+(defstruct (send-reads (:include rallied-reads) (:predicate nil) (:copier nil))
   "RECIPIENT is the standing of TO, NIL when no such ID is stored. NAME-HOLDER is
 the text of a live launch that holds TO's name. HOLDERS are the live launches holding
 a name TO. FOLLOWS-CANDIDATES are the matches of FOLLOWS. MESSAGE and DELIVERY are new IDs."
@@ -129,7 +141,7 @@ some delivery is a reply to it."
   (reply-p (error "REPLY-P is required.") :type boolean :read-only t)
   (replied-p (error "REPLIED-P is required.") :type boolean :read-only t))
 
-(defstruct (reply-reads (:include recorded-reads) (:predicate nil) (:copier nil))
+(defstruct (reply-reads (:include rallied-reads) (:predicate nil) (:copier nil))
   "ORIGINAL is the delivery replied to, NIL when not stored. CANDIDATES are the deliveries
 that begin with the prefix. MESSAGE and DELIVERY are new IDs. OPEN-WAKES are the
 caller's open wakes."
@@ -142,10 +154,11 @@ caller's open wakes."
 (defstruct (ack-reads (:include recorded-reads) (:predicate nil) (:copier nil))
   "DELIVERIES are the stored deliveries for those IDs of the request that are stored.
 CANDIDATES are one list of matches for each requested prefix. OPEN-WAKES are the
-caller's open wakes."
+caller's open wakes. RALLY is the caller's live rally, NIL when it has none."
   (deliveries (error "DELIVERIES is required.") :type list :read-only t)
   (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t)
-  (candidates nil :type list :read-only t))
+  (candidates nil :type list :read-only t)
+  (rally nil :type (or null rally-view) :read-only t))
 
 (defstruct (status-reads (:predicate nil) (:copier nil))
   "SENDER is the message's sender text, NIL for a notice or unknown message.
@@ -229,6 +242,22 @@ sender: it is from postal. KIND is \"turn-notice\" or \"rally-notice\"."
   (run (error "RUN is required.") :type uuid :read-only t)
   (agent (error "AGENT is required.") :type agent :read-only t))
 
+(defstruct (open-request-reads (:include recorded-reads) (:predicate nil) (:copier nil))
+  "OPEN is what a rally-open reads, an open-reads."
+  (open (error "OPEN is required.") :type open-reads :read-only t))
+
+(defstruct (close-request-reads (:include recorded-reads) (:predicate nil) (:copier nil))
+  "RALLY is the rally of the request, a rally-view, NIL when none is stored. RALLY-READS are the reads
+of its end. SEND-READS are those of the text's send to the other party, NIL when it has no text."
+  (rally nil :type (or null rally-view) :read-only t)
+  (rally-reads (make-rally-reads) :type rally-reads :read-only t)
+  (send-reads nil :type (or null send-reads) :read-only t))
+
+(defstruct (stop-request-reads (:include recorded-reads) (:predicate nil) (:copier nil))
+  "RALLY is the rally that the human's stop names, a rally-view, NIL when none is stored."
+  (rally nil :type (or null rally-view) :read-only t)
+  (rally-reads (make-rally-reads) :type rally-reads :read-only t))
+
 (defstruct (undelivered (:predicate nil) (:copier nil))
   "A pending delivery of a launch that retires, with new IDs for its notice. REPLY-P: it is a
 reply."
@@ -249,6 +278,7 @@ reply."
 (defparameter *not-yours-message*
   "a delivery or message that this request names is not of this launch")
 (defparameter *not-replyable-message* "a stranded notice cannot be replied to; use ack")
+(defparameter *postal-notice-message* "a notice from postal cannot be replied to; use ack")
 (defparameter *sender-retired-message*
   "the sender of this message has retired, so there is no one to reply to; use ack")
 (defparameter *old-run-message* "a later run has started in this launch")
@@ -292,12 +322,19 @@ reply."
   "True when RECIPIENT is a launch name, not a launch ID or :HUMAN."
   (and (stringp recipient) (not (launch-id-from recipient))))
 
-(defun cap-refusal (caller)
+(defun counted-p (caller share)
+  "True when a message of CALLER counts as a send: it is a counted caller's, and its rally SHARE, if
+any, does not make it free: the message that passes the turn of a rally without a referee is not
+counted and not refused (DEC-057)."
+  (and (caller-counted-p caller)
+       (not (and share (mail-share-free-p share)))))
+
+(defun cap-refusal (caller &optional share)
   "The refusal of a request that counts when the turn of CALLER has reached its cap, or NIL.
-A caller that is not counted has no cap. Without a known turn there is no cap, because
-nothing would ever start a new count."
+A caller that is not counted has no cap, nor has a message that passes the turn (its rally SHARE is
+free). Without a known turn there is no cap, because nothing would ever start a new count."
   (let ((cap (or (caller-send-cap caller) +default-send-cap+)))
-    (and (caller-counted-p caller)
+    (and (counted-p caller share)
          (caller-turn caller)
          (>= (caller-sends caller) cap)
          (refusal :cap-reached
@@ -306,9 +343,9 @@ nothing would ever start a new count."
                                with the next turn"
                           cap)))))
 
-(defun send-counted-bodies (caller)
-  "The bodies that count one more send of CALLER, none when it is not counted."
-  (and (caller-counted-p caller)
+(defun send-counted-bodies (caller &optional share)
+  "The bodies that count one more send of CALLER, none when it is not counted, or free in SHARE."
+  (and (counted-p caller share)
        (list (list :send-counted :sends (1+ (caller-sends caller))))))
 
 (defun request-type-name (request)
@@ -321,9 +358,19 @@ nothing would ever start a new count."
   (format nil "a live launch now holds the name ~A, and the message is not sent to it"
           (launch-name (launch-id-text launch-id))))
 
-(defun message-sent-body (message text quiet follows delivery recipient reply-to wake)
-  (list :message-sent :message message :kind "message" :text text :quiet quiet
-        :follows follows :delivery delivery :recipient recipient :reply-to reply-to :wake wake))
+(defun message-sent-body (message text quiet follows delivery recipient reply-to wake
+                          &optional share)
+  "The fact of a message. In a rally, SHARE, it carries the rally's ID."
+  (append (list :message-sent :message message :kind "message" :text text :quiet quiet
+                :follows follows :delivery delivery :recipient recipient :reply-to reply-to
+                :wake wake)
+          (and share (list :rally (mail-share-rally share)))))
+
+(defun with-rally-value (value share)
+  "The object VALUE of a message, with the \"rally\" of its SHARE when there is one."
+  (when (and share (mail-share-value share))
+    (setf (gethash "rally" value) (mail-share-value share)))
+  value)
 
 (defun wake-word (status)
   "The \"wake\" of a value: the name of STATUS, a wake-status, or quiet for NIL."
@@ -378,11 +425,17 @@ nothing would ever start a new count."
   "The message of a refusal of LAUNCH, a launch ID text never registered."
   (format nil "no launch was ever registered with the ID ~A" launch))
 
-(defun send-answer (caller request reads)
+(defun send-answer (caller request reads &optional closing)
+  "The outcome of a send. CLOSING is the rally whose close sends it: its text is rally mail with no
+pass, ask or turn notice."
   (let* ((to (send-to request))
          (recipient-text (send-recipient-text to))
          (recipient (send-reads-recipient reads))
-         (name-holder (send-reads-name-holder reads)))
+         (name-holder (send-reads-name-holder reads))
+         (share (if closing
+                    (close-share closing (caller-address caller) recipient-text)
+                    (rally-mail-share (send-reads-rally reads) (caller-address caller)
+                                      recipient-text (send-reads-rally-reads reads)))))
     (cond ((not (live-p recipient))
            (cond (name-holder
                   (refusal :name-reused (name-reused-message to)))
@@ -395,19 +448,24 @@ nothing would ever start a new count."
           ((and (send-follows request)
                 (not (send-reads-follows-known-p reads)))
            (refusal :follows-unknown *follows-message*))
-          ((cap-refusal caller))
+          ((cap-refusal caller share))
           (t
            (let ((message (send-reads-message reads))
                  (delivery (send-reads-delivery reads))
-                 (wake (and (not (send-quiet request))
+                 (wake (and (not share)
+                            (not (send-quiet request))
                             (wakes-p recipient-text))))
              (acceptance (append
                           (list (message-sent-body message (send-text request)
                                                    (send-quiet request) (send-follows request)
-                                                   delivery recipient-text nil wake))
-                          (send-counted-bodies caller))
-                         (json-object "message" message "delivery" delivery
-                                      "wake" (wake-fact-word wake))))))))
+                                                   delivery recipient-text nil wake share))
+                          (and share (mail-share-bodies share))
+                          (send-counted-bodies caller share))
+                         (with-rally-value
+                             (json-object "message" message "delivery" delivery
+                                          "wake" (wake-fact-word wake))
+                           share)
+                         (and share (mail-share-effects share))))))))
 
 (defun acknowledgements (deliveries)
   "The bodies that acknowledge those of DELIVERIES that are still pending."
@@ -417,29 +475,39 @@ nothing would ever start a new count."
 
 (defun reply-answer (caller request reads)
   (let* ((original (reply-reads-original reads))
-         (counted-p (and original (original-replied-p original))))
+         (replied-p (and original (original-replied-p original)))
+         (share (and original (original-sender original)
+                     (rally-mail-share (reply-reads-rally reads) (caller-address caller)
+                                       (original-sender original)
+                                       (reply-reads-rally-reads reads)))))
     (cond ((or (null original)
                (string/= (original-recipient original) (caller-address caller)))
            (refusal :not-yours *not-yours-message*))
           ((string= (original-kind original) "stranded-notice")
            (refusal :not-replyable *not-replyable-message*))
+          ((member (original-kind original) '("turn-notice" "rally-notice") :test #'string=)
+           (refusal :not-replyable *postal-notice-message*))
           ((not (live-p (original-sender-standing original)))
            (refusal :sender-retired *sender-retired-message*))
-          ((and counted-p (cap-refusal caller)))
+          ((and replied-p (cap-refusal caller share)))
           (t
            (let ((message (reply-reads-message reads))
-                 (wake (and (reply-wakes-p original)
+                 (wake (and (not share)
+                            (reply-wakes-p original)
                             (wakes-p (original-sender original)))))
              (acceptance
               (append (list (message-sent-body message (reply-text request) nil
                                                (original-message original)
                                                (reply-reads-delivery reads)
                                                (original-sender original)
-                                               (original-id original) wake))
+                                               (original-id original) wake share))
                       (acknowledgements (list original))
                       (see (reply-reads-open-wakes reads) (list (original-id original)))
-                      (and counted-p (send-counted-bodies caller)))
-              (json-object "message" message "wake" (wake-fact-word wake))))))))
+                      (and share (mail-share-bodies share))
+                      (and replied-p (send-counted-bodies caller share)))
+              (with-rally-value (json-object "message" message "wake" (wake-fact-word wake))
+                share)
+              (and share (mail-share-effects share))))))))
 
 (defun ack-answer (caller request reads)
   (let* ((ids (remove-duplicates (ack-deliveries request)
@@ -454,9 +522,13 @@ nothing would ever start a new count."
                               (caller-address caller))))
               found)
         (refusal :not-yours *not-yours-message*)
-        (acceptance (append (acknowledgements found)
-                            (see (ack-reads-open-wakes reads) (mapcar #'stored-delivery-id found)))
-                    (json-object "acknowledged" (json-array ids))))))
+        (multiple-value-bind (ask effects) (ask-bodies (ack-reads-rally reads))
+          (acceptance (append (acknowledgements found)
+                              (see (ack-reads-open-wakes reads)
+                                   (mapcar #'stored-delivery-id found))
+                              ask)
+                      (json-object "acknowledged" (json-array ids))
+                      effects)))))
 
 (defun status-answer (caller request reads)
   (let ((sender (status-reads-sender reads)))
@@ -725,8 +797,31 @@ through untouched."
        (json-equal (request-record-content record)
                    (recorded-request-content request))))
 
+(defun close-send-outcome (caller request reads)
+  "The outcome of the send rules for the text of the close REQUEST, which goes quietly to the other
+party of the rally, or NIL when the close has no text or no live rally of the caller."
+  (let* ((view (close-request-reads-rally reads))
+         (other (and (rally-close-text request)
+                     (rally-other-launch view (caller-address caller)))))
+    (and other
+         (send-answer caller
+                      (make-send (request-id request) (recorded-request-content request)
+                                 (launch-id-from other) (rally-close-text request) t nil)
+                      (close-request-reads-send-reads reads)
+                      view))))
+
+(defun rally-close-answer (caller request reads)
+  "The outcome of a rally-close: the end of the rally, after the final message that its text sends."
+  (close-answer (close-request-reads-rally reads) (caller-address caller)
+                (close-request-reads-rally-reads reads)
+                (close-send-outcome caller request reads)))
+
 (defun request-outcome (caller request reads)
   (etypecase request
+    (rally-open (open-answer request (open-request-reads-open reads)))
+    (rally-close (rally-close-answer caller request reads))
+    (rally-stop (stop-answer (stop-request-reads-rally reads)
+                             (stop-request-reads-rally-reads reads)))
     (send (send-answer caller request reads))
     (reply (reply-answer caller request reads))
     (ack (ack-answer caller request reads))
@@ -736,7 +831,8 @@ through untouched."
     (list-agents (list-agents-answer caller request reads))))
 
 (defun answer-mail (caller request reads)
-  "The outcome of REQUEST: (:REFUSED CODE MESSAGE), or (:ACCEPTED BODIES VALUE).
+  "The outcome of REQUEST: (:REFUSED CODE MESSAGE), or (:ACCEPTED BODIES VALUE [EFFECTS]): the
+effects that a rally asks for, as `acceptance` gives them.
 A record of a recorded request is answered before every rule: its result when the
 type and content match, or request-conflict."
   (let ((record (and (typep request 'recorded-request)
@@ -762,7 +858,8 @@ type and content match, or request-conflict."
                                             :content (jzon:stringify
                                                       (recorded-request-content request))
                                             :result (jzon:stringify value))))
-                        value)
+                        value
+                        (fourth outcome))
                        outcome))))))))
 
 ;;; Stranding

@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-04 completed · next PHASE-05
+fresh-as-of: 2026-12-23 · PHASE-05 completed · next PHASE-06
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -50,6 +50,7 @@ fresh-as-of: 2026-12-23 · PHASE-04 completed · next PHASE-05
 - PHASE-01: migration 0006, `core/rally.lisp` view structs, rally facts and reads, `read-inbox` notice branch, suite `:rally` (column readings in the Autonomy log)
 - PHASE-03: `core/rally.lisp` part 1 (open-answer, transition rules 1–10/15, turn-pass/end/bind bodies, ask-bodies, parse-answer, notice-text, close/stop answers); IMP-007
 - PHASE-04: `core/rally.lisp` part 2 (dropped-ball a/b/c, rules 11–14, rally-tick-bodies, stop-check-answer, interrupt-answer, hook-reads)
+- PHASE-05: rally mail in `mail.lisp`, `decide-rally` and launch inputs in `decide.lisp`, `rally-retirement-bodies`, stamping fix
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
@@ -108,3 +109,9 @@ fresh-as-of: 2026-12-23 · PHASE-04 completed · next PHASE-05
 - PHASE-04 · gate 28 (worker), 29/28 s (orchestrator) warm; within budget · decided
 - PHASE-04 · for PHASE-05: first stop-check of the holder emits no `:party-acted` (uses `ask-bodies`); decide adds it per the planning reading (C-156); `:stop-attempted`/`:stop-resolved` carry explicit `:launch`, do not re-stamp · deferred to PHASE-05 (in scope)
 - PHASE-04 · `notice-text :stop-check` words address the holder even in answers to a non-holder (hook ignores them unless `hold`) · deferred to PHASE-11 (in scope)
+- PHASE-05 · worker = Sonnet capsule-worker · criteria transcription into core wiring + contract tests; no failures, no Opus · decided
+- PHASE-05 · `stamped-by` stamps only launch facts: a body with its own `:launch` or in `*rally-facts*` stays as is (store's fact-case rejects `:launch` on rally-only facts); `*rally-facts*` must stay in step with the store · decided
+- PHASE-05 · local readings, scope unchanged: end notice on retirement/new run goes only to the other party; rule 12 applies only when report-turn starts a new turn, activity on every report-turn; holder's `:party-acted` follows `:stop-attempted` on the attempt's first request only; a passing message records no `:party-acted` (an act before N does not count); close text runs send rules (rally id, quiet, no wake, no free pass) and its answer has no `rally` member; reply to turn/rally notice says "a notice from postal cannot be replied to; use ack"; a sender-less `:message-sent` notifies with title "postal: rally notice" (notification.lisp) · decided
+- PHASE-05 · rally-open/close/stop resolve via `answer-mail` (replay, request-conflict); `answer-mail` now carries effects · decided
+- PHASE-05 · gate 29 (worker), 30 s (orchestrator); within budget · decided
+- PHASE-05 · for PHASE-07: store builds the new reads (`send/reply-reads :rally :rally-reads`, `ack-reads :rally`, `turn-reads` rally, `check`/`hello-received` rally + rally-reads, `hook-received`, `open/close/stop-request-reads`, `referee-answered`, `rally-ticked`); `(:ask-referee rally generation)` follows `:answer`, before `:notify`, needs `commit-change` handling; rally-open replay reads the request record first · deferred to PHASE-07 (in scope)

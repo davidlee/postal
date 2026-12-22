@@ -34,13 +34,17 @@
                       (write-char character out)))))))
 
 (defun notification (fact name project)
-  "The title and body of the notification for FACT, of the launch NAME in PROJECT."
-  (destructuring-bind (kind &key delivery text notice-of &allow-other-keys) fact
-    (let ((shown-name (notification-text name))
+  "The title and body of the notification for FACT, of the launch NAME in PROJECT. A message from
+postal (:LAUNCH NIL) has postal's own words for its title and needs no launch."
+  (destructuring-bind (kind &key delivery text notice-of (launch nil launch-p) &allow-other-keys)
+      fact
+    (let ((shown-name (notification-text (or name "")))
           (shown-project (notification-text (or project ""))))
       (ecase kind
         (:message-sent
-         (values (format nil "postal: ~A (~A)" shown-name shown-project)
+         (values (if (and launch-p (null launch))
+                     "postal: rally notice" ; a notice from postal has no sender to name
+                     (format nil "postal: ~A (~A)" shown-name shown-project))
                  (format nil "d:~A ~A"
                          (short-id delivery)
                          (notification-text text +preview-limit+))))

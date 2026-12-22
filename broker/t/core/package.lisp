@@ -41,11 +41,11 @@
                 #:cap #:make-cap #:cap-launch #:cap-set
                 #:rally-open #:make-rally-open #:rally-open-with #:rally-open-limit #:rally-open-referee
                 #:rally-open-reference #:rally-open-mine #:rally-open-theirs
-                #:rally-close #:rally-close-rally #:rally-close-text
-                #:rally-stop #:rally-stop-rally
+                #:rally-close #:make-rally-close #:rally-close-rally #:rally-close-text
+                #:rally-stop #:make-rally-stop #:rally-stop-rally
                 #:rally-show #:rally-show-rally
-                #:stop-check #:stop-check-attempt
-                #:report-interrupt #:report-interrupt-turn
+                #:stop-check #:make-stop-check #:stop-check-attempt
+                #:report-interrupt #:make-report-interrupt #:report-interrupt-turn
                 #:recorded-request #:recorded-request-content #:make-result
                 #:protocol-error #:make-protocol-error #:protocol-error-id
                 #:protocol-error-code #:protocol-error-message
@@ -66,6 +66,7 @@
                 #:make-ack-reads #:make-status-reads #:make-inbox-reads
                 #:make-letter #:make-notice #:make-rally-notice #:make-list-agents-reads #:make-agent #:agent-launch
                 #:make-self-identify-reads #:make-undelivered #:make-candidate
+                #:make-open-request-reads #:make-close-request-reads #:make-stop-request-reads
                 #:answer-mail #:strand #:wakes-p #:+human-caller+)
   (:import-from #:postal-broker/core/rally
                 #:make-stop-attempt #:stop-attempt-id #:stop-attempt-hold #:stop-attempt-generation
@@ -81,7 +82,7 @@
                 #:rally-view-nudges #:rally-view-asked #:rally-view-answered
                 #:rally-view-answered-age #:rally-view-ask-again-p #:rally-view-faults
                 #:make-open-launch #:make-open-reads #:open-answer
-                #:make-rally-reads #:transition #:transition-bodies #:turn-pass-bodies
+                #:rally-view #:rally-reads #:make-rally-reads #:transition #:transition-bodies #:turn-pass-bodies
                 #:rally-tick-bodies #:make-hook-reads #:stop-check-answer #:interrupt-answer
                 #:end-bodies #:notice-text #:ask-bodies #:activity-bodies
                 #:parse-answer #:referee-answer-turn #:referee-answer-over
@@ -94,7 +95,8 @@
                 #:make-mail-received #:make-human-mail-received #:make-wake-result-received
                 #:make-connection-closed
                 #:process-to-check #:names-another-process-p
-                #:decide #:decide-human #:decide-cap #:make-cap-received)
+                #:make-hook-received #:make-referee-answered #:make-rally-ticked
+                #:decide #:decide-human #:decide-rally #:decide-cap #:make-cap-received)
   (:import-from #:postal-broker/core/views
                 #:make-view-row #:make-queue-line #:make-queues-reads
                 #:view-address #:view-address-kind

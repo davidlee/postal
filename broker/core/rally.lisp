@@ -14,7 +14,7 @@
                 #:rally-open-with #:rally-open-limit #:rally-open-referee
                 #:rally-open-reference #:rally-open-mine #:rally-open-theirs
                 #:rally-open-problem)
-  (:export #:refusal #:acceptance
+  (:export #:refusal #:acceptance #:rally-view #:rally-reads #:open-reads
            #:make-stop-attempt #:stop-attempt-id #:stop-attempt-hold #:stop-attempt-generation
            #:stop-attempt-age #:stop-attempt-outcome
            #:make-rally-party #:rally-party-launch #:rally-party-name #:rally-party-opener-p
@@ -34,7 +34,10 @@
            #:notice-text #:ask-bodies #:activity-bodies #:dropped-ball-p #:rally-tick-bodies
            #:make-hook-reads #:stop-check-answer #:interrupt-answer
            #:parse-answer #:referee-answer-turn #:referee-answer-over #:referee-answer-parties
-           #:answered-bodies #:close-answer #:stop-answer))
+           #:answered-bodies #:close-answer #:stop-answer
+           #:party-acted-body #:rally-other-launch #:rally-retirement-bodies
+           #:mail-share-rally #:mail-share-bodies #:mail-share-effects #:mail-share-value
+           #:mail-share-free-p #:rally-mail-share #:close-share))
 
 (in-package #:postal-broker/core/rally)
 
@@ -118,7 +121,8 @@ there are any, the EFFECTS to carry out."
   (string-downcase (symbol-name state)))
 
 (defun rally-live-p (view)
-  (not (eq (rally-view-state view) :ended)))
+  "True when VIEW is a rally that has not ended. No rally (NIL) is not live."
+  (and view (not (eq (rally-view-state view) :ended))))
 
 (defun open-state-p (view)
   "True for the states in which a holder holds the turn."
@@ -379,12 +383,15 @@ now N. IDS is its (MESSAGE . DELIVERY)."
   "True when one more pass completes the last round."
   (= (1+ (rally-view-passes view)) (* 2 (rally-view-round-limit view))))
 
-(defun end-bodies (view reason reads &key refusal (settle-p t))
+(defun end-bodies (view reason reads &key refusal (settle-p t) except)
   "The bodies of every end: the fact, which clears holder and hold, the settling of the pending turn
-notice unless SETTLE-P is NIL, and a quiet notice to each party, to the opener only for a refusal."
-  (let ((recipients (if (eq reason :refused)
-                        (list (opener-party view))
-                        (rally-view-parties view))))
+notice unless SETTLE-P is NIL, and a quiet notice to each party, to the opener only for a refusal, and
+to none that is the launch EXCEPT."
+  (let ((recipients (remove except
+                            (if (eq reason :refused)
+                                (list (opener-party view))
+                                (rally-view-parties view))
+                            :key #'rally-party-launch :test #'equal)))
     (append (list (list :rally-ended :rally (rally-view-id view) :reason reason :refusal refusal
                                      :passes (if (eq reason :limit)
                                                  (* 2 (rally-view-round-limit view))
@@ -534,13 +541,13 @@ notice is settled."
                        (notice-text :stalled view holder (other-party view holder))
                        (minted-notice reads 0) (rally-view-id view)))))
 
-(defun transition-bodies (view event reads &key (settle-p t))
+(defun transition-bodies (view event reads &key (settle-p t) except)
   "The bodies of the transition of EVENT on VIEW. SETTLE-P NIL leaves the pending turn notice of an
-end to the caller, which strands it."
+end to the caller, which strands it, and EXCEPT is a launch that an end sends no notice to."
   (multiple-value-bind (kind first second) (transition view event)
     (ecase kind
       (:unchanged '())
-      (:end (end-bodies view first reads :refusal second :settle-p settle-p))
+      (:end (end-bodies view first reads :refusal second :settle-p settle-p :except except))
       (:bind (bind-bodies view first reads))
       (:pass (turn-pass-bodies view first reads))
       (:pause (pause-bodies view reads))
@@ -552,8 +559,9 @@ end to the caller, which strands it."
 
 (defun ask-bodies (view)
   "The bodies and the effects, as two values, that mark VIEW's referee to be asked: the next
-generation when no run is outstanding, else a note to ask again once, and nothing without a referee."
-  (cond ((or (null (rally-view-referee view)) (not (rally-live-p view)))
+generation when no run is outstanding, else a note to ask again once, and nothing without a referee
+or a live rally (VIEW may be NIL)."
+  (cond ((or (not (rally-live-p view)) (null (rally-view-referee view)))
           (values '() '()))
         ((= (rally-view-asked view) (rally-view-answered view))
          (asking (rally-view-id view) (1+ (rally-view-asked view))))
@@ -561,12 +569,15 @@ generation when no run is outstanding, else a note to ask again once, and nothin
          (values '() '()))
         (t (values (list (list :referee-again :rally (rally-view-id view))) '()))))
 
+(defun party-acted-body (view launch)
+  "The fact that LAUNCH acted in the rally VIEW: its last act, for condition c of the dropped ball."
+  (list :party-acted :rally (rally-view-id view) :launch launch))
+
 (defun activity-bodies (view launch)
   "The bodies and the effects of rally activity by LAUNCH: that it acted, then the ask."
   (if (rally-live-p view)
       (multiple-value-bind (bodies effects) (ask-bodies view)
-        (values (cons (list :party-acted :rally (rally-view-id view) :launch launch) bodies)
-                effects))
+        (values (cons (party-acted-body view launch) bodies) effects))
       (values '() '())))
 
 ;;; The referee's answer
@@ -834,3 +845,69 @@ that LAUNCH is in, else empty. RALLY-READS are those of a pass."
                     (json-object "rally" (rally-view-id view)
                                  "state" (state-word (if pause-p :paused (rally-view-state view))))
                     (json-object)))))
+
+;;; Mail between the two parties
+
+(defstruct (mail-share (:predicate nil) (:copier nil))
+  "What a rally adds to a message of one party to the other: the RALLY's ID that the message carries,
+the BODIES and EFFECTS that follow it, the VALUE of the answer's \"rally\" (NIL for a closing text)
+and FREE-P: the message passed the turn or ended the rally, so the cap does not count it (DEC-057)."
+  (rally (error "RALLY is required.") :type string :read-only t)
+  (bodies '() :type list :read-only t)
+  (effects '() :type list :read-only t)
+  (value nil :type (or null hash-table) :read-only t)
+  (free-p nil :type boolean :read-only t))
+
+(defun mail-rally-p (view from to)
+  "True when mail from FROM to TO is rally mail: VIEW is open, paused or stalled, and the two are its
+parties. A rally that is binding, or ended, leaves mail ordinary (DEC-050)."
+  (and view (open-state-p view) (string/= from to)
+       (party-of view from) (party-of view to)))
+
+(defun message-turn (view kind from)
+  "The `turn` word of a message's `rally` value for the :KIND of its transition, then the keys and
+values that follow it: `woken` or `reason`, where there is one."
+  (case kind
+    (:pass (list "passed" "woken" (rally-party-name
+                                   (other-party view (party-of view from)))))
+    (:end (list "ended" "reason" "limit"))
+    (t (list (if (rally-view-referee view) "referee" "unchanged")))))
+
+(defun rally-mail-share (view from to reads)
+  "The MAIL-SHARE of a message from FROM to TO in the rally VIEW, NIL when mail is ordinary. Without a
+referee the holder's message passes the turn, free of the cap; else it is activity, and with one the
+referee decides. READS are the reads of a pass."
+  (when (mail-rally-p view from to)
+    (let* ((event (list :message :from from))
+           (kind (transition view event)))
+      (multiple-value-bind (bodies effects)
+          (if (member kind '(:pass :end))
+              (values (transition-bodies view event reads) '())
+              (activity-bodies view from))
+        (make-mail-share :rally (rally-view-id view) :bodies bodies :effects effects
+                         :free-p (and (member kind '(:pass :end)) t)
+                         :value (apply #'json-object "id" (rally-view-id view) "turn"
+                                       (message-turn view kind from)))))))
+
+(defun close-share (view from to)
+  "The MAIL-SHARE of the text of a close by FROM, to TO: rally mail with no wake, pass, ask or turn
+notice, so only its rally ID. NIL when mail is ordinary."
+  (when (mail-rally-p view from to)
+    (make-mail-share :rally (rally-view-id view))))
+
+(defun rally-other-launch (view launch)
+  "The launch text of the other party of the live rally VIEW when LAUNCH is a party, else NIL."
+  (let ((party (and (rally-live-p view) (party-of view launch))))
+    (and party (rally-party-launch (other-party view party)))))
+
+;;; Retirement and new runs
+
+(defun rally-retirement-bodies (view launch reads &key gone-p)
+  "Rule 1: the live rally VIEW of LAUNCH, which retires (GONE-P) or starts a new run, ends
+`party-gone`, with the end notice to the other party. The pending turn notice is settled with
+acknowledgement and `see`, whoever holds it, except that a retiring holder's own is left for
+STRAND, which strands it silently. Nothing for no rally."
+  (and (rally-live-p view)
+       (transition-bodies view '(:party-gone) reads
+                          :settle-p (not (and gone-p (equal launch (rally-view-holder view))))
+                          :except launch)))

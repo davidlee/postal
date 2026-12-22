@@ -16,6 +16,8 @@
                 #:request #:request-id #:hello
                 #:report-conversation #:report-conversation-conversation
                 #:report-turn #:report-turn-turn #:report-notice #:report-notice-deliveries
+                #:stop-check #:stop-check-attempt #:report-interrupt #:report-interrupt-turn
+                #:rally-stop
                 #:list-agents #:send #:inbox #:reply #:ack #:status
                 #:cap #:cap-launch #:cap-set
                 #:make-protocol-error #:closes-connection-p
@@ -28,6 +30,10 @@
   (:import-from #:postal-broker/core/mail
                 #:make-caller #:caller-address #:+human-caller+ #:answer-mail #:strand
                 #:*old-run-message* #:+default-send-cap+ #:name-holder)
+  (:import-from #:postal-broker/core/rally
+                #:rally-view #:rally-reads #:make-rally-reads #:rally-view-holder
+                #:activity-bodies #:transition-bodies #:party-acted-body #:rally-retirement-bodies
+                #:rally-tick-bodies #:answered-bodies #:stop-check-answer #:interrupt-answer)
   (:import-from #:postal-broker/core/notification #:notification)
   (:export #:stored-launch #:make-stored-launch #:make-launch-caller
            #:stored-launch-boot #:stored-launch-pid-namespace
@@ -42,7 +48,8 @@
            #:make-mail-received #:make-human-mail-received #:make-wake-result-received
            #:make-connection-closed
            #:process-to-check #:names-another-process-p
-           #:decide #:decide-human #:decide-cap #:cap-target #:make-cap-received))
+           #:make-hook-received #:make-referee-answered #:make-rally-ticked
+           #:decide #:decide-human #:decide-rally #:decide-cap #:cap-target #:make-cap-received))
 
 (in-package #:postal-broker/core/decide)
 
@@ -74,24 +81,28 @@ no pid: that is always the launch ID's."
 
 (defstruct (check
             (:constructor %make-check
-                (registration conclusion evidence undelivered wake-reads))
+                (registration conclusion evidence undelivered wake-reads rally rally-reads))
             (:predicate nil)
             (:copier nil))
   "The launch's file, and what CONCLUDE says about the process of PROCESS-TO-CHECK.
 UNDELIVERED is the mail that is pending when the launch is about to retire, for STRAND.
-WAKE-READS is what the wakes of a stored live launch need, or NIL."
+WAKE-READS is what the wakes of a stored live launch need, or NIL. RALLY is the launch's live rally,
+NIL when it has none, and RALLY-READS what the end of it reads."
   (registration nil :type (or null registration) :read-only t)
   (conclusion nil :type (member :present :gone :unknown) :read-only t)
   (evidence nil :type (member :rebooted :process-ended nil) :read-only t)
   (undelivered nil :type list :read-only t)
-  (wake-reads nil :type (or null wake-reads) :read-only t))
+  (wake-reads nil :type (or null wake-reads) :read-only t)
+  (rally nil :type (or null rally-view) :read-only t)
+  (rally-reads (make-rally-reads) :type rally-reads :read-only t))
 
-(defun make-check (registration conclusion &optional evidence undelivered wake-reads)
+(defun make-check (registration conclusion &optional evidence undelivered wake-reads
+                                                     rally (rally-reads (make-rally-reads)))
   "CONCLUSION and EVIDENCE are the values of CONCLUDE. UNDELIVERED only matters with :GONE;
-WAKE-READS only when the launch is stored and live."
+WAKE-READS, RALLY and RALLY-READS only when the launch is stored and live."
   (unless (eq (eq conclusion :gone) (and evidence t))
     (error "Evidence ~S does not belong to ~S." evidence conclusion))
-  (%make-check registration conclusion evidence undelivered wake-reads))
+  (%make-check registration conclusion evidence undelivered wake-reads rally rally-reads))
 
 (defstruct (request-received (:constructor nil) (:predicate nil) (:copier nil))
   (connection nil :read-only t)
@@ -107,18 +118,25 @@ WAKE-READS only when the launch is stored and live."
 
 (defstruct (hello-received
             (:include request-received (request nil :type hello :read-only t))
-            (:constructor make-hello-received (connection request registration))
+            (:constructor make-hello-received
+                (connection request registration &optional rally (rally-reads (make-rally-reads))))
             (:predicate nil)
             (:copier nil))
-  (registration nil :type (or null registration) :read-only t))
+  "RALLY is the launch's live rally, NIL when it has none, and RALLY-READS what its end reads, when the
+hello starts a new run."
+  (registration nil :type (or null registration) :read-only t)
+  (rally nil :type (or null rally-view) :read-only t)
+  (rally-reads (make-rally-reads) :type rally-reads :read-only t))
 
 (defstruct (turn-reads
-            (:constructor make-turn-reads (pending oldest))
+            (:constructor make-turn-reads (pending oldest &optional rally))
             (:predicate nil)
             (:copier nil))
-  "PENDING is the number of all pending deliveries; OLDEST are the IDs of the oldest ones."
+  "PENDING is the number of all pending deliveries; OLDEST are the IDs of the oldest ones. RALLY is
+the launch's live rally, NIL when it has none."
   (pending (error "PENDING is required.") :type (integer 0) :read-only t)
-  (oldest (error "OLDEST is required.") :type list :read-only t))
+  (oldest (error "OLDEST is required.") :type list :read-only t)
+  (rally nil :type (or null rally-view) :read-only t))
 
 (defstruct (report-received
             (:include request-received
@@ -154,6 +172,44 @@ report-notice."
             (:copier nil))
   "What the adapter did with a wake, or the error that it gave. Its run does not matter."
   (reads nil :type wake-reads :read-only t))
+
+(defstruct (hook-received
+            (:include request-received
+                      (request nil :type (or stop-check report-interrupt) :read-only t))
+            (:constructor make-hook-received
+                (connection request rally hook-reads &optional (rally-reads (make-rally-reads))))
+            (:predicate nil)
+            (:copier nil))
+  "A hook's stop-check or report-interrupt. RALLY is the launch's live rally, NIL when it has none,
+HOOK-READS what the hook reads of the launch, and RALLY-READS those of a pass or an end."
+  (rally nil :type (or null rally-view) :read-only t)
+  (hook-reads nil :type t :read-only t)
+  (rally-reads (make-rally-reads) :type rally-reads :read-only t))
+
+(defstruct (referee-answered
+            (:constructor make-referee-answered
+                (rally generation reads &key exit stdout failure))
+            (:predicate nil)
+            (:copier nil))
+  "What the referee's run of GENERATION gave for the rally view RALLY: its EXIT status and STDOUT
+octets, or its FAILURE. READS are those of a pass or an end."
+  (rally nil :type rally-view :read-only t)
+  (generation nil :type (integer 1) :read-only t)
+  (reads nil :type rally-reads :read-only t)
+  (exit nil :read-only t)
+  (stdout nil :read-only t)
+  (failure nil :read-only t))
+
+(defstruct (rally-ticked
+            (:constructor make-rally-ticked (rally reads &key claims fresh))
+            (:predicate nil)
+            (:copier nil))
+  "One tick of the check loop for the live rally view RALLY. CLAIMS and FRESH are lists of rally IDs:
+those with a run, and those not asked since the broker started."
+  (rally nil :type rally-view :read-only t)
+  (reads nil :type rally-reads :read-only t)
+  (claims nil :type list :read-only t)
+  (fresh nil :type list :read-only t))
 
 (defstruct (connection-closed
             (:constructor make-connection-closed (connection))
@@ -202,10 +258,26 @@ launch share its process, so this makes the file a bad one."
 (defun fact (name state &rest values)
   (list* name :launch (launch-id-text (state-launch-id state)) values))
 
+(defparameter *rally-facts*
+  '(:rally-opened :rally-bound :turn-passed :rally-noticed :rally-nudged :rally-state-changed
+    :rally-ended :referee-asked :referee-again :referee-answered :referee-faulted
+    :stop-refused :stop-allowed :rally-paused)
+  "The facts of a rally that no launch makes: they name only the rally.")
+
+(defun launch-fact-p (body)
+  "True when BODY needs the stamp of a launch: it is no fact of a rally, and carries no :LAUNCH of its
+own, as a notice from postal (NIL) and a fact about another launch do."
+  (destructuring-bind (name &rest values) body
+    (not (or (member name *rally-facts*)
+             (loop for key in values by #'cddr thereis (eq key :launch))))))
+
 (defun stamped-by (address bodies)
-  "BODIES, which come from the mail rules, as facts of ADDRESS: a launch ID text or \"human\"."
-  (loop for (name . values) in bodies
-        collect (list* name :launch address values)))
+  "BODIES, which come from the mail and rally rules, as facts of ADDRESS: a launch ID text or
+\"human\". A body that names its own launch or is a rally's own fact stays as it is."
+  (loop for body in bodies
+        collect (if (launch-fact-p body)
+                    (list* (first body) :launch address (rest body))
+                    body)))
 
 (defun stamped (state bodies)
   "BODIES, which come from the mail rules, as facts of the launch of STATE."
@@ -250,6 +322,12 @@ launch share its process, so this makes the file a bad one."
     (append (strand (launch-id-text (state-launch-id state)) (check-undelivered check))
             (and wake-reads (settle-retired wake-reads)))))
 
+(defun rally-end-bodies (state view reads &key gone-p)
+  "The bodies, as facts of the launch of STATE, that end its live rally VIEW because the launch retires
+(GONE-P) or starts a new run."
+  (stamped state (rally-retirement-bodies view (launch-id-text (state-launch-id state)) reads
+                                          :gone-p gone-p)))
+
 (defun attachments-after-retirement (state check)
   "The memory, in which nobody carries the hint that the retirement ended."
   (let* ((attachments (state-attachments state))
@@ -285,7 +363,9 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
            (values '() attachments '((:delete-files))))
           ((and stored (eq conclusion :gone))
            (let* ((facts (cons (fact :launch-retired state :evidence (check-evidence check))
-                               (stamped state (retirement-bodies state check))))
+                               (append (stamped state (retirement-bodies state check))
+                                       (rally-end-bodies state (check-rally check)
+                                                         (check-rally-reads check) :gone-p t))))
                   (notifies (notify-effects facts
                                             (launch-id-name (state-launch-id state))
                                             (stored-launch-project stored))))
@@ -293,7 +373,9 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
                      (attachments-after-retirement state check)
                      (append '((:close-socket) (:delete-files)) notifies))))
           ((and stored (new-run-p state registration))
-           (values (list (run-started state registration)) attachments open-if-closed))
+           (values (cons (run-started state registration)
+                         (rally-end-bodies state (check-rally check) (check-rally-reads check)))
+                   attachments open-if-closed))
           (stored
            (multiple-value-bind (facts attachments wake-effects) (take-wake-step state check)
              (values facts attachments (append open-if-closed wake-effects))))
@@ -330,7 +412,9 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
   (let ((hello (request-received-request input))
         (registration (hello-received-registration input)))
     (values (and (new-run-p state registration)
-                 (list (run-started state registration)))
+                 (cons (run-started state registration)
+                       (rally-end-bodies state (hello-received-rally input)
+                                         (hello-received-rally-reads input))))
             (attach (state-attachments state) (request-received-connection input) hello)
             (answer-effects input
                             (hello-result (request-id hello)
@@ -357,11 +441,11 @@ PROJECT, the accepted facts also notify the human of the launch's mail."
        (destructuring-bind (code message) (rest outcome)
          (values '() (refusal-effects input code message))))
       (:accepted
-       (destructuring-bind (bodies value) (rest outcome)
+       (destructuring-bind (bodies value &optional effects) (rest outcome)
          (let* ((facts (stamped-by (caller-address caller) bodies))
                 (answer (answer-effects input (make-result (request-id request) value)))
                 (notifies (and name (notify-effects facts name project))))
-           (values facts (append answer notifies))))))))
+           (values facts (append answer effects notifies))))))))
 
 (defun decide-mail (state input)
   "The facts and the effects."
@@ -382,23 +466,59 @@ PROJECT, the accepted facts also notify the human of the launch's mail."
   (human-request (request-received-request input))
   (mail-decision input +human-caller+))
 
+(defun decide-rally (input)
+  "The facts and the effects of a change that belongs to a rally and to no launch, with no memory key: the
+human's rally-stop, a referee's answer and a tick of the check loop. Facts that no launch makes carry no
+launch. A stall's facts give the one :notify effect, whose title is postal's own words."
+  (etypecase input
+    (human-mail-received
+     (etypecase (request-received-request input)
+       (rally-stop (mail-decision input +human-caller+))))
+    (referee-answered
+     (answered-bodies (referee-answered-rally input) (referee-answered-generation input)
+                      (referee-answered-reads input) :exit (referee-answered-exit input)
+                      :stdout (referee-answered-stdout input)
+                      :failure (referee-answered-failure input)))
+    (rally-ticked
+     (multiple-value-bind (bodies effects)
+         (rally-tick-bodies (rally-ticked-rally input) (rally-ticked-reads input)
+                            :claims (rally-ticked-claims input) :fresh (rally-ticked-fresh input))
+       (values bodies (append effects (notify-effects bodies nil nil)))))))
+
 (defun conversation-facts (state report)
   "The fact that REPORT names another conversation than the stored one, or NIL."
   (let ((conversation (report-conversation-conversation report)))
     (unless (equal conversation (stored-launch-conversation (state-stored state)))
       (list (fact :conversation-changed state :conversation conversation)))))
 
+(defun turn-rally-bodies (state view turn-started-p)
+  "The bodies and the effects, as two values, of a report-turn in the live rally VIEW of the launch of
+STATE: when a turn started, rule 12 (a paused rally resumes), then activity: the launch acted, and the
+referee is asked."
+  (let ((launch (launch-id-text (state-launch-id state))))
+    (multiple-value-bind (activity effects) (activity-bodies view launch)
+      (values (append (and view turn-started-p
+                           (transition-bodies view (list :turn-start :from launch)
+                                              (make-rally-reads)))
+                      activity)
+              effects))))
+
 (defun report-outcome (state report reads)
-  "The facts and the value of an accepted REPORT, whose READS are its read set."
+  "The facts, the value and the effects of an accepted REPORT, whose READS are its read set."
   (etypecase report
     (report-turn
-     (let ((turn (report-turn-turn report)))
-       (values (append (conversation-facts state report)
-                       (unless (equal turn (stored-launch-turn (state-stored state)))
-                         (list (fact :turn-started state :turn turn))))
-               (turn-result (request-id report)
-                            (turn-reads-pending reads)
-                            (turn-reads-oldest reads)))))
+     (let* ((turn (report-turn-turn report))
+            (started-p (not (equal turn (stored-launch-turn (state-stored state))))))
+       (multiple-value-bind (rally-bodies effects)
+           (turn-rally-bodies state (turn-reads-rally reads) started-p)
+         (values (append (conversation-facts state report)
+                         (when started-p
+                           (list (fact :turn-started state :turn turn)))
+                         (stamped state rally-bodies))
+                 (turn-result (request-id report)
+                              (turn-reads-pending reads)
+                              (turn-reads-oldest reads))
+                 effects))))
     (report-conversation
      (values (conversation-facts state report)
              (report-result (request-id report))))
@@ -412,9 +532,40 @@ PROJECT, the accepted facts also notify the human of the launch's mail."
         (report (request-received-request input)))
     (if (string/= (report-received-run input) (stored-launch-run stored))
         (values '() (refusal-effects input :old-run *old-run-message*))
-        (multiple-value-bind (facts value)
+        (multiple-value-bind (facts value effects)
             (report-outcome state report (report-received-reads input))
-          (values facts (answer-effects input value))))))
+          (values facts (append (answer-effects input value) effects))))))
+
+(defun holder-acted (view launch bodies)
+  "BODIES, and after each stop attempt of LAUNCH, the holder of the rally VIEW, that it acted: §2's
+condition c and §3's last act count a stop attempt as one, though §4's row of stop-check omits the fact."
+  (loop for body in bodies
+        collect body
+        when (and (eq (first body) :stop-attempted) (equal launch (rally-view-holder view)))
+          collect (party-acted-body view launch)))
+
+(defun hook-outcome (state input)
+  "The outcome of the hook request of INPUT, as the rally rules give it."
+  (let* ((request (request-received-request input))
+         (view (hook-received-rally input))
+         (launch (launch-id-text (state-launch-id state)))
+         (hook-reads (hook-received-hook-reads input)))
+    (etypecase request
+      (stop-check
+       (destructuring-bind (tag bodies &rest more)
+           (stop-check-answer view launch (stop-check-attempt request) hook-reads)
+         (list* tag (holder-acted view launch bodies) more)))
+      (report-interrupt
+       (interrupt-answer view launch (report-interrupt-turn request) hook-reads
+                         (hook-received-rally-reads input))))))
+
+(defun decide-hook (state input)
+  "The facts and the effects of a stop-check or a report-interrupt."
+  (destructuring-bind (bodies value &optional effects) (rest (hook-outcome state input))
+    (values (stamped state bodies)
+            (append (answer-effects input (make-result (request-id (request-received-request input))
+                                                        value))
+                    effects))))
 
 (defun decide-wake-result (state input)
   "The facts, the new memory and no effect: a result gets no answer."
@@ -507,7 +658,27 @@ effects to carry out in order once the facts are stored. The facts, as lists:
   (:mail-seen :launch :deliveries)
   (:turn-started :launch :turn)
   (:send-counted :launch :sends)
+and the facts of a rally (SL-008), of which those without :LAUNCH are made by no launch:
+  (:rally-opened :rally :state :referee :reference :worktree :project :round-limit :holder
+                 :parties)
+  (:rally-bound :rally :holder)
+  (:turn-passed :rally :holder :passes)
+  (:rally-noticed :rally :delivery)
+  (:rally-nudged :rally :nudges)
+  (:rally-state-changed :rally :state)
+  (:rally-ended :rally :reason :refusal :passes)
+  (:rally-paused :rally :delivery)
+  (:referee-asked :rally :generation)
+  (:referee-again :rally)
+  (:referee-answered :rally :generation)
+  (:referee-faulted :rally :generation :code)
+  (:stop-attempted :rally :launch :attempt :hold :generation)
+  (:stop-resolved :launch :attempt :outcome)
+  (:stop-refused :rally :refusals)
+  (:stop-allowed :rally)
+  (:party-acted :rally :launch)
 with a value after each key, except that :CLAIM-SET leaves out what the claim does not change.
+:MESSAGE-SENT also takes :RALLY, and a turn notice or rally notice from postal has :LAUNCH NIL.
 :CONTENT and :RESULT are JSON text, and :REFS is a list. :STATUS and :OUTCOME are string
 designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The effects:
   (:open-socket)                   of this launch
@@ -516,7 +687,10 @@ designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The e
   (:wake CONNECTION WAKE-REQUEST)  the hint that has just started
   (:answer CONNECTION ANSWER)
   (:close-connection CONNECTION)
-  (:notify TITLE BODY DELIVERY)    a notification, after every other effect; DELIVERY is the full ID text"
+  (:ask-referee RALLY GENERATION)  run the referee of RALLY for GENERATION
+  (:notify TITLE BODY DELIVERY)    a notification, after every other effect; DELIVERY is the full ID text
+
+DECIDE-RALLY decides what belongs to a rally and to no launch, with the same facts and effects."
   (flet ((with-same-memory (facts effects)
            (values facts (state-attachments state) effects)))
     (etypecase input
@@ -538,6 +712,8 @@ designators, :REASON is a string or NIL, and :DELIVERIES is a list of IDs. The e
                 (decide-hello state input))
                ((typep input 'mail-received)
                 (multiple-value-call #'with-same-memory (decide-mail state input)))
+               ((typep input 'hook-received)
+                (multiple-value-call #'with-same-memory (decide-hook state input)))
                ((typep input 'wake-result-received)
                 (decide-wake-result state input))
                (t
