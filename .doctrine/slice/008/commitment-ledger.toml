@@ -6789,6 +6789,24 @@ criterion = "PHASE-05/VT-5"
 proves = ["PHASE-05/EX-3"]
 
 [[variance]]
+commitment = "C-156"
+class = "intent"
+change = "The stop-check row's facts gain :party-acted for a stop attempt by the holder. §2's condition c (C-085) and §3's last_act_at comment (C-101) count a stop attempt as the holder's act; §4's row omits the fact, so as written a holder polling stop attempts would be nudged at 30 min. PHASE-05/EX-3 builds it; PHASE-05/VT-5 witnesses it."
+basis = "RV-046 seam pass (pi). Decided by the planner under the user's delegation of the 30-minute-clock choice on 2026-12-22; the same direction as the ack decision (§2/§3 over §4)."
+phase = "plan"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-147"
+class = "realisation"
+change = "holder-attempt is the holder's oldest unresolved attempt in the hold, else its latest; §3's comment says latest. With latest, a pending attempt followed by another in the same hold would never meet the tick's 5 s deadline (§7)."
+basis = "RV-046 seam pass (pi)"
+phase = "plan"
+retires = false
+successor = ""
+
+[[variance]]
 commitment = "C-461"
 class = "realisation"
 change = "The gate measured 28 s of 30 on 2026-12-22 after SL-007 (test-broker 23 s the critical path), not 23 s. The plan records the time at every phase and goes to /consult before the next phase when over 30 s; the end-to-end test leaves the gate only for a required recipe (PHASE-14/EX-2)."
@@ -6818,8 +6836,8 @@ successor = ""
 [[variance]]
 commitment = "C-164"
 class = "intent"
-change = "PENDING the user's answer. The design contradicts itself: §2's condition c (C-085) and §3's last_act_at comment (C-101) count only a rally message, a report-turn and a stop attempt as the holder's acts; §4 (C-154, C-164) makes an ack record :party-acted, which restarts c's 30-minute clock. One side must give. Proposed: follow §2 (an ack asks the referee, records no :party-acted). PHASE-05/EX-3 follows the answer."
-basis = "pending: the user's answer (RV-044 F-4, F-9)"
+change = "Decided: follow §2. The design contradicts itself: §2's condition c (C-085) and §3's last_act_at comment (C-101) count only a rally message, a report-turn and a stop attempt as the holder's acts; §4 (C-154, C-164) makes an ack record :party-acted, which restarts c's 30-minute clock. One side must give. An ack asks the referee and records no :party-acted, so it does not restart c's clock. PHASE-05/EX-3 builds this; PHASE-05/VT-5 and PHASE-16/EX-3 witness it."
+basis = "The user delegated the choice to the planner on 2026-12-22 ('your call on the 30 minute clock'); the planner chose §2, the reading two sections share (RV-044 F-4, F-9)."
 phase = "plan"
 retires = false
 successor = ""
@@ -6827,8 +6845,8 @@ successor = ""
 [[variance]]
 commitment = "C-154"
 class = "intent"
-change = "PENDING, the same choice as the C-164 variance: the ack row's 'plus :party-acted' holds only if the user picks §4."
-basis = "pending: the user's answer (RV-044 F-9)"
+change = "The same decision as the C-164 variance: the ack row's 'plus :party-acted' does not hold; an ack records no :party-acted."
+basis = "The user delegated the choice to the planner on 2026-12-22; §2 chosen (RV-044 F-9)."
 phase = "plan"
 retires = false
 successor = ""

@@ -8,9 +8,258 @@ title = "SL-008 plan review: seams"
 facet     = "plan"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
 raiser    = "seams"
 responder = "planner"
+rounds_base = 0
+contests_base = 0
 
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-008"
+
+[[finding]]
+id = "F-1"
+status = "answered"
+severity = "major"
+title = "A stop attempt never records :party-acted, so it never restarts condition c's clock"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:193 (§2 c counts a stop attempt) and :281 (last_act_at: rally message, report-turn or stop attempt) vs :462 (§4 stop-check facts lack :party-acted) and :470 (activity = ack-bodies callers). Planner checked. Inference: a holder polling stop attempts is nudged at 30 min. Fix: plan — PHASE-05/EX-3 records :party-acted for the holder's stop attempt."
+disposition = "fix-now"
+response = "PHASE-05/EX-3: a stop attempt by the holder records :party-acted (§2/§3 over §4, as for ack); PHASE-05/VT-5 witnesses it; intent variance on C-156."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-05/EX-3: a stop attempt by the holder records :party-acted (§2/§3 over §4, as for ack); PHASE-05/VT-5 witnesses it; intent variance on C-156."
+
+[[finding]]
+id = "F-2"
+status = "answered"
+severity = "major"
+title = ":rally-bound is defined in §3 but emitted by no rule or input row"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:343 defines (:rally-bound :rally :holder); grep finds it nowhere else; §2 rule 7 (:144) and §4 referee-answered row (:464) name no fact. Planner checked. Inference: an implementer may emit :rally-state-changed, which cannot set a holder. Fix: plan — PHASE-03/EX-2 names :rally-bound for rule 7."
+disposition = "fix-now"
+response = "PHASE-03/EX-2: rule 7 gives open by (:rally-bound :rally :holder). Recorded in plan.md readings."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-03/EX-2: rule 7 gives open by (:rally-bound :rally :holder). Recorded in plan.md readings."
+
+[[finding]]
+id = "F-3"
+status = "answered"
+severity = "major"
+title = "A stop while paused or stalled answers pending first, though §2's table says hold false"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:178-179 (paused/stalled: hold false for both) vs §7 rules 4-5 (:884-886: store, target an ask made now, pending whatever the holder). Planner checked. Fix: plan — PHASE-04/EX-5 states the pending-then-allowed path; §7's order governs, the table gives the outcome."
+disposition = "fix-now"
+response = "PHASE-04/EX-5: with a referee a paused/stalled stop is stored and first answers pending (rules 4-5), then allowed; §7's order governs, §2's table gives the outcome. Recorded in plan.md readings."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-04/EX-5: with a referee a paused/stalled stop is stored and first answers pending (rules 4-5), then allowed; §7's order governs, §2's table gives the outcome. Recorded in plan.md readings."
+
+[[finding]]
+id = "F-4"
+status = "answered"
+severity = "major"
+title = "Six RV-042 findings have no witness in design §10, contrary to plan.md"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: grep finds F-6, F-23, F-29, F-30, F-31, F-32 nowhere in design.md (planner checked); plan.md says §10 names a witness for each. Fix: plan — plan.md and the plan.toml header say 27 are in §10 and name where the other six come from."
+disposition = "fix-now"
+response = "plan.md and the plan.toml header now say §10 witnesses 27 findings and name where F-6, F-23, F-29..F-32 take theirs (§7, §9, §10 prose, §11)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "plan.md and the plan.toml header now say §10 witnesses 27 findings and name where F-6, F-23, F-29..F-32 take theirs (§7, §9, §10 prose, §11)."
+
+[[finding]]
+id = "F-5"
+status = "answered"
+severity = "minor"
+title = "holder-attempt is the latest attempt, but the tick's deadline needs any unresolved one"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:417 (latest attempt in this hold) and PHASE-01/EX-5 vs :589/§7 (the holder's attempt unresolved 5 s). Inference: attempt X pending then Y in the same hold leaves X unresolved. Fix: plan — the slot is the oldest unresolved attempt, else the latest."
+disposition = "fix-now"
+response = "PHASE-01/EX-5: holder-attempt is the oldest unresolved attempt in the hold, else the latest; realisation variance on C-147."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-01/EX-5: holder-attempt is the oldest unresolved attempt in the hold, else the latest; realisation variance on C-147."
+
+[[finding]]
+id = "F-6"
+status = "answered"
+severity = "minor"
+title = "report-interrupt's store reads are missing from PHASE-07"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:463 (report-interrupt reads: live rally, run, stored turn, holder's open wakes) vs PHASE-07/EX-7, which lists reads only for inputs that pass or end. Fix: plan — add them to PHASE-07/EX-7 with a pause over the store."
+disposition = "fix-now"
+response = "PHASE-07/EX-7 adds report-interrupt's reads and a pause over the store."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-07/EX-7 adds report-interrupt's reads and a pause over the store."
+
+[[finding]]
+id = "F-7"
+status = "answered"
+severity = "minor"
+title = ":rally-paused carries :delivery but no phase names its see bodies"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:357 (:rally-paused :rally :delivery with :mail-seen and :wakes-changed from see) vs PHASE-04/EX-6, which only says it stands the wake down. Fix: plan — name the bodies as PHASE-03/EX-3 does."
+disposition = "fix-now"
+response = "PHASE-04/EX-6 names (:rally-paused :rally :delivery) with :mail-seen and :wakes-changed from see, as PHASE-03/EX-3."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-04/EX-6 names (:rally-paused :rally :delivery) with :mail-seen and :wakes-changed from see, as PHASE-03/EX-3."
+
+[[finding]]
+id = "F-8"
+status = "answered"
+severity = "minor"
+title = "No stop-check example for hold false inside a live rally"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:772-773 (rally and words absent only when hold false and no live rally) vs PHASE-02/EX-5's example list. Fix: plan — add an allowed-inside-a-live-rally example."
+disposition = "fix-now"
+response = "PHASE-02/EX-5 adds a stop-check example allowed inside a live rally, with rally and words."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-02/EX-5 adds a stop-check example allowed inside a live rally, with rally and words."
+
+[[finding]]
+id = "F-9"
+status = "answered"
+severity = "minor"
+title = "Four §10 witness clauses thinned out of their VT expects"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: §10 F-4 (delayed healthy wake), F-17 (drop marker untouched), F-11 (faulted binding retried), F-16 (deadline resolves only the holder's) vs PHASE-04/VT-2, VT-5, PHASE-17/VT-1, PHASE-16/VT-2 expects. Fix: plan — restore the clauses."
+disposition = "fix-now"
+response = "Clauses restored in PHASE-04/VT-2 (delayed healthy wake), PHASE-04/VT-5 (drop marker untouched), PHASE-17/VT-1 (faulted binding retried), PHASE-16/VT-2 (deadline resolves only the holder's)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Clauses restored in PHASE-04/VT-2 (delayed healthy wake), PHASE-04/VT-5 (drop marker untouched), PHASE-17/VT-1 (faulted binding retried), PHASE-16/VT-2 (deadline resolves only the holder's)."
+
+[[finding]]
+id = "F-10"
+status = "answered"
+severity = "minor"
+title = "PHASE-12/VT-2 and VT-5 lack the RV-042 F-31 keyword"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: plan.md lists F-31 under PHASE-12/VT-2, VT-4, VT-5; only VT-4 carries the keyword. Fix: plan — add it."
+disposition = "fix-now"
+response = "PHASE-12/VT-2 (justfile) gains RV-042 F-31. VT-5's test_file is biome.json, where a citation comment is not assured; F-31 stays witnessed by VT-2 and VT-4."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-12/VT-2 (justfile) gains RV-042 F-31. VT-5's test_file is biome.json, where a citation comment is not assured; F-31 stays witnessed by VT-2 and VT-4."
+
+[[finding]]
+id = "F-11"
+status = "answered"
+severity = "minor"
+title = "Editorial drift in the design's tables that the plan already follows"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: §4 rally-tick row omits :rally-noticed, :stop-resolved, :stop-allowed (prose :552, :589 has them); §3 :rally-opened signature lacks :holder (:342 vs :489); §4 report-turn row names turn_at, not :turn-started; §11 :1091 gives Interrupt 5 s where §7 :907 gives 2 s; §4 ack row's :party-acted. Plan criteria already follow the right reading. Fix: design text at reconcile."
+disposition = "follow-up"
+response = "Recorded in plan.md readings as editorial drift for reconcile; every plan criterion already follows the right reading (rally-tick facts in PHASE-04/EX-2, EX-4; :holder in PHASE-01/EX-4; Interrupt 2 s in PHASE-11; ack decided)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "Recorded in plan.md readings as editorial drift for reconcile; every plan criterion already follows the right reading (rally-tick facts in PHASE-04/EX-2, EX-4; :holder in PHASE-01/EX-4; Interrupt 2 s in PHASE-11; ack decided)."
+
+[[finding]]
+id = "F-12"
+status = "answered"
+severity = "nit"
+title = "No typed reader for report-interrupt's answer"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:770 ({rally?, state?}) vs PHASE-02/EX-6's reader list. Fix: plan — add it."
+disposition = "fix-now"
+response = "PHASE-02/EX-6 adds report-interrupt's rally and state to the typed readers."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-02/EX-6 adds report-interrupt's rally and state to the typed readers."
+
+[[finding]]
+id = "F-13"
+status = "answered"
+severity = "nit"
+title = "F-19 pause witness wording drifts"
+detail = "Raised by a pi seam run (deepseek-flash), checked by the planner where marked. Observed: design.md:1030-1031 (notice stays readable; a no-effect retry does not wake the paused session) vs PHASE-16/VT-1 expects. Fix: plan — extend the expects."
+disposition = "fix-now"
+response = "PHASE-16/VT-1 expects: the notice stays readable and no no-effect retry wakes the paused session."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "PHASE-16/VT-1 expects: the notice stays readable and no no-effect retry wakes the paused session."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.

@@ -117,7 +117,7 @@ order above. Run serially by default.
 
 ## RV-042's witnesses
 
-Design §10 names a witness for each RV-042 finding. Each is a VT row whose keywords include `RV-042 F-n`: the test author writes
+Design §10 names a witness for 27 of RV-042's 33 findings; the other six take their witness from the section that defines the behaviour: F-6 and F-32 from §10's budget prose and launcher row without a citation, F-23 from §7's hook timeouts, F-29 and F-30 from §9's jj refusals, F-31 from §11's file lists (RV-046). Each is a VT row whose keywords include `RV-042 F-n`: the test author writes
 that citation beside the test, so `doctrine slice verify-vt` finds each witness. A finding witnessed both in the pure core and over
 the store or a process has a VT row in each phase.
 
@@ -178,13 +178,26 @@ and the last; the others split the store layer by phase.
 
 Each is a variance or a note in the commitment ledger.
 
+- **Seams found by RV-046 (pi seam pass), read in the plan without reopening the design:**
+  - A stop attempt by the holder records `:party-acted`: §2's condition c and §3's `last_act_at` count it as an act; §4's
+    `stop-check` row omits the fact (PHASE-05/EX-3; intent variance on C-156). Same direction as the `ack` decision: §2/§3 win.
+  - Rule 7 (binding to open) emits `(:rally-bound :rally :holder)`, defined in §3 but named by neither §2 nor §4 (PHASE-03/EX-2).
+  - A stop while paused or stalled with a referee is stored and answers `pending` first (§7 rules 4–5), then `allowed`; §2's table
+    gives the outcome (PHASE-04/EX-5).
+  - The view's `holder-attempt` is the oldest unresolved attempt of the hold, else the latest, so the tick's 5 s deadline cannot
+    miss a pending attempt followed by another (PHASE-01/EX-5; realisation variance on C-147).
+  - `:rally-paused` carries the `see` bodies for the pending notice, as a pass does (PHASE-04/EX-6).
+  - Editorial drift for reconcile, which the plan already follows correctly: §4's `rally-tick` row omits `:rally-noticed`,
+    `:stop-resolved` and `:stop-allowed` (named in §4 prose and §7); §3's `:rally-opened` signature lacks `:holder`; §4's `report-turn`
+    row names the column `turn_at` for `:turn-started`; §11 gives both hooks 5 s where §7 gives `Interrupt` 2 s.
 - **`rally.lisp` and `wakes.lisp`.** §4 says `rally.lisp` "depends on neither" `mail.lisp` nor `wakes.lisp`, and also that
   `turn-pass-bodies`, in it, settles with `see` from `wakes.lisp`. It uses `wakes.lisp` and never `mail.lisp`; the purpose (pure, no
   cycle) holds (variance on C-143).
-- **An `ack` and condition c — the user's choice, pending.** §2's condition c and §3's `last_act_at` count only a rally message, a
-  `report-turn` and a stop attempt as the holder's acts; §4 says activity, which includes an `ack`, records `:party-acted`. One side
-  must give, which changes what the design requires: intent variances on C-164 and C-154 are marked pending. Proposed: follow §2 (an
-  `ack` asks the referee but does not restart c's 30-minute clock). PHASE-05/EN-2 requires the answer before PHASE-05 starts; PHASE-05/EX-3 wires it and PHASE-05/VT-5 and PHASE-16/EX-3 witness it. PHASE-04 tests only the pure age boundary (RV-044 F-9, RV-045 F-31).
+- **An `ack` and condition c — decided 2026-12-22.** §2's condition c and §3's `last_act_at` count only a rally message, a
+  `report-turn` and a stop attempt as the holder's acts; §4 says activity, which includes an `ack`, records `:party-acted`. The user
+  left the choice to the planner, who chose §2: an `ack` asks the referee but records no `:party-acted`, so it does not restart c's
+  30-minute clock (intent variances on C-154 and C-164). PHASE-05/EX-3 builds it; PHASE-05/VT-5 and PHASE-16/EX-3 witness it;
+  PHASE-04 tests only the pure age boundary (RV-044 F-9, RV-045 F-31).
 - **`:rally-opened` gains `:holder`,** since an open without a referee is stored `open` with a holder (variance on C-117).
 - **Reads for every input that passes or ends.** §4's Each-input table lists only "the rally" for `referee-answered` and
   `rally-stop`, but settling a notice needs the holder's open wakes "which the reads carry" (§4 Turn passing). Every such input reads
