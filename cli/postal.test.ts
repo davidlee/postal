@@ -141,6 +141,30 @@ void test("list waits for a broker that starts late", async (t) => {
   assert.equal(output, AGENT_LINE);
 });
 
+void test("send waits for a broker that starts late", async (t) => {
+  const runtime = await runtimeDirectory(t);
+  const running = runNode(t, ["../cli/postal.ts", "send", "postal.14", "hello"], {
+    environment: { POSTAL_RUNTIME_DIR: runtime },
+  });
+  await sleep(600);
+  const human = humanBroker(t, runtime);
+  await human.start();
+  const connection = await human.connection();
+  await connection.accept();
+  const request = await connection.message();
+  assert.equal(request["type"], "send");
+  assert.equal(request["to"], "postal.14");
+  assert.equal(request["text"], "hello");
+  connection.answer(request, {
+    message: "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02",
+    delivery: "b7a1f0e2-9c34-4d58-8e21-6f5a3c9d0b47",
+    wake: "waiting",
+  });
+  const { code, output } = await running;
+  assert.equal(code, 0);
+  assert.equal(output, "m:e2d94c18 d:b7a1f0e2 wake=waiting\n");
+});
+
 void test("list and send exit 1 at the deadline when no broker starts", async (t) => {
   const runtime = await runtimeDirectory(t);
   const environment = { POSTAL_RUNTIME_DIR: runtime };

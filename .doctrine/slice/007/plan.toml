@@ -153,9 +153,9 @@ exit_criteria = [
   { id = "EX-7", text = "`just gate` is green; its time is in the phase sheet. Over 30 s goes to `/consult` before PHASE-06." },
 ]
 verification = [
-  { id = "VT-1", expects = "Listeners per owner, modes and places; reopened after a failed accept loop; closed by stop-broker", test_file = "broker/t/human-test.lisp", keywords = ["human.sock", "admin.sock", "listeners", "accept"], waived = false },
+  { id = "VT-1", expects = "Listeners per owner, modes and places; reopened after a failed accept loop; closed by stop-broker", test_file = "broker/t/human-test.lisp", keywords = ["human.sock", "admin.sock", "listener-owners", "accept"], waived = false },
   { id = "VT-2", expects = "Hellos per socket with no row written; wrong-socket in each direction and the next request answered; on a greeted human socket, queues gets the interim wrong-socket and a following inbox on the same connection is answered", test_file = "broker/t/human-test.lisp", keywords = ["\"owner\"", "wrong-socket", "hello-required", "bad-message", "queues"], waived = false },
-  { id = "VT-3", expects = "ambiguous-name with two live holders in two projects, no message stored; one retired; both retired", test_file = "broker/t/human-test.lisp", keywords = ["ambiguous-name", "no-such-name", "read-name-holders"], waived = false },
+  { id = "VT-3", expects = "ambiguous-name with two live holders in two projects, no message stored; one retired; both retired", test_file = "broker/t/human-test.lisp", keywords = ["ambiguous-name", "no-such-name", "two-live-holders", "read-name-holder (limit 1)"], waived = false },
   { id = "VT-4", expects = "Colliding prefixes for reply and status, not-yours, the relay replay and the replay after name reuse", test_file = "broker/t/human-test.lisp", keywords = ["ambiguous-id", "not-yours", "lost", "request-conflict"], waived = false },
   { id = "VT-5", expects = "The human's list across projects, retired newest first, and both oversized cases fitted with more; the agent's view of the human's letter", test_file = "broker/t/human-test.lisp", keywords = ["list-agents", "retired", "more", "from_confinement"], waived = false },
   { id = "VA-1", expects = "EX-7: gate time and `:human`'s time recorded." },
@@ -289,10 +289,10 @@ exit_criteria = [
   { id = "EX-5", text = "`tsconfig.json` includes `cli`; `biome.json` covers `cli/**`; `test-client` globs `cli/*.test.ts`. `just gate` is green with zero lint warnings." },
 ]
 verification = [
-  { id = "VT-1", expects = "oneLine on newlines, escapes, bidi controls and a cut; field round-trips a project and a role with spaces, backslashes and a lone dash; time format", test_file = "cli/format.test.ts", keywords = ["oneLine", "field", "critical\\sreviewer\\sA", "…"], waived = false },
-  { id = "VT-2", expects = "Each command against FakeBroker: fields in order, d: and m: shown and taken back, --json parses, more on stderr, a cap write dropped after writing is no-answer and not resent", test_file = "cli/commands.test.ts", keywords = ["FakeBroker", "d:", "m:", "--json", "no-answer", "retransmit"], waived = false },
+  { id = "VT-1", expects = "oneLine on newlines, escapes, bidi controls and a cut; field round-trips a project and a role with spaces, backslashes and a lone dash; time format", test_file = "cli/format.test.ts", keywords = ["oneLine", "field", "critical\\\\sreviewer\\\\sA", "…"], waived = false },
+  { id = "VT-2", expects = "Each command against FakeBroker: fields in order, d: and m: shown and taken back, --json parses, more on stderr, a cap write dropped after writing is no-answer and not resent", test_file = "cli/commands-more.test.ts", keywords = ["FakeBroker", "d:", "m:", "--json", "no-answer", "is not resent"], waived = false },
   { id = "VT-3", expects = "POSTAL_SOCKET set, and set blank, exits 2 before connecting, in a spawned process", test_file = "cli/postal.test.ts", keywords = ["POSTAL_SOCKET", "refusing to run inside an agent session", "2"], waived = false },
-  { id = "VT-4", expects = "A spawned postal list and postal send wait for a delayed hello and answer and for a late broker, and exit 1 at the deadline", test_file = "cli/postal.test.ts", keywords = ["spawn", "delayed", "deadline", "postal send", "postal list"], waived = false },
+  { id = "VT-4", expects = "A spawned postal list and postal send wait for a delayed hello and answer and for a late broker, and exit 1 at the deadline", test_file = "cli/postal.test.ts", keywords = ["runNode", "delayed", "deadline", "send waits for a broker that starts late", "list waits for a broker that starts late"], waived = false },
   { id = "VA-1", expects = "EX-5: the gate is green, lint at zero warnings." },
 ]
 specs        = []
