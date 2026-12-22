@@ -298,7 +298,13 @@ BIND NIL, whose first run is ready and held on its latch. The launches' clients 
 
 (defun rally-fault (rally)
   "The code of the last fault of RALLY, or NIL."
-  (pomo:query "select fault from rallies where id = $1" rally :single))
+  (let ((code (pomo:query "select fault from rallies where id = $1" rally :single)))
+    (and (stringp code) code)))
+
+(defun rally-end-reason (rally)
+  "The end reason of RALLY, a word, or NIL while it lives."
+  (let ((reason (pomo:query "select end_reason from rallies where id = $1" rally :single)))
+    (and (stringp reason) reason)))
 
 (defun answered-nothing-p (log)
   "Whether the lines of LOG show no answer of a run, and no run that outlived the stop."
@@ -408,3 +414,128 @@ same generation again (DEC-061), and that run's answer binds the rally."
          (release-referee-run stub 2)
          (wait-until (lambda () (view-shows-p (read-rally-view rally) :state :open :answered 1))))
        :limits (stub-limits stub)))))
+
+;;; Faults and the timer (VT-1, EX-1; design section 5, DEC-053, DEC-048). A start failure has its
+;;; tests above: the unregistered name and the signalling starter.
+
+(defun send-to-ask (client other generation stub)
+  "Have the holder CLIENT message OTHER, which asks the referee for GENERATION, and wait until the
+stub has started its run."
+  (ask client "send" "to" (id-text other) "text" "done?")
+  (await-referee-run stub generation))
+
+(defparameter *fault-matrix*
+  `((:exit-nonzero "exit-nonzero" :behaviour "exit 3")
+    (:signal "exit-nonzero" :behaviour "kill -9 $$")
+    (:too-long "too-long" :behaviour "head -c 70000 /dev/zero | tr '\\0' x")
+    (:bad-json "bad-json" :behaviour "echo 'not json'")
+    (:bad-shape "bad-shape" :behaviour "echo '{\"turn\": 1}'")
+    (:not-a-party "not-a-party" :answer ,(referee-answer "nobody"))
+    (:roles-differ "roles-differ" :answer ,(referee-answer "x" :parties '("x" "y"))))
+  "Each case: a name, the fault code that the rally records, and the :BEHAVIOUR (shell text) or the
+:ANSWER that makes the stub produce it. A signal, as an exit that is not 0, is exit-nonzero.")
+
+(test each-fault-of-a-run-holds-the-turn-and-records-its-code-and-a-good-answer-clears-it
+  "exit-nonzero (also by a signal), too-long (over 64 KiB), bad-json, bad-shape, not-a-party and
+roles-differ: each is recorded as the rally's fault, as one in :faults, and holds the turn with the
+rally still open. A good answer then resets the count and clears the fault."
+  (with-referee-broker (broker directory log stub)
+    (let ((a (make-refereed-live broker directory stub "alice"))
+          (b (make-refereed-live broker directory stub "bob")))
+      (with-greeted (directory (alice a) (bob b))
+        (let ((rally (open-and-bind stub alice b))
+              (generation 1))
+          (flet ((round-of ()
+                   (send-to-ask alice b (incf generation) stub)
+                   (wait-until (lambda ()
+                                 (view-shows-p (read-rally-view rally) :answered generation)))))
+            (loop for (name code . settings) in *fault-matrix*
+                  do (setf (stub-referee-behaviour stub) (getf settings :behaviour)
+                           (stub-referee-answer stub) (or (getf settings :answer) *raiser-turn*))
+                     (round-of)
+                     (is (equal code (rally-fault rally)) "~A: the code" name)
+                     (is (view-shows-p (read-rally-view rally) :state :open :faults 1
+                                                               :holder (id-text a))
+                         "~A: one fault, the turn held" name)
+                     (setf (stub-referee-behaviour stub) nil
+                           (stub-referee-answer stub) *raiser-turn*)
+                     (round-of)
+                     (is (view-shows-p (read-rally-view rally) :faults 0)
+                         "~A: a good answer resets the count" name)
+                     (is (null (rally-fault rally)) "~A: and clears the fault" name))))))))
+
+(test a-run-that-outlasts-its-limit-answers-timeout-and-its-process-group-is-reaped
+  "timeout: a run held on its latch past the 0.5 s limit is answered by the fault `timeout`, and no
+process of its group is left."
+  (with-referee-broker (broker directory log stub :latched t :limit 0.5)
+    (let* ((rally (refereed-rally broker directory stub :bind nil))
+           (pid (await-referee-run stub 1)))
+      (wait-until (lambda () (view-shows-p (read-rally-view rally) :answered 1 :faults 1)))
+      (is (equal "timeout" (rally-fault rally)))
+      (is (view-shows-p (read-rally-view rally) :state :binding))
+      (is (wait-until (lambda () (process-group-gone-p pid))) "the group is reaped"))))
+
+(defun fault-and-retry (broker rally stub generation)
+  "Make the stub run GENERATION of RALLY, which is due for the timer, with what it is set to do, and
+wait for its answer. The rally ages 60 s first, and one tick asks."
+  (age-rally rally 60)
+  (is (null (tick-rallies broker)))
+  (await-referee-run stub generation)
+  (wait-until (lambda () (view-shows-p (read-rally-view rally) :answered generation))))
+
+(test three-faults-in-a-row-end-the-rally-faulted-and-a-good-answer-between-them-restarts-the-count
+  "A faulted binding is retried by the 60 s timer (RV-042 F-11): two faults, a good answer that binds
+the rally and resets the count, then two more faults keep it open, and a third in a row ends it
+:faulted. Each retry is the timer's, found by ageing the rally."
+  (with-referee-broker (broker directory log stub)
+    (setf (stub-referee-behaviour stub) "exit 3")
+    (let* ((a (make-refereed-live broker directory stub "alice"))
+           (b (make-refereed-live broker directory stub "bob"))
+           (rally (with-greeted (directory (alice a))
+                    (rally-of (open-refereed alice b)))))
+      (await-no-connection)
+      (wait-until (lambda () (view-shows-p (read-rally-view rally) :answered 1 :faults 1)))
+      (is (view-shows-p (read-rally-view rally) :state :binding))
+      (fault-and-retry broker rally stub 2)
+      (is (view-shows-p (read-rally-view rally) :state :binding :faults 2))
+      (setf (stub-referee-behaviour stub) nil)
+      (fault-and-retry broker rally stub 3)
+      (is (view-shows-p (read-rally-view rally) :state :open :faults 0) "a good answer binds it")
+      (setf (stub-referee-behaviour stub) "exit 3")
+      (fault-and-retry broker rally stub 4)
+      (fault-and-retry broker rally stub 5)
+      (is (view-shows-p (read-rally-view rally) :state :open :faults 2))
+      (fault-and-retry broker rally stub 6)
+      (is (view-shows-p (read-rally-view rally) :state :ended))
+      (is (equal "faulted" (rally-end-reason rally)) "three in a row: :faulted")
+      (age-rally rally 60)
+      (is (null (tick-rallies broker)))
+      (is (= 6 (length (referee-invocations stub))) "an ended rally is not asked again"))))
+
+(defun set-rally-state (rally state)
+  "Move the stored RALLY to STATE, a state word of an open rally, keeping its holder."
+  (pomo:execute "update rallies set state = $2 where id = $1" rally state))
+
+(test the-timer-finds-a-silent-pass-and-a-silent-over-in-open-paused-and-stalled-rallies
+  "The referee said nothing while the rally was waiting: 60 s after its last answer, the tick asks
+again and finds the pass (the holder changes), or over (the rally ends :over). The 60 s are the
+ageing of the rally, in each of the states open, paused and stalled."
+  (with-referee-broker (broker directory log stub)
+    (loop for state in '("open" "paused" "stalled")
+          do (let* ((rally (refereed-rally broker directory stub))
+                    (holder (pomo:query "select holder from rallies where id = $1" rally :single))
+                    (other (pomo:query "select launch from rally_parties where rally = $1 and launch <> $2"
+                                       rally holder :single)))
+               (set-rally-state rally state)
+               (setf (stub-referee-answer stub) (referee-answer "responder"))
+               (age-rally rally 60)
+               (is (null (tick-rallies broker)))
+               (wait-until (lambda () (view-shows-p (read-rally-view rally) :holder other)))
+               (is (view-shows-p (read-rally-view rally) :holder other)
+                   "~A: the silent pass is found" state)
+               (setf (stub-referee-answer stub) (referee-answer "responder" :over t))
+               (age-rally rally 60)
+               (is (null (tick-rallies broker)))
+               (wait-until (lambda () (view-shows-p (read-rally-view rally) :state :ended)))
+               (is (equal "over" (rally-end-reason rally)) "~A: the silent over is found" state)
+               (setf (stub-referee-answer stub) *raiser-turn*)))))

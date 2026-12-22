@@ -13,7 +13,8 @@
                          (:predicate nil) (:copier nil))
   "A stub referee program in DIRECTORY. Run N appends its argv[0], its count of arguments, its first
 argument and its working directory to `invocations`, writes its process ID to `ready-N`, waits until
-`release-N` or `released` exists, then prints the file `answer` and exits 0."
+`release-N` or `released` exists, then runs the shell text of the file `behaviour`, if there is one, or
+else prints the file `answer` and exits 0."
   (directory nil :type string :read-only t))
 
 (defun stub-file (stub name)
@@ -32,6 +33,15 @@ argument and its working directory to `invocations`, writes its process ID to `r
   (write-file (stub-file stub "answer") text)
   text)
 
+(defun (setf stub-referee-behaviour) (script stub)
+  "Make the runs of STUB that have not yet finished run the shell text SCRIPT instead of printing the
+answer: a way to exit non-zero, die by a signal or print too much. NIL restores the answer."
+  (let ((path (stub-file stub "behaviour")))
+    (if script
+        (write-file path script)
+        (uiop:delete-file-if-exists path))
+    script))
+
 (defun make-stub-referee (directory &key latched (answer *raiser-turn*))
   "A stub referee in DIRECTORY, which must be empty, that prints ANSWER. A LATCHED one holds each
 run until it is released."
@@ -43,7 +53,7 @@ printf '%s\\t%s\\t%s\\t%s\\n' \"$0\" \"$#\" \"$1\" \"$(pwd)\" >> \"$dir/invocati
 n=$(($(wc -l < \"$dir/invocations\")))
 echo $$ > \"$dir/ready\" && mv \"$dir/ready\" \"$dir/ready-$n\"
 while [ ! -e \"$dir/release-$n\" ] && [ ! -e \"$dir/released\" ]; do sleep 0.01; done
-cat \"$dir/answer\"
+if [ -e \"$dir/behaviour\" ]; then . \"$dir/behaviour\"; else cat \"$dir/answer\"; fi
 " directory))
     (sb-posix:chmod (stub-referee-path stub) #o755)
     (sb-posix:mkdir (stub-referee-worktree stub) #o700)
