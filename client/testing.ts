@@ -1,9 +1,10 @@
 /** Helpers for the client's tests: a small fake broker, and child processes. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rename, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import type { TestContext } from "node:test";
 import { isJsonObject } from "./protocol.ts";
 
@@ -132,6 +133,43 @@ export class FakeConnection {
     this.#socket.write(octets);
   }
 
+  /**
+   * Writes lines one at a time, yielding between writes. Destroys the socket and resolves `"bound"`
+   * once `unreadLimit` octets wait unread; resolves `"exhausted"` when the lines run out.
+   */
+  /**
+   * Writes LINES as a subscriber's broker would. When UNREAD_LIMIT octets wait unread and do not drain within
+   * PATIENCE milliseconds, it closes the connection, as the broker's bound does: "bound". A reader that keeps
+   * reading, however slowly, gets every line: "exhausted".
+   */
+  async publish(
+    lines: Iterable<string>,
+    { unreadLimit, patience = 500 }: { unreadLimit: number; patience?: number },
+  ): Promise<"bound" | "exhausted"> {
+    for (const line of lines) {
+      this.sendText(line.endsWith("\n") ? line : `${line}\n`);
+      if (this.#socket.writableLength >= unreadLimit && !(await this.#drained(patience))) {
+        this.#socket.destroy();
+        return "bound";
+      }
+    }
+    return "exhausted";
+  }
+
+  #drained(patience: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.#socket.off("drain", onDrain);
+        resolve(false);
+      }, patience);
+      const onDrain = (): void => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      this.#socket.once("drain", onDrain);
+    });
+  }
+
   /** Reads nothing more. */
   pause(): void {
     this.#socket.pause();
@@ -222,20 +260,64 @@ interface Start {
   limit?: number;
 }
 
+export interface SpawnOptions {
+  environment?: Record<string, string>;
+  /** In milliseconds, for the watchdog. */
+  limit?: number;
+  /** Leave standard output unread until `drain()`. */
+  withheld?: boolean;
+}
+
+interface NodeOptions {
+  environment?: Record<string, string>;
+  limit?: number;
+  stdin?: boolean;
+  stdout?: number;
+}
+
+function startNode(
+  t: TestContext,
+  args: readonly string[],
+  { environment = {}, limit = LIMIT, stdin = false, stdout }: NodeOptions,
+): ChildProcess {
+  const child = spawn(process.execPath, args, {
+    cwd: import.meta.dirname, // For imports such as "./report.ts".
+    env: environment,
+    stdio: [stdin ? "pipe" : "ignore", stdout ?? "pipe", "pipe"],
+    timeout: limit,
+    killSignal: "SIGKILL",
+  });
+  t.after(() => {
+    child.kill("SIGKILL");
+  });
+  return child;
+}
+
+function endedWhen(child: ChildProcess, output: () => string): Promise<Ended> {
+  return new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code) => {
+      resolve({ code, output: output() });
+    });
+  });
+}
+
+function collect(stream: Readable, take: (part: string) => void): void {
+  stream.setEncoding("utf8").on("data", take);
+}
+
 /** Runs Node in a process of its own, which is killed if it does not end by itself. */
 export function runNode(
   t: TestContext,
   args: readonly string[],
   { environment = {}, input = "", stdout, limit = LIMIT }: Start = {},
 ): Promise<Ended> {
-  const child = spawn(process.execPath, args, {
-    cwd: import.meta.dirname, // For imports such as "./report.ts".
-    env: environment,
-    stdio: ["pipe", stdout ?? "pipe", "pipe"],
-    timeout: limit,
-    killSignal: "SIGKILL",
+  const child = startNode(t, args, {
+    environment,
+    limit,
+    stdin: true,
+    ...(stdout === undefined ? {} : { stdout }),
   });
-  t.after(() => child.kill("SIGKILL"));
   const stdin = child.stdin;
   assert.ok(stdin !== null, "standard input is a pipe");
   stdin.on("error", () => undefined); // It may end without reading.
@@ -243,17 +325,86 @@ export function runNode(
   let output = "";
   for (const stream of [child.stdout, child.stderr]) {
     if (stream !== null) {
-      stream.setEncoding("utf8").on("data", (part: string) => {
+      collect(stream, (part) => {
         output += part;
       });
     }
   }
-  return new Promise((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (code) => {
-      resolve({ code, output });
+  return endedWhen(child, () => output);
+}
+
+/** A spawned Node process whose standard output is read line by line. */
+export class Child {
+  /** Standard output's complete lines, without their newlines. */
+  readonly lines = new Arrivals<string>();
+  /** Resolves when it ends. `output` holds standard error only. */
+  readonly ended: Promise<Ended>;
+  readonly #process: ChildProcess;
+  readonly #stdout: Readable;
+  #rest = "";
+
+  constructor(t: TestContext, args: readonly string[], options: SpawnOptions = {}) {
+    const { environment = {}, limit = LIMIT, withheld = false } = options;
+    const child = startNode(t, args, { environment, limit });
+    const stdout = child.stdout;
+    const stderr = child.stderr;
+    assert.ok(stdout !== null, "standard output is a pipe");
+    assert.ok(stderr !== null, "standard error is a pipe");
+    this.#process = child;
+    this.#stdout = stdout;
+    stdout.on("error", () => undefined);
+    collect(stdout, (part) => {
+      this.#take(part);
     });
-  });
+    if (withheld) {
+      stdout.pause();
+    }
+    let output = "";
+    collect(stderr, (part) => {
+      output += part;
+    });
+    this.ended = endedWhen(child, () => output);
+  }
+
+  /** The next complete line of standard output, without its newline. */
+  line(): Promise<string> {
+    return this.lines.next("a line from the child");
+  }
+
+  /** Stops reading standard output until `drain()`. */
+  withhold(): void {
+    this.#stdout.pause();
+  }
+
+  drain(): void {
+    this.#stdout.resume();
+  }
+
+  /** Ends the read end: the child's next write to standard output fails with EPIPE. */
+  closeStdout(): void {
+    this.#stdout.destroy();
+  }
+
+  signal(name: NodeJS.Signals): void {
+    this.#process.kill(name);
+  }
+
+  #take(part: string): void {
+    const lines = (this.#rest + part).split("\n");
+    this.#rest = lines.pop() ?? "";
+    for (const line of lines) {
+      this.lines.put(line);
+    }
+  }
+}
+
+/** Spawns Node with standard output read line by line; killed after the test like `runNode`. */
+export function spawnNode(
+  t: TestContext,
+  args: readonly string[],
+  options: SpawnOptions = {},
+): Child {
+  return new Child(t, args, options);
 }
 
 /** Runs TypeScript with `runNode`. */

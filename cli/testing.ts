@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { Times } from "../client/connection.ts";
-import { FakeBroker, type FakeConnection, type Message } from "../client/testing.ts";
+import { Arrivals, FakeBroker, type FakeConnection, type Message } from "../client/testing.ts";
+import type { TailIo } from "./commands.ts";
 import { main } from "./postal.ts";
 
 export interface Runtime {
@@ -33,15 +34,87 @@ export async function startRuntime(t: TestContext): Promise<Runtime> {
   return { runtime, human, admin };
 }
 
+/** tail's output for tests: captured lines, backpressure, drain and stops. */
+/** A `FakeTailOutput` that stops its tail after the test, so a failed test leaves no tail running. */
+export function tailOutput(t: TestContext): FakeTailOutput {
+  const output = new FakeTailOutput();
+  t.after(() => {
+    output.stop();
+  });
+  return output;
+}
+
+export class FakeTailOutput implements TailIo {
+  text = "";
+  readonly #lines = new Arrivals<string>();
+  #rest = "";
+  #blocked = false;
+  readonly #drain: (() => void)[] = [];
+  readonly #close: (() => void)[] = [];
+  readonly #stop: (() => void)[] = [];
+
+  write(text: string): boolean {
+    this.text += text;
+    const parts = (this.#rest + text).split("\n");
+    this.#rest = parts.pop() ?? "";
+    for (const line of parts) {
+      this.#lines.put(line);
+    }
+    return !this.#blocked;
+  }
+
+  /** The next complete line written, without its newline. */
+  line(): Promise<string> {
+    return this.#lines.next("a line from tail");
+  }
+
+  block(): void {
+    this.#blocked = true;
+  }
+
+  drain(): void {
+    this.#blocked = false;
+    for (const listener of this.#drain) {
+      listener();
+    }
+  }
+
+  onDrain(listener: () => void): void {
+    this.#drain.push(listener);
+  }
+
+  onClose(listener: () => void): void {
+    this.#close.push(listener);
+  }
+
+  onStop(listener: () => void): void {
+    this.#stop.push(listener);
+  }
+
+  close(): void {
+    for (const listener of this.#close) {
+      listener();
+    }
+  }
+
+  stop(): void {
+    for (const listener of this.#stop) {
+      listener();
+    }
+  }
+}
+
 /** Runs `main` in this process, with captured output. */
 export async function runPostal(
   argv: readonly string[],
   runtime: string,
   times?: Times,
   now?: () => Date,
+  tail?: TailIo,
 ): Promise<PostalResult> {
   let stdout = "";
   let stderr = "";
+  const defaultTail = new FakeTailOutput();
   const code = await main(
     argv,
     { POSTAL_RUNTIME_DIR: runtime },
@@ -55,8 +128,9 @@ export async function runPostal(
     },
     times,
     now,
+    tail ?? defaultTail,
   );
-  return { code, stdout, stderr };
+  return { code, stdout: stdout + (tail === undefined ? defaultTail.text : ""), stderr };
 }
 
 /** Reads the hello, checks it, accepts it, and gives back the connection and hello. */

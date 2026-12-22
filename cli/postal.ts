@@ -1,7 +1,7 @@
 /** The `postal` command: refusal, runtime directory, exit code. */
 import { DEFAULT_TIMES, type Times } from "../client/connection.ts";
 import { runtimeDirectory } from "../client/runtime-directory.ts";
-import { runCommand, type Io } from "./commands.ts";
+import { type Io, runCommand, type TailIo } from "./commands.ts";
 import { oneLine } from "./format.ts";
 
 export type { Io };
@@ -18,6 +18,26 @@ const processIo: Io = {
   },
 };
 
+function processTailIo(): TailIo {
+  return {
+    write: (text): boolean => process.stdout.write(text),
+    onDrain: (listener): void => {
+      process.stdout.on("drain", listener);
+    },
+    onClose: (listener): void => {
+      process.stdout.on("error", (error: Error): void => {
+        if ("code" in error && error.code === "EPIPE") {
+          listener();
+        }
+      });
+    },
+    onStop: (listener): void => {
+      process.once("SIGINT", listener);
+      process.once("SIGTERM", listener);
+    },
+  };
+}
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -28,6 +48,7 @@ export async function main(
   io: Io = processIo,
   times: Times = DEFAULT_TIMES,
   now: () => Date = () => new Date(),
+  tail?: TailIo,
 ): Promise<0 | 1 | 2> {
   if (environment["POSTAL_SOCKET"] !== undefined) {
     io.stderr(REFUSAL);
@@ -44,7 +65,7 @@ export async function main(
     io.stderr(NO_RUNTIME);
     return 1;
   }
-  return runCommand(argv, { runtime, io, times, now });
+  return runCommand(argv, { runtime, io, times, now, tail: tail ?? processTailIo() });
 }
 
 if (import.meta.main) {

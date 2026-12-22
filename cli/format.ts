@@ -1,10 +1,14 @@
 /** Pure formatting helpers for the postal CLI's line output. */
+import { isJsonArray } from "../client/protocol.ts";
 
 /** Code points that oneLine replaces with a space. */
 const REPLACED = /[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/gu;
 
 /** The preview limit, in code points. */
 export const PREVIEW = 200;
+
+/** Written to stderr when an answer says `more`. */
+export const MORE_TEXT = "postal: more entries than shown\n";
 
 /** Flatten control, line-separator and bidi characters, optionally cutting first to a code-point limit. */
 export function oneLine(text: string, limit?: number): string {
@@ -338,4 +342,264 @@ export function recordCap(value: BrokerObject): string {
     `sends=${sends === null ? "-" : String(sends)}`,
     `turn=${turnText}`,
   ].join(" ");
+}
+
+/** The filters of `tail`, as passed to `eventMatches`. */
+export interface EventFilters {
+  from?: string | undefined;
+  to?: string | undefined;
+  project?: string | undefined;
+}
+
+/** The object `tail --json` writes for a lost connection. */
+export interface GapObject {
+  type: "gap";
+  at: string;
+  reason: "connection lost";
+}
+
+function eventPartyField(id: string | null): string {
+  return id === null ? "-" : party(id, false);
+}
+
+function fullIdField(id: string | null): string {
+  return id === null ? "-" : field(id);
+}
+
+function eventHead(event: BrokerObject): string[] {
+  return [timeField(readString(event, "at")), field(readString(event, "event"))];
+}
+
+interface EventParty {
+  id: string | null;
+  project: string | null;
+}
+
+interface EventParties {
+  from: EventParty | null;
+  to: EventParty | null;
+}
+
+function fieldParty(event: BrokerObject, idKey: string, projectKey: string): EventParty {
+  return { id: readString(event, idKey), project: readString(event, projectKey) };
+}
+
+function fromToParties(event: BrokerObject): EventParties {
+  return {
+    from: fieldParty(event, "from", "from_project"),
+    to: fieldParty(event, "to", "to_project"),
+  };
+}
+
+function ackParties(event: BrokerObject): EventParties {
+  const from =
+    readString(event, "from") === null
+      ? fieldParty(event, "retired", "retired_project")
+      : fieldParty(event, "from", "from_project");
+  return { from, to: fieldParty(event, "to", "to_project") };
+}
+
+function retiredNoticeParties(event: BrokerObject): EventParties {
+  return {
+    from: fieldParty(event, "retired", "retired_project"),
+    to: fieldParty(event, "to", "to_project"),
+  };
+}
+
+function launchEventParties(event: BrokerObject): EventParties {
+  const launch = fieldParty(event, "launch", "project");
+  return { from: launch, to: launch };
+}
+
+const EVENT_PARTIES = new Map<string, (event: BrokerObject) => EventParties>([
+  ["message", fromToParties],
+  ["stranded", fromToParties],
+  ["ack", ackParties],
+  ["stranded-notice", retiredNoticeParties],
+  ["wake", launchEventParties],
+  ["wake-result", launchEventParties],
+  ["launch", launchEventParties],
+  ["cap", launchEventParties],
+]);
+
+function eventParties(event: BrokerObject): EventParties {
+  const kind = readString(event, "event");
+  const extract = kind === null ? undefined : EVENT_PARTIES.get(kind);
+  return extract === undefined ? { from: null, to: null } : extract(event);
+}
+
+function partyFields(partyValue: EventParty | null): string[] {
+  const id = partyValue === null ? null : partyValue.id;
+  const project = partyValue === null ? null : partyValue.project;
+  return [eventPartyField(id), field(project)];
+}
+
+function mailPrefix(event: BrokerObject): string[] {
+  const parties = eventParties(event);
+  return [
+    ...eventHead(event),
+    idField("m", readString(event, "message")),
+    idField("d", readString(event, "delivery")),
+    ...partyFields(parties.from),
+    "->",
+    ...partyFields(parties.to),
+  ];
+}
+
+function messageEventParts(event: BrokerObject, full: boolean): string[] {
+  return [...mailPrefix(event), wakeField(event), preview(readString(event, "text"), full)];
+}
+
+function noticeEventParts(event: BrokerObject): string[] {
+  return [...mailPrefix(event), aboutField(readString(event, "about"))];
+}
+
+function ackEventParts(event: BrokerObject): string[] {
+  return mailPrefix(event);
+}
+
+function strandedEventParts(event: BrokerObject): string[] {
+  return mailPrefix(event);
+}
+
+function wakeDeliveryFields(event: BrokerObject): string[] {
+  const raw = event["deliveries"];
+  const fields: string[] = [];
+  if (isJsonArray(raw)) {
+    for (const id of raw) {
+      if (typeof id === "string") {
+        fields.push(idField("d", id));
+      }
+    }
+  }
+  if (readBoolean(event, "truncated") === true) {
+    fields.push("…");
+  }
+  return fields;
+}
+
+function wakeEventParts(event: BrokerObject): string[] {
+  const head = [
+    ...eventHead(event),
+    eventPartyField(readString(event, "launch")),
+    field(readString(event, "project")),
+    field(readString(event, "status")),
+  ];
+  const count = readNumber(event, "count");
+  if (count === null) {
+    return [...head, "count=?", "deliveries=?"];
+  }
+  return [...head, `count=${String(count)}`, ...wakeDeliveryFields(event)];
+}
+
+function reasonField(reason: string | null): string {
+  return reason === null ? "-" : oneLine(reason);
+}
+
+function wakeResultEventParts(event: BrokerObject): string[] {
+  return [
+    ...eventHead(event),
+    eventPartyField(readString(event, "launch")),
+    field(readString(event, "project")),
+    field(readString(event, "outcome")),
+    reasonField(readString(event, "reason")),
+  ];
+}
+
+function launchEventParts(event: BrokerObject): string[] {
+  const launch = readString(event, "launch");
+  const change = readString(event, "change");
+  const launchField = change === "retired" ? fullIdField(launch) : eventPartyField(launch);
+  return [
+    ...eventHead(event),
+    launchField,
+    field(readString(event, "project")),
+    field(change),
+    field(readString(event, "harness")),
+    field(readString(event, "confinement")),
+  ];
+}
+
+function capEventParts(event: BrokerObject): string[] {
+  const cap = readNumber(event, "cap");
+  return [
+    ...eventHead(event),
+    eventPartyField(readString(event, "launch")),
+    field(readString(event, "project")),
+    cap === null ? "-" : String(cap),
+  ];
+}
+
+type EventParts = (event: BrokerObject, full: boolean) => string[];
+
+const EVENT_PARTS = new Map<string, EventParts>([
+  ["message", messageEventParts],
+  ["stranded-notice", noticeEventParts],
+  ["ack", ackEventParts],
+  ["stranded", strandedEventParts],
+  ["wake", wakeEventParts],
+  ["wake-result", wakeResultEventParts],
+  ["launch", launchEventParts],
+  ["cap", capEventParts],
+]);
+
+/** One `tail` event line, with the event's fields in the fixed table order. */
+export function recordEvent(event: BrokerObject, options: { full: boolean }): string {
+  const kind = readString(event, "event");
+  const parts = kind === null ? undefined : EVENT_PARTS.get(kind);
+  const fields = parts === undefined ? eventHead(event) : parts(event, options.full);
+  return fields.join(" ");
+}
+
+function partyMatches(id: string | null, filter: string): boolean {
+  if (id === null) {
+    return false;
+  }
+  if (filter.includes("@")) {
+    return id === filter;
+  }
+  if (filter === "human") {
+    return id === "human";
+  }
+  return launchName(id) === filter;
+}
+
+const PROJECT_FIELDS = ["from_project", "to_project", "retired_project", "project"] as const;
+
+function hasProject(event: BrokerObject, project: string): boolean {
+  return PROJECT_FIELDS.some((key) => readString(event, key) === project);
+}
+
+function matchesParty(id: string | null, filter: string | undefined): boolean {
+  return filter === undefined || partyMatches(id, filter);
+}
+
+function partyId(partyValue: EventParty | null): string | null {
+  return partyValue === null ? null : partyValue.id;
+}
+
+function matchesParties(
+  event: BrokerObject,
+  from: string | undefined,
+  to: string | undefined,
+): boolean {
+  const parties = eventParties(event);
+  return matchesParty(partyId(parties.from), from) && matchesParty(partyId(parties.to), to);
+}
+
+/** Whether an event passes `tail`'s `--from`, `--to` and `--project` filters. */
+export function eventMatches(event: BrokerObject, filters: EventFilters): boolean {
+  const { from, to, project } = filters;
+  const projectOk = project === undefined || hasProject(event, project);
+  return projectOk && matchesParties(event, from, to);
+}
+
+/** The `tail` line for a lost connection. */
+export function gapRecord(now: Date): string {
+  return `${time(now.toISOString())} gap connection lost; events may be missing`;
+}
+
+/** The `tail --json` object for a lost connection. */
+export function gapObject(now: Date): GapObject {
+  return { type: "gap", at: now.toISOString(), reason: "connection lost" };
 }

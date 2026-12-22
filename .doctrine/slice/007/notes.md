@@ -269,6 +269,28 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - Negative control: `status-answer` without `to_project` fails `a-human-status-and-inbox-mark-a-retired-party` (6 checks).
 - C-143's realisation variance (full IDs in inbox/status) removed from the ledger: the flags now exist and the CLI uses them.
 
+### PHASE-12 result
+
+- Gate green, 26 s of 30, 27 s after the refactor (test-broker 22 s, test-client 11 s). Checks: core 11577, human 1384,
+  broker 1354, mail 751, wakes 969, program 84; client 640 tests (tail 8, format 19 new); e2e pass.
+- Workers: pi `implement` x5 (T1 `recordEvent`/`eventMatches` unit tests; T2 in-process tail tests + `FakeTailOutput`; T3 spawned
+  fixture `spawnNode`/`FakeConnection.publish` + 2 spawned tests, parallel with T4 code; T5 refactor: one party table for lines and
+  filters, one mail-line prefix, one kind `Map`), about $0.32; no Claude spawn (TypeScript,
+  no trust boundary). Spec: `.doctrine/state/slice/007/p12-spec.md`.
+- Misses: T4 made `cli/tail.ts` and `cli/commands.ts` import each other: `runTail` now takes the hello builder and `MORE_TEXT`
+  lives in `cli/format.ts`. A failing in-process tail test left `tail` running and hung the test file: `tailOutput(t)` stops it
+  after each test. pi's `publish` closed at the unread bound by speed alone, and a pipe stdout is blocking on Linux, so the
+  spawned memory test passed with the pause removed: `publish` now waits `patience` (500 ms) for a drain before closing, and
+  the spawned wrapper makes stdout non-blocking (C-104 realisation variance).
+- Negative controls: no `pause` fails the in-process block test and the spawned bound test (`exhausted`); history on every
+  connection fails 3 tests (both resubscription tests, the restart test); a gap for a failed connect fails the no-gap test.
+- Choices (spec): exit 0 on SIGINT/SIGTERM and EPIPE, 1 on an error answer; a gap only for a connection whose hello was
+  accepted; the answer limit (`times.answer`) also bounds the hello and the `tail` answer; every mail line shows `m:` then `d:`
+  (the design's `ack` example shows `d:` only); a notice's and a notice-ack's from-party is the retired launch, by name.
+- For PHASE-13: `postal tail` uses `runtime/human.sock`; `main`'s 6th parameter is `TailIo`. With a blocking pipe, a SIGINT
+  waits until the reader drains or closes (C-104 variance); watch at PHASE-14. `doctrine slice verify-vt 7` still flags
+  earlier phases' VT keywords (PHASE-05 VT-1/VT-3, PHASE-11 VT-1/2/4): pre-existing, not PHASE-12's.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -366,3 +388,11 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - ISS-007 fix: C-143's realisation variance removed from `commitment-ledger.toml` (no longer true); ISS-007 resolved (fixed). Flag for
   audit. Tier: decided.
 - ISS-007 fix: gate 27 s, under 30 s; no test dropped. Tier: decided (recorded).
+- PHASE-12: details §5/§8 leave open fixed in `.doctrine/state/slice/007/p12-spec.md` (exit codes, gap only after an accepted
+  hello, filter parties per kind, the per-kind line table, `TailIo` and `main`'s 6th parameter). Tier: decided (flag for audit).
+- PHASE-12: mail lines print `m:` then `d:` for `ack` too (design example shows only `d:`), per §8 "IDs" (every line that lists a
+  delivery shows both). Tier: decided (flag for audit).
+- PHASE-12: C-104 realisation variance: Linux pipe stdout is blocking, so the spawned test makes its stdout non-blocking to keep
+  EX-3's negative control discriminating; `publish` waits 500 ms for a drain before it closes at the bound. Tier: decided (flag
+  for audit).
+- PHASE-12: gate 27 s, under 30 s; no test dropped. Tier: decided (recorded).

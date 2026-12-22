@@ -2879,3 +2879,12 @@ basis = "PHASE-11: the human types commands, not MCP tool names."
 phase = "PHASE-11"
 retires = false
 successor = ""
+
+[[variance]]
+commitment = "C-104"
+class = "realisation"
+change = "sec-5 F-10 pauses the socket when `stdout.write` returns false. On Linux Node makes a pipe stdout blocking, so `write` never returns false there: a blocked pipe blocks tail's whole event loop, which bounds memory by itself (and defers a SIGINT until the pipe drains or closes). The pause path runs where stdout is non-blocking (macOS, or a non-blocking handle). PHASE-12 tests it in process (`FakeTailOutput.block`) and in a spawned child whose test wrapper sets its stdout handle non-blocking, so a tail that does not pause exhausts the fake publisher's supply and fails."
+basis = "PHASE-12: probe (a blocking pipe write never returned false; the spawned test passed with the pause removed until the wrapper made stdout non-blocking)."
+phase = "PHASE-12"
+retires = false
+successor = ""

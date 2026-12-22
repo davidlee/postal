@@ -1,7 +1,7 @@
 /** The command table and shared connect/request/print path for the postal CLI. */
 import { randomUUID } from "node:crypto";
-import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import { connectClient, PostalUnavailable, type Client, type Times } from "../client/connection.ts";
+import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { type Client, connectClient, PostalUnavailable, type Times } from "../client/connection.ts";
 import {
   adminHello,
   humanHello,
@@ -13,6 +13,7 @@ import {
 } from "../client/protocol.ts";
 import {
   field,
+  MORE_TEXT,
   oneLine,
   recordAck,
   recordAgent,
@@ -27,10 +28,22 @@ import {
   recordStranding,
   recordThreadEntry,
 } from "./format.ts";
+import { runTail, type TailOptions } from "./tail.ts";
 
 export interface Io {
   stdout(text: string): void;
   stderr(text: string): void;
+}
+
+/** tail's stdout and its stops. */
+export interface TailIo {
+  /** Writes stdout text; false: the reader is behind, wait for a drain before reading more. */
+  write(text: string): boolean;
+  onDrain(listener: () => void): void;
+  /** Stdout has closed (EPIPE). */
+  onClose(listener: () => void): void;
+  /** A signal (SIGINT, SIGTERM) asks tail to stop. */
+  onStop(listener: () => void): void;
 }
 
 export interface Context {
@@ -38,6 +51,7 @@ export interface Context {
   io: Io;
   times: Times;
   now: () => Date;
+  tail: TailIo;
 }
 
 type OptionValue = string | boolean | undefined;
@@ -66,12 +80,21 @@ interface Command {
 type BrokerObject = Record<string, unknown>;
 
 const TOP_USAGE = "postal COMMAND [OPTIONS]";
+const TAIL_USAGE =
+  "postal tail [--to NAME] [--from NAME] [--project P] [--history N] [--full] [--json]";
 const NOT_SENT_TEXT = "postal could not be reached, so nothing was done, and trying again is safe";
 const NO_ANSWER_TEXT =
   "postal did not answer in time, and may have done it or not: check with postal status or postal inbox before sending again";
-const MORE_TEXT = "postal: more entries than shown\n";
 
 const JSON_OPTION = { type: "boolean" } as const;
+const TAIL_OPTIONS: ParseArgsOptionsConfig = {
+  to: { type: "string" },
+  from: { type: "string" },
+  project: { type: "string" },
+  history: { type: "string" },
+  full: { type: "boolean" },
+  json: JSON_OPTION,
+};
 
 function parseCommand(
   argv: readonly string[],
@@ -231,6 +254,36 @@ function parseLimit(parsed: Parsed): number | undefined | false {
     return undefined;
   }
   return /^\d+$/.test(raw) ? Number(raw) : false;
+}
+
+function tailHistory(parsed: Parsed): number | undefined | false {
+  const raw = option(parsed, "history");
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!/^\d+$/.test(raw)) {
+    return false;
+  }
+  const count = Number(raw);
+  return Number.isSafeInteger(count) && count <= 500 ? count : false;
+}
+
+function parseTail(parsed: Parsed): TailOptions | undefined {
+  if (parsed.positionals.length !== 0) {
+    return undefined;
+  }
+  const history = tailHistory(parsed);
+  if (history === false) {
+    return undefined;
+  }
+  return {
+    from: option(parsed, "from"),
+    to: option(parsed, "to"),
+    project: option(parsed, "project"),
+    history: history ?? 0,
+    full: flag(parsed, "full"),
+    json: flag(parsed, "json"),
+  };
 }
 
 function threadRequest(parsed: Parsed): RequestSpec | undefined {
@@ -590,10 +643,25 @@ async function perform(
   }
 }
 
+async function runTailCommand(argv: readonly string[], context: Context): Promise<0 | 1 | 2> {
+  const parsed = parseCommand(argv, TAIL_OPTIONS);
+  if (parsed === undefined) {
+    return usageError(context.io, TAIL_USAGE);
+  }
+  const options = parseTail(parsed);
+  if (options === undefined) {
+    return usageError(context.io, TAIL_USAGE);
+  }
+  return await runTail(options, context, helloFor("human"));
+}
+
 export async function runCommand(argv: readonly string[], context: Context): Promise<0 | 1 | 2> {
   const commandName = argv[0];
   if (commandName === undefined) {
     return usageError(context.io, TOP_USAGE);
+  }
+  if (commandName === "tail") {
+    return await runTailCommand(argv.slice(1), context);
   }
   const command = COMMANDS.get(commandName);
   if (command === undefined) {

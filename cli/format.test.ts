@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   age,
+  eventMatches,
   field,
+  gapObject,
+  gapRecord,
   launchName,
   oneLine,
   PREVIEW,
   party,
+  recordEvent,
   recordInbox,
   recordStatusDelivery,
   shortId,
@@ -214,4 +218,522 @@ void test("recordInbox prints a live sender by name and a retired or unknown one
 
 void test("PREVIEW is the 200-code-point preview limit", () => {
   assert.equal(PREVIEW, 200);
+});
+
+const AT = "2026-12-22T10:15:02.123Z";
+const TIME = "2026-12-22T10:15:02Z";
+const MESSAGE_ID = "7ef430f4-1111-2222-3333-444444444444";
+const DELIVERY_ID = "0d708b54-aaaa-bbbb-cccc-dddddddddddd";
+const NOTICE_DELIVERY_ID = "f6991549-1111-2222-3333-444444444444";
+const ABOUT_ID = "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02";
+const LAUNCH = "postal.14@3095203-1797897172";
+const SECOND_LAUNCH = "postal.14@7777777-6666666666";
+const OTHER_LAUNCH = "postal.16@1707990-1797296500";
+const RETIRED_LAUNCH = "postal.9@9999999-8888888888";
+const LAUNCH_A = "postal.1@1111111-1111111111";
+const LAUNCH_B = "postal.2@2222222-2222222222";
+
+function messageEvent(options: {
+  from: string;
+  fromProject: string | null;
+  to: string;
+  toProject: string | null;
+}): Record<string, unknown> {
+  return {
+    type: "event",
+    event: "message",
+    at: AT,
+    message: MESSAGE_ID,
+    delivery: DELIVERY_ID,
+    from: options.from,
+    from_project: options.fromProject,
+    to: options.to,
+    to_project: options.toProject,
+    follows: null,
+    reply_to: null,
+    quiet: false,
+    wake: "quiet",
+    bytes: 2,
+    text: "hi",
+  };
+}
+
+function ackEvent(options: {
+  from: string | null;
+  fromProject: string | null;
+  to: string;
+  toProject: string | null;
+  retired?: string | null;
+  retiredProject?: string | null;
+}): Record<string, unknown> {
+  return {
+    type: "event",
+    event: "ack",
+    at: AT,
+    delivery: DELIVERY_ID,
+    message: MESSAGE_ID,
+    from: options.from,
+    from_project: options.fromProject,
+    to: options.to,
+    to_project: options.toProject,
+    retired: options.retired ?? null,
+    retired_project: options.retiredProject ?? null,
+  };
+}
+
+void test("recordEvent prints a message with preview and full text", () => {
+  const body = `${"x".repeat(200)}end`;
+  const event = {
+    type: "event",
+    event: "message",
+    at: AT,
+    message: MESSAGE_ID,
+    delivery: DELIVERY_ID,
+    from: LAUNCH,
+    from_project: "postal",
+    to: "human",
+    to_project: null,
+    follows: null,
+    reply_to: null,
+    quiet: true,
+    wake: "quiet",
+    bytes: 203,
+    text: body,
+  };
+  const head = `${TIME} message m:7ef430f4 d:0d708b54 postal.14 postal -> human - wake=quiet`;
+  assert.equal(recordEvent(event, { full: false }), `${head} ${"x".repeat(200)}…`);
+  assert.equal(recordEvent(event, { full: true }), `${head} ${body}`);
+});
+
+void test("recordEvent escapes a party and project with spaces and prints human with a null project", () => {
+  const event = {
+    type: "event",
+    event: "message",
+    at: AT,
+    message: MESSAGE_ID,
+    delivery: DELIVERY_ID,
+    from: "reviewer one@1111111-2222222222",
+    from_project: "critical reviewer A",
+    to: "human",
+    to_project: null,
+    follows: null,
+    reply_to: null,
+    quiet: false,
+    wake: "quiet",
+    bytes: 2,
+    text: "hi",
+  };
+  assert.equal(
+    recordEvent(event, { full: false }),
+    `${TIME} message m:7ef430f4 d:0d708b54 reviewer\\sone critical\\sreviewer\\sA -> human - wake=quiet hi`,
+  );
+});
+
+void test("recordEvent prints a stranded-notice", () => {
+  const event = {
+    type: "event",
+    event: "stranded-notice",
+    at: AT,
+    message: MESSAGE_ID,
+    delivery: NOTICE_DELIVERY_ID,
+    about: ABOUT_ID,
+    to: "human",
+    to_project: null,
+    retired: LAUNCH,
+    retired_project: "postal",
+  };
+  assert.equal(
+    recordEvent(event, { full: false }),
+    `${TIME} stranded-notice m:7ef430f4 d:f6991549 postal.14 postal -> human - about m:e2d94c18`,
+  );
+});
+
+void test("recordEvent prints an ack of a letter and an ack of a notice", () => {
+  const letterAck = ackEvent({
+    from: LAUNCH,
+    fromProject: "postal",
+    to: "human",
+    toProject: null,
+  });
+  assert.equal(
+    recordEvent(letterAck, { full: false }),
+    `${TIME} ack m:7ef430f4 d:0d708b54 postal.14 postal -> human -`,
+  );
+
+  const noticeAck = ackEvent({
+    from: null,
+    fromProject: null,
+    to: "human",
+    toProject: null,
+    retired: RETIRED_LAUNCH,
+    retiredProject: "old",
+  });
+  assert.equal(
+    recordEvent(noticeAck, { full: false }),
+    `${TIME} ack m:7ef430f4 d:0d708b54 postal.9 old -> human -`,
+  );
+});
+
+void test("recordEvent prints a stranded delivery", () => {
+  const event = {
+    type: "event",
+    event: "stranded",
+    at: AT,
+    delivery: DELIVERY_ID,
+    message: MESSAGE_ID,
+    from: LAUNCH,
+    from_project: "postal",
+    to: RETIRED_LAUNCH,
+    to_project: "old",
+  };
+  assert.equal(
+    recordEvent(event, { full: false }),
+    `${TIME} stranded m:7ef430f4 d:0d708b54 postal.14 postal -> postal.9 old`,
+  );
+});
+
+void test("recordEvent prints a wake with deliveries, truncation and history placeholders", () => {
+  const live = {
+    type: "event",
+    event: "wake",
+    at: AT,
+    launch: LAUNCH,
+    project: "postal",
+    status: "attempting",
+    hint: "hint-1",
+    count: 2,
+    deliveries: [DELIVERY_ID, NOTICE_DELIVERY_ID],
+    truncated: false,
+  };
+  assert.equal(
+    recordEvent(live, { full: false }),
+    `${TIME} wake postal.14 postal attempting count=2 d:0d708b54 d:f6991549`,
+  );
+
+  const truncated = { ...live, count: 250, truncated: true };
+  assert.equal(
+    recordEvent(truncated, { full: false }),
+    `${TIME} wake postal.14 postal attempting count=250 d:0d708b54 d:f6991549 …`,
+  );
+
+  const history = { ...live, hint: null, count: null, deliveries: null, truncated: null };
+  assert.equal(
+    recordEvent(history, { full: false }),
+    `${TIME} wake postal.14 postal attempting count=? deliveries=?`,
+  );
+});
+
+void test("recordEvent prints a wake-result with a reason and with null", () => {
+  const base = {
+    type: "event",
+    event: "wake-result",
+    at: AT,
+    launch: LAUNCH,
+    project: "postal",
+    hint: "hint-1",
+    outcome: "requested",
+    reason: null,
+  };
+  assert.equal(
+    recordEvent(base, { full: false }),
+    `${TIME} wake-result postal.14 postal requested -`,
+  );
+
+  const withReason = { ...base, outcome: "uncertain", reason: "timed\nout" };
+  assert.equal(
+    recordEvent(withReason, { full: false }),
+    `${TIME} wake-result postal.14 postal uncertain timed out`,
+  );
+});
+
+void test("recordEvent prints a launch registered by name and retired by full ID", () => {
+  const registered = {
+    type: "event",
+    event: "launch",
+    at: AT,
+    launch: OTHER_LAUNCH,
+    project: "postal",
+    change: "registered",
+    harness: "claude",
+    confinement: "unjailed",
+  };
+  assert.equal(
+    recordEvent(registered, { full: false }),
+    `${TIME} launch postal.16 postal registered claude unjailed`,
+  );
+
+  const retired = { ...registered, launch: LAUNCH, change: "retired" };
+  assert.equal(
+    recordEvent(retired, { full: false }),
+    `${TIME} launch postal.14@3095203-1797897172 postal retired claude unjailed`,
+  );
+});
+
+void test("recordEvent prints a cap set and cleared", () => {
+  const set = {
+    type: "event",
+    event: "cap",
+    at: AT,
+    launch: LAUNCH,
+    project: "postal",
+    cap: 10,
+  };
+  assert.equal(recordEvent(set, { full: false }), `${TIME} cap postal.14 postal 10`);
+
+  const cleared = { ...set, cap: null };
+  assert.equal(recordEvent(cleared, { full: false }), `${TIME} cap postal.14 postal -`);
+});
+
+void test("recordEvent prints only time and event name for an unknown event", () => {
+  const event = {
+    type: "event",
+    event: "future-kind",
+    at: AT,
+    from: LAUNCH,
+    to: "human",
+    launch: LAUNCH,
+    project: "postal",
+    cap: 10,
+  };
+  assert.equal(recordEvent(event, { full: false }), `${TIME} future-kind`);
+});
+
+void test("gapRecord and gapObject format a lost connection", () => {
+  const now = new Date("2026-12-22T10:22:31.987Z");
+  assert.equal(gapRecord(now), "2026-12-22T10:22:31Z gap connection lost; events may be missing");
+  assert.deepEqual(gapObject(now), {
+    type: "gap",
+    at: "2026-12-22T10:22:31.987Z",
+    reason: "connection lost",
+  });
+  assert.equal(
+    JSON.stringify(gapObject(now)),
+    '{"type":"gap","at":"2026-12-22T10:22:31.987Z","reason":"connection lost"}',
+  );
+});
+
+void test("eventMatches --from postal.1 does not match postal.14", () => {
+  const event = messageEvent({
+    from: LAUNCH,
+    fromProject: "postal",
+    to: "human",
+    toProject: null,
+  });
+  assert.equal(eventMatches(event, { from: "postal.1" }), false);
+  assert.equal(eventMatches(event, { from: "postal.14" }), true);
+  assert.equal(eventMatches(event, { from: LAUNCH }), true);
+  assert.equal(eventMatches(event, { from: "postal.14@0000000-0000000000" }), false);
+});
+
+void test("eventMatches a name matches every launch of that name and an ID matches one launch", () => {
+  const first = messageEvent({
+    from: LAUNCH,
+    fromProject: "postal",
+    to: "human",
+    toProject: null,
+  });
+  const second = messageEvent({
+    from: SECOND_LAUNCH,
+    fromProject: "postal",
+    to: "human",
+    toProject: null,
+  });
+  assert.equal(eventMatches(first, { from: "postal.14" }), true);
+  assert.equal(eventMatches(second, { from: "postal.14" }), true);
+  assert.equal(eventMatches(first, { from: LAUNCH }), true);
+  assert.equal(eventMatches(second, { from: LAUNCH }), false);
+  assert.equal(eventMatches(first, { from: SECOND_LAUNCH }), false);
+  assert.equal(eventMatches(second, { from: SECOND_LAUNCH }), true);
+});
+
+void test("eventMatches --to human matches messages and acks to the human", () => {
+  const toHuman = messageEvent({
+    from: LAUNCH,
+    fromProject: "postal",
+    to: "human",
+    toProject: null,
+  });
+  const toLaunch = messageEvent({
+    from: "human",
+    fromProject: null,
+    to: LAUNCH,
+    toProject: "postal",
+  });
+  const ackHuman = ackEvent({
+    from: LAUNCH,
+    fromProject: "postal",
+    to: "human",
+    toProject: null,
+  });
+  assert.equal(eventMatches(toHuman, { to: "human" }), true);
+  assert.equal(eventMatches(toLaunch, { to: "human" }), false);
+  assert.equal(eventMatches(toLaunch, { to: "postal.14" }), true);
+  assert.equal(eventMatches(toLaunch, { from: "human" }), true);
+  assert.equal(eventMatches(ackHuman, { to: "human" }), true);
+});
+
+void test("eventMatches --project A matches only A's messages and acks to the human", () => {
+  const messageA = messageEvent({
+    from: LAUNCH_A,
+    fromProject: "A",
+    to: "human",
+    toProject: null,
+  });
+  const messageB = messageEvent({
+    from: LAUNCH_B,
+    fromProject: "B",
+    to: "human",
+    toProject: null,
+  });
+  const ackA = ackEvent({
+    from: LAUNCH_A,
+    fromProject: "A",
+    to: "human",
+    toProject: null,
+  });
+  const ackB = ackEvent({
+    from: LAUNCH_B,
+    fromProject: "B",
+    to: "human",
+    toProject: null,
+  });
+  assert.equal(eventMatches(messageA, { project: "A" }), true);
+  assert.equal(eventMatches(messageB, { project: "A" }), false);
+  assert.equal(eventMatches(ackA, { project: "A" }), true);
+  assert.equal(eventMatches(ackB, { project: "A" }), false);
+  assert.equal(eventMatches(messageA, { project: "B" }), false);
+  assert.equal(eventMatches(ackA, { project: "B" }), false);
+});
+
+void test("eventMatches matches a notice and its ack by retired_project and retired launch", () => {
+  const notice = {
+    type: "event",
+    event: "stranded-notice",
+    at: AT,
+    message: MESSAGE_ID,
+    delivery: NOTICE_DELIVERY_ID,
+    about: ABOUT_ID,
+    to: "human",
+    to_project: null,
+    retired: RETIRED_LAUNCH,
+    retired_project: "old",
+  };
+  const ack = {
+    type: "event",
+    event: "ack",
+    at: AT,
+    delivery: NOTICE_DELIVERY_ID,
+    message: MESSAGE_ID,
+    from: null,
+    from_project: null,
+    to: "human",
+    to_project: null,
+    retired: RETIRED_LAUNCH,
+    retired_project: "old",
+  };
+  for (const event of [notice, ack]) {
+    assert.equal(eventMatches(event, { project: "old" }), true);
+    assert.equal(eventMatches(event, { project: "postal" }), false);
+    assert.equal(eventMatches(event, { from: "postal.9" }), true);
+    assert.equal(eventMatches(event, { from: RETIRED_LAUNCH }), true);
+    assert.equal(eventMatches(event, { from: "postal.14" }), false);
+    assert.equal(eventMatches(event, { to: "human" }), true);
+  }
+});
+
+void test("eventMatches matches wake, wake-result, launch and cap by launch for --to and --from", () => {
+  const wake = {
+    type: "event",
+    event: "wake",
+    at: AT,
+    launch: LAUNCH,
+    project: "postal",
+    status: "attempting",
+    hint: "hint-1",
+    count: 1,
+    deliveries: [DELIVERY_ID],
+    truncated: false,
+  };
+  const wakeResult = {
+    type: "event",
+    event: "wake-result",
+    at: AT,
+    launch: LAUNCH,
+    project: "postal",
+    hint: "hint-1",
+    outcome: "requested",
+    reason: null,
+  };
+  const launch = {
+    type: "event",
+    event: "launch",
+    at: AT,
+    launch: LAUNCH,
+    project: "postal",
+    change: "retired",
+    harness: "claude",
+    confinement: "unjailed",
+  };
+  const cap = {
+    type: "event",
+    event: "cap",
+    at: AT,
+    launch: LAUNCH,
+    project: "postal",
+    cap: 10,
+  };
+  for (const event of [wake, wakeResult, launch, cap]) {
+    assert.equal(eventMatches(event, { to: "postal.14" }), true);
+    assert.equal(eventMatches(event, { from: "postal.14" }), true);
+    assert.equal(eventMatches(event, { to: LAUNCH }), true);
+    assert.equal(eventMatches(event, { from: LAUNCH }), true);
+    assert.equal(eventMatches(event, { to: "postal.1" }), false);
+    assert.equal(eventMatches(event, { from: "postal.1" }), false);
+    assert.equal(eventMatches(event, { project: "postal" }), true);
+  }
+});
+
+void test("eventMatches requires both --to and --from to match when both are given", () => {
+  const event = messageEvent({
+    from: LAUNCH_A,
+    fromProject: "A",
+    to: LAUNCH_B,
+    toProject: "B",
+  });
+  assert.equal(eventMatches(event, { from: "postal.1", to: "postal.2" }), true);
+  assert.equal(eventMatches(event, { from: "postal.1", to: "postal.1" }), false);
+  assert.equal(eventMatches(event, { from: "postal.2", to: "postal.2" }), false);
+  assert.equal(eventMatches(event, { from: "postal.1", to: "postal.2", project: "A" }), true);
+  assert.equal(eventMatches(event, { from: "postal.1", to: "postal.2", project: "B" }), true);
+  assert.equal(eventMatches(event, { from: "postal.1", to: "postal.2", project: "C" }), false);
+});
+
+void test("eventMatches ignores undefined filters and unknown kinds match no party filter", () => {
+  const message = messageEvent({
+    from: LAUNCH,
+    fromProject: "postal",
+    to: "human",
+    toProject: null,
+  });
+  assert.equal(eventMatches(message, {}), true);
+  assert.equal(eventMatches(message, { from: undefined, to: undefined, project: undefined }), true);
+
+  const unknown = {
+    type: "event",
+    event: "mystery",
+    at: AT,
+    from: LAUNCH,
+    from_project: "postal",
+    to: "human",
+    to_project: null,
+    retired: LAUNCH,
+    retired_project: "postal",
+    launch: LAUNCH,
+    project: "postal",
+  };
+  assert.equal(eventMatches(unknown, {}), true);
+  assert.equal(eventMatches(unknown, { from: "postal.14" }), false);
+  assert.equal(eventMatches(unknown, { from: LAUNCH }), false);
+  assert.equal(eventMatches(unknown, { to: "human" }), false);
+  assert.equal(eventMatches(unknown, { to: "postal.14" }), false);
 });
