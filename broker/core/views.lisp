@@ -28,7 +28,8 @@
            #:queues-reads-lines #:queues-reads-deliveries
            #:queues-reads-strandings #:queues-reads-stranded
            #:view-address-kind #:view-address
-           #:thread-answer #:queues-answer #:+queues-shown-limit+))
+           #:thread-answer #:queues-answer #:+queues-shown-limit+
+           #:preview-text #:text-bytes))
 
 (in-package #:postal-broker/core/views)
 

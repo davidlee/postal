@@ -11,8 +11,11 @@
   (:import-from #:postal-broker/core/mail
                 #:make-request-record #:make-stored-delivery #:make-original
                 #:make-letter #:make-notice #:make-agent #:make-undelivered
-                #:make-candidate)
+                #:make-candidate #:wake-word)
   (:import-from #:postal-broker/core/views #:make-view-row #:make-queue-line)
+  (:import-from #:postal-broker/core/events
+                #:make-event-context #:make-event-launch #:make-event-delivery
+                #:field-key)
   (:export #:connect #:open-store #:close-store #:usable-p #:database-in-use
            #:migrate #:newer-database
            #:with-store-transaction #:live-launches #:read-launch #:store-fact
@@ -21,7 +24,8 @@
            #:read-original #:read-deliveries #:read-sender #:read-deliveries-of-message
            #:read-inbox #:read-turn-reads #:read-agent #:read-project-agents #:read-human-agents
            #:read-undelivered #:read-open-wakes #:read-wake-reads
-           #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings))
+           #:read-thread #:read-queue-lines #:read-pending-rows #:read-strandings
+           #:read-event-context #:read-history))
 
 (in-package #:postal-broker/store)
 
@@ -122,8 +126,8 @@ transaction that failed."
 ;;; :NULL, and sends NIL as false.
 
 (defun known (value)
-  "VALUE, or NIL when it is null."
-  (if (eq value :null) nil value))
+  "VALUE, or NIL when it is null (Postmodern's :NULL or jzon's NULL)."
+  (if (or (eq value :null) (eq value 'null)) nil value))
 
 (defun live-launches ()
   "The text of the ID of each launch that has not retired, in order."
@@ -654,6 +658,270 @@ one."
                          :hint (read-last-hint launch)
                          :new-hint (new-id))
         (make-wake-reads :open '() :hint nil :new-hint nil))))
+
+;;; Events. The context of a change's facts and the history before a subscription.
+
+(defun read-event-context (facts)
+  "The event context of FACTS: the transaction's time, every launch the facts name and every
+delivery an acknowledgement or stranding fact names. One statement, with the deliveries' parties
+added to the launches."
+  (let ((parties (loop for fact in facts
+                       append (loop for key in '(:launch :recipient)
+                                    for value = (getf (rest fact) key)
+                                    when (stringp value)
+                                      collect value)))
+        (deliveries (loop for fact in facts
+                          for value = (getf (rest fact) :delivery)
+                          when (and (member (first fact)
+                                            '(:delivery-acknowledged :delivery-stranded))
+                                    (stringp value))
+                            collect value))
+        (launches '())
+        (context-deliveries '())
+        (at nil))
+    (loop for row in (pomo:query
+                      (format nil
+                              "with named_deliveries as (
+                                 select d.id::text as id, d.message::text as message,
+                                        m.sender as sender, d.recipient as recipient,
+                                        stranded.recipient as retired
+                                 from deliveries d
+                                 join messages m on m.id = d.message
+                                 left join deliveries stranded
+                                   on stranded.message = m.notice_of
+                                 where d.id = any($2::uuid[])
+                               ),
+                               named_launches as (
+                                 select id from unnest($1::text[]) as u(id)
+                                 union
+                                 select sender from named_deliveries where sender is not null
+                                 union
+                                 select recipient from named_deliveries
+                                 union
+                                 select retired from named_deliveries where retired is not null
+                               )
+                               select 'at'::text, ~A, null::text, null::text, null::text,
+                                      null::text
+                               union all
+                               select 'launch'::text, l.id, l.project, l.harness,
+                                      l.confinement, null::text
+                               from launches l
+                               where l.id in (select id from named_launches)
+                               union all
+                               select 'delivery'::text, d.id, d.message, d.sender,
+                                      d.recipient, d.retired
+                               from named_deliveries d"
+                              (sent-at-sql "now()"))
+                      (coerce (remove-duplicates parties :test #'equal) 'simple-vector)
+                      (coerce (remove-duplicates deliveries :test #'equal) 'simple-vector))
+          do (destructuring-bind (kind &rest values) row
+               (cond ((string= kind "at")
+                      (setf at (first values)))
+                     ((string= kind "launch")
+                      (destructuring-bind (id project harness confinement ignored) values
+                        (declare (ignore ignored))
+                        (push (make-event-launch
+                               :id id :project (known project)
+                               :harness (known harness)
+                               :confinement (known confinement))
+                              launches)))
+                     ((string= kind "delivery")
+                      (destructuring-bind (id message sender recipient retired) values
+                        (push (make-event-delivery
+                               :id id :message message :sender (known sender)
+                               :recipient recipient :retired (known retired))
+                              context-deliveries))))))
+    (make-event-context :at at
+                        :launches (nreverse launches)
+                        :deliveries (nreverse context-deliveries))))
+
+(defun history-row (json-text)
+  "The plist history row that JSON-TEXT holds, ready for EVENT-FROM-ROW."
+  (let ((object (jzon:parse json-text))
+        (row '()))
+    (maphash (lambda (key value)
+               (setf (getf row (field-key key)) (known value)))
+             object)
+    (let ((event (getf row :event)))
+      (when (equal event "wake")
+        (setf (getf row :deliveries) :unknown))
+      (when (equal event "message")
+        (setf (getf row :wake)
+              (wake-word (keyword-of (getf row :wake))))))
+    row))
+
+(defun read-history (n)
+  "At most N history rows, oldest first: the newest N of each source, merged, then the newest
+N of those. A row is a plist for EVENT-FROM-ROW."
+  (when (plusp n)
+    (loop for (row-text) in
+          (pomo:query
+           (format nil
+                   "with message_history as (
+                      select m.sent_at as at_ts,
+                             case when m.kind = 'message' then 'message'
+                                  else 'stranded-notice' end as source,
+                             d.id::text as id,
+                             jsonb_build_object(
+                               'event', case when m.kind = 'message' then 'message'
+                                             else 'stranded-notice' end,
+                               'at', ~A,
+                               'message', m.id::text,
+                               'delivery', d.id::text,
+                               'from', m.sender,
+                               'from_project', sl.project,
+                               'to', d.recipient,
+                               'to_project', rl.project,
+                               'follows', m.follows::text,
+                               'reply_to', d.reply_to::text,
+                               'quiet', m.quiet,
+                               'wake', w.status,
+                               'text', m.text,
+                               'about', m.notice_of::text,
+                               'retired', stranded.recipient,
+                               'retired_project', retired.project
+                             ) as row
+                      from messages m
+                      join deliveries d on d.message = m.id
+                      ~A
+                      left join wakes w on w.delivery = d.id
+                      order by m.sent_at desc, d.id desc
+                      limit $1
+                    ),
+                    ack_history as (
+                      select a.at as at_ts, 'ack' as source, d.id::text as id,
+                             jsonb_build_object(
+                               'event', 'ack',
+                               'at', ~A,
+                               'delivery', d.id::text,
+                               'message', d.message::text,
+                               'from', m.sender,
+                               'from_project', sl.project,
+                               'to', d.recipient,
+                               'to_project', rl.project,
+                               'retired', stranded.recipient,
+                               'retired_project', retired.project
+                             ) as row
+                      from acknowledgements a
+                      join deliveries d on d.id = a.delivery
+                      join messages m on m.id = d.message
+                      ~A
+                      order by a.at desc, d.id desc
+                      limit $1
+                    ),
+                    stranding_history as (
+                      select s.at as at_ts, 'stranded' as source, d.id::text as id,
+                             jsonb_build_object(
+                               'event', 'stranded',
+                               'at', ~A,
+                               'delivery', d.id::text,
+                               'message', d.message::text,
+                               'from', m.sender,
+                               'from_project', sl.project,
+                               'to', d.recipient,
+                               'to_project', rl.project
+                             ) as row
+                      from strandings s
+                      join deliveries d on d.id = s.delivery
+                      join messages m on m.id = d.message
+                      ~A
+                      order by s.at desc, d.id desc
+                      limit $1
+                    ),
+                    registered_history as (
+                      select l.registered_at as at_ts, 'launch-registered' as source,
+                             l.id as id,
+                             jsonb_build_object(
+                               'event', 'launch',
+                               'at', ~A,
+                               'launch', l.id,
+                               'project', l.project,
+                               'change', 'registered',
+                               'harness', l.harness,
+                               'confinement', l.confinement
+                             ) as row
+                      from launches l
+                      order by l.registered_at desc, l.id desc
+                      limit $1
+                    ),
+                    retired_history as (
+                      select l.retired_at as at_ts, 'launch-retired' as source,
+                             l.id as id,
+                             jsonb_build_object(
+                               'event', 'launch',
+                               'at', ~A,
+                               'launch', l.id,
+                               'project', l.project,
+                               'change', 'retired',
+                               'harness', l.harness,
+                               'confinement', l.confinement
+                             ) as row
+                      from launches l
+                      where l.retired_at is not null
+                      order by l.retired_at desc, l.id desc
+                      limit $1
+                    ),
+                    wake_history as (
+                      select h.started_at as at_ts, 'wake' as source, h.id::text as id,
+                             jsonb_build_object(
+                               'event', 'wake',
+                               'at', ~A,
+                               'launch', h.launch,
+                               'project', l.project,
+                               'status', 'attempting',
+                               'hint', h.id::text
+                             ) as row
+                      from hints h
+                      join launches l on l.id = h.launch
+                      order by h.started_at desc, h.id desc
+                      limit $1
+                    ),
+                    wake_result_history as (
+                      select h.ended_at as at_ts, 'wake-result' as source,
+                             h.id::text as id,
+                             jsonb_build_object(
+                               'event', 'wake-result',
+                               'at', ~A,
+                               'launch', h.launch,
+                               'project', l.project,
+                               'hint', h.id::text,
+                               'outcome', h.outcome,
+                               'reason', h.reason
+                             ) as row
+                      from hints h
+                      join launches l on l.id = h.launch
+                      where h.ended_at is not null
+                      order by h.ended_at desc, h.id desc
+                      limit $1
+                    ),
+                    merged as (
+                      select * from message_history
+                      union all select * from ack_history
+                      union all select * from stranding_history
+                      union all select * from registered_history
+                      union all select * from retired_history
+                      union all select * from wake_history
+                      union all select * from wake_result_history
+                    )
+                    select newest.row::text
+                    from (
+                      select * from merged
+                      order by at_ts desc, source desc, id desc
+                      limit $1
+                    ) newest
+                    order by newest.at_ts, newest.source, newest.id"
+                   (sent-at-sql "m.sent_at")
+                   *view-row-joins*
+                   (sent-at-sql "a.at")
+                   *view-row-joins*
+                   (sent-at-sql "s.at")
+                   *view-row-joins*
+                   (sent-at-sql "l.registered_at")
+                   (sent-at-sql "l.retired_at")
+                   (sent-at-sql "h.started_at")
+                   (sent-at-sql "h.ended_at"))
+           n)
+          collect (history-row row-text))))
 
 ;;; Mail. These facts only insert rows, except that a claim replaces the launch's last one.
 

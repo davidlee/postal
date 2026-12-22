@@ -37,7 +37,7 @@
                 #:ack #:ack-deliveries #:status #:status-message
                 #:queues #:make-queues #:queues-name #:queues-project #:queues-stranded
                 #:thread #:make-thread #:thread-address #:thread-limit #:thread-full
-                #:tail #:tail-history #:tail-full
+                #:tail #:make-tail #:tail-history #:tail-full
                 #:cap #:make-cap #:cap-launch #:cap-set
                 #:recorded-request #:recorded-request-content #:make-result
                 #:protocol-error #:make-protocol-error #:protocol-error-id
@@ -73,6 +73,9 @@
                 #:make-view-row #:make-queue-line #:make-queues-reads
                 #:view-address #:view-address-kind
                 #:thread-answer #:queues-answer)
+  (:import-from #:postal-broker/core/events
+                #:make-event-launch #:make-event-delivery #:make-event-context
+                #:fact-events #:event-from-row #:tail-answer)
   (:import-from #:postal-broker/core/notification
                 #:notification-text #:notification #:notify-arguments #:+preview-limit+)
   (:export #:run-suite-or-fail))

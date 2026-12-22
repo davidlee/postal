@@ -29,6 +29,7 @@
   (:import-from #:postal-broker/core/views
                 #:view-address-kind #:view-address #:thread-answer #:queues-answer
                 #:make-queues-reads #:+queues-shown-limit+)
+  (:import-from #:postal-broker/core/events #:fact-events #:tail-answer)
   (:import-from #:postal-broker/core/protocol
                 #:read-request #:request #:request-id #:hello #:hello-run #:hello-role
                 #:report-conversation
@@ -38,7 +39,8 @@
                 #:self-identify
                 #:protocol-error #:make-protocol-error #:owner-hello-result
                 #:queues #:queues-name #:queues-project #:queues-stranded
-                #:thread #:thread-address #:thread-limit #:tail #:cap #:cap-launch)
+                #:thread #:thread-address #:thread-limit #:tail #:tail-history #:tail-full
+                #:cap #:cap-launch #:message-line)
   (:import-from #:postal-broker/condition-text #:condition-text)
   (:import-from #:postal-broker/notifier #:notify #:stop-notifier)
   (:import-from #:postal-broker/store
@@ -49,7 +51,7 @@
                 #:read-name-holders #:read-delivery-prefixes #:read-message-prefixes
                 #:read-project-agents #:read-human-agents #:read-undelivered #:read-open-wakes
                 #:read-wake-reads #:read-thread #:read-queue-lines #:read-pending-rows
-                #:read-strandings)
+                #:read-strandings #:read-event-context #:read-history)
   (:import-from #:postal-broker/runtime-files
                 #:registered-launches #:read-registration #:reject-registration
                 #:bad-file-path #:bad-file-inode #:bad-file-modified #:bad-file-reason
@@ -58,7 +60,7 @@
   (:import-from #:postal-broker/socket-server
                 #:make-socket-server #:socket-open-p #:open-launch-socket #:close-launch-socket
                 #:listener-owners #:owner-text #:socket-server-answer-limit
-                #:next-line #:answer #:post #:end-connection #:connection-role)
+                #:next-line #:answer #:post #:end-connection #:cut-off #:connection-role)
   (:export #:make-broker #:log-line #:fact-line #:change-launch #:check-launches
            #:request-stop #:stopping-p #:stop-broker #:broker-notifier))
 
@@ -67,11 +69,17 @@
 (defun make-table ()
   (make-hash-table :test #'equal))
 
+(defstruct (subscriber (:predicate nil) (:copier nil))
+  "A tail connection and whether it receives whole message bodies."
+  (connection (error "CONNECTION is required.") :read-only t)
+  (full nil :type boolean :read-only t))
+
 (defstruct (broker (:constructor %make-broker (store directory log)) (:predicate nil) (:copier nil))
   "MEMORY maps the text of a launch ID to the launch's attachments, if it has any. PROBLEMS holds
 the keys of what the last check found wrong; only the check uses it. UNDETACHED lists the launch ID
-and the connection of each detach that failed. UNFINISHED counts the changes that have committed
-and still have effects to carry out."
+and the connection of each detach that failed. SUBSCRIBERS lists the tail connections, guarded by
+the state lock. UNFINISHED counts the changes that have committed and still have effects to carry
+out."
   (store nil :read-only t)
   (directory nil :type string :read-only t)
   (log nil :type function :read-only t)
@@ -81,6 +89,7 @@ and still have effects to carry out."
   (log-lock (sb-thread:make-mutex :name "postal log") :read-only t)
   (memory (make-table) :type hash-table :read-only t)
   (problems (make-table) :type hash-table)
+  (subscribers '() :type list)
   (undetached '() :type list)
   (stopping nil :type boolean)
   (unfinished 0 :type sb-ext:word))
@@ -149,6 +158,83 @@ return NIL instead."
       (setf (gethash (launch-id-text launch-id) (broker-memory broker)) attachments)
       (remhash (launch-id-text launch-id) (broker-memory broker))))
 
+(defun event-context-or-failure (facts)
+  "The event context of FACTS, read inside a savepoint. On error the savepoint is rolled back
+and the transaction stays usable: return NIL and the condition."
+  (handler-case
+      (values (pomo:with-savepoint event-context
+                (read-event-context facts))
+              nil)
+    (error (condition)
+      (values nil condition))))
+
+(defun following-p (broker connection)
+  "Whether CONNECTION already follows BROKER's event stream."
+  (and (find connection (broker-subscribers broker)
+             :key #'subscriber-connection)
+       t))
+
+(defun remove-subscriber (broker connection)
+  "Remove CONNECTION from BROKER's subscribers. The caller holds the state lock."
+  (setf (broker-subscribers broker)
+        (remove connection (broker-subscribers broker)
+                :key #'subscriber-connection)))
+
+(defun cut-off-all-subscribers (broker)
+  "Cut off and remove every subscriber. The caller holds the state lock. Return how many there
+were."
+  (let ((subscribers (shiftf (broker-subscribers broker) '())))
+    (dolist (subscriber subscribers)
+      (ignore-errors
+        (cut-off (broker-server broker) :human (subscriber-connection subscriber))))
+    (length subscribers)))
+
+(defun log-tail-drop (broker problem condition dropped)
+  "Log one line about dropped subscribers, with CONDITION when given."
+  (log-line broker
+            (format nil "tail: ~A~@[: ~A~]; dropped ~D subscriber~:P"
+                    problem (and condition (condition-text condition)) dropped)))
+
+(defun encoded-events (facts context subscribers)
+  "The lines of FACT-EVENTS for FACTS, once for each FULL value among SUBSCRIBERS."
+  (loop for full in (remove-duplicates (mapcar #'subscriber-full subscribers) :test #'eq)
+        collect (cons full
+                      (mapcar #'message-line
+                              (fact-events facts context :full full)))))
+
+(defun publish-events (broker facts context)
+  "Post the events of FACTS to each current subscriber, in commit order."
+  (let* ((subscribers (broker-subscribers broker))
+         (encoded (encoded-events facts context subscribers)))
+    (dolist (subscriber subscribers)
+      (let ((lines (cdr (assoc (subscriber-full subscriber) encoded :test #'eq))))
+        (loop for line in lines
+              for result = (post (broker-server broker) :human
+                                 (subscriber-connection subscriber) line :bounded t)
+              do (cond ((eq result :overflowed)
+                        (remove-subscriber broker (subscriber-connection subscriber))
+                        (log-tail-drop broker "subscriber overflowed" nil 1)
+                        (return))
+                       (result
+                        (remove-subscriber broker (subscriber-connection subscriber))
+                        (return))))))))
+
+(defun publish (broker facts context failure)
+  "Publish the committed FACTS to BROKER's subscribers under the state lock. A context or
+publication failure logs once and drops every subscriber; publication changes nothing else."
+  (when (broker-subscribers broker)
+    (handler-case
+        (progn
+          (when failure
+            (error failure))
+          (publish-events broker facts context))
+      (serious-condition (condition)
+        (let ((dropped 0))
+          (ignore-errors
+            (setf dropped (cut-off-all-subscribers broker)))
+          (ignore-errors
+            (log-tail-drop broker "publication failed" condition dropped)))))))
+
 (defun commit-change (broker memory-key decide-in-transaction)
   "The one way to change anything. DECIDE-IN-TRANSACTION is called with no arguments, under the
 state lock and inside the transaction, and returns the values of DECIDE: facts, memory and
@@ -161,18 +247,23 @@ for the effects that failed, and true. When the broker is stopping, do nothing a
 times NIL."
   (let* ((effects '())
          (changed-p (with-turn (broker)
-                      (multiple-value-bind (facts memory new-effects)
+                      (multiple-value-bind (facts memory new-effects context failure)
                           (with-store-transaction ((broker-store broker))
                             (multiple-value-bind (facts memory effects)
                                 (funcall decide-in-transaction)
                               (mapc #'store-fact facts)
-                              (values facts memory effects)))
+                              (if (broker-subscribers broker)
+                                  (multiple-value-bind (context failure)
+                                      (event-context-or-failure facts)
+                                    (values facts memory effects context failure))
+                                  (values facts memory effects nil nil))))
                         (when memory-key
                           (setf (attachments broker memory-key) memory))
                         (dolist (fact facts)
                           (log-line broker (fact-line fact)))
                         (setf effects new-effects)
                         (sb-ext:atomic-incf (broker-unfinished broker))
+                        (publish broker facts context failure)
                         t))))
     (unwind-protect
          (values (loop for effect in effects
@@ -436,6 +527,32 @@ the error that is still to be sent."
     (error (condition)
       (failed-request broker owner connection request condition))))
 
+(defun answer-tail (broker owner connection request)
+  "Answer the tail REQUEST. Read the history and subscribe in one hold of the state lock, then
+shape the answer outside it. Return NIL, or the error that is still to be sent."
+  (handler-case
+      (let ((reads (read-under-lock
+                    broker
+                    (lambda ()
+                      (if (following-p broker connection)
+                          (make-protocol-error
+                           :bad-message "this connection already follows"
+                           (request-id request))
+                          (let ((history (read-history (tail-history request))))
+                            (push (make-subscriber
+                                   :connection connection
+                                   :full (tail-full request))
+                                  (broker-subscribers broker))
+                            (list history)))))))
+        (cond ((null reads) (end-connection connection))
+              ((typep reads 'protocol-error) (answer connection reads))
+              (t (answer connection (tail-answer request (first reads)))))
+        nil)
+    (error (condition)
+      (with-state-lock (broker)
+        (remove-subscriber broker connection))
+      (failed-request broker owner connection request condition))))
+
 (defun change-as-human (broker make-input)
   "A change for the human, who has no memory: the result of COMMIT-CHANGE. MAKE-INPUT is called
 in the transaction, with no arguments."
@@ -470,13 +587,6 @@ in the transaction, with no arguments."
     ((eql :admin)
      (change-as-admin broker connection request))))
 
-(defun not-served-yet (request)
-  "The error that answers REQUEST, which the human socket takes but nothing serves yet, or NIL."
-  (when (typep request 'tail)
-    (make-protocol-error :wrong-socket
-                         (format nil "~(~A~) is not served yet" (type-of request))
-                         (request-id request))))
-
 (defun change-by-request (broker owner connection run request)
   "Take REQUEST along the path, which also answers it. Return NIL, or the error that is still to be
 sent because the request failed and changed nothing. When only an effect fails, the change stays,
@@ -510,8 +620,9 @@ is stopping and has not started on the request."
                          nil)
                         ((typep request '(or queues thread))
                          (answer-view broker owner connection request))
-                        (t (or (not-served-yet request)
-                               (change-by-request broker owner connection run request))))))
+                        ((typep request 'tail)
+                         (answer-tail broker owner connection request))
+                        (t (change-by-request broker owner connection run request)))))
     (cond (refusal (answer connection refusal) run)
           ((typep request 'hello)
            (setf (connection-role connection) (hello-role request))
@@ -538,14 +649,23 @@ reason, the next check does it again, so that no attachment outlives its connect
         do (detach-connection broker launch-id connection note)))
 
 (defun serve-requests (broker owner connection)
-  "What a connection's thread does. However it ends, the connection of a launch is detached."
+  "What a connection's thread does. However it ends, the connection of a launch is detached and
+the human's connection leaves the subscribers."
   (unwind-protect
        (loop with run = nil
              for line = (next-line connection)
              while line
              do (setf run (serve-line broker owner connection run line)))
-    (when (typep owner 'launch-id)
-      (detach-connection broker owner connection (log-note broker)))))
+    (cond ((typep owner 'launch-id)
+           (detach-connection broker owner connection (log-note broker)))
+          ((eq owner :human)
+           ;; Only this connection's own thread (in ANSWER-TAIL) adds its subscription, so an
+           ;; unlocked read here in the same thread cannot miss its own; other threads only
+           ;; remove it. Take the lock only when there is something to remove.
+           (when (find connection (broker-subscribers broker)
+                       :key #'subscriber-connection)
+             (with-state-lock (broker)
+               (remove-subscriber broker connection)))))))
 
 ;;; The check
 

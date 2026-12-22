@@ -34,6 +34,8 @@
            #:protocol-error-code #:protocol-error-message
            #:hello-result #:owner-hello-result #:report-result #:turn-result #:make-result
            #:event #:make-event #:event-name #:event-at #:event-fields
+           #:event-object
+           #:+deliveries-limit+
            #:error-code #:read-request #:closes-connection-p #:message-line))
 
 (in-package #:postal-broker/core/protocol)
@@ -283,6 +285,16 @@ IDs of the oldest ones, oldest first."
   (at nil :type string :read-only t)
   (fields nil :type list :read-only t))
 
+(defun event-object (event)
+  "EVENT as a JSON object with its type, name, time and fields in order."
+  (let ((object (make-hash-table :test #'equal)))
+    (setf (gethash "type" object) "event"
+          (gethash "event" object) (event-name event)
+          (gethash "at" object) (event-at event))
+    (loop for (key . value) in (event-fields event)
+          do (setf (gethash key object) value))
+    object))
+
 (defun message-line (message)
   "MESSAGE, an answer, a wake or an event, as one line of JSON in UTF-8, without a
 line ending."
@@ -297,12 +309,7 @@ line ending."
                  (when (wake-request-conversation message)
                    (list "conversation" (wake-request-conversation message)))))
          (event
-          (apply #'jzon:write-object writer
-                 (append (list "type" "event"
-                               "event" (event-name message)
-                               "at" (event-at message))
-                         (loop for (key . value) in (event-fields message)
-                               append (list key value)))))
+          (jzon:write-value writer (event-object message)))
          (result
           (jzon:write-object writer
                              "type" "result"

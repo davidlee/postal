@@ -5,9 +5,11 @@
 ;;;; - The accept thread owns its listener, and each connection until that has a
 ;;;;   thread of its own, which then owns it. Only the owner reads, writes and closes the socket,
 ;;;;   once.
-;;;; - Another thread may only shut it down, while it holds the lock and the socket is still
-;;;;   registered. The owner forgets and closes it in one hold of the lock. So nobody shuts
-;;;;   down a number that has come to mean another file.
+;;;; - Another thread may only shut it down and mark the connection ended, while it holds the
+;;;;   lock and the connection is still registered (SHUT-DOWN and the cut-off). The owner forgets
+;;;;   and closes it in one hold of the lock. So nobody shuts down a number that has come to mean
+;;;;   another file. ENDED is set by the owner, and under the socket lock by another thread in
+;;;;   SHUT-DOWN and the cut-off.
 ;;;; - To have something written, another thread leaves it in the connection's outbox (POST), and
 ;;;;   wakes the owner with a byte in the connection's pipe. Both only under the lock, and while
 ;;;;   the connection is registered. The owner takes the whole outbox and the byte in one hold of
@@ -32,7 +34,7 @@
                 #:socket-accept #:socket-send #:socket-shutdown #:socket-close)
   (:export #:make-socket-server #:open-launch-socket #:close-launch-socket
            #:socket-open-p #:open-launches #:listener-owners #:owner-text
-           #:next-line #:answer #:post #:end-connection
+           #:next-line #:answer #:post #:end-connection #:cut-off
            #:connection-role #:socket-server-answer-limit #:socket-place))
 
 (in-package #:postal-broker/socket-server)
@@ -48,6 +50,8 @@
   (report nil :type function :read-only t)
   (hello-limit nil :type real :read-only t)
   (answer-limit nil :type real :read-only t)
+  (outbox-events 1000 :type real :read-only t)
+  (outbox-bytes (* 8 1024 1024) :type real :read-only t)
   (lock (sb-thread:make-mutex :name "postal sockets") :read-only t)
   (listeners (make-hash-table :test #'equal) :read-only t))
 
@@ -71,14 +75,17 @@
 
 (defstruct (connection (:predicate nil) (:copier nil))
   "The octets of BUFFER from START to FILL have arrived and are not read yet. HELLO-DEADLINE is
-NIL once the first line has arrived. Closing the listener sets ENDED from another thread.
-OUTBOX has the posted messages, the newest first, and WAKE-INPUT and WAKE-OUTPUT are the ends of
-the pipe that announces them. ROLE is that of the accepted hello, NIL before one."
+NIL once the first line has arrived. Closing the listener or cutting off the connection sets
+ENDED from another thread, under the socket lock. OUTBOX has the posted messages, the newest
+first, and WAKE-INPUT and WAKE-OUTPUT are the ends of the pipe that announces them. ROLE is that
+of the accepted hello, NIL before one."
   (server nil :type socket-server :read-only t)
   (socket nil :type local-socket :read-only t)
   (wake-input nil :type fixnum :read-only t)
   (wake-output nil :type fixnum :read-only t)
   (outbox '() :type list)
+  (outbox-count 0 :type fixnum)
+  (outbox-bytes 0 :type fixnum)
   (hello-deadline nil :type (or null real))
   (role nil :type (member nil :adapter :hook :human :admin))
   (ended nil :type boolean)
@@ -87,14 +94,17 @@ the pipe that announces them. ROLE is that of the accepted hello, NIL before one
   (fill 0 :type fixnum))
 
 (defun make-socket-server (runtime-directory handler report
-                           &key (hello-limit 5) (answer-limit 5))
+                           &key (hello-limit 5) (answer-limit 5)
+                             (outbox-events 1000) (outbox-bytes (* 8 1024 1024)))
   "A server without any open socket. HANDLER is called with an owner and a connection, in a
 thread of its own for each connection, and loops over NEXT-LINE and ANSWER. The connection
 closes when it returns or fails. REPORT is called with an owner and a text, from any thread,
 when a handler or a whole listener's socket fails. The limits are in seconds: for the first line,
-counted from the moment that the connection was accepted, and for a client to take an answer."
+counted from the moment that the connection was accepted, and for a client to take an answer.
+OUTBOX-EVENTS and OUTBOX-BYTES bound a bounded POST's outbox."
   (%make-socket-server :runtime-directory runtime-directory :handler handler :report report
-                       :hello-limit hello-limit :answer-limit answer-limit))
+                       :hello-limit hello-limit :answer-limit answer-limit
+                       :outbox-events outbox-events :outbox-bytes outbox-bytes))
 
 (defmacro with-lock ((server) &body body)
   `(sb-thread:with-mutex ((socket-server-lock ,server)) ,@body))
@@ -187,7 +197,8 @@ there is something. Without a deadline there is no limit."
 ;;; Answers
 
 (defun octets-of (answer)
-  (let ((line (message-line answer)))
+  "ANSWER, an answer or a line of octets, as a line of octets with its newline."
+  (let ((line (if (typep answer 'octets) answer (message-line answer))))
     (replace (make-array (1+ (length line)) :element-type '(unsigned-byte 8)
                                             :initial-element (char-code #\Newline))
              line)))
@@ -204,7 +215,8 @@ there is something. Without a deadline there is no limit."
         always (wait-until-usable connection :output deadline)))
 
 (defun end-connection (connection)
-  "Make NEXT-LINE return NIL from now on. Only the connection's own thread may call this."
+  "Make NEXT-LINE return NIL from now on. The connection's own thread may call this; another
+thread sets ENDED under the socket lock in SHUT-DOWN and the cut-off."
   (setf (connection-ended connection) t))
 
 (defun answer (connection answer)
@@ -262,12 +274,38 @@ arrives. But it never has room for more than the longest line and its newline."
     (sb-sys:with-pinned-objects (byte)
       (funcall system-call descriptor (sb-sys:vector-sap byte) 1))))
 
+(defun cut-off-connection (connection)
+  "Empty CONNECTION's outbox, mark it ended and shut its socket down. The caller holds the
+lock. It never waits for the client."
+  (when (connection-outbox connection)
+    (move-wake-byte #'sb-posix:read (connection-wake-input connection)))
+  (setf (connection-outbox connection) '()
+        (connection-outbox-count connection) 0
+        (connection-outbox-bytes connection) 0
+        (connection-ended connection) t)
+  (reason-of (socket-shutdown (connection-socket connection) :direction :io))
+  nil)
+
+(defun cut-off (server owner connection)
+  "Empty CONNECTION's outbox, end it and shut its socket down, for the publisher to drop a
+subscriber. CONNECTION must be one of OWNER's. It never waits for the client."
+  (with-lock (server)
+    (let ((listener (find-listener server owner)))
+      (when (and listener (member connection (listener-connections listener)))
+        (cut-off-connection connection))))
+  nil)
+
 (defun take-outbox (connection)
-  "Empty the outbox, and return its messages, the oldest first."
+  "Empty the outbox, and return its messages, the oldest first. The bound counts what is queued
+and not yet taken; a taken batch being written is not counted."
   (with-lock ((connection-server connection))
-    (when (connection-outbox connection)
-      (move-wake-byte #'sb-posix:read (connection-wake-input connection))
-      (reverse (shiftf (connection-outbox connection) '())))))
+    (let ((messages
+            (when (connection-outbox connection)
+              (move-wake-byte #'sb-posix:read (connection-wake-input connection))
+              (reverse (shiftf (connection-outbox connection) '())))))
+      (setf (connection-outbox-count connection) 0
+            (connection-outbox-bytes connection) 0)
+      messages)))
 
 (defun write-outbox (connection)
   "Send the posted messages, until the connection ends."
@@ -402,20 +440,35 @@ client sees the end."
     (or (null connection)
         (place-connection server listener connection))))
 
-(defun post (server owner connection message)
-  "Leave MESSAGE, a wake for example, for CONNECTION's own thread to send as soon as it is not busy.
-Return NIL, or the reason when CONNECTION is no longer one of the owner's. NIL does not mean that
-the client gets it: the connection may end first. Any thread may call this, and it never waits for
-a client."
-  (with-lock (server)
-    (let ((listener (find-listener server owner)))
-      (cond ((not (and listener
-                       (member connection (listener-connections listener))))
-             "the connection has gone")
-            (t (unless (connection-outbox connection)
-                 (move-wake-byte #'sb-posix:write (connection-wake-output connection)))
-               (push message (connection-outbox connection))
-               nil)))))
+(defun line-size (message)
+  "The octets of MESSAGE's line, without its newline."
+  (length (if (typep message 'octets) message (message-line message))))
+
+(defun post (server owner connection message &key bounded)
+  "Leave MESSAGE, a wake or a line of octets for example, for CONNECTION's own thread to send
+as soon as it is not busy. Return NIL, :OVERFLOWED, or the reason when CONNECTION is no longer one
+of the owner's. With BOUNDED, an outbox that would pass its count or byte bound is emptied and the
+connection is shut down. NIL does not mean that the client gets it: the connection may end first.
+Any thread may call this, and it never waits for a client."
+  (let ((size (and bounded (line-size message))))
+    (with-lock (server)
+      (let ((listener (find-listener server owner)))
+        (cond ((not (and listener
+                         (member connection (listener-connections listener))))
+               "the connection has gone")
+              ((and bounded
+                    (or (> (1+ (connection-outbox-count connection))
+                           (socket-server-outbox-events server))
+                        (> (+ (connection-outbox-bytes connection) size)
+                           (socket-server-outbox-bytes server))))
+               (cut-off-connection connection)
+               :overflowed)
+              (t (unless (connection-outbox connection)
+                   (move-wake-byte #'sb-posix:write (connection-wake-output connection)))
+                 (push message (connection-outbox connection))
+                 (incf (connection-outbox-count connection))
+                 (incf (connection-outbox-bytes connection) (or size 0))
+                 nil))))))
 
 ;;; Listeners
 

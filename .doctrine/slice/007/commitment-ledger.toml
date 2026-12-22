@@ -2798,6 +2798,15 @@ phase = "PHASE-08"
 retires = false
 successor = ""
 
+[[variance]]
+commitment = "C-91"
+class = "realisation"
+change = "The bound counts the events and bytes queued in the outbox and not yet taken by the connection's thread; take-outbox resets the counts, so a taken batch still being written is not counted. A subscriber can therefore hold up to about twice the bound in memory (one batch being written, one queued)."
+basis = "PHASE-09: sec-5 says counted by post as it pushes, to the outbox; counting until each line is written would need the writer to take the socket lock per line. Opus review m4, accepted with this record."
+phase = "PHASE-09"
+retires = false
+successor = ""
+
 [[proof]]
 criterion = "PHASE-02/VT-4"
 proves = ["PHASE-02/EX-1"]

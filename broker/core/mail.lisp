@@ -26,7 +26,7 @@
            #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
            #:+inbox-limit+ #:+inbox-line-limit+ #:+default-send-cap+ #:name-refusal
            #:name-holder #:no-such-launch-message
-           #:json-object #:json-array #:json-null #:wake-word #:state-name
+           #:json-object #:json-array #:json-null #:wake-word #:wake-fact-word #:state-name
            #:encoded-size #:objects-that-fit))
 
 (in-package #:postal-broker/core/mail)

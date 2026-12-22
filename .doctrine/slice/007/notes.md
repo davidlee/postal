@@ -186,6 +186,33 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   transaction, so `tail`'s subscribe (a memory write under the lock) fits it; `view-row`'s 17-key object (`thread-object`,
   `core/views.lisp`) is not exported.
 
+### PHASE-09 result
+
+- Gate green, 28 s of 30 (test-broker 22 s, test-program 20 s, test-human 16 s). Checks: core 11564, human 1347, broker 1354,
+  mail 751, wakes 969, program 84; client, e2e pass.
+- Workers: pi `implement` x6 (T1 core skeleton + VT-1 tests; T2 core code; T3 VT-2 broker tests, which hit its request
+  ceiling and then its context cap on the continuation; T4 store, socket server, broker; T5 review fixes), about $0.45.
+  Opus `capsule-worker` reviewed the diff (reason: live event stream, fan-out under the state lock, bounded outboxes, slow and
+  dead readers, a savepoint in the transaction; the charter marked it earned): no blocker; 2 major, 8 minor.
+- Misses: pi's T1 compared JSON arrays with `equal` (always false): I compare them by content. pi's T2 used `ecase` on
+  strings (worked only by literal coalescing): `cond`/`string=`. pi's T3 left two test defects (a `$2` parameter passed two
+  values; 65536-character bodies plus a prefix over the text limit) and a context-failure test whose notifying send ran with
+  no subscriber: I fixed both and made one send carry the failure.
+- Review findings settled (T5 fixed all but two): history `wake` "null" for quiet mail (jzon's `null`) → fixed, asserted; the
+  context-failure test did not need the savepoint → the injected failure is now a database error (`select 1/0`); an error
+  escaping `publish` skipped effects → effects set first, one `serious-condition` handler; a failed `tail` stayed
+  subscribed → removed; cut-off left the wake byte → read; `cut-off` takes the owner; every human close took the state lock
+  → only a subscribed one; counts never reset was untested → test added; log match `"dropped 1 subscriber"`; the 0.8 s
+  timing → 4 s; duplicated `field-key`/`json-keyword`, subscriber removal, plist helpers → merged. Accepted: the bound
+  counts the queued outbox, not a taken batch (C-91 realisation variance); history ties within one `now()` order by source,
+  then ID, not fact order (§5 asks only a stable order).
+- Negative controls: `event-context-or-failure` without `with-savepoint` fails the context-failure test (the send does not
+  commit); publication without `:bounded t` fails the never-reading subscriber test.
+- For PHASE-10..12: every event has a fixed key set per name (absent values `null`): an `ack` of a letter has `retired` and
+  `retired_project` null; a `wake` from `:wakes-changed` has `hint` null; a history `wake` has `count`, `deliveries` and
+  `truncated` all null. The CLI's `deliveries=?` rule should key on `count` null. History events inside the answer are full
+  event objects (`"type":"event"` first), as `result-of-tail.json` shows. The overflow and failure log lines start `tail:`.
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -242,3 +269,14 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   the lock stays short. Tier: decided.
 - PHASE-08: protocol examples' `bytes` corrected to 32 and `follows`/`reply_to` added to `event-message.json` (PHASE-02
   carry-over). Tier: decided.
+- PHASE-09: every event carries its name's full key set, `null` where §5's table lists a field only for some facts (`ack`
+  `retired`/`retired_project` for a letter, `wake` `hint` for `:wakes-changed`); a history `wake` has `truncated` null with
+  `count` and `deliveries`. Why: §5 lists fields per row, and a fixed shape keeps the CLI's filters simple; none is made up
+  (F-8). Tier: decided (flag for audit).
+- PHASE-09: the publisher encodes each event once per `full` value and posts octets; `post` accepts an octets line;
+  `make-socket-server` takes `:outbox-events`/`:outbox-bytes` (defaults 1000 / 8 MiB, asserted). `cut-off` (new) ends a
+  subscriber for the publisher. Why: one encoding for N subscribers; small bounds keep the tests fast. Tier: decided.
+- PHASE-09: the outbox bound counts what is queued, not a taken batch being written (C-91 realisation variance). Tier: decided.
+- PHASE-09: `read-event-context` is one statement (tagged rows); `read-history` one statement (JSONB rows); history ties
+  order by time, source, then ID. Tier: decided.
+- PHASE-09: gate 28 s, under 30 s; no test dropped. Tier: decided (recorded).
