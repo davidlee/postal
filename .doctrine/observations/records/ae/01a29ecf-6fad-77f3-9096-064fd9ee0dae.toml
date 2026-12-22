@@ -1,0 +1,18 @@
+schema = "doctrine.observation"
+schema_version = 1
+uid = "01a29ecf-6fad-77f3-9096-064fd9ee0dae"
+recorded_at = "2026-12-22T17:32:04.397591377Z"
+kind = "friction"
+summary = "git flake hides new untracked package sources until committed"
+detail = "SL-008 PHASE-12: nix build .#postal-referee-doctrine-rv and just check-doctrine-contract fail with 'cannot stat referee/doctrine-rv.ts' until referee/ is tracked; path:$PWD# form works. Same trap as PHASE-13's launcher file."
+
+[facets.execution]
+schema_version = 1
+interface = "cli"
+interface_origin = "automatic"
+product_surface = "doctrine"
+product_surface_origin = "automatic"
+command = "observation record"
+command_origin = "automatic"
+repository_context = "primary"
+repository_context_origin = "automatic"

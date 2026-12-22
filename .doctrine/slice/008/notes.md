@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-17 completed · next PHASE-12 (PHASE-18 deferred by user ruling)
+fresh-as-of: 2026-12-23 · PHASE-14 completed · next PHASE-18 — needs the user (host consent and presence); then PHASE-15
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -59,6 +59,8 @@ fresh-as-of: 2026-12-23 · PHASE-17 completed · next PHASE-12 (PHASE-18 deferre
 - PHASE-13: jj workspace roots in `projectAndWorktree`, jujutsu in flake (dev shell + launcher PATH), `TestHost.linkJj`/`turnNoticeWakes`, no-referee end to end + `just test-rally-e2e` (a341915)
 - PHASE-08: run claims in `broker.lisp`, `broker/referee.lisp`, `read-referee-run`, `broker/t/stub-referee.lisp` fixture, `broker/t/referee-test.lisp` (:rally); flake RV-045-F-32 fixed (606499a)
 - PHASE-17: `make-broker :start-thread`, the `fresh` set (read at start, left after a committed tick), `start-run-thread`, `call-with-next-broker :limits :log` with joined teardown, stub `behaviour` file, fault matrix + timer tests (ece832e, d15c8cd)
+- PHASE-12: `referee/doctrine-rv.ts` + fixtures + tests in test-client, flake `postal-referee-doctrine-rv`, `just check-doctrine-contract` (8a933ff)
+- PHASE-14: `TestHost.startBroker({referees})`, `TestHost.stubReferee`, RV-037 stub-referee end to end, `test-rally-e2e` runs both rally tests (319dad5); docs for rallies and referees (508b591)
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -70,6 +72,8 @@ fresh-as-of: 2026-12-23 · PHASE-17 completed · next PHASE-12 (PHASE-18 deferre
 - RV-037 records the wrong responder (ISS-004)
 - `read-inbox` builds a stranded notice for any non-`message` kind — third branch added in PHASE-01; `read-history` fixed in PHASE-09
 - `tail`'s `--from/--to/--project` filter client-side (`cli/format.ts` `eventMatches`); the broker sends every event
+- a git flake builds tracked files only: a new package's sources must be committed before `nix build .#…` sees them (PHASE-12, PHASE-13)
+- `doctrine show` in a `git archive` extract needs `git init` there to find its root
 - doctrine dispatch projects phase refs in numeric id order (dispatch.rs), unsafe for a nonmonotonic plan (RV-045 F-26)
 
 ### Open
@@ -77,6 +81,7 @@ fresh-as-of: 2026-12-23 · PHASE-17 completed · next PHASE-12 (PHASE-18 deferre
   the remaining work; outcome to be written here), then 8, 17, 12, 14, 15
 - execute serially in plan order (`/execute`), not `/dispatch` (RV-045 F-26); a doctrine backlog item for dispatch order is not yet filed
 - design editorial drift for reconcile (RV-046 F-11; plan.md readings)
+- gate after PHASE-14: 28–30 s of 30 (test-broker 21–23 s critical path); one unexplained test-broker failure in 9 runs
 - gate after PHASE-01: 28/28/27 s of 30 (`test-broker` 22–23 s critical path; `:rally` ~4 s, off it); after PHASE-13: 28 s in `nix develop` (test-e2e 13–14 s)
 - the direnv/dev-envs shell must be reloaded to carry jujutsu from this flake (until then `jj` on PATH came from another project's dev tools); PHASE-13 gated via `nix develop -c just gate`
 - PHASE-18 needs the user's consent (EN-1) for the host install (broker unit, launcher, `~/.local/lib/postal`, schema 6) and a
@@ -207,3 +212,19 @@ fresh-as-of: 2026-12-23 · PHASE-17 completed · next PHASE-12 (PHASE-18 deferre
 - PHASE-17 · gate 27 s baseline; 28/29 (part A), 28/29 (part B), 29/29/28 s (orchestrator); test-rally ~15 s (898 checks), test-broker 22 s critical path; within budget, headroom ~1 s · decided
 - PHASE-17 · for PHASE-12/14: `stub-referee` takes `(setf stub-referee-behaviour)` (shell text in place of printing the answer); `rally-fault` returns NIL for a null column; `call-with-next-broker` takes `:limits` (use `stub-limits`) for restart scenarios; gate headroom ~1 s — budget new tests · deferred (in scope)
 - PHASE-17 · commits ece832e (A), d15c8cd (B) · decided
+- PHASE-12 · EN-1 read as waived (user ruling 2026-12-23: "proceed as planned") · decided
+- PHASE-12 · worker = Sonnet capsule-worker (fixtures and contract tests transcribed from EX-1..EX-5; multi-file mechanical: justfile, tsconfig, biome, flake); no failures, no Opus · decided
+- PHASE-12 · local readings, scope unchanged: historical ledgers recorded via `git archive <rev> .doctrine` + `git init` in scratch (no checkout, user rule); no open ledger in history awaited the responder, so `awaiting-responder-open.json` is real `doctrine show --json` output from a scratch copy of RV-043 with one finding raised; bfd6087 second raiser case skipped (optional); `main(argv.slice(2))` so the reference is process argv[2]; `Answer` is an interface (eslint) · decided
+- PHASE-12 · the git flake sees tracked files only, so `nix build .#postal-referee-doctrine-rv` and `just check-doctrine-contract` work only once `referee/` is committed (same trap as PHASE-13) · friction, noted
+- PHASE-12 · orchestrator mutation check: the `raiser` case answering the responder → 1 of 14 referee tests fails · decided
+- PHASE-12 · VH-1 `just check-doctrine-contract` against the installed doctrine: RV-046 (none → over) and RV-43 (raiser) agree · decided
+- PHASE-12 · gate 28/28/29 s; test-rally now 18–19 s (was ~15), test-broker 22 s critical path; nix build ok; commit 8a933ff · decided
+- PHASE-14 · EN-1 "PHASE-18 done" read as waived (user ruling 2026-12-23: "proceed as planned"; host trial stays with PHASE-18) · decided
+- PHASE-14 · workers = 2× Sonnet capsule-worker (part A EX-1/EX-2 end to end, criteria transcription; part B EX-3 documents checked against code); no failures, no Opus · decided
+- PHASE-14 · local readings, scope unchanged: `TestHost.stubReferee()` (answer file swapped by rename; calls recorded after answering) and `startBroker({referees})`; shared `startRallyPair`/`showRally` extracted, no-referee test's assertions unchanged; one Stop refusal asserted (each Stop asks the referee again; the three-refusals path is the no-referee test's); the new holders do not report turn start (it would add asks racing the stub) · decided
+- PHASE-14 · part A red was shown by breaking the registry mapping (helper written before the test) → `no-such-referee` · friction, noted
+- PHASE-14 · orchestrator mutation check: rule 8 (`over` → end) made `:unchanged` → the stub-referee end to end fails, the no-referee one passes · decided
+- PHASE-14 · docs: hook limit in development.md was stale (1 s; Stop is 4 s) and fixed; design §5/§8 claims checked against code (10 s referee limit, `fault` in rally show) · decided
+- PHASE-14 · gate budget: 30/30/28/28 s (orchestrator), 29/29/29/28 s (worker); test-broker 21–23 s critical path, test-program 20, test-rally 18, test-e2e 13–14 (new test ~1.8 s, off the critical path); within 30 s, headroom 0–2 s; no restructuring needed · decided
+- PHASE-14 · test-broker failed once in 9 gate runs (worker run, output not kept), not reproduced in 4 orchestrator runs; Lisp-only, untouched by this phase · friction, noted
+- PHASE-14 · commits 319dad5 (A), 508b591 (B) · decided
