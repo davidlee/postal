@@ -19,6 +19,13 @@ note = """
 Independent sequencing review of SL-007's 14 phases in plan.toml and plan.md against the revision-51 design, the commitment ledger, current Postal source at e591446, and RV-038 F-4/F-5. The pass traced old- and new-schema SQL, the launch role transition and shared protocol cases, the first mail to human and the same-phase notify/no-op pairing, listener and transaction refactor seams, broker and subprocess fixtures, ASDF and just wiring, the budget checkpoints, and the host-phase gate. The commitment ledger parsed with no needs edges and no dangling gated_by IDs. The F-4 name-resolution rejection has an appropriate pure witness in PHASE-03 and a real store/socket witness in PHASE-05; the launch-socket routing witness can start earlier, as recorded in F-2. The F-5 terminator check is placed with its pure function in PHASE-04, and the argv/settings checks are placed with the real notifier in PHASE-07 subject to F-9 and F-10. PHASE-11's spawned-command deadline witness was reviewed after the concurrent RV-039 plan update. Findings are source-based and predicted phase-end results were not executed. The three blockers are F-1, F-4 and F-6. Only Doctrine review CLI operations wrote review state.
 """
 
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Replayed the five contested findings against SL-007 revision d36c7cc and the referenced current source fixtures. Verified F-6, F-9, F-13, F-15 and F-18 at plan level. Raised F-20 for the newly explicit interim queues assertion, which PHASE-08 must update when the real human queues handler lands. Reviewed the plan and commitment-ledger diff, actual plan array order and revised test reach. No implementation or gate was run.
+"""
+
 [target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
 ref   = "SL-007"
 
@@ -164,7 +171,7 @@ PHASE-03/EX-5 fixes the launch-shell send-reads path and successful address conv
 
 [[finding]]
 id = "F-6"
-status = "answered"
+status = "verified"
 severity = "blocker"
 title = "PHASE-05 must update existing broker-fixture teardown when the two listeners open"
 detail = """
@@ -195,6 +202,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Contest accepted. PHASE-15/EX-1: both fixture teardowns, call-with-broker and call-with-next-broker, close every listener. PHASE-05/EX-1: an ordinary with-broker test with a check and a test through call-with-next-broker each end with no listener thread."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-15/EX-1 now explicitly uses all-listener teardown for both call-with-broker and call-with-next-broker. PHASE-05/EX-1 exercises both after the real listeners open. This closes the replacement-broker leak at broker/t/test-broker.lisp:188-202, as well as ordinary teardown at :17-29. Verified at plan level.
+"""
 
 [[finding]]
 id = "F-7"
@@ -254,7 +268,7 @@ PHASE-01/EX-5 and VA-1 now put test-human in the shared parallel test-parts targ
 
 [[finding]]
 id = "F-9"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-07 notifier witnesses need explicit process settings and a source of stranded mail"
 detail = """
@@ -285,6 +299,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Contest accepted. PHASE-07/EX-2 and VT-2: a broker process started with a relative POSTAL_NOTIFY (with-broker-process) exits with an error before it is ready (await-exit); keywords now include with-broker-process and await-exit. The pure notify-command table stays as a supplement."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-07/EX-2 and VT-2 now launch the isolated real broker with relative POSTAL_NOTIFY and require error exit before readiness. This reaches main, so a valid helper with a missing startup call fails. The current lifecycle suite already has with-broker-process and await-exit (broker/t/process-lifecycle-test.lisp:44-50 and broker/t/broker-process.lisp:35-69). The pure settings table and the real stranded-notice recorder remain in the same phase.
+"""
 
 [[finding]]
 id = "F-10"
@@ -372,7 +393,7 @@ PHASE-09/EN-1 gates on PHASE-07 and PHASE-08 as well as the extracted commit pat
 
 [[finding]]
 id = "F-13"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-12 needs a controllable child and bounded fake stream for its pipe tests"
 detail = """
@@ -404,6 +425,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Contest accepted. PHASE-12/EX-3: a bounded fake publisher writes the answer and an event in one write, then writes while observing backpressure, and closes the subscription once a set number of octets waits unread with stdout withheld; after drain the test sees one gap and ordered events; a child that buffers instead of pausing fails on its memory bound."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-12/EX-3 now supplies a bounded fake, observes write backpressure while stdout is withheld, and triggers loss from queued octets rather than a timer. The child must respect the memory bound and resume with one gap and ordered output after drain. This gives the fixture the controls missing from the current sendOctets and runNode (client/testing.ts:123-142,223-253). Verified as a planned client-side witness.
+"""
+
 [[finding]]
 id = "F-14"
 status = "verified"
@@ -434,7 +462,7 @@ PHASE-13/EX-6 now routes the first CLI's ordinary admin socket lookup through a 
 
 [[finding]]
 id = "F-15"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "The commitment ledger and parallel plan omit cross-phase dependencies"
 detail = """
@@ -465,6 +493,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Contest accepted. PHASE-02/EN-1 now gates on PHASE-01 (the :human suite for VT-4); plan.md's diagram has 1 -> 2. In the ledger, C-61 no longer cites PHASE-03/EX-3 (the pure decide-human part is met by C-70 and others), so its edge to C-59 points back only; C-59 now also cites PHASE-05/EX-3, where change-as-human lands."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-02/EN-1 and the plan diagram now gate the socket VT on PHASE-01's :human wiring. C-61 no longer assigns its runtime dependency to PHASE-03, and C-59 names both the PHASE-15 extraction and PHASE-05 human wiring at their actual sites. PHASE-05/EN-1 gates on the earlier extraction; same-phase human wiring accounts for the rest. The repaired edge does not force pure decide-human to depend on a future phase.
+"""
 
 [[finding]]
 id = "F-16"
@@ -524,7 +559,7 @@ PHASE-14/EX-5 requires a green gate on the final tree after any escaping change.
 
 [[finding]]
 id = "F-18"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "PHASE-05 opens sockets before all request types admitted by their roles have handlers"
 detail = """
@@ -556,6 +591,13 @@ role = "responder"
 disposition = "fix-now"
 response = "Contest accepted. PHASE-05/VT-2's expects: on a greeted human socket, queues gets the interim wrong-socket and a following inbox on the same connection is answered."
 
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+PHASE-05/VT-2 explicitly sends queues on a correctly greeted human socket and follows its interim wrong-socket with inbox on the same connection. That exercises the dispatcher guard and connection survival at the phase that introduces the interim. The later gate impact of this newly explicit assertion is tracked separately.
+"""
+
 [[finding]]
 id = "F-19"
 status = "verified"
@@ -583,6 +625,27 @@ role = "raiser"
 note = """
 PHASE-11/EX-6 uses short request timers injected through the CLI entry from a child wrapper and a configurable, longer runNode watchdog; VT-4 asserts exit 1 at the application's deadline. This removes the 8-second harness versus 10-second client default collision in client/testing.ts:10-11,223-235 and client/connection.ts:30,409.
 """
+
+[[finding]]
+id = "F-20"
+status = "answered"
+severity = "blocker"
+title = "PHASE-08 must update the new PHASE-05 interim queues assertion at cutover"
+detail = """
+Revision d36c7cc adds a specific persistent real-socket assertion to PHASE-05/VT-2 (plan.toml:157): a correctly greeted human socket refuses queues with wrong-socket, then answers inbox. This is the right witness for F-18 at PHASE-05. PHASE-08/EX-1 and EX-3 (plan.toml:218-220) then require that same human queues request to succeed. PHASE-08 names new views tests and a green gate but no update to broker/t/human-test.lisp or its interim assertion. PHASE-01/EX-5 enrolls :human in the shared gate target, so inference: leaving the newly mandated interim assertion in place fails the gate precisely when the correct queues handler lands. Make PHASE-08's exit replace the interim expectation with a successful queues answer on the same human connection, retaining the follow-up inbox and the separate cross-role wrong-socket coverage. This is a cutover requirement introduced by the new explicit VT-2 witness, not a defect in that witness at PHASE-05.
+"""
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-1: PHASE-05's interim assertion that queues on a greeted human socket is wrong-socket becomes the assertion that it is answered, on the same connection as the following inbox. PHASE-06/EX-2 and PHASE-09/EX-3 state the same for any interim cap and tail assertion."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = "Accepted. PHASE-08/EX-1: PHASE-05's interim assertion that queues on a greeted human socket is wrong-socket becomes the assertion that it is answered, on the same connection as the following inbox. PHASE-06/EX-2 and PHASE-09/EX-3 state the same for any interim cap and tail assertion."
 
 # Findings are append-only `[[finding]]` tables, added by `review raise`.
 # Empty here at creation — a fresh review is Active, awaiting the raiser.
