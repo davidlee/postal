@@ -15,8 +15,12 @@ The package, `postal-launcher`, exists for Linux only: `postal-launch` reads `/p
 ```
 bin/postal-launch            registers a launch; runs the Node it was built with, whatever PATH holds
 bin/postal-run               starts a harness as a postal launch
+bin/postal                   runs lib/postal/cli/postal.ts on the store's Node 24
 share/postal/postal.zsh      the zsh functions claude, codex and pi
+share/zsh/site-functions/_postal   the zsh completion for postal
 ```
+
+`postal` is for the host. `~/flakes` wires only `postal-launch` into jails, so no jail gets it.
 
 ## 1. ~/flakes
 
@@ -52,14 +56,14 @@ As a dev checkout, postal is built from `~/dev/postal`'s committed files by the 
 `hosts.nix`'s `factoryChecks` (`checks.factories`, run by `just test`) checks that a Linux home carries `postal-launcher`, that
 Draupnir's does not, and that the `aarch64-darwin` overlay output has no `postal-launcher` attribute.
 
-Rebuild: `just home-switch`. Then `command -v postal-launch postal-run` names the home profile (`~/.nix-profile/bin`).
+Rebuild: `just home-switch`. Then `command -v postal-launch postal-run postal` names the home profile (`~/.nix-profile/bin`).
 
 A project's dev-env builds its jails from `~/flakes/agents`, so reload it (`direnv reload`) to get jails that register (DEC-014).
 The launchers on PATH (`jcl`, `jcx`, `jpi`) exec an inner `jailed-<harness>` script; that inner script is the one that runs
 `postal-launch`.
 
-Check: a Linux home's `home.packages` holds `postal-launcher`, with both commands in its `bin/`. A darwin home still evaluates, and
-its package set has no `postal-launcher` attribute.
+Check: a Linux home's `home.packages` holds `postal-launcher`, with all three commands in its `bin/` and `share/zsh/site-functions/_postal`.
+A darwin home still evaluates, and its package set has no `postal-launcher` attribute.
 
 ## 2. ~/.config/zsh
 
@@ -77,6 +81,10 @@ fi
 
 The path comes from the installed command, so it does not depend on which profile holds the package. Without the package the shell
 has no `claude`, `codex` or `pi` function, and each name runs the plain command.
+
+The package also installs the completion `_postal` in `share/zsh/site-functions/`. After `just home-switch`, check that `postal <TAB>`
+completes its commands. Whether zsh finds `site-functions` from the home profile, or `fpath` needs a line, is checked at install; if
+completion does not work, add the home profile's `share/zsh/site-functions` to `fpath` before `compinit`.
 
 ## 3. Each home
 
@@ -280,6 +288,9 @@ Do these on the first start of each harness after step 3, with the broker runnin
      launch's registration file still holds the outer harness's `run`.
    - In the four jails nothing can register; a harness started from the agent's shell finds the blank variable, and so no messaging.
 
+   In the same shell, from an unjailed start on the host, `postal` refuses: it prints
+   `postal: refusing to run inside an agent session (POSTAL_SOCKET is set)` on standard error and exits with 2.
+
    pi blanks the variable only if its postal extension loads. pi starts even when a pinned package fails to install, so check
    every pi home.
 2. In Claude and in Codex, on the host and in the jail, `/mcp` lists the server `postal` as connected, with 7 tools.
@@ -294,6 +305,8 @@ Do these on the first start of each harness after step 3, with the broker runnin
    | all | The broker's log has a line `conversation-changed` for each new conversation: `journalctl --user -u postal-broker`. |
 
 4. Check a wake, as in step 5, "Wakes and the send cap".
+5. On the host, in your own shell, `postal list` shows the agents and `postal <TAB>` completes the commands. In a jail,
+   `command -v postal` prints nothing.
 
 The other checks by hand are in SL-004's `notes.md`, "Verification by hand".
 
@@ -324,6 +337,25 @@ psql -U postal -d postal -tAc 'select rolsuper from pg_roles where rolname = cur
 psql -d "$USER" -tAc 'select 1'                           # the user's own role still connects
 systemctl --user restart postal-broker                    # running agents keep messaging, without a restart of their own
 ```
+
+### Notifications
+
+When mail reaches `human` (an agent's message or reply, or a stranded notice), the broker runs a desktop notification.
+`POSTAL_NOTIFY` chooses the program:
+
+| `POSTAL_NOTIFY` | Effect |
+|---|---|
+| unset | `/run/current-system/sw/bin/notify-send` |
+| an absolute path | that program |
+| set and blank, or only whitespace | notifications off; the broker logs that once at start |
+| anything else, a relative path for example | the broker refuses to start |
+
+The broker runs `<program> -u critical -a postal -- <title> <body>`, with no shell, one at a time. A letter's title is
+`postal: <name> (<project>)` and its body is `d:<8> <preview>`; a stranded notice's title is `postal: <name> retired (<project>)`
+and its body is `d:<8> your message m:<8> was not acknowledged`. The program is killed after 5 s. A program that cannot start,
+ends non-zero or is killed is logged, and the mail stays. Notifications are not replayed for mail that was there before the broker
+started. Set `POSTAL_NOTIFY` in the broker's environment before it starts; `journalctl --user -u postal-broker` shows the log line
+for a blank setting or a failure.
 
 ### Backups
 
@@ -480,6 +512,11 @@ back the migrations that the older one does not have, the newest first, and then
 ```sh
 systemctl --user stop postal-broker
 ```
+
+**Past migration 5.** Migration `0005` adds the human address, cap overrides and the new indexes. An older broker refuses a
+database at migration 5 (`newer-database`: "The database has a newer migration than this broker"). There is no script to take it
+back: restore the backup from before the upgrade (CHR-009; step 5, "Backups", "Restore"). That replaces the whole database, so
+mail from after the backup is lost.
 
 **Migration `0004`,** an index. This loses nothing:
 

@@ -1,0 +1,114 @@
+#compdef postal
+
+# zsh completion for the host-side `postal` CLI.
+# Subcommands and flags follow cli/commands.ts and cli/tail.ts. Live launch
+# names come from `postal list --names` (one name per line), failures ignored;
+# only names are offered, never IDs.
+
+_postal_names() {
+  local -a names
+  names=(${(f)"$(_call_program postal-names postal list --names 2>/dev/null)"})
+  (( $#names )) && _describe -t names 'live launch name' names
+}
+
+_postal() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  local -a commands
+
+  _arguments -C \
+    '1:command:->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      commands=(
+        'ack:acknowledge deliveries'
+        'cap:show or change a launch send cap'
+        'inbox:list pending mail for human'
+        'list:list launches'
+        'queues:show addresses with pending mail'
+        'reply:reply to a delivery'
+        'send:send a message to a launch'
+        'status:show the status of a message'
+        'tail:follow committed events'
+        'thread:show an address'\''s exchanges'
+      )
+      _describe -t commands 'postal command' commands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*}-${line[1]}"
+      case $line[1] in
+        list)
+          _arguments \
+            '--all[include disconnected launches]' \
+            '--retired[include retired launches]' \
+            '--json[print raw JSON lines]' && ret=0
+          ;;
+        send)
+          _arguments \
+            '--quiet[send without waking the recipient]' \
+            '--follows=[message ID this follows]:id:' \
+            '--json[print raw JSON lines]' \
+            '1:name:_postal_names' \
+            '2:text:' && ret=0
+          ;;
+        inbox)
+          _arguments \
+            '--full[show whole bodies instead of previews]' \
+            '--json[print raw JSON lines]' && ret=0
+          ;;
+        reply)
+          _arguments \
+            '--json[print raw JSON lines]' \
+            '1:id:' \
+            '2:text:' && ret=0
+          ;;
+        ack)
+          _arguments \
+            '--json[print raw JSON lines]' \
+            '*:id:' && ret=0
+          ;;
+        status)
+          _arguments \
+            '--json[print raw JSON lines]' \
+            '1:id:' && ret=0
+          ;;
+        thread)
+          _arguments \
+            '--limit=[maximum entries to show (1-500)]:number:' \
+            '--full[show whole bodies instead of previews]' \
+            '--json[print raw JSON lines]' \
+            '1:name:_postal_names' && ret=0
+          ;;
+        queues)
+          _arguments \
+            '--project=[only mail belonging to a project]:project:' \
+            '--stranded[list stranded deliveries too]' \
+            '--json[print raw JSON lines]' \
+            '1:name:_postal_names' && ret=0
+          ;;
+        cap)
+          _arguments \
+            '--clear[remove the cap override]' \
+            '--json[print raw JSON lines]' \
+            '1:name:_postal_names' \
+            '2:cap:' && ret=0
+          ;;
+        tail)
+          _arguments \
+            '--to=[only events involving this recipient name]:name:_postal_names' \
+            '--from=[only events involving this sender name]:name:_postal_names' \
+            '--project=[only events belonging to a project]:project:' \
+            '--history=[show the last N events first (0-500)]:number:' \
+            '--full[whole bodies in events]' \
+            '--json[print raw JSON lines]' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+_postal "$@"

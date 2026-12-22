@@ -13,7 +13,8 @@ To run both halves of the broker's tests, use `just test`: it compiles first. Tw
 
 ```
 broker/    Common Lisp: the broker and its tests (ASDF systems `postal-broker` and `postal-broker/core`)
-client/    TypeScript: the adapters and the CLI
+client/    TypeScript: the adapters
+cli/       TypeScript: the postal command and its tests
 mcp/       TypeScript: the MCP server of Claude and Codex
 hook/      TypeScript: the hook with which Claude and Codex report their conversation and turns
 harness/   what each harness is given: pi's extension (TypeScript), and fragments of Claude's and Codex's settings
@@ -101,7 +102,7 @@ spikes/    throwaway probes from SL-001; not linted
 - **Lint** (`just lint-ts`) is typescript-eslint's strict rules with zero warnings, copied from malebolge. `just typecheck`
   runs `tsc --noEmit`.
 - **Formatter:** Biome (`just fmt`), from the flake. npm's Biome binary does not start on NixOS.
-- **Test runner:** `node --test`. `just test-client` runs the tests in `client/`, `mcp/`, `hook/` and `harness/pi/`, and needs no broker and no database. `just test-e2e` runs
+- **Test runner:** `node --test`. `just test-client` runs the tests in `cli/`, `client/`, `mcp/`, `hook/` and `harness/pi/`, and needs no broker and no database. `just test-e2e` runs
   `tests/*.test.ts` and needs both.
 - **Tests of the client** use `client/testing.ts`: a small fake broker on a socket below `/tmp`, and a child process for what concerns the life of a
   process. The client's timers and sockets do not keep a process alive, so a test without an open server must hold its own open.
@@ -206,6 +207,33 @@ These need a real harness and a model, so they are not in the gate (POL-001). `j
 **One to many.** One Claude session, started with `POSTAL_SEND_CAP=5`, sends to four pi sessions in one turn and gets every reply.
 
 Put the versions with which the checks passed into `docs/harness-capabilities.md`.
+
+### Checks outside the gate
+
+**When:** at a slice's audit, and after changing the sockets, the launcher or the CLI's refusal.
+
+- **From a real jail:** neither `human.sock` nor `admin.sock` can be reached, and `postal` is not installed. A jail mounts only its
+  launch's directory, `<runtime>/launches/<id>/` (design SL-007 §3; `~/flakes/agents/postal-launch.nix`). In an agent's shell in a
+  jail, with `<runtime>` the host's runtime directory (`$XDG_RUNTIME_DIR/postal` unless `POSTAL_RUNTIME_DIR` is set):
+
+  ```sh
+  ls -l <runtime>/human.sock <runtime>/admin.sock   # both: no such file
+  command -v postal                                 # prints nothing
+  ```
+
+- **From an agent shell:** the CLI refuses when `POSTAL_SOCKET` is set, blank included. In an unjailed agent shell on the host,
+  started through `postal-run`, where `POSTAL_SOCKET` is set:
+
+  ```sh
+  postal; echo $?
+  ```
+
+  It prints `postal: refusing to run inside an agent session (POSTAL_SOCKET is set)` on standard error and exits 2. From your own
+  shell, the same with the variable set blank:
+
+  ```sh
+  POSTAL_SOCKET= postal; echo $?
+  ```
 
 ## Protocol examples
 

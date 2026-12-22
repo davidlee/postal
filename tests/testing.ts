@@ -4,11 +4,13 @@ import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:c
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -20,12 +22,21 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
 import { isJsonArray, isJsonObject, type Wake, type WakeOutcome } from "../client/protocol.ts";
-import { Arrivals, sleep, within, type Message } from "../client/testing.ts";
+import {
+  Arrivals,
+  runNode,
+  sleep,
+  spawnNode,
+  within,
+  type Child,
+  type Message,
+} from "../client/testing.ts";
 import type { Settings } from "../launcher/postal-launch.ts";
 
 export type Environment = Record<string, string>;
 
 const REPOSITORY = resolve(import.meta.dirname, "..");
+const CLI = join(REPOSITORY, "cli/postal.ts");
 const FAKE_ZMX = join(import.meta.dirname, "zmx");
 const RUNNER = join(REPOSITORY, "launcher/postal-run");
 const SHIM = join(REPOSITORY, "launcher/postal-launch");
@@ -61,6 +72,13 @@ export async function until(
   } finally {
     late = true;
   }
+}
+
+/** Waits until the launch has retired, with all of its files. The registration is the last to go. */
+export async function retires(host: TestHost, id: string): Promise<void> {
+  await until(() => !existsSync(host.registrationPath(id)), `${id} retires`);
+  assert.notEqual(host.row(id)["retired_at"], null);
+  assert.ok(!existsSync(host.launchDirectory(id)));
 }
 
 /** A process of the test, with a process group of its own, so that its children end with it. It prints JSON lines. */
@@ -439,8 +457,10 @@ export class TestHost {
   readonly #database = `postal_test_${randomUUID().slice(-12)}`;
   #databaseExists = false;
   readonly #cleanups: (() => Promise<void> | void)[] = [];
+  readonly #test: TestContext;
 
   constructor(t: TestContext) {
+    this.#test = t;
     t.after(() => this.#cleanUp());
     this.#cleanups.push(() => {
       // A launcher that fails may leave a directory that cannot be read.
@@ -634,6 +654,99 @@ export class TestHost {
     this.#cleanups.push(() => broker.kill());
     await until(() => broker.errors.includes("the broker has started"), "the broker starts");
     return broker;
+  }
+
+  /** The CLI's environment: only PATH, HOME and the runtime directory, and never POSTAL_SOCKET. */
+  #postalEnvironment(runtime: string): Record<string, string> {
+    return {
+      ...ourVariables("PATH", "HOME"),
+      POSTAL_RUNTIME_DIR: runtime,
+    };
+  }
+
+  /** Runs `node cli/postal.ts ARGUMENTS` with only PATH, HOME and the runtime directory. */
+  async postal(
+    args: readonly string[],
+    { runtime = this.runtime, limit }: { runtime?: string; limit?: number } = {},
+  ): Promise<Outcome> {
+    const stdoutPath = join(this.directory, `postal-stdout-${randomUUID()}`);
+    const descriptor = openSync(stdoutPath, "w");
+    let ended: { code: number | null; output: string };
+    try {
+      ended = await runNode(this.#test, [CLI, ...args], {
+        environment: this.#postalEnvironment(runtime),
+        ...(limit === undefined ? {} : { limit }),
+        stdout: descriptor,
+      });
+    } finally {
+      closeSync(descriptor);
+    }
+    assert.ok(ended.code !== null, "postal ended by a signal");
+    return { status: ended.code, stdout: readFileSync(stdoutPath, "utf8"), stderr: ended.output };
+  }
+
+  /** Spawns `node cli/postal.ts ARGUMENTS` as a line-reading child with the same environment as `postal`. */
+  postalChild(
+    t: TestContext,
+    args: readonly string[],
+    { runtime = this.runtime }: { runtime?: string } = {},
+  ): Child {
+    return spawnNode(t, [CLI, ...args], { environment: this.#postalEnvironment(runtime) });
+  }
+
+  /**
+   * A recording notifier under `host.bin`, for `startBroker({ notify: path })`. Each call's arguments are appended
+   * NUL-separated, followed by a record separator (0x1e); `calls()` decodes them.
+   */
+  recorder(): { path: string; calls(): string[][] } {
+    const name = `notifier-${randomUUID()}`;
+    const path = join(this.bin, name);
+    const callsPath = join(this.directory, `${name}.calls`);
+    const script = `#!/bin/sh
+for arg in "$@"; do
+  printf '%s\\0' "$arg" >> ${shellWord(callsPath)}
+done
+printf '\\036' >> ${shellWord(callsPath)}
+`;
+    writeFileSync(path, script, { mode: 0o755 });
+    chmodSync(path, 0o755);
+    const calls = (): string[][] => {
+      if (!existsSync(callsPath)) {
+        return [];
+      }
+      const data = readFileSync(callsPath, "utf8");
+      if (data === "") {
+        return [];
+      }
+      const records = data.split("\x1e");
+      records.pop();
+      return records.map((record) => {
+        const args = record.split("\0");
+        args.pop();
+        return args;
+      });
+    };
+    return { path, calls };
+  }
+
+  /** Every public table's rows as one stable string, compared before and after read-only commands. */
+  snapshot(): string {
+    const tables = query(
+      this.#database,
+      "select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name",
+    )
+      .split("\n")
+      .filter((table) => table !== "");
+    return tables
+      .map((table) => {
+        const identifier = `"${table.replaceAll('"', '""')}"`;
+        const rows = query(
+          this.#database,
+          `select coalesce(json_agg(t order by t::text), '[]'::json) from ${identifier} t`,
+        );
+        return `${table}: ${rows}`;
+      })
+      .join("\n");
   }
 
   #ensureDatabase(): void {

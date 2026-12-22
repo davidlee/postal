@@ -30,6 +30,7 @@ import { Relay } from "./relay.ts";
 import {
   line,
   placeOf,
+  retires,
   startLaunch,
   TestHost,
   until,
@@ -115,13 +116,6 @@ async function attached(broker: Broker, id: string, count: number): Promise<stri
     `${String(count)} attachments`,
   );
   return instances;
-}
-
-/** Waits until the launch has retired, with all of its files. The registration is the last to go. */
-async function retires(host: TestHost, id: string): Promise<void> {
-  await until(() => !existsSync(host.registrationPath(id)), `${id} retires`);
-  assert.notEqual(host.row(id)["retired_at"], null);
-  assert.ok(!existsSync(host.launchDirectory(id)));
 }
 
 void describe("end to end", { concurrency: 8 }, () => {

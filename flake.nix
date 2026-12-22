@@ -51,26 +51,38 @@
     }
     # postal-launch reads /proc, so the launcher exists for Linux only.
     // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-      # The host's launch commands and harness functions (SL-004 design §4).
+      # The host's launch commands and harness functions (SL-004 design §4), and
+      # the human's `postal` command with its zsh completion (SL-007 design §9).
       postal-launcher = pkgs.stdenvNoCC.mkDerivation {
         pname = "postal-launcher";
         version = "0.1.0";
         src = ./.; # the flake's tracked files
+        nativeBuildInputs = [pkgs.makeWrapper];
         dontBuild = true;
+        # lib/postal keeps the repository's directories, so relative imports hold.
         installPhase = ''
-          install -Dm444 launcher/postal-launch.ts $out/lib/postal/postal-launch.ts
+          lib=$out/lib/postal
+          install -Dm444 -t $lib/launcher launcher/postal-launch.ts
+          install -Dm444 -t $lib/cli cli/postal.ts cli/commands.ts cli/format.ts cli/tail.ts
+          install -Dm444 -t $lib/client client/connection.ts client/lines.ts \
+            client/protocol.ts client/runtime-directory.ts
           install -Dm555 launcher/postal-launch $out/bin/postal-launch
           install -Dm555 launcher/postal-run $out/bin/postal-run
           install -Dm444 shell/postal.zsh $out/share/postal/postal.zsh
+          install -Dm444 shell/_postal $out/share/zsh/site-functions/_postal
           substituteInPlace $out/bin/postal-launch --replace-fail \
             'exec node "''${0%/*}/postal-launch.ts"' \
-            "exec ${pkgs.nodejs_24}/bin/node $out/lib/postal/postal-launch.ts"
+            "exec ${pkgs.nodejs_24}/bin/node $lib/launcher/postal-launch.ts"
+          makeWrapper ${pkgs.nodejs_24}/bin/node $out/bin/postal --add-flags $lib/cli/postal.ts
         '';
-        # Starts the real program once: Node, type stripping and every import load.
+        # Starts each real program once: Node, type stripping and every import load.
+        # postal reads its runtime directory before its arguments, so it gets one.
         doInstallCheck = true;
         installCheckPhase = ''
           status=0; $out/bin/postal-launch > /dev/null 2>&1 || status=$?
           [ "$status" -eq 2 ] # no harness: a usage error
+          status=0; POSTAL_RUNTIME_DIR=$TMPDIR $out/bin/postal > /dev/null 2>&1 || status=$?
+          [ "$status" -eq 2 ] # no command: a usage error
         '';
       };
 
