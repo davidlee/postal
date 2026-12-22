@@ -424,7 +424,7 @@ severity = "major"
 title = "A stop-attempt ID can be resurrected after a different attempt or turn pass"
 detail = "§7 rule 2 treats any ID different from the single stored current attempt as new, including an ID voided by a pass. §6 promises replay by attempt, §7 promises every later request with the same ID gets the same decision. Trace: A refuses stop attempt X; Y subsequently replaces X (another stop firing); delayed retry X reaches broker, looks new, re-arms referee, and can debit another refusal. After turn passes A→B→A, a delayed X can similarly debit the next hold. A pass clearing attempt columns destroys the tombstone rather than invalidating that ID. Define a replay-safe attempt lifetime, tied to run and hold (e.g. explicit begin with request-id replay and polling an attempt/hold token; unknown or expired polls resolve harmlessly). Preserve deliberate new attempt after a pass without treating old polls as new. Test interleaved attempts, late poll after two passes, and replay after a subsequent attempt."
 disposition = "fix-now"
-response = "§7 rule 3: a known attempt whose hold (passes) is over answers {expired: true}, stores nothing, never charges or re-arms; the hook then mints a new ID and keeps polling within its original 3 s deadline, so a pass into the caller is enforced by the new attempt; late replays only get expired. Hold is identified by passes everywhere (hold_number removed). stop_attempts keyed (launch, id): another launch's ID is unknown. §3, §6, §7."
+response = ":stop-resolved now carries launch and attempt and updates the row keyed (launch, attempt) (§3, §7 rule 6); the tick's deadline resolves the holder's launch and attempt (§4). §10 witness: the same UUID used by both parties makes two independent attempts, and the deadline resolves only the holder's. Run revision 68."
 
 [[finding.turn]]
 act = "raise"
@@ -448,6 +448,19 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "§7 rule 3: a known attempt whose hold (passes) is over answers {expired: true}, stores nothing, never charges or re-arms; the hook then mints a new ID and keeps polling within its original 3 s deadline, so a pass into the caller is enforced by the new attempt; late replays only get expired. Hold is identified by passes everywhere (hold_number removed). stop_attempts keyed (launch, id): another launch's ID is unknown. §3, §6, §7."
+
+[[finding.turn]]
+act = "contest"
+role = "raiser"
+note = """
+The expiration/new-ID handshake and per-launch uniqueness now resolve the previous two traces. One final storage seam follows directly from the new composite primary key: §3 still defines (:stop-resolved :attempt :outcome), and §7 rule 6 and tick deadline refer to that same shape. Two launches can legitimately choose the same UUID (per-launch IDs), so the fact must identify (launch, attempt), especially the deadline tick with no launch memory key. Otherwise the update can resolve the other launch's attempt too. Carry :launch in stop-resolved explicitly (including the deadline path), update by the composite key, and test two launches with the same attempt UUID, one resolved and the other unchanged. This is a narrow correction to make the stated per-launch ownership operational.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = ":stop-resolved now carries launch and attempt and updates the row keyed (launch, attempt) (§3, §7 rule 6); the tick's deadline resolves the holder's launch and attempt (§4). §10 witness: the same UUID used by both parties makes two independent attempts, and the deadline resolves only the holder's. Run revision 68."
 
 [[finding]]
 id = "F-17"
@@ -503,7 +516,7 @@ Rev62 §§4/7 enforce attachment run for stop and interrupt and equality with cu
 
 [[finding]]
 id = "F-19"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "A pause suppresses new nudges but leaves existing waiting rally wakes able to wake the human-interrupted session"
 detail = "§2 rule 11/§7 interrupt writes paused only. Wakes.next-step (broker/core/wakes.lisp:147–174) uses pending waiting wakes independent of rally state. Trace: H has unseen waiting turn notice (adapter unavailable or previous hint retry), starts a human turn and presses Esc; interrupt arrives before report-notice/ack, state paused but wake is waiting, so next check dispatches it or retries an earlier no-effect. This conflicts with DEC-059's 'nudges never fight human Esc'. Settle/cancel the current rally wake on a valid interrupt using the existing wake mechanism (preserve readable notice if desired; resume same budget), and document unavoidable in-flight hints. Test waiting/no-effect after pause, without suppressing unrelated ordinary mail."
@@ -532,6 +545,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "Pause now applies wakes:see (wakes.lisp:74) over the holder's open wakes for the pending notice: marked seen, waiting→unneeded, not acknowledged (still readable at the next turn start). An attempting hint then ends unneeded via status-after (wakes.lisp:85) even on no-effect, so it can wake at most once. §3 :rally-paused, §7 Interrupts."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified rev66 §3/§7: see marks pending N seen without acknowledgement; waiting becomes unneeded, and an attempting wake's late no-effect maps to unneeded because seen_at is set. Ordinary mail unchanged; N stays readable. Original pause and late-no-effect traces both resolved.
+"""
 
 [[finding]]
 id = "F-20"
@@ -665,12 +685,14 @@ Rev62 §4 record-first handling precedes semantic checks; fresh close reads hist
 
 [[finding]]
 id = "F-25"
-status = "contested"
+status = "verified"
 severity = "major"
 title = "Rally status has no defined request path without a message ID"
 detail = "§8 promises a line per visible live rally in `postal status` and `postal_status`. Current client/tools.ts:265 requires message; cli/commands.ts:242 statusRequest rejects zero positionals and :status protocol requires a message; status-answer is a lookup for that specific sent message. An agent with a just-opened rally and no sent message cannot call either advertised status entry point. Define the compatible status request/result extension (e.g. optional message, no-message rally status, preserve old per-message response and authorization) or explicitly settle requirement through rally-show if agreed. Specify what both status modes and --json show, with launch-side/human-side old and no-message tests."
 disposition = "design-wrong"
-response = "Took the second path: status stays the state of one message by ID on both sockets; it lists no rallies. The rally summary is rally-show (postal_rally_show, postal rally show), with --json printing its answer. §8 Status rewritten; DEC-063 amended (flagged to the human). Test that status by message ID is unchanged."
+response = """
+The author proposed rally-show in rev62. The user directly approved this exact change in reviewer A's session (asked “I favor postal rally show for F-25. Do you approve that scope change?”; reply “yes”; RV-042 Brief). Reviewer A has synchronized Scope & Objectives item 1 to postal rally show and appended the first-hand assent to DEC-063's body. The existing revised §8 and DEC-063 choice now match the approved scope. Per-message status remains unchanged.
+"""
 
 [[finding.turn]]
 act = "raise"
@@ -687,6 +709,21 @@ act = "contest"
 role = "raiser"
 note = """
 The proposed rally-show replacement is technically coherent, but current SL-008 Scope & Objectives item 1 explicitly says 'It shows in postal status' under agreed with human. DEC-063 amendment and §8 now remove that requirement; response says flagged to human, with no recorded assent to this change. Resolve the scope decision explicitly with the human and update the scope text if agreed (or implement compatible no-message status). I can verify either choice when governing sources agree.
+"""
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """
+The author proposed rally-show in rev62. The user directly approved this exact change in reviewer A's session (asked “I favor postal rally show for F-25. Do you approve that scope change?”; reply “yes”; RV-042 Brief). Reviewer A has synchronized Scope & Objectives item 1 to postal rally show and appended the first-hand assent to DEC-063's body. The existing revised §8 and DEC-063 choice now match the approved scope. Per-message status remains unchanged.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified the user-approved scope change: SL-008 item 1 now says postal rally show, DEC-063 carries the direct assent, and revision 66 §8 and §10 define rally-show for both sockets with unchanged per-message status. The original no-message entry-point contradiction is resolved. This is design-level verification.
 """
 
 [[finding]]
@@ -717,7 +754,7 @@ Rev62 §8 introduces a distinct stored notice type/third read-inbox branch, carr
 
 [[finding]]
 id = "F-27"
-status = "answered"
+status = "verified"
 severity = "major"
 title = "Rally tail events are undefined under existing party and project filters"
 detail = "§6/§8 says each rally event carries parties' names and referee/ref, but SL-007 DEC-040 keeps --from/--to/--project filters and --json. Current eventMatches (cli/format.ts:560–594) matches full launch IDs or names in extracted directional fields and project fields; a symmetric event with names alone either never matches or conflates reused launch names. A reviewer running postal tail --project postal or --from launch-id can miss rally-stalled and fault events entirely. Specify event schema with full parties and project membership from the appropriate launch/rally context and define from/to semantics for directional (pass) vs symmetric state events; test filtered and unfiltered text/JSON including name reuse, and the human stall notice. This is separate from history persistence."
@@ -746,6 +783,13 @@ act = "dispose"
 role = "responder"
 disposition = "fix-now"
 response = "rallies.project (not null) stored at open from both parties' shared project and carried on :rally-opened; notice views (*other-project-sql*), live and history tail filters use it, so a later new run cannot change attribution. §3, §6, §8."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = """
+Verified rev66 §§3/6/8: rallies.project is nonnull and captured at open, carried by rally-opened; live and historical event filters and notice views use it. Later A new-run change to another project cannot reclassify A-B's ended rally. Plan witness should include a new run changing project followed by filtered historical read in addition to reused-name tests.
+"""
 
 [[finding]]
 id = "F-28"

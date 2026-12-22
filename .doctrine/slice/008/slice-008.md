@@ -34,7 +34,7 @@ Origin: IDE-002 (the shape and its reasons), ISS-005 (the stall, with the broker
 Agreed with the human (2026-12-22):
 
 1. **Rally in the broker.** An agent opens a rally with one other party. The broker stores it: parties, whose turn, rounds, limit, state, optional referee. Any agent
-   may open one. It shows in `postal status`.
+   may open one. It shows in `postal rally show`.
 2. **Turn-driven wakes.** Inside a rally the turn decides who is woken, not the message type: Q16 does not apply to rally mail. When the turn passes to a party, that
    party is woken even with no mail of its own waiting.
 3. **Ending.** A rally ends when the referee says it is over, on a closing message from either party, when the human stops it, or at the round limit: 20 round trips

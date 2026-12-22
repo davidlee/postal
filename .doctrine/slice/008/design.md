@@ -351,7 +351,7 @@ The store applies new facts in `store-fact`, one transaction per change as now:
 | `(:referee-answered :rally :generation)` | `answered_generation`, `answered_at`; `faults = 0`, `fault` null |
 | `(:referee-faulted :rally :generation :code)` | `answered_generation`, `answered_at`, `faults + 1`, `fault` |
 | `(:stop-attempted :rally :launch :attempt :hold :generation)` | a `stop_attempts` row |
-| `(:stop-resolved :attempt :outcome)` | the attempt's `outcome` |
+| `(:stop-resolved :launch :attempt :outcome)` | `outcome` of the row keyed `(launch, attempt)` |
 | `(:stop-refused :rally :refusals)` | `refusals` |
 | `(:stop-allowed :rally)` | `stop_allowed_at`: the holder's drop marker, only ever for the holder of an open rally (§7) |
 | `(:rally-paused :rally :delivery)` | state `paused`; with `:mail-seen` and `:wakes-changed` from `see` over the pending notice |
@@ -586,7 +586,7 @@ The check loop (`check-launches`) runs, after the launches, `check-rallies`: for
 2. **Timer.** Any live rally with a referee (binding, open, paused or stalled), nothing outstanding, and `answered-age ≥ 60 s`:
    `ask-bodies` (DEC-048). A silent pass or end made outside postal is found within a minute in every state, and a binding rally whose
    first answer faulted is retried though it has no holder to act.
-3. **Stop deadline.** Open, and the holder's attempt in this hold is unresolved and 5 s old or more: `:stop-resolved` (`allowed`) and
+3. **Stop deadline.** Open, and the holder's attempt in this hold is unresolved and 5 s old or more: `:stop-resolved` (the holder's launch and attempt ID, `allowed`) and
    `:stop-allowed` (§7).
 4. **Dropped ball.** Open, and §2's condition a, b or c holds: rule 13 (nudge) if `nudges < 2` and the last nudge is 5 min old or more;
    rule 14 (stalled, and a rally notice to `human`) if `nudges = 2`. `decide-rally` passes the stall's facts through `notify-effects`
@@ -880,7 +880,7 @@ kept with the rally, so an attempt ID is never forgotten and never reused:
    without one, it has no target.
 5. The attempt has a target above `answered`: `{pending: true}`, `hold` not decided, whatever the stored holder is, because the fresh
    answer may make L the holder (DEC-058).
-6. Otherwise resolve it now, once, with `:stop-resolved {attempt, outcome}`: `refused` when the rally is open, L is the holder and the
+6. Otherwise resolve it now, once, with `:stop-resolved {launch, attempt, outcome}`: `refused` when the rally is open, L is the holder and the
    hold's `refusals < 3`, adding `:stop-refused` (refusals + 1); else `allowed`. Only when the outcome is `allowed` **and** L is the holder of
    an open rally is the holder's drop marker set, by a separate `:stop-allowed` (condition a). A stop by the other party, or by anyone
    while the rally is paused, stalled or binding, resolves `allowed` and leaves the holder's clocks alone.
@@ -1021,7 +1021,8 @@ Grouped by what they protect; each names the decision or finding it witnesses.
   `:stop-allowed`.
 - Three refusals per hold, then `hold: false`; the budget resets at a pass only.
 - Attempt IDs: X refused, then Y, then a late retry of X answers X's outcome and asks nothing; X retried after two passes resolves
-  harmlessly and charges nothing (RV-042 F-16).
+  harmlessly and charges nothing; the same UUID used by both parties makes two independent attempts, and the tick's deadline resolves
+  only the holder's (RV-042 F-16).
 - The other party's stop, and any stop while paused, stalled or binding, resolves `allowed` without touching the holder's drop marker
   (RV-042 F-17).
 - A stop-check or interrupt from an old run, and an interrupt of turn T1 arriving after T2 began, change nothing; pi reports the abort of
