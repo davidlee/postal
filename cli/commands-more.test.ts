@@ -581,3 +581,191 @@ void test("--json prints thread entries and the cap value unchanged, one per lin
   const parsedCap: unknown = JSON.parse(capResult.stdout);
   assert.deepEqual(parsedCap, value);
 });
+
+const RALLY = "3f9a21c0-5d4e-4b7a-9c18-e6a0d2b4f813";
+const POSTAL15 = "postal.15@1707990-1797296500";
+const POSTAL17 = "postal.17@1707990-1797296510";
+
+function rallyObject(overrides: object = {}): object {
+  return {
+    id: RALLY,
+    state: "open",
+    opened_at: "2026-12-20T09:15:00.123Z",
+    referee: "doctrine-rv",
+    reference: "RV-042",
+    round: 4,
+    limit: 20,
+    holder: POSTAL15,
+    parties: [
+      { launch: POSTAL15, name: "postal.15", label: "responder", opener: true, since_turn: 42 },
+      { launch: POSTAL17, name: "postal.17", label: "raiser", opener: false, since_turn: 610 },
+    ],
+    refusals: 1,
+    nudges: 0,
+    fault: null,
+    end_reason: null,
+    ...overrides,
+  };
+}
+
+void test("rally show prints one block per rally with the short ID, holder, times, no referee and fault", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const stalled = rallyObject({
+    id: "7c01d4e2-0000-4000-8000-000000000000",
+    state: "stalled",
+    round: 2,
+    referee: null,
+    reference: null,
+    holder: POSTAL15,
+    fault: null,
+    parties: [
+      { launch: POSTAL15, name: "postal.15", label: null, opener: true, since_turn: 1865 },
+      { launch: POSTAL17, name: "postal.17", label: null, opener: false, since_turn: 12 },
+    ],
+  });
+  const faulted = rallyObject({
+    id: "9d8e7f60-0000-4000-8000-000000000000",
+    fault: "start-failed",
+  });
+  const running = runPostal(["rally", "show"], runtime, SHORT);
+  await serveOne(
+    human,
+    (request) => {
+      assert.deepEqual(withoutId(request), { type: "rally-show" });
+    },
+    { rallies: [rallyObject(), stalled, faulted] },
+  );
+  const result = await running;
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(
+    result.stdout,
+    [
+      "rally 3f9a21c0 open  round 4/20  postal.15 (responder, holds, 0:42)  postal.17 (raiser, 10:10)  doctrine-rv RV-042",
+      "rally 7c01d4e2 stalled  round 2/20  postal.15 (holds, 31:05)  postal.17 (0:12)  no referee",
+      "rally 9d8e7f60 open  round 4/20  postal.15 (responder, holds, 0:42)  postal.17 (raiser, 10:10)  doctrine-rv RV-042  fault start-failed",
+    ].join("\n") + "\n",
+  );
+});
+
+void test("rally show R sends the short ID, and says when more were left out", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const running = runPostal(["rally", "show", "3F9A21C0"], runtime, SHORT);
+  await serveOne(
+    human,
+    (request) => {
+      assert.deepEqual(withoutId(request), { type: "rally-show", rally: "3f9a21c0" });
+    },
+    { rallies: [rallyObject()], more: true },
+  );
+  const result = await running;
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout.split("\n").length, 2);
+  assert.equal(result.stderr, "postal: more entries than shown\n");
+});
+
+void test("rally show --json prints the answer as it is", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const value = { rallies: [rallyObject()], more: false };
+  const running = runPostal(["rally", "show", "--json"], runtime, SHORT);
+  await serveOne(human, () => undefined, value);
+  const result = await running;
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, `${JSON.stringify(value)}\n`);
+});
+
+void test("rally stop takes a short ID and prints how the rally ended", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const running = runPostal(["rally", "stop", "3f9a21c0"], runtime, SHORT);
+  await serveOne(
+    human,
+    (request) => {
+      assert.deepEqual(withoutId(request), { type: "rally-stop", rally: "3f9a21c0" });
+    },
+    { rally: RALLY, state: "ended", reason: "stopped" },
+  );
+  const result = await running;
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "rally 3f9a21c0 ended stopped\n");
+});
+
+void test("rally usage errors exit 2 without connecting", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  for (const argv of [
+    ["rally"],
+    ["rally", "list"],
+    ["rally", "stop"],
+    ["rally", "stop", "3f9a2"],
+    ["rally", "show", "a", "b"],
+  ]) {
+    const result = await runPostal(argv, runtime, SHORT);
+    assert.equal(result.code, 2, argv.join(" "));
+    assert.ok(result.stderr.startsWith("postal: usage:"), result.stderr);
+  }
+  assert.equal(human.accepted, 0);
+});
+
+const NOTICE = {
+  kind: "turn-notice",
+  message: "e2d94c18-70ab-4f36-9b5e-1a8c6d3f7e02",
+  delivery: "b7a1f0e2-9c34-4d58-8e21-6f5a3c9d0b47",
+  sent_at: "2026-12-22T10:15:02.123Z",
+  from: null,
+  from_project: null,
+  from_retired: null,
+  to: POSTAL14,
+  to_project: "postal",
+  to_retired: false,
+  state: "pending",
+  follows: null,
+  about: null,
+  retired: null,
+  retired_project: null,
+  rally: RALLY,
+  bytes: 21,
+  text: "It is your turn now.",
+};
+
+void test("thread and queues show the turn notice and the rally notice as from postal", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const rallyNotice = {
+    ...NOTICE,
+    kind: "rally-notice",
+    message: "1a2b3c4d-1111-4111-8111-111111111111",
+    delivery: "2b3c4d5e-2222-4222-8222-222222222222",
+    text: "The rally ended.",
+  };
+  const runningThread = runPostal(["thread"], runtime, SHORT);
+  await serveOne(human, () => undefined, {
+    address: "human",
+    entries: [NOTICE, rallyNotice],
+    more: false,
+  });
+  const thread = await runningThread;
+  assert.equal(thread.code, 0);
+  assert.equal(
+    thread.stdout,
+    [
+      "2026-12-22T10:15:02Z m:e2d94c18 d:b7a1f0e2 postal -> postal.14 postal pending turn-notice rally 3f9a21c0 It is your turn now.",
+      "2026-12-22T10:15:02Z m:1a2b3c4d d:2b3c4d5e postal -> postal.14 postal pending rally-notice rally 3f9a21c0 The rally ended.",
+    ].join("\n") + "\n",
+  );
+
+  const runningQueues = runPostal(["queues", "postal.14"], runtime, SHORT);
+  await serveOne(human, () => undefined, {
+    queues: [],
+    deliveries: [{ ...NOTICE, wake: "waiting" }],
+    stranded: 0,
+    more: false,
+  });
+  const queues = await runningQueues;
+  assert.equal(queues.code, 0);
+  assert.equal(
+    queues.stdout,
+    [
+      "2026-12-22T10:15:02Z m:e2d94c18 d:b7a1f0e2 postal -> postal.14 postal pending turn-notice rally 3f9a21c0 wake=waiting It is your turn now.",
+      "stranded 0",
+    ].join("\n") + "\n",
+  );
+});

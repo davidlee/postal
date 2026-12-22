@@ -1,5 +1,5 @@
 /** Pure formatting helpers for the postal CLI's line output. */
-import { isJsonArray } from "../client/protocol.ts";
+import { isJsonArray, isJsonObject } from "../client/protocol.ts";
 
 /** Code points that oneLine replaces with a space. */
 const REPLACED = /[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/gu;
@@ -68,6 +68,11 @@ export function age(milliseconds: number): string {
 /** Shorten an ID to its kind tag and first eight characters. */
 export function shortId(kind: "d" | "m", id: string): string {
   return `${kind}:${id.slice(0, 8)}`;
+}
+
+/** A rally's ID as the human sees and types it: its first eight characters. */
+export function shortRally(id: string): string {
+  return id.slice(0, 8);
 }
 
 /** The launch name: the text before the first `@`. */
@@ -192,6 +197,13 @@ function recordInboxNotice(delivery: BrokerObject): string {
   ].join(" ");
 }
 
+/** The line for a `rally-stop` result. */
+export function recordRallyStop(value: BrokerObject): string {
+  const rally = readString(value, "rally");
+  const reason = readString(value, "reason");
+  return `rally ${rally === null ? "-" : shortRally(rally)} ended ${field(reason)}`;
+}
+
 /** The line for a `reply` result. */
 export function recordReply(value: BrokerObject): string {
   return `${idField("m", readString(value, "message"))} ${wakeField(value)}`;
@@ -227,19 +239,33 @@ function isOwnAddress(entry: BrokerObject, own: string): boolean {
   return to === own || (readBoolean(entry, "to_retired") === false && launchName(to) === own);
 }
 
+/** The kind of a notice from a rally: it has no sender and is not a reply. */
+function rallyNoticeKind(entry: BrokerObject): string | null {
+  const kind = readString(entry, "kind");
+  return kind === "turn-notice" || kind === "rally-notice" ? kind : null;
+}
+
+function rallyNoticeField(entry: BrokerObject, kind: string): string {
+  const rally = readString(entry, "rally");
+  return `${kind} rally ${rally === null ? "-" : shortRally(rally)}`;
+}
+
 function threadLetterParts(entry: BrokerObject, own: string, full: boolean): string[] {
-  const ownTo = isOwnAddress(entry, own);
+  const notice = rallyNoticeKind(entry);
+  const ownTo = notice === null && isOwnAddress(entry, own);
   const project = readString(entry, ownTo ? "from_project" : "to_project");
   return [
     timeField(readString(entry, "sent_at")),
     idField("m", readString(entry, "message")),
     idField("d", readString(entry, "delivery")),
-    partyField(readString(entry, "from"), readBoolean(entry, "from_retired")),
+    notice === null
+      ? partyField(readString(entry, "from"), readBoolean(entry, "from_retired"))
+      : "postal",
     "->",
     partyField(readString(entry, "to"), readBoolean(entry, "to_retired")),
     field(project),
     field(readString(entry, "state")),
-    reField(readString(entry, "follows")),
+    notice === null ? reField(readString(entry, "follows")) : rallyNoticeField(entry, notice),
     preview(readString(entry, "text"), full),
   ];
 }
@@ -378,6 +404,8 @@ interface EventParty {
 interface EventParties {
   from: EventParty | null;
   to: EventParty | null;
+  /** The parties of a symmetric event: `--from` and `--to` each match it when any of them matches. */
+  either?: EventParty[];
 }
 
 function fieldParty(event: BrokerObject, idKey: string, projectKey: string): EventParty {
@@ -411,7 +439,49 @@ function launchEventParties(event: BrokerObject): EventParties {
   return { from: launch, to: launch };
 }
 
+/** A rally notice has no sender: only its recipient. */
+function noticeParties(event: BrokerObject): EventParties {
+  return { from: null, to: fieldParty(event, "to", "to_project") };
+}
+
+/** A pass goes from the old holder to the new one. */
+function turnPassedParties(event: BrokerObject): EventParties {
+  return fromToParties({ ...event, from_project: event["project"], to_project: event["project"] });
+}
+
+function rallyPartyIds(event: BrokerObject): string[] {
+  const parties = event["parties"];
+  const ids = isJsonArray(parties)
+    ? parties.map((entry) => (isJsonObject(entry) ? readString(entry, "launch") : null))
+    : [];
+  return ids.filter((id) => id !== null);
+}
+
+/** Every other rally event belongs to both its parties alike. */
+function symmetricRallyParties(event: BrokerObject): EventParties {
+  const project = readString(event, "project");
+  return { from: null, to: null, either: rallyPartyIds(event).map((id) => ({ id, project })) };
+}
+
+const SYMMETRIC_RALLY_EVENTS = [
+  "rally-opened",
+  "rally-refused",
+  "rally-nudged",
+  "rally-paused",
+  "rally-stalled",
+  "rally-resumed",
+  "referee-faulted",
+  "rally-ended",
+];
+
 const EVENT_PARTIES = new Map<string, (event: BrokerObject) => EventParties>([
+  ["turn-notice", noticeParties],
+  ["rally-notice", noticeParties],
+  ["turn-passed", turnPassedParties],
+  ...SYMMETRIC_RALLY_EVENTS.map((name): [string, (event: BrokerObject) => EventParties] => [
+    name,
+    symmetricRallyParties,
+  ]),
   ["message", fromToParties],
   ["stranded", fromToParties],
   ["ack", ackParties],
@@ -452,6 +522,54 @@ function messageEventParts(event: BrokerObject, full: boolean): string[] {
 
 function noticeEventParts(event: BrokerObject): string[] {
   return [...mailPrefix(event), aboutField(readString(event, "about"))];
+}
+
+/** A turn notice or a rally notice: a message event with no sender, and the rally it belongs to. */
+function rallyNoticeEventParts(event: BrokerObject, full: boolean): string[] {
+  const rally = readString(event, "rally");
+  return [
+    ...eventHead(event),
+    idField("m", readString(event, "message")),
+    idField("d", readString(event, "delivery")),
+    "postal",
+    "->",
+    ...partyFields(eventParties(event).to),
+    `rally ${rally === null ? "-" : shortRally(rally)}`,
+    wakeField(event),
+    preview(readString(event, "text"), full),
+  ];
+}
+
+function rallyEventHead(event: BrokerObject): string[] {
+  const rally = readString(event, "rally");
+  return [
+    ...eventHead(event),
+    rally === null ? "-" : shortRally(rally),
+    field(readString(event, "project")),
+    field(readString(event, "referee")),
+    field(readString(event, "reference")),
+  ];
+}
+
+/** A rally event: the rally, its project, referee and reference, its parties, and the one extra field it may carry. */
+function rallyEventParts(extra?: string): EventParts {
+  return (event) => [
+    ...rallyEventHead(event),
+    ...rallyPartyIds(event).map((id) => eventPartyField(id)),
+    ...(extra === undefined ? [] : [field(readString(event, extra))]),
+  ];
+}
+
+function turnPassedEventParts(event: BrokerObject): string[] {
+  const round = readNumber(event, "round");
+  const limit = readNumber(event, "limit");
+  return [
+    ...rallyEventHead(event),
+    eventPartyField(readString(event, "from")),
+    "->",
+    eventPartyField(readString(event, "to")),
+    `round ${round === null ? "-" : String(round)}/${limit === null ? "-" : String(limit)}`,
+  ];
 }
 
 function ackEventParts(event: BrokerObject): string[] {
@@ -532,8 +650,21 @@ function capEventParts(event: BrokerObject): string[] {
 
 type EventParts = (event: BrokerObject, full: boolean) => string[];
 
+/** The field that a rally event carries beyond the common ones. */
+const EXTRA_FIELD = new Map([
+  ["referee-faulted", "code"],
+  ["rally-ended", "reason"],
+]);
+
 const EVENT_PARTS = new Map<string, EventParts>([
   ["message", messageEventParts],
+  ["turn-notice", rallyNoticeEventParts],
+  ["rally-notice", rallyNoticeEventParts],
+  ["turn-passed", turnPassedEventParts],
+  ...SYMMETRIC_RALLY_EVENTS.map((name): [string, EventParts] => [
+    name,
+    rallyEventParts(EXTRA_FIELD.get(name)),
+  ]),
   ["stranded-notice", noticeEventParts],
   ["ack", ackEventParts],
   ["stranded", strandedEventParts],
@@ -583,8 +714,12 @@ function matchesParties(
   from: string | undefined,
   to: string | undefined,
 ): boolean {
-  const parties = eventParties(event);
-  return matchesParty(partyId(parties.from), from) && matchesParty(partyId(parties.to), to);
+  const { from: sender, to: recipient, either } = eventParties(event);
+  const matches = (side: EventParty | null, filter: string | undefined): boolean =>
+    either === undefined
+      ? matchesParty(partyId(side), filter)
+      : filter === undefined || either.some((one) => matchesParty(one.id, filter));
+  return matches(sender, from) && matches(recipient, to);
 }
 
 /** Whether an event passes `tail`'s `--from`, `--to` and `--project` filters. */

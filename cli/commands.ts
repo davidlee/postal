@@ -7,10 +7,12 @@ import {
   humanHello,
   isJsonArray,
   isJsonObject,
+  readRallyShow,
   type Request,
   type RequestFields,
   type RequestType,
 } from "../client/protocol.ts";
+import { rallyBlock } from "../client/rally-text.ts";
 import {
   field,
   MORE_TEXT,
@@ -22,11 +24,13 @@ import {
   recordQueue,
   recordQueueDelivery,
   recordReply,
+  recordRallyStop,
   recordSend,
   recordStatusDelivery,
   recordStranded,
   recordStranding,
   recordThreadEntry,
+  shortRally,
 } from "./format.ts";
 import { runTail, type TailOptions } from "./tail.ts";
 
@@ -128,8 +132,8 @@ function option(parsed: Parsed, name: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** Lower-case an ID, remove a matching tag and check its length; undefined is a usage error. */
-export function typedId(text: string, kind: "d" | "m"): string | undefined {
+/** Lower-case an ID, remove a matching tag and check its length; undefined is a usage error. A rally ID has no tag. */
+export function typedId(text: string, kind: "d" | "m" | "r"): string | undefined {
   let rest = text.toLowerCase();
   let tagged: string | undefined;
   if (rest.startsWith("d:")) {
@@ -246,6 +250,27 @@ function statusRequest(parsed: Parsed): RequestSpec | undefined {
   }
   const message = typedId(rawId, "m");
   return message === undefined ? undefined : specFor("status", { message });
+}
+
+function rallyShowRequest(parsed: Parsed): RequestSpec | undefined {
+  const raw = parsed.positionals[0];
+  if (parsed.positionals.length > 1) {
+    return undefined;
+  }
+  const rally = raw === undefined ? undefined : typedId(raw, "r");
+  if (raw !== undefined && rally === undefined) {
+    return undefined;
+  }
+  return specFor("rally-show", rally === undefined ? {} : { rally });
+}
+
+function rallyStopRequest(parsed: Parsed): RequestSpec | undefined {
+  const raw = parsed.positionals[0];
+  const rally = raw === undefined ? undefined : typedId(raw, "r");
+  if (parsed.positionals.length !== 1 || rally === undefined) {
+    return undefined;
+  }
+  return specFor("rally-stop", { rally });
 }
 
 function parseLimit(parsed: Parsed): number | undefined | false {
@@ -435,6 +460,14 @@ function printThread(value: BrokerObject, parsed: Parsed): string[] {
   return objectsFrom(value, "entries").map((entry) => recordThreadEntry(entry, { own, full }));
 }
 
+function printRallyShow(value: BrokerObject): string[] {
+  const rallies = readRallyShow(value);
+  if (rallies === undefined) {
+    throw new Error("postal sent a rally list that this version cannot read");
+  }
+  return rallies.map((rally) => rallyBlock(rally, shortRally(rally.id)));
+}
+
 function collectQueues(lines: string[], value: BrokerObject, now: Date): void {
   for (const queue of objectsFrom(value, "queues")) {
     lines.push(recordQueue(queue, { now }));
@@ -579,6 +612,26 @@ const COMMANDS = new Map<string, Command>([
       print: (value): string[] => [recordCap(value)],
     },
   ],
+  [
+    "rally show",
+    {
+      usage: "postal rally show [R] [--json]",
+      options: { json: JSON_OPTION },
+      socket: "human",
+      request: rallyShowRequest,
+      print: printRallyShow,
+    },
+  ],
+  [
+    "rally stop",
+    {
+      usage: "postal rally stop R [--json]",
+      options: { json: JSON_OPTION },
+      socket: "human",
+      request: rallyStopRequest,
+      print: (value): string[] => [recordRallyStop(value)],
+    },
+  ],
 ]);
 
 function usageError(io: Io, usage: string): 2 {
@@ -655,19 +708,27 @@ async function runTailCommand(argv: readonly string[], context: Context): Promis
   return await runTail(options, context, helloFor("human"));
 }
 
+/** The command's table key and its arguments: `rally` takes a subcommand, so its key has two words. */
+function splitCommand(argv: readonly string[]): [string | undefined, readonly string[]] {
+  if (argv[0] === "rally") {
+    return [`rally ${argv[1] ?? ""}`, argv.slice(2)];
+  }
+  return [argv[0], argv.slice(1)];
+}
+
 export async function runCommand(argv: readonly string[], context: Context): Promise<0 | 1 | 2> {
-  const commandName = argv[0];
+  const [commandName, args] = splitCommand(argv);
   if (commandName === undefined) {
     return usageError(context.io, TOP_USAGE);
   }
   if (commandName === "tail") {
-    return await runTailCommand(argv.slice(1), context);
+    return await runTailCommand(args, context);
   }
   const command = COMMANDS.get(commandName);
   if (command === undefined) {
     return usageError(context.io, TOP_USAGE);
   }
-  const parsed = parseCommand(argv.slice(1), command.options);
+  const parsed = parseCommand(args, command.options);
   if (parsed === undefined) {
     return usageError(context.io, command.usage);
   }

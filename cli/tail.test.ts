@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Times } from "../client/connection.ts";
+import { isJsonObject } from "../client/protocol.ts";
 import {
   type Child,
   type FakeBroker,
@@ -682,4 +683,200 @@ void test("spawned: tail survives a broker restart with one gap and exits 0 on S
   assert.equal(result.code, 0);
   assert.equal(result.output, "");
   assert.equal(child.lines.count, child.lines.taken);
+});
+
+const RALLY = "3f9a21c0-5d4e-4b7a-9c18-e6a0d2b4f813";
+const POSTAL15_A = "postal.15@1707990-1797296500";
+const POSTAL17_B = "postal.17@1707990-1797296510";
+
+function party(launch: string): Message {
+  return { launch, name: launch.slice(0, launch.indexOf("@")) };
+}
+
+function rallyEvent(event: string, at: string, overrides: Message = {}): Message {
+  return {
+    type: "event",
+    event,
+    at,
+    rally: RALLY,
+    project: "postal",
+    referee: "doctrine-rv",
+    reference: "RV-042",
+    parties: [party(POSTAL15_A), party(POSTAL17_B)],
+    ...overrides,
+  };
+}
+
+function turnPassed(at: string, overrides: Message = {}): Message {
+  return rallyEvent("turn-passed", at, {
+    from: POSTAL15_A,
+    to: POSTAL17_B,
+    round: 5,
+    limit: 20,
+    ...overrides,
+  });
+}
+
+function noticeEvent(kind: string, number: number, text: string): Message {
+  return messageEvent(number, {
+    event: kind,
+    at: `2026-12-22T10:21:0${String(number)}.000Z`,
+    from: undefined,
+    from_project: undefined,
+    follows: undefined,
+    reply_to: undefined,
+    quiet: undefined,
+    rally: RALLY,
+    to: POSTAL17_B,
+    to_project: "postal",
+    text,
+  });
+}
+
+void test("tail prints turn-notice, rally-notice and a directional turn-passed event from history and live frames", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const tail = tailOutput(t);
+  const running = runPostal(["tail", "--history", "5"], runtime, SHORT, now, tail);
+  const first = await acceptFirstTail(human, running, { type: "tail", history: 5, full: false });
+  first.connection.answer(first.request, {
+    events: [
+      rallyEvent("rally-opened", "2026-12-22T10:20:00.000Z"),
+      noticeEvent("turn-notice", 1, "Your turn."),
+    ],
+    more: false,
+  });
+  first.connection.send(turnPassed("2026-12-22T10:21:05.000Z"));
+  first.connection.send(noticeEvent("rally-notice", 2, "The rally ended."));
+  first.connection.send(
+    rallyEvent("referee-faulted", "2026-12-22T10:21:06.000Z", { code: "start-failed" }),
+  );
+  first.connection.send(
+    rallyEvent("rally-ended", "2026-12-22T10:21:07.000Z", {
+      reason: "limit",
+      referee: null,
+      reference: null,
+    }),
+  );
+
+  const lines: string[] = [];
+  for (let count = 0; count < 6; count += 1) {
+    lines.push(await tail.line());
+  }
+  tail.stop();
+  assert.equal((await running).code, 0);
+  assert.deepEqual(lines, [
+    "2026-12-22T10:20:00Z rally-opened 3f9a21c0 postal doctrine-rv RV-042 postal.15 postal.17",
+    "2026-12-22T10:21:01Z turn-notice m:00000001 d:00000001 postal -> postal.17 postal rally 3f9a21c0 wake=waiting Your turn.",
+    "2026-12-22T10:21:05Z turn-passed 3f9a21c0 postal doctrine-rv RV-042 postal.15 -> postal.17 round 5/20",
+    "2026-12-22T10:21:02Z rally-notice m:00000002 d:00000002 postal -> postal.17 postal rally 3f9a21c0 wake=waiting The rally ended.",
+    "2026-12-22T10:21:06Z referee-faulted 3f9a21c0 postal doctrine-rv RV-042 postal.15 postal.17 start-failed",
+    "2026-12-22T10:21:07Z rally-ended 3f9a21c0 postal - - postal.15 postal.17 limit",
+  ]);
+});
+
+void test("tail --json prints the notice kinds and the rally events as the broker sends them", async (t) => {
+  const { runtime, human } = await startRuntime(t);
+  const tail = tailOutput(t);
+  const running = runPostal(["tail", "--json", "--history", "5"], runtime, SHORT, now, tail);
+  const first = await acceptFirstTail(human, running, { type: "tail", history: 5, full: false });
+  const history = [
+    noticeEvent("turn-notice", 1, "Your turn."),
+    rallyEvent("rally-opened", "2026-12-22T10:20:00.000Z"),
+  ];
+  const live = [turnPassed("2026-12-22T10:21:05.000Z"), noticeEvent("rally-notice", 2, "Over.")];
+  first.connection.answer(first.request, { events: history, more: false });
+  for (const event of live) {
+    first.connection.send(event);
+  }
+  const printed: unknown[] = [];
+  for (let count = 0; count < 4; count += 1) {
+    printed.push(JSON.parse(await tail.line()));
+  }
+  tail.stop();
+  assert.equal((await running).code, 0);
+  assert.deepEqual(printed, JSON.parse(JSON.stringify([...history, ...live])));
+});
+
+/** The event and rally of each event that `tail ARGS` prints from a history answer, in order. */
+async function printedBy(
+  t: Parameters<typeof startRuntime>[0],
+  args: string[],
+  events: Message[],
+): Promise<string[]> {
+  const { runtime, human } = await startRuntime(t);
+  const tail = tailOutput(t);
+  const running = runPostal(
+    ["tail", "--json", "--history", "9", ...args],
+    runtime,
+    SHORT,
+    now,
+    tail,
+  );
+  const first = await acceptFirstTail(human, running, { type: "tail", history: 9, full: false });
+  first.connection.answer(first.request, { events, more: false });
+  first.connection.end();
+  const printed: string[] = [];
+  for (let line = await tail.line(); !line.includes('"gap"'); line = await tail.line()) {
+    const event: unknown = JSON.parse(line);
+    assert.ok(isJsonObject(event), line);
+    printed.push(`${textOf(event["event"])} ${textOf(event["rally"])}`);
+  }
+  tail.stop();
+  await running;
+  return printed;
+}
+
+const POSTAL15_E = "postal.15@2000000-1800000000";
+const PASSED = turnPassed("2026-12-22T10:21:01.000Z");
+const STALLED = rallyEvent("rally-stalled", "2026-12-22T10:21:02.000Z");
+const NOTICE_TO_17 = noticeEvent("turn-notice", 3, "Your turn.");
+const BETA = rallyEvent("rally-stalled", "2026-12-22T10:21:04.000Z", {
+  rally: "beta-rally",
+  project: "beta",
+  parties: [party("beta.1@3-3"), party("beta.2@4-4")],
+});
+const REUSED = rallyEvent("rally-paused", "2026-12-22T10:21:05.000Z", {
+  rally: "reused-rally",
+  parties: [party(POSTAL15_E), party("postal.18@5-5")],
+});
+const ALL = [PASSED, STALLED, NOTICE_TO_17, BETA, REUSED];
+const P = `turn-passed ${RALLY}`;
+const S = `rally-stalled ${RALLY}`;
+const N = `turn-notice ${textOf(NOTICE_TO_17["rally"])}`;
+
+void test("tail filters rally events: --from and --to, --project, a reused name (RV-042 F-27)", async (t) => {
+  const cases: [string[], string[]][] = [
+    [[], [P, S, N, "rally-stalled beta-rally", "rally-paused reused-rally"]],
+    // turn-passed is directional; every other rally event matches when either party does.
+    [
+      ["--from", "postal.15"],
+      [P, S, "rally-paused reused-rally"],
+    ],
+    [
+      ["--to", "postal.15"],
+      [S, "rally-paused reused-rally"],
+    ],
+    [["--from", "postal.17"], [S]],
+    [
+      ["--to", "postal.17"],
+      [P, S, N],
+    ],
+    [
+      ["--from", "postal.15", "--to", "postal.17"],
+      [P, S],
+    ],
+    // A notice has no sender.
+    [["--from", "postal.17", "--project", "postal"], [S]],
+    [
+      ["--project", "postal"],
+      [P, S, N, "rally-paused reused-rally"],
+    ],
+    [["--project", "beta"], ["rally-stalled beta-rally"]],
+    // A reused name matches every launch of it; a full launch ID only that launch.
+    [["--from", POSTAL15_E], ["rally-paused reused-rally"]],
+    [["--to", POSTAL15_A], [S]],
+  ];
+  for (const [args, expected] of cases) {
+    assert.deepEqual(await printedBy(t, args, ALL), expected, args.join(" "));
+  }
 });

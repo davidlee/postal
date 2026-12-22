@@ -592,11 +592,6 @@ export function readRallyShow(value: unknown): RallyView[] | undefined {
   return rallies.every((rally) => rally !== undefined) ? rallies : undefined;
 }
 
-/** True when the human's answer to `rally-show` left rallies out. */
-export function rallyShowHasMore(value: unknown): boolean {
-  return isJsonObject(value) && value["more"] === true;
-}
-
 /** A turn notice or a rally notice, from the broker's words, in an answer to `inbox`. */
 export interface RallyNotice {
   kind: "turn-notice" | "rally-notice";
