@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-13 completed · next PHASE-18 — needs the user's consent
+fresh-as-of: 2026-12-23 · PHASE-08 completed · next PHASE-17 (PHASE-18 deferred by user ruling)
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -57,6 +57,7 @@ fresh-as-of: 2026-12-23 · PHASE-13 completed · next PHASE-18 — needs the use
 - PHASE-10: three rally tools, `client/rally-text.ts`, notice inbox text, `postal rally show/stop`, rally rendering + filters in `cli/format.ts` (e497dd0, 57cbe78)
 - PHASE-11: `client/stop-attempt.ts`, Stop/Interrupt in `readMainEvent` and the hook, settings (Stop 5 s, Interrupt 2 s), pi settle handlers (f322583); ISS-008, IMP-008
 - PHASE-13: jj workspace roots in `projectAndWorktree`, jujutsu in flake (dev shell + launcher PATH), `TestHost.linkJj`/`turnNoticeWakes`, no-referee end to end + `just test-rally-e2e` (a341915)
+- PHASE-08: run claims in `broker.lisp`, `broker/referee.lisp`, `read-referee-run`, `broker/t/stub-referee.lisp` fixture, `broker/t/referee-test.lisp` (:rally); flake RV-045-F-32 fixed (606499a)
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
@@ -187,3 +188,13 @@ fresh-as-of: 2026-12-23 · PHASE-13 completed · next PHASE-18 — needs the use
 - PHASE-13 · flaky: test-rally `A-REGISTERED-REFEREE-OPENS-A-BINDING-RALLY-…-RV-045-F-32` failed once in ~9 gate runs, passed on rerun (friction recorded) · friction, noted
 - PHASE-13 · commit a341915 · decided
 - seat · PHASE-18 deferred by user ruling; PHASE-08/EN-2 and PHASE-12/EN-1 waived to "proceed as planned"; order now 08, 17, 12, 14, halt before 15 · escalated → user decided
+- PHASE-08 · EN-2 read as waived (user ruling 2026-12-23: "proceed as planned") · decided
+- PHASE-08 · workers = Opus capsule-worker (part A: claims under the lock, referee.lisp, run threads and join, flake diagnosis) + Sonnet capsule-worker (part B: VT-6/VT-4 contract tests) · concurrency judgement / criteria transcription; no failures · decided
+- PHASE-08 · local readings, scope unchanged: argv = [path, reference] (SBCL `run-program` sets argv0 itself, so the runner gets `(list reference)`; the plan's hand-forward `(list path reference)` would have made the path argv1); claim dropped under the lock just after the `referee-answered` commit, matched to its generation (equivalent: answered = asked in that window, and an ask-again has already re-claimed g+1); an `:ask-referee` whose generation is already claimed is not carried out; the tick counts a claim only when it equals `asked`; worktree/referee/reference read under the lock in `carry-out` (`read-referee-run`), effect shape unchanged; duplicate/late answers dropped by the core's existing `answer-outstanding-p`; minimal start-failed answer when the name is unregistered or the thread cannot start (tests are PHASE-17/EX-2) · decided
+- PHASE-08 · `stop-broker` stops the broker before releasing test latches (fixture `with-referee-broker`), and joins runs within one shared `+join-limit+` · decided
+- PHASE-08 · flake RV-045-F-32 diagnosed: the test read its `carry-out` notes as soon as the client had its answer, racing the connection thread's `:ask-referee` (carried out after `:answer`); a 0.3 s injected delay reproduced it deterministically; fixed by waiting on observable conditions (held call, run readiness marker, view), no assertion weakened; test-rally 12/12 (part A) + 5/5 (part B) + 3 gates green · decided
+- PHASE-08 · `call-with-wrapper` (t/test-threads.lisp) now nests: `sb-int:encapsulate` silently replaced a same-type wrapper · friction, fixed
+- PHASE-08 · mutation checks: no claim taken → 12 rally-suite failures (orchestrator); join-runs off / stop-p nil → VT-7 fails; drop-claim ignoring generation → VT-1 fails; settle, refusal codes, argv, stop target, re-ask, re-resolve mutations each red (part B) · decided
+- PHASE-08 · gate 29 s baseline; 28/28 (part A), 28/28 (part B), 29/28/29 s (orchestrator); test-rally ~11 s, 803 checks; within budget · decided
+- PHASE-08 · for PHASE-17: start-failed matrix, fresh set, restart/shutdown, 0.5 s timeout case; fixture `broker/t/stub-referee.lisp` (`with-referee-broker`, latches, `(setf stub-referee-answer)`) is reusable; runs of one stub must not overlap · deferred to PHASE-17 (in scope)
+- PHASE-08 · commit 606499a · decided
