@@ -322,27 +322,32 @@ KEYWORD-OF.")
 (defun read-inbox (launch limit)
   "The oldest pending letters and notices of LAUNCH, at most LIMIT. Those of one instant are in the
 order of their delivery IDs. A message has one delivery, so a notice names the one recipient."
-  (loop for (delivery message kind sent-at sender confinement follows text about recipient)
+  (loop for (delivery message kind sent-at sender confinement follows text about recipient
+             sender-project recipient-project)
           in (pomo:query "select d.id, m.id, m.kind,
                                  to_char(m.sent_at at time zone 'UTC',
                                          'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
                                  m.sender,
                                  case when m.sender = 'human' then 'human' else l.confinement end,
                                  m.follows, m.text,
-                                 m.notice_of, stranded.recipient
+                                 m.notice_of, stranded.recipient,
+                                 l.project, retired.project
                           from pending_deliveries d
                           join messages m on m.id = d.message
                           left join launches l on l.id = m.sender
                           left join deliveries stranded on stranded.message = m.notice_of
+                          left join launches retired on retired.id = stranded.recipient
                           where d.recipient = $1
                           order by m.sent_at, d.id limit $2"
                          launch limit)
         collect (if (string= kind "message")
                     (make-letter :delivery delivery :message message :sent-at sent-at
                                  :sender sender :sender-confinement confinement
+                                 :sender-project (known sender-project)
                                  :follows (known follows) :text text)
                     (make-notice :delivery delivery :message message :sent-at sent-at
-                                 :about about :recipient recipient))))
+                                 :about about :recipient recipient
+                                 :recipient-project (known recipient-project)))))
 
 (defun read-turn-reads (launch)
   "How much mail is pending for LAUNCH, notices included, and the oldest of it in the order of
@@ -359,13 +364,14 @@ READ-INBOX."
 (defun agents-where (condition launch connected-p)
   "The agents whose launch L meets CONDITION, a piece of SQL in which LAUNCH is $1. CONNECTED-P
 tells from a launch's text whether an adapter is connected. A clock set back makes no negative age."
-  (loop for (id harness worktree confinement role refs summary claim-age)
+  (loop for (id harness worktree confinement role refs summary claim-age project retired-p)
           in (pomo:query (format nil "select l.id, l.harness, l.worktree, l.confinement, c.role,
                                              coalesce(c.refs, '{}'), c.summary,
                                              case when c.launch is not null then
                                                greatest(0, floor(extract(epoch from
                                                                          now() - c.claimed_at)))
-                                             end::bigint
+                                             end::bigint,
+                                             l.project, l.retired_at is not null
                                       from launches l left join claims c on c.launch = l.id
                                       where ~A order by l.id"
                                  condition)
@@ -373,7 +379,7 @@ tells from a launch's text whether an adapter is connected. A clock set back mak
         collect (make-agent :launch id :harness harness :worktree worktree
                             :confinement confinement :connected-p (funcall connected-p id)
                             :role (known role) :refs (coerce refs 'list) :summary (known summary)
-                            :claim-age (known claim-age))))
+                            :claim-age (known claim-age) :project project :retired-p retired-p)))
 
 (defun read-agent (launch connected-p)
   (first (agents-where "l.id = $1" launch connected-p)))

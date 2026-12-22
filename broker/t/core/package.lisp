@@ -57,17 +57,17 @@
                 #:make-caller #:make-request-record #:make-send-reads
                 #:make-stored-delivery #:make-reply-reads #:make-original
                 #:make-ack-reads #:make-status-reads #:make-inbox-reads
-                #:make-letter #:make-notice #:make-list-agents-reads #:make-agent
-                #:make-self-identify-reads #:make-undelivered
-                #:answer-mail #:strand)
+                #:make-letter #:make-notice #:make-list-agents-reads #:make-agent #:agent-launch
+                #:make-self-identify-reads #:make-undelivered #:make-candidate
+                #:answer-mail #:strand #:wakes-p #:+human-caller+)
   (:import-from #:postal-broker/core/decide
                 #:make-stored-launch #:make-state
                 #:stored-launch-turn #:stored-launch-sends #:stored-launch-send-cap
-                #:make-turn-reads
+                #:make-turn-reads #:make-launch-caller
                 #:make-check #:make-hello-received #:make-report-received
-                #:make-mail-received #:make-wake-result-received
+                #:make-mail-received #:make-human-mail-received #:make-wake-result-received
                 #:make-connection-closed
-                #:process-to-check #:names-another-process-p #:decide)
+                #:process-to-check #:names-another-process-p #:decide #:decide-human)
   (:export #:run-suite-or-fail))
 
 (in-package #:postal-broker/core/tests)

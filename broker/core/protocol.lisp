@@ -57,7 +57,6 @@
       (:no-such-launch . nil)
       (:name-reused . nil)
       (:recipient-retired . nil)
-      (:human-unavailable . nil)
       (:follows-unknown . nil)
       (:not-yours . nil)
       (:not-replyable . nil)

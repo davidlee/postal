@@ -17,7 +17,6 @@
   "A result that a record holds, which no read would give now.")
 
 (defparameter *conflict-message* "this ID was used for another request")
-(defparameter *human-message* "the human mailbox arrives with the CLI")
 (defparameter *follows-message* "follows is not a message that this launch sent or received")
 (defparameter *not-yours-message*
   "a delivery or message that this request names is not of this launch")
@@ -44,21 +43,34 @@
   "A JSON object equal to OBJECT, and not the same one."
   (read-object (utf8-octets (com.inuoe.jzon:stringify object))))
 
-(defun mail-caller (&key (conversation *conversation*) (run *run-uuid*)
-                         (turn nil) (sends 0) (send-cap nil))
-  (make-caller *caller-launch* run conversation turn sends send-cap))
+(defun mail-caller (&key (address *caller-launch*) (conversation *conversation*)
+                         (run *run-uuid*) (turn nil) (sends 0) (send-cap nil)
+                         (counted-p t))
+  (make-caller address run conversation turn sends send-cap counted-p))
 
 (defun mail-request (kind &rest names-and-raws)
   "The request that READ-MESSAGE makes of KIND, with fields set to JSON texts."
   (read-message kind :set (apply #'raw-fields names-and-raws)))
 
+(defun human-mail-request (kind &rest names-and-raws)
+  "The request that READ-MESSAGE makes of KIND on the human socket, with fields set."
+  (read-message kind :owner :human :role :human
+                :set (apply #'raw-fields names-and-raws)))
+
 (defun request-type-name (request)
   (string-downcase (symbol-name (type-of request))))
 
-(defun send-reads (&key record (recipient :live) name-holder follows-known-p
-                     (message *new-message*) (delivery *new-delivery*))
+(defun candidate (&key (id *delivery-uuid*) (at "2026-12-20T09:15:00.123Z")
+                       (direction :from) (party *peer-launch*))
+  "A candidate for the ambiguous-id message."
+  (make-candidate :id id :at at :direction direction :party party))
+
+(defun send-reads (&key record (recipient :live) name-holder follows-known-p holders
+                     follows-candidates (message *new-message*) (delivery *new-delivery*))
   (make-send-reads :record record :recipient recipient :name-holder name-holder
-                   :follows-known-p follows-known-p :message message :delivery delivery))
+                   :follows-known-p follows-known-p :holders holders
+                   :follows-candidates follows-candidates
+                   :message message :delivery delivery))
 
 (defun mail-original (&key (id *delivery-uuid*) (recipient *caller-launch*) (state :pending)
                         (message *message-uuid*) (kind "message") (sender *peer-launch*)
@@ -67,10 +79,10 @@
                  :sender sender :sender-standing sender-standing
                  :reply-p reply-p :replied-p replied-p))
 
-(defun reply-reads (&key record original open-wakes (message *new-message*)
+(defun reply-reads (&key record original open-wakes candidates (message *new-message*)
                       (delivery *new-delivery*))
   (make-reply-reads :record record :original original :open-wakes open-wakes
-                    :message message :delivery delivery))
+                    :candidates candidates :message message :delivery delivery))
 
 (defun mail-agent (&rest changes)
   "The agent that a claim finds, with CHANGES to what it says."
@@ -79,7 +91,8 @@
                  (list :launch *caller-launch* :harness "claude"
                        :worktree "/home/user/work/postal" :confinement "jailed"
                        :connected-p t :role "old role" :refs '("old-ref")
-                       :summary "old summary" :claim-age 7))))
+                       :summary "old summary" :claim-age 7
+                       :project "postal" :retired-p nil))))
 
 (defun agent-text (&key (role "\"old role\"") (refs "[\"old-ref\"]")
                      (summary "\"old summary\"") (claim-age "7"))
@@ -97,10 +110,12 @@
   (ecase kind
     (:send (apply #'send-reads plist))
     (:reply (apply #'reply-reads plist))
-    (:ack (destructuring-bind (&key record deliveries open-wakes) plist
-            (make-ack-reads :record record :deliveries deliveries :open-wakes open-wakes)))
-    (:status (destructuring-bind (&key sender deliveries) plist
-               (make-status-reads :sender sender :deliveries deliveries)))
+    (:ack (destructuring-bind (&key record deliveries open-wakes candidates) plist
+            (make-ack-reads :record record :deliveries deliveries :open-wakes open-wakes
+                            :candidates candidates)))
+    (:status (destructuring-bind (&key sender deliveries candidates) plist
+               (make-status-reads :sender sender :deliveries deliveries
+                                  :candidates candidates)))
     (:inbox (destructuring-bind (&key pending open-wakes) plist
               (make-inbox-reads pending open-wakes)))
     (:list-agents (destructuring-bind (&key agents) plist
@@ -233,12 +248,14 @@ after it."
         ,(sent-bodies :recipient *caller-launch*) ,(sent-value))
        ("the text is kept exactly"
         :send ,(mail-request :send "text" (json-string texts)) (:recipient :live)
-        ,(sent-bodies :text texts) ,(sent-value))))))
+        ,(sent-bodies :text texts) ,(sent-value))
+       ("the human, who is quiet and still counted for the sender"
+        :send ,(mail-request :send "to" "\"human\"") (:recipient :live)
+        ,(sent-bodies :recipient "human" :wake nil) ,(sent-value "quiet"))))))
 
 (defun send-refusal-rows ()
   "Each rule of send fails alone, and then together with each rule after it."
-  (let ((to-human (mail-request :send "to" "\"human\""))
-        (human-follows (mail-request :send "to" "\"human\"" "follows"
+  (let ((human-follows (mail-request :send "to" "\"human\"" "follows"
                                      (json-string *followed-message*)))
         (to-peer (mail-request :send))
         (peer-follows (mail-request :send "follows" (json-string *followed-message*)))
@@ -247,15 +264,9 @@ after it."
                                      "follows" (json-string *followed-message*)))
         (reused (name-reused-message "worker"))
         (retired (recipient-retired-message *peer-launch*)))
-    `(("human" :send ,to-human (:recipient nil) :human-unavailable ,*human-message*)
-      ("human, though a name is held"
-       :send ,to-human (:recipient nil :name-holder ,*name-holder*)
-       :human-unavailable ,*human-message*)
-      ("human, though the recipient is retired and follows is unknown"
-       :send ,human-follows (:recipient :retired :name-holder ,*name-holder*)
-       :human-unavailable ,*human-message*)
-      ("human, though follows is unknown"
-       :send ,human-follows (:recipient :live) :human-unavailable ,*human-message*)
+    `(("human, though follows is unknown"
+       :send ,human-follows (:recipient :live)
+       :follows-unknown ,*follows-message*)
       ("not stored" :send ,to-ghost (:recipient nil)
        :no-such-launch ,(no-such-launch-message *ghost-launch*))
       ("not stored, and a live launch holds the name"
@@ -583,12 +594,14 @@ value.")
          :deliveries (,(make-stored-delivery (numbered-uuid 3) *peer-launch* :pending nil)
                       ,(make-stored-delivery (numbered-uuid 1) *other-launch* :acknowledged nil)
                       ,(make-stored-delivery (numbered-uuid 2) *ghost-launch* :stranded nil)))
-        () "{\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
+        ()
+        ,(format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
   \"state\":\"pending\",\"wake\":\"quiet\"},
   {\"recipient\":\"scout@1707950-1797296450\",\"state\":\"acknowledged\",\"wake\":\"quiet\"},
-  {\"recipient\":\"ghost@1-2\",\"state\":\"stranded\",\"wake\":\"quiet\"}]}")
+  {\"recipient\":\"ghost@1-2\",\"state\":\"stranded\",\"wake\":\"quiet\"}]}"
+                *message-uuid*))
        ("none" :status ,request (:sender ,*caller-launch* :deliveries ()) ()
-        "{\"deliveries\":[]}")))))
+        ,(format nil "{\"message\":\"~A\",\"deliveries\":[]}" *message-uuid*))))))
 
 (test a-status-of-a-message-that-the-caller-did-not-send-is-not-yours
   (expect-refusal-rows
@@ -623,7 +636,8 @@ value.")
                                                       (format nil "r~D@1-~D" number number)
                                                       state wake)))
      ()
-     (format nil "{\"deliveries\":[~{~A~^,~}]}"
+     (format nil "{\"message\":\"~A\",\"deliveries\":[~{~A~^,~}]}"
+             *message-uuid*
              (loop for (nil state-word nil word) in cells
                    for number from 1
                    collect (format nil "{\"recipient\":\"r~D@1-~D\",\"state\":\"~A\",
@@ -775,20 +789,21 @@ refuse the request if it had no record."
 ;;; inbox
 
 (defun letter-plist (number &key (text "Please review.") follows (sender *peer-launch*)
-                              (confinement "jailed")
+                              (confinement "jailed") (sender-project "postal")
                               (sent-at (format nil "2026-12-20T09:~2,'0D:00.000Z"
                                                (mod number 60))))
   "The keywords of a letter that has the NUMBERth delivery."
   (list :delivery (numbered-uuid number) :message (numbered-uuid (+ 100 number))
         :sent-at sent-at :sender sender :sender-confinement confinement
-        :follows follows :text text))
+        :sender-project sender-project :follows follows :text text))
 
 (defun notice-plist (number &key (about (numbered-uuid (+ 200 number)))
-                              (recipient *other-launch*)
+                              (recipient *other-launch*) (recipient-project "postal")
                               (sent-at (format nil "2026-12-20T09:~2,'0D:30.000Z"
                                                (mod number 60))))
   (list :delivery (numbered-uuid number) :message (numbered-uuid (+ 100 number))
-        :sent-at sent-at :about about :recipient recipient))
+        :sent-at sent-at :about about :recipient recipient
+        :recipient-project recipient-project))
 
 (defun entry-json (entry)
   "The JSON text of the inbox entry that the pending ENTRY, (:letter . PLIST) or
@@ -798,16 +813,19 @@ refuse the request if it had no record."
       (ecase kind
         (:letter
          (format nil "{\"delivery\":~A,\"message\":~A,\"kind\":\"message\",\"from\":~A,
-  \"from_name\":~A,\"from_confinement\":~A,\"sent_at\":~A,\"follows\":~A,\"text\":~A}"
+  \"from_name\":~A,\"from_confinement\":~A,\"from_project\":~A,\"sent_at\":~A,
+  \"follows\":~A,\"text\":~A}"
                  (field :delivery) (field :message) (field :sender)
                  (json-string (subseq (getf plist :sender) 0 (position #\@ (getf plist :sender))))
-                 (field :sender-confinement) (field :sent-at)
+                 (field :sender-confinement)
+                 (if (getf plist :sender-project) (field :sender-project) "null")
+                 (field :sent-at)
                  (if (getf plist :follows) (field :follows) "null") (field :text)))
         (:notice
          (format nil "{\"delivery\":~A,\"message\":~A,\"kind\":\"stranded-notice\",
-  \"about\":~A,\"recipient\":~A,\"sent_at\":~A}"
+  \"about\":~A,\"recipient\":~A,\"recipient_project\":~A,\"sent_at\":~A}"
                  (field :delivery) (field :message) (field :about) (field :recipient)
-                 (field :sent-at)))))))
+                 (field :recipient-project) (field :sent-at)))))))
 
 (defun inbox-value-text (entries more)
   (format nil "{\"deliveries\":[~{~A~^,~}],\"more\":~A}"
@@ -822,6 +840,11 @@ refuse the request if it had no record."
 
 (defun letter (number &rest options)
   (cons :letter (apply #'letter-plist number options)))
+
+(defun human-letter (number &rest options)
+  (cons :letter (apply #'letter-plist number
+                      :sender "human" :confinement "human"
+                      :sender-project nil options)))
 
 (defun notice (number &rest options)
   (cons :notice (apply #'notice-plist number options)))
@@ -947,10 +970,10 @@ With the caller's OPEN-WAKES it also gives BODIES."
   (list (mail-agent)
         (make-agent :launch *peer-launch* :harness "codex" :worktree "/home/user/work/worker"
                     :confinement "unjailed" :connected-p nil :role nil :refs '()
-                    :summary nil :claim-age nil)
+                    :summary nil :claim-age nil :project "worker" :retired-p nil)
         (make-agent :launch *other-launch* :harness "pi" :worktree "/tmp/scout"
                     :confinement "jailed" :connected-p t :role "scout" :refs '("a" "b c")
-                    :summary "looks around" :claim-age 90)))
+                    :summary "looks around" :claim-age 90 :project "scout" :retired-p nil)))
 
 (defun agent-texts ()
   "The JSON of the agents of AGENT-EXAMPLES."
@@ -976,6 +999,142 @@ With the caller's OPEN-WAKES it also gives BODIES."
                          (apply #'agents-value-text indexes) label)))
     (expect-accepted (mail-caller) (mail-request :list-agents "all" "true")
                      (make-list-agents-reads ()) () "{\"agents\":[]}" "none")))
+
+(test an-agents-list-agents-answer-has-no-project-retired-or-more
+  (expect-accepted (mail-caller) (mail-request :list-agents)
+                   (make-list-agents-reads (agent-examples)) ()
+                   (agents-value-text 0 2)
+                   "an agent's list has no project, retired or more"))
+
+(defun human-agent (&key (launch *caller-launch*) (harness "claude")
+                         (worktree "/home/user/work/postal") (confinement "jailed")
+                         (connected-p t) (role "old role") (refs '("old-ref"))
+                         (summary "old summary") (claim-age 7) (project "postal")
+                         (retired-p nil))
+  "An agent that the human's list-agents shows."
+  (make-agent :launch launch :harness harness :worktree worktree
+              :confinement confinement :connected-p connected-p :role role
+              :refs refs :summary summary :claim-age claim-age
+              :project project :retired-p retired-p))
+
+(defun human-agent-text (&key (launch *caller-launch*) (name "postal.2")
+                              (harness "claude") (worktree "/home/user/work/postal")
+                              (confinement "jailed") (connected-p t) (role "old role")
+                              (refs '("old-ref")) (summary "old summary") (claim-age 7)
+                              (project "postal") (retired nil))
+  "The JSON of a HUMAN-AGENT."
+  (format nil "{\"launch\":~A,\"name\":~A,\"harness\":~A,\"worktree\":~A,
+  \"confinement\":~A,\"connected\":~A,\"role\":~A,\"refs\":~A,\"summary\":~A,
+  \"claim_age_s\":~A,\"project\":~A,\"retired\":~A}"
+          (json-string launch) (json-string name) (json-string harness)
+          (json-string worktree) (json-string confinement)
+          (if connected-p "true" "false")
+          (if role (json-string role) "null") (json-strings refs)
+          (if summary (json-string summary) "null")
+          (if claim-age (princ-to-string claim-age) "null")
+          (json-string project) (if retired "true" "false")))
+
+(defun human-agents-value-text (texts more)
+  (format nil "{\"agents\":[~{~A~^,~}],\"more\":~A}"
+          texts (if more "true" "false")))
+
+(test an-inbox-entry-names-its-project-and-the-human
+  (let ((entries (list (letter 1 :sender-project "postal")
+                       (human-letter 2)
+                       (notice 3 :recipient-project "worker"))))
+    (expect-inbox entries 3 nil "a launch's letter, the human's letter and a notice")
+    (is (search "\"from_project\":\"postal\"" (entry-json (first entries))))
+    (is (search "\"from_project\":null" (entry-json (second entries))))
+    (is (search "\"from\":\"human\"" (entry-json (second entries))))
+    (is (search "\"from_name\":\"human\"" (entry-json (second entries))))
+    (is (search "\"from_confinement\":\"human\"" (entry-json (second entries))))
+    (is (search "\"recipient_project\":\"worker\"" (entry-json (third entries))))))
+
+(test the-humans-list-agents-adds-project-retired-and-more
+  (let ((live (human-agent))
+        (retired (human-agent :launch *name-holder* :connected-p nil
+                              :project "old" :retired-p t)))
+    (expect-accepted +human-caller+ (human-mail-request :list-agents "retired" "true")
+                     (make-list-agents-reads (list live retired)) ()
+                     (human-agents-value-text
+                      (list (human-agent-text)
+                            (human-agent-text :launch *name-holder* :name "worker"
+                                              :connected-p nil :project "old" :retired t))
+                      nil)
+                     "the human's list adds project, retired and more")))
+
+(test a-humans-list-agents-keeps-retired-ones-and-filters-connected-live-ones
+  (let* ((live (human-agent :launch *caller-launch* :project "postal"))
+         (live-away (human-agent :launch *peer-launch* :project "worker"
+                                 :connected-p nil))
+         (retired (human-agent :launch *name-holder* :project "old"
+                               :connected-p nil :retired-p t))
+         (reads (make-list-agents-reads (list live live-away retired)))
+         (live-text (human-agent-text))
+         (away-text (human-agent-text :launch *peer-launch* :name "worker"
+                                      :connected-p nil :project "worker"))
+         (retired-text (human-agent-text :launch *name-holder* :name "worker"
+                                         :connected-p nil :project "old" :retired t)))
+    (expect-accepted +human-caller+ (human-mail-request :list-agents)
+                     reads () (human-agents-value-text (list live-text) nil)
+                     "without retired the list is the connected live ones")
+    (expect-accepted +human-caller+ (human-mail-request :list-agents "all" "true")
+                     reads ()
+                     (human-agents-value-text (list live-text away-text) nil)
+                     "all adds the disconnected live ones, still without retired")
+    (expect-accepted +human-caller+ (human-mail-request :list-agents "retired" "true")
+                     reads ()
+                     (human-agents-value-text (list live-text retired-text) nil)
+                     "retired adds the retired ones and keeps live connected only")
+    (expect-accepted +human-caller+
+                     (human-mail-request :list-agents "all" "true" "retired" "true")
+                     reads ()
+                     (human-agents-value-text (list live-text away-text retired-text) nil)
+                     "all and retired lists every agent")))
+
+(defun fitted-agent (number summary-length refs-length &key retired-p)
+  "A human-facing agent with a long summary and ref, for the line limit."
+  (human-agent :launch (format nil "agent~D@1-~D" number number)
+               :summary (make-string summary-length :initial-element #\x)
+               :refs (list (make-string refs-length :initial-element #\y))
+               :connected-p t :project (format nil "p~D" number) :retired-p retired-p))
+
+(defun agents-value-launches (outcome)
+  "The launch texts of the agents in the accepted OUTCOME's value, and its more flag."
+  (let ((value (third outcome)))
+    (values (map 'list (lambda (object) (gethash "launch" object))
+                 (gethash "agents" value))
+            (gethash "more" value))))
+
+(test the-humans-list-agents-fits-the-960-KiB-line-and-leaves-out-old-retired-ones
+  (let* ((live-1 (fitted-agent 1 20000 10000))
+         (live-2 (fitted-agent 2 20000 10000))
+         (newest (fitted-agent 3 480000 10000 :retired-p t))
+         (middle (fitted-agent 4 300000 10000 :retired-p t))
+         (oldest (fitted-agent 5 300000 10000 :retired-p t))
+         (reads (make-list-agents-reads (list live-1 live-2 newest middle oldest)))
+         (outcome (answer-mail +human-caller+
+                               (human-mail-request :list-agents "retired" "true")
+                               reads)))
+    (is (eq :accepted (first outcome)) "~S" outcome)
+    (multiple-value-bind (launches more) (agents-value-launches outcome)
+      (is (equal (list (agent-launch live-1) (agent-launch live-2)
+                       (agent-launch newest) (agent-launch middle))
+                 launches)
+          "every live one and the newest retired ones are kept; the oldest are dropped")
+      (is (eq t more) "more says that retired ones were left out"))))
+
+(test the-humans-list-agents-has-no-count-limit
+  (let* ((agents (loop for number from 1 to 60
+                       collect (human-agent
+                                :launch (format nil "agent~D@1-~D" number number)
+                                :summary (format nil "agent ~D" number))))
+         (outcome (answer-mail +human-caller+ (human-mail-request :list-agents)
+                               (make-list-agents-reads agents))))
+    (is (eq :accepted (first outcome)) "~S" outcome)
+    (multiple-value-bind (launches more) (agents-value-launches outcome)
+      (is (= 60 (length launches)) "all 60 are listed")
+      (is (eq nil more) "all fitted"))))
 
 ;;; strand
 
@@ -1070,6 +1229,80 @@ difference shows only over a socket, because no rule here is told of it."
                  ,(stranded-body 6) ,(noticed-body 6 *other-launch* nil))))
         do (is (equal bodies (strand *caller-launch* undelivered)) "~A" label)))
 
+;;; The human as a caller
+
+(test wakes-p-is-false-for-human-and-true-for-a-launch
+  (is (not (wakes-p "human")))
+  (is (wakes-p *caller-launch*))
+  (is (wakes-p *name-holder*)))
+
+(test a-send-to-human-is-quiet-even-when-not-quiet
+  (expect-accepted (mail-caller) (mail-request :send "to" "\"human\"")
+                   (send-reads :recipient :live)
+                   (sent-bodies :recipient "human" :quiet nil :wake nil)
+                   (sent-value "quiet") "a send that is not quiet")
+  (expect-accepted (mail-caller) (mail-request :send "to" "\"human\"" "quiet" "false")
+                   (send-reads :recipient :live)
+                   (sent-bodies :recipient "human" :quiet nil :wake nil)
+                   (sent-value "quiet") "a send whose quiet is false"))
+
+(test a-humans-first-reply-wakes-an-agent-and-a-second-does-not
+  (let* ((request (mail-request :reply))
+         (candidates (list (candidate :id *delivery-uuid* :direction :from
+                                      :party *peer-launch*))))
+    (expect-accepted
+     +human-caller+ request
+     (reply-reads :original (mail-original :recipient "human" :sender *peer-launch*
+                                           :state :acknowledged :replied-p nil)
+                  :candidates candidates)
+     (list (replied-body :wake t)) (reply-value "waiting")
+     "the human's first reply wakes the agent")
+    (expect-accepted
+     +human-caller+ request
+     (reply-reads :original (mail-original :recipient "human" :sender *peer-launch*
+                                           :state :acknowledged :replied-p t)
+                  :candidates candidates)
+     (list (replied-body :wake nil)) (reply-value "quiet")
+     "a second reply does not wake the agent")))
+
+(test a-stranded-notice-to-human-is-quiet
+  (let ((human-message (undelivered-example 1 :sender "human" :standing :live))
+        (launch-message (undelivered-example 2 :sender *peer-launch* :standing :live)))
+    (is (equal (list (stranded-body 1) (noticed-body 1 "human" nil))
+               (strand *caller-launch* (list human-message)))
+        "a notice to the human is quiet")
+    (is (equal (list (stranded-body 2) (noticed-body 2 *peer-launch* t))
+               (strand *caller-launch* (list launch-message)))
+        "a notice to a launch wakes, unless it is a reply")))
+
+(test the-human-caller-is-never-counted-or-capped
+  ;; The slots of +human-caller+.
+  (is (string= "human" (postal-broker/core/mail::caller-address +human-caller+)))
+  (is (null (postal-broker/core/mail::caller-run +human-caller+)))
+  (is (null (postal-broker/core/mail::caller-conversation +human-caller+)))
+  (is (null (postal-broker/core/mail::caller-turn +human-caller+)))
+  (is (zerop (postal-broker/core/mail::caller-sends +human-caller+)))
+  (is (null (postal-broker/core/mail::caller-send-cap +human-caller+)))
+  (is (null (postal-broker/core/mail::caller-counted-p +human-caller+)))
+  ;; A human-caller send and a counted reply are accepted far beyond any cap, with no count.
+  (expect-accepted +human-caller+ (mail-request :send) (send-reads :recipient :live)
+                   (list (sent-body)) (sent-value) "+human-caller+ sends without counting")
+  (let* ((caller (make-caller "human" nil nil *turn-uuid* 1000 1 nil))
+         (send-request (mail-request :send))
+         (reply-request (mail-request :reply))
+         (candidates (list (candidate :id *delivery-uuid* :direction :from
+                                      :party *peer-launch*))))
+    (expect-accepted caller send-request (send-reads :recipient :live)
+                     (list (sent-body)) (sent-value)
+                     "a human caller at 1000 sends with cap 1 is not capped")
+    (expect-accepted caller reply-request
+                     (reply-reads :original (mail-original :recipient "human"
+                                                           :sender *peer-launch*
+                                                           :state :acknowledged :replied-p t)
+                                  :candidates candidates)
+                     (list (replied-body :wake nil)) (reply-value "quiet")
+                     "a counted reply of a human caller has no :send-counted body")))
+
 ;;; The send cap
 
 (defun cap-message (messages)
@@ -1079,6 +1312,29 @@ difference shows only over a socket, because no rule here is told of it."
                " The count starts again with the next turn"))
 
 (defparameter *cap-3-message* (cap-message "this turn has sent its 3 messages."))
+
+(test a-launch-caller-takes-its-cap-override-and-cap
+  (flet ((stored-launch (send-cap cap-override &key (turn nil) (sends 0))
+           (make-stored-launch :boot *boot-uuid* :pid-namespace 1 :start-ticks 1
+                               :run *run-uuid* :turn turn :sends sends
+                               :send-cap send-cap :cap-override cap-override)))
+    (let ((override (make-launch-caller *caller-launch*
+                                        (stored-launch 5 2))))
+      (is (= 2 (postal-broker/core/mail::caller-send-cap override))
+          "cap-override is the cap in force")
+      (is (eq t (postal-broker/core/mail::caller-counted-p override))
+          "a launch caller is counted-p"))
+    (is (= 5 (postal-broker/core/mail::caller-send-cap
+              (make-launch-caller *caller-launch* (stored-launch 5 nil))))
+        "without an override the stored cap is in force")
+    (is (null (postal-broker/core/mail::caller-send-cap
+               (make-launch-caller *caller-launch* (stored-launch nil nil))))
+        "neither cap nor override is NIL")
+    (let ((caller (make-launch-caller *caller-launch*
+                                      (stored-launch nil nil :turn *turn-uuid* :sends 3))))
+      (expect-refused caller (mail-request :send) (send-reads :recipient :live)
+                      :cap-reached *cap-3-message*
+                      "the default cap of 3 is applied in cap-refusal"))))
 
 (defparameter *cap-cases*
   (list (list nil 2 3 nil)
@@ -1109,7 +1365,8 @@ difference shows only over a socket, because no rule here is told of it."
      ("an inbox" :inbox ,(mail-request :inbox) (:pending () :open-wakes ())
       () ,(inbox-value-text () nil) nil)
      ("a status" :status ,(mail-request :status)
-      (:sender ,*caller-launch* :deliveries ()) () "{\"deliveries\":[]}" nil)
+      (:sender ,*caller-launch* :deliveries ()) ()
+      ,(format nil "{\"message\":\"~A\",\"deliveries\":[]}" *message-uuid*) nil)
      ("list-agents" :list-agents ,(mail-request :list-agents) (:agents ())
       () ,(agents-value-text) nil)
      ("self-identify" :self-identify
@@ -1201,7 +1458,8 @@ difference shows only over a socket, because no rule here is told of it."
    (list "an inbox" :inbox (mail-request :inbox)
          '(:pending () :open-wakes ()) '() (inbox-value-text () nil))
    (list "a status" :status (mail-request :status)
-         `(:sender ,*caller-launch* :deliveries ()) '() "{\"deliveries\":[]}")))
+         `(:sender ,*caller-launch* :deliveries ()) '()
+         (format nil "{\"message\":\"~A\",\"deliveries\":[]}" *message-uuid*))))
 
 (test free-requests-are-accepted-at-the-cap
   (dolist (row *cap-cases*)
@@ -1290,7 +1548,7 @@ difference shows only over a socket, because no rule here is told of it."
                (make-notice ,@(notice-plist 1))
                (make-agent :launch ,*caller-launch* :harness "claude" :worktree "/tmp"
                            :confinement "jailed" :connected-p t :role nil :refs ()
-                           :summary nil :claim-age nil)
+                           :summary nil :claim-age nil :project "postal" :retired-p nil)
                (make-self-identify-reads :record nil :run ,*run-uuid* :agent ,agent)
                (make-undelivered :delivery ,(numbered-uuid 1) :message ,(numbered-uuid 2)
                                  :kind "message" :sender ,*peer-launch* :sender-standing :live

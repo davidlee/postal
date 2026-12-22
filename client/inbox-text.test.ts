@@ -23,6 +23,7 @@ function message(overrides: Entry = {}): Entry {
     from: FROM,
     from_name: "worker",
     from_confinement: "jailed",
+    from_project: "postal",
     sent_at: SENT,
     follows: FOLLOWS,
     text: "Please review SL-005.",
@@ -37,6 +38,7 @@ function notice(overrides: Entry = {}): Entry {
     kind: "stranded-notice",
     about: FOLLOWS,
     recipient: "gone@1707000-1797000000",
+    recipient_project: "postal",
     sent_at: "2026-12-20T09:16:30.456Z",
     ...overrides,
   };
@@ -132,6 +134,30 @@ void test("an unjailed sender is named as unjailed", () => {
     middleOf([entry]).split("\n")[0],
     `Message from ${FROM} (unjailed) at ${SENT}. Delivery ${D1}, message ${M1}, follows ${FOLLOWS}.`,
   );
+});
+
+void test("a message from the human names the human as sender and confinement", () => {
+  const entry = message({
+    from: "human",
+    from_name: "human",
+    from_confinement: "human",
+    from_project: null,
+  });
+  const { middle } = parts(inbox([entry]));
+  assert.equal(
+    middle.split("\n")[0],
+    `Message from human (human) at ${SENT}. Delivery ${D1}, message ${M1}, follows ${FOLLOWS}.`,
+  );
+  assert.equal(middle, messageBlock(entry));
+});
+
+void test("the project fields do not change how a letter or a notice is shown", () => {
+  const letter = message({ from_project: "postal" });
+  assert.equal(inbox([letter]), inbox([without(letter, "from_project")]));
+  assert.equal(middleOf([letter]), messageBlock(letter));
+  const stranded = notice({ recipient_project: "postal" });
+  assert.equal(inbox([stranded]), inbox([without(stranded, "recipient_project")]));
+  assert.equal(middleOf([stranded]), noticeLine(stranded));
 });
 
 void test("one stranded-notice is one line that names the message, the recipient, the time and the delivery", () => {

@@ -11,37 +11,55 @@
   (:import-from #:postal-broker/core/protocol
                 #:request-id
                 #:recorded-request #:recorded-request-content
-                #:send #:send-to #:send-text #:send-quiet #:send-follows
-                #:reply #:reply-text
-                #:ack #:ack-deliveries
-                #:status
+                #:send #:make-send #:send-to #:send-text #:send-quiet #:send-follows
+                #:reply #:make-reply #:reply-delivery #:reply-text
+                #:ack #:make-ack #:ack-deliveries
+                #:status #:make-status #:status-message
                 #:self-identify #:self-identify-conversation #:self-identify-role
                 #:self-identify-summary #:self-identify-refs
-                #:inbox #:list-agents #:list-agents-all
+                #:inbox #:list-agents #:list-agents-all #:list-agents-retired
                 #:make-result #:message-line)
   (:export #:make-caller #:make-request-record #:make-send-reads #:make-stored-delivery
            #:make-reply-reads #:make-original #:make-ack-reads #:make-status-reads
            #:make-inbox-reads #:make-letter #:make-notice #:make-list-agents-reads
-           #:make-agent #:make-self-identify-reads #:make-undelivered
-           #:answer-mail #:strand #:*old-run-message* #:+inbox-limit+))
+           #:make-agent #:agent-launch #:make-self-identify-reads #:make-undelivered #:make-candidate
+           #:answer-mail #:strand #:+human-caller+ #:caller-address #:wakes-p #:*old-run-message*
+           #:+inbox-limit+))
 
 (in-package #:postal-broker/core/mail)
 
 ;;; The caller and the read sets
 
 (defstruct (caller
-            (:constructor make-caller (launch run conversation turn sends send-cap))
+            (:constructor make-caller
+                (address run conversation turn sends send-cap counted-p))
             (:predicate nil)
             (:copier nil))
-  "LAUNCH is the ID text of the launch whose input is decided."
-  (launch (error "LAUNCH is required.") :type string :read-only t)
-  (run (error "RUN is required.") :type uuid :read-only t)
+  "ADDRESS is the ID text of the launch whose input is decided, or \"human\"."
+  (address (error "ADDRESS is required.") :type string :read-only t)
+  (run (error "RUN is required.") :type (or null uuid) :read-only t)
   (conversation (error "CONVERSATION is required.")
                 :type (or null string) :read-only t)
   (turn (error "TURN is required.") :type (or null string) :read-only t)
   (sends (error "SENDS is required.") :type (integer 0) :read-only t)
   (send-cap (error "SEND-CAP is required.")
-            :type (or null (integer 1 1000)) :read-only t))
+            :type (or null (integer 1 1000)) :read-only t)
+  (counted-p (error "COUNTED-P is required.") :type boolean :read-only t))
+
+(sb-ext:defglobal +human-caller+ nil
+  "The one caller of the human: no run, conversation, turn, sends or cap, and not counted.
+DEFGLOBAL evaluates its value at compile time too, before MAKE-CALLER exists, so it is set below.")
+(setf +human-caller+ (make-caller "human" nil nil nil 0 nil nil))
+
+(defstruct (candidate
+            (:predicate nil)
+            (:copier nil))
+  "One match of a prefix the human typed, for the ambiguous-id message: ID is the full UUID,
+AT its time, and PARTY the other address, which the mail came FROM or went TO (DIRECTION)."
+  (id (error "ID is required.") :type string :read-only t)
+  (at (error "AT is required.") :type string :read-only t)
+  (direction (error "DIRECTION is required.") :type (member :from :to) :read-only t)
+  (party (error "PARTY is required.") :type string :read-only t))
 
 (defstruct (request-record
             (:constructor make-request-record (type content result))
@@ -58,11 +76,14 @@
 
 (defstruct (send-reads (:include recorded-reads) (:predicate nil) (:copier nil))
   "RECIPIENT is the standing of TO, NIL when no such ID is stored. NAME-HOLDER is
-the text of a live launch that holds TO's name. MESSAGE and DELIVERY are new IDs."
+the text of a live launch that holds TO's name. HOLDERS are the live launches holding
+a name TO. FOLLOWS-CANDIDATES are the matches of FOLLOWS. MESSAGE and DELIVERY are new IDs."
   (recipient (error "RECIPIENT is required.")
              :type (or null (member :live :retired)) :read-only t)
   (name-holder (error "NAME-HOLDER is required.") :type (or null string) :read-only t)
   (follows-known-p (error "FOLLOWS-KNOWN-P is required.") :type boolean :read-only t)
+  (holders nil :type list :read-only t)
+  (follows-candidates nil :type list :read-only t)
   (message (error "MESSAGE is required.") :type uuid :read-only t)
   (delivery (error "DELIVERY is required.") :type uuid :read-only t))
 
@@ -93,23 +114,29 @@ some delivery is a reply to it."
   (replied-p (error "REPLIED-P is required.") :type boolean :read-only t))
 
 (defstruct (reply-reads (:include recorded-reads) (:predicate nil) (:copier nil))
-  "ORIGINAL is the delivery replied to, NIL when not stored. MESSAGE and DELIVERY are new IDs.
-OPEN-WAKES are the caller's open wakes."
+  "ORIGINAL is the delivery replied to, NIL when not stored. CANDIDATES are the deliveries
+that begin with the prefix. MESSAGE and DELIVERY are new IDs. OPEN-WAKES are the
+caller's open wakes."
   (original (error "ORIGINAL is required.") :type (or null original) :read-only t)
   (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t)
+  (candidates nil :type list :read-only t)
   (message (error "MESSAGE is required.") :type uuid :read-only t)
   (delivery (error "DELIVERY is required.") :type uuid :read-only t))
 
 (defstruct (ack-reads (:include recorded-reads) (:predicate nil) (:copier nil))
   "DELIVERIES are the stored deliveries for those IDs of the request that are stored.
-OPEN-WAKES are the caller's open wakes."
+CANDIDATES are one list of matches for each requested prefix. OPEN-WAKES are the
+caller's open wakes."
   (deliveries (error "DELIVERIES is required.") :type list :read-only t)
-  (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t))
+  (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t)
+  (candidates nil :type list :read-only t))
 
 (defstruct (status-reads (:predicate nil) (:copier nil))
-  "SENDER is the message's sender text, NIL for a notice or unknown message."
+  "SENDER is the message's sender text, NIL for a notice or unknown message.
+CANDIDATES are the caller's sent messages that begin with the prefix."
   (sender (error "SENDER is required.") :type (or null string) :read-only t)
-  (deliveries (error "DELIVERIES is required.") :type list :read-only t))
+  (deliveries (error "DELIVERIES is required.") :type list :read-only t)
+  (candidates nil :type list :read-only t))
 
 (defstruct (inbox-reads
             (:constructor make-inbox-reads (pending open-wakes))
@@ -120,23 +147,30 @@ caller's open wakes."
   (pending (error "PENDING is required.") :type list :read-only t)
   (open-wakes (error "OPEN-WAKES is required.") :type list :read-only t))
 
-(defstruct (letter (:predicate nil) (:copier nil))
+(defstruct (letter
+            (:predicate nil)
+            (:copier nil))
   "A message in an inbox."
   (delivery (error "DELIVERY is required.") :type uuid :read-only t)
   (message (error "MESSAGE is required.") :type uuid :read-only t)
   (sent-at (error "SENT-AT is required.") :type string :read-only t)
   (sender (error "SENDER is required.") :type string :read-only t)
   (sender-confinement (error "SENDER-CONFINEMENT is required.") :type string :read-only t)
+  (sender-project (error "SENDER-PROJECT is required.")
+                  :type (or null string) :read-only t)
   (follows (error "FOLLOWS is required.") :type (or null uuid) :read-only t)
   (text (error "TEXT is required.") :type string :read-only t))
 
-(defstruct (notice (:predicate nil) (:copier nil))
+(defstruct (notice
+            (:predicate nil)
+            (:copier nil))
   "A stranded notice in an inbox."
   (delivery (error "DELIVERY is required.") :type uuid :read-only t)
   (message (error "MESSAGE is required.") :type uuid :read-only t)
   (sent-at (error "SENT-AT is required.") :type string :read-only t)
   (about (error "ABOUT is required.") :type uuid :read-only t)
-  (recipient (error "RECIPIENT is required.") :type string :read-only t))
+  (recipient (error "RECIPIENT is required.") :type string :read-only t)
+  (recipient-project (error "RECIPIENT-PROJECT is required.") :type string :read-only t))
 
 (defstruct (list-agents-reads
             (:constructor make-list-agents-reads (agents))
@@ -144,7 +178,9 @@ caller's open wakes."
             (:copier nil))
   (agents (error "AGENTS is required.") :type list :read-only t))
 
-(defstruct (agent (:predicate nil) (:copier nil))
+(defstruct (agent
+            (:predicate nil)
+            (:copier nil))
   "A launch as LIST-AGENTS shows it. CLAIM-AGE is in seconds."
   (launch (error "LAUNCH is required.") :type string :read-only t)
   (harness (error "HARNESS is required.") :type string :read-only t)
@@ -154,7 +190,9 @@ caller's open wakes."
   (role (error "ROLE is required.") :type (or null string) :read-only t)
   (refs (error "REFS is required.") :type list :read-only t)
   (summary (error "SUMMARY is required.") :type (or null string) :read-only t)
-  (claim-age (error "CLAIM-AGE is required.") :type (or null (integer 0)) :read-only t))
+  (claim-age (error "CLAIM-AGE is required.") :type (or null (integer 0)) :read-only t)
+  (project (error "PROJECT is required.") :type string :read-only t)
+  (retired-p (error "RETIRED-P is required.") :type boolean :read-only t))
 
 (defstruct (self-identify-reads (:include recorded-reads) (:predicate nil) (:copier nil))
   "RUN is the one that the connection's hello named. AGENT is the caller before this claim."
@@ -177,7 +215,6 @@ reply."
 ;;; Outcomes and shared helpers
 
 (defparameter *conflict-message* "this ID was used for another request")
-(defparameter *human-message* "the human mailbox arrives with the CLI")
 (defparameter *follows-message* "follows is not a message that this launch sent or received")
 (defparameter *not-yours-message*
   "a delivery or message that this request names is not of this launch")
@@ -216,6 +253,22 @@ reply."
   "True when STANDING is :LIVE."
   (eq standing :live))
 
+(defun human-address-p (address)
+  "True when ADDRESS is the human's."
+  (string= address "human"))
+
+(defun wakes-p (address)
+  "False for the human, true for a launch."
+  (and (stringp address) (not (human-address-p address))))
+
+(defun send-recipient-text (to)
+  "The address text of TO, a launch ID or :HUMAN."
+  (if (eq to :human) "human" (launch-id-text to)))
+
+(defun launch-name-p (recipient)
+  "True when RECIPIENT is a launch name, not a launch ID or :HUMAN."
+  (and (stringp recipient) (not (launch-id-from recipient))))
+
 (defun refusal (code message)
   (list :refused code message))
 
@@ -224,9 +277,11 @@ reply."
 
 (defun cap-refusal (caller)
   "The refusal of a request that counts when the turn of CALLER has reached its cap, or NIL.
-Without a known turn there is no cap, because nothing would ever start a new count."
+A caller that is not counted has no cap. Without a known turn there is no cap, because
+nothing would ever start a new count."
   (let ((cap (or (caller-send-cap caller) +default-send-cap+)))
-    (and (caller-turn caller)
+    (and (caller-counted-p caller)
+         (caller-turn caller)
          (>= (caller-sends caller) cap)
          (refusal :cap-reached
                   (format nil "this turn has sent its ~D message~:P. The first reply to each ~
@@ -234,9 +289,10 @@ Without a known turn there is no cap, because nothing would ever start a new cou
                                with the next turn"
                           cap)))))
 
-(defun send-counted (caller)
-  "The body that counts one more send of CALLER, also while its turn is unknown."
-  (list :send-counted :sends (1+ (caller-sends caller))))
+(defun send-counted-bodies (caller)
+  "The bodies that count one more send of CALLER, none when it is not counted."
+  (and (caller-counted-p caller)
+       (list (list :send-counted :sends (1+ (caller-sends caller))))))
 
 (defun request-type-name (request)
   (string-downcase (symbol-name (type-of request))))
@@ -264,18 +320,22 @@ Without a known turn there is no cap, because nothing would ever start a new cou
   "True when a reply to ORIGINAL wakes: only the first reply to a delivery that is no reply."
   (not (or (original-reply-p original) (original-replied-p original))))
 
-(defun agent-object (agent)
-  "The JSON object of AGENT."
-  (json-object "launch" (agent-launch agent)
-               "name" (launch-name (agent-launch agent))
-               "harness" (agent-harness agent)
-               "worktree" (agent-worktree agent)
-               "confinement" (agent-confinement agent)
-               "connected" (agent-connected-p agent)
-               "role" (json-null (agent-role agent))
-               "refs" (json-array (agent-refs agent))
-               "summary" (json-null (agent-summary agent))
-               "claim_age_s" (json-null (agent-claim-age agent))))
+(defun agent-object (agent &key human)
+  "The JSON object of AGENT. HUMAN adds its project and retirement."
+  (let ((object (json-object "launch" (agent-launch agent)
+                             "name" (launch-name (agent-launch agent))
+                             "harness" (agent-harness agent)
+                             "worktree" (agent-worktree agent)
+                             "confinement" (agent-confinement agent)
+                             "connected" (agent-connected-p agent)
+                             "role" (json-null (agent-role agent))
+                             "refs" (json-array (agent-refs agent))
+                             "summary" (json-null (agent-summary agent))
+                             "claim_age_s" (json-null (agent-claim-age agent)))))
+    (when human
+      (setf (gethash "project" object) (agent-project agent)
+            (gethash "retired" object) (agent-retired-p agent)))
+    object))
 
 (defun claimed-value (claim old)
   "CLAIM when it is not :UNCHANGED, else OLD."
@@ -291,17 +351,18 @@ Without a known turn there is no cap, because nothing would ever start a new cou
               :role (claimed-value (self-identify-role request) (agent-role agent))
               :refs (claimed-value (self-identify-refs request) (agent-refs agent))
               :summary (claimed-value (self-identify-summary request) (agent-summary agent))
-              :claim-age 0))
+              :claim-age 0
+              :project (agent-project agent)
+              :retired-p (agent-retired-p agent)))
 
 ;;; The rules of each request
 
 (defun send-answer (caller request reads)
-  (let ((to (send-to request))
-        (recipient (send-reads-recipient reads))
-        (name-holder (send-reads-name-holder reads)))
-    (cond ((eq to :human)
-           (refusal :human-unavailable *human-message*))
-          ((not (live-p recipient))
+  (let* ((to (send-to request))
+         (recipient-text (send-recipient-text to))
+         (recipient (send-reads-recipient reads))
+         (name-holder (send-reads-name-holder reads)))
+    (cond ((not (live-p recipient))
            (cond (name-holder
                   (refusal :name-reused (name-reused-message to)))
                  (recipient
@@ -318,11 +379,13 @@ Without a known turn there is no cap, because nothing would ever start a new cou
           (t
            (let ((message (send-reads-message reads))
                  (delivery (send-reads-delivery reads))
-                 (wake (not (send-quiet request))))
-             (acceptance (list (message-sent-body message (send-text request)
-                                                  (send-quiet request) (send-follows request)
-                                                  delivery (launch-id-text to) nil wake)
-                               (send-counted caller))
+                 (wake (and (not (send-quiet request))
+                            (wakes-p recipient-text))))
+             (acceptance (append
+                          (list (message-sent-body message (send-text request)
+                                                   (send-quiet request) (send-follows request)
+                                                   delivery recipient-text nil wake))
+                          (send-counted-bodies caller))
                          (json-object "message" message "delivery" delivery
                                       "wake" (wake-fact-word wake))))))))
 
@@ -336,7 +399,7 @@ Without a known turn there is no cap, because nothing would ever start a new cou
   (let* ((original (reply-reads-original reads))
          (counted-p (and original (original-replied-p original))))
     (cond ((or (null original)
-               (string/= (original-recipient original) (caller-launch caller)))
+               (string/= (original-recipient original) (caller-address caller)))
            (refusal :not-yours *not-yours-message*))
           ((string= (original-kind original) "stranded-notice")
            (refusal :not-replyable *not-replyable-message*))
@@ -345,7 +408,8 @@ Without a known turn there is no cap, because nothing would ever start a new cou
           ((and counted-p (cap-refusal caller)))
           (t
            (let ((message (reply-reads-message reads))
-                 (wake (reply-wakes-p original)))
+                 (wake (and (reply-wakes-p original)
+                            (wakes-p (original-sender original)))))
              (acceptance
               (append (list (message-sent-body message (reply-text request) nil
                                                (original-message original)
@@ -354,7 +418,7 @@ Without a known turn there is no cap, because nothing would ever start a new cou
                                                (original-id original) wake))
                       (acknowledgements (list original))
                       (see (reply-reads-open-wakes reads) (list (original-id original)))
-                      (and counted-p (list (send-counted caller))))
+                      (and counted-p (send-counted-bodies caller)))
               (json-object "message" message "wake" (wake-fact-word wake))))))))
 
 (defun ack-answer (caller request reads)
@@ -367,17 +431,17 @@ Without a known turn there is no cap, because nothing would ever start a new cou
     (if (some (lambda (delivery)
                 (or (null delivery)
                     (string/= (stored-delivery-recipient delivery)
-                              (caller-launch caller))))
+                              (caller-address caller))))
               found)
         (refusal :not-yours *not-yours-message*)
         (acceptance (append (acknowledgements found)
                             (see (ack-reads-open-wakes reads) (mapcar #'stored-delivery-id found)))
                     (json-object "acknowledged" (json-array ids))))))
 
-(defun status-answer (caller reads)
+(defun status-answer (caller request reads)
   (let ((sender (status-reads-sender reads)))
     (if (or (null sender)
-            (string/= sender (caller-launch caller)))
+            (string/= sender (caller-address caller)))
         (refusal :not-yours *not-yours-message*)
         (let ((entries
                 (mapcar (lambda (delivery)
@@ -385,7 +449,8 @@ Without a known turn there is no cap, because nothing would ever start a new cou
                                        "state" (state-name (stored-delivery-state delivery))
                                        "wake" (wake-word (stored-delivery-wake delivery))))
                         (status-reads-deliveries reads))))
-          (acceptance '() (json-object "deliveries" (json-array entries)))))))
+          (acceptance '() (json-object "message" (status-message request)
+                                       "deliveries" (json-array entries)))))))
 
 (defun self-identify-answer (caller request reads)
   (let ((run (self-identify-reads-run reads))
@@ -411,6 +476,10 @@ Without a known turn there is no cap, because nothing would ever start a new cou
                             (list :conversation current)))
               (json-object "applied" t "agent" (agent-object agent))))))))
 
+(defun sender-name (sender)
+  "The name shown for SENDER, which is \"human\" for the human."
+  (if (human-address-p sender) "human" (launch-name sender)))
+
 (defun entry-object (entry)
   "The JSON object of a letter or notice ENTRY."
   (etypecase entry
@@ -419,8 +488,9 @@ Without a known turn there is no cap, because nothing would ever start a new cou
                   "message" (letter-message entry)
                   "kind" "message"
                   "from" (letter-sender entry)
-                  "from_name" (launch-name (letter-sender entry))
+                  "from_name" (sender-name (letter-sender entry))
                   "from_confinement" (letter-sender-confinement entry)
+                  "from_project" (json-null (letter-sender-project entry))
                   "sent_at" (letter-sent-at entry)
                   "follows" (json-null (letter-follows entry))
                   "text" (letter-text entry)))
@@ -430,6 +500,7 @@ Without a known turn there is no cap, because nothing would ever start a new cou
                   "kind" "stranded-notice"
                   "about" (notice-about entry)
                   "recipient" (notice-recipient entry)
+                  "recipient_project" (notice-recipient-project entry)
                   "sent_at" (notice-sent-at entry)))))
 
 (defun inbox-value (objects more)
@@ -439,13 +510,15 @@ Without a known turn there is no cap, because nothing would ever start a new cou
   "The bytes that the JSON value OBJECT takes inside an answer line."
   (length (sb-ext:string-to-octets (jzon:stringify object) :external-format :utf-8)))
 
-(defun objects-that-fit (entries empty-size)
-  "The objects of the first ENTRIES, as many as an inbox may show. EMPTY-SIZE is the bytes of the
-answer line without any. Each entry is encoded once, and none after the first that does not fit."
+(defun objects-that-fit (entries empty-size limit object-function)
+  "The objects of the first ENTRIES, up to LIMIT entries and one answer line. A NIL LIMIT
+means no count limit. EMPTY-SIZE is the bytes of the answer line without any. Each entry is
+encoded once by OBJECT-FUNCTION, and none after the first that does not fit."
   (loop for entry in entries
         for comma = 0 then 1
-        for count from 1 to +inbox-limit+
-        for object = (entry-object entry)
+        for count from 1
+        while (or (null limit) (<= count limit))
+        for object = (funcall object-function entry)
         sum (+ comma (encoded-size object)) into size
         while (<= (+ empty-size size) +inbox-line-limit+)
         collect object))
@@ -453,17 +526,149 @@ answer line without any. Each entry is encoded once, and none after the first th
 (defun inbox-answer (request reads)
   (let* ((pending (inbox-reads-pending reads))
          (empty-line (message-line (make-result (request-id request) (inbox-value '() nil))))
-         (shown (objects-that-fit pending (length empty-line))))
+         (shown (objects-that-fit pending (length empty-line) +inbox-limit+ #'entry-object)))
     (acceptance (see (inbox-reads-open-wakes reads)
                      (mapcar (lambda (object) (gethash "delivery" object)) shown))
                 (inbox-value shown (< (length shown) (length pending))))))
 
-(defun list-agents-answer (request reads)
+(defun human-agents-value (objects more)
+  (json-object "agents" (json-array objects) "more" more))
+
+(defun human-list-agents-answer (request reads)
   (let* ((agents (list-agents-reads-agents reads))
-         (shown (if (list-agents-all request)
-                    agents
-                    (remove-if-not #'agent-connected-p agents))))
-    (acceptance '() (json-object "agents" (json-array (mapcar #'agent-object shown))))))
+         (live (remove-if #'agent-retired-p agents))
+         (retired (and (list-agents-retired request)
+                       (remove-if-not #'agent-retired-p agents)))
+         (eligible (append (if (list-agents-all request)
+                               live
+                               (remove-if-not #'agent-connected-p live))
+                           retired))
+         (empty-line (message-line
+                      (make-result (request-id request) (human-agents-value '() nil))))
+         (shown (objects-that-fit eligible (length empty-line) nil
+                                  (lambda (agent) (agent-object agent :human t)))))
+    (acceptance '() (human-agents-value shown (< (length shown) (length eligible))))))
+
+(defun list-agents-answer (caller request reads)
+  (if (human-address-p (caller-address caller))
+      (human-list-agents-answer request reads)
+      (let* ((agents (list-agents-reads-agents reads))
+             (shown (if (list-agents-all request)
+                        agents
+                        (remove-if-not #'agent-connected-p agents))))
+        (acceptance '() (json-object "agents" (json-array (mapcar #'agent-object shown)))))))
+
+;;; Resolution for the human
+
+(defun direction-word (direction)
+  (ecase direction
+    (:from "from")
+    (:to "to")))
+
+(defun ambiguous-id-message (noun prefix candidates)
+  "The message of an ambiguous-id refusal for PREFIX and CANDIDATES."
+  (let* ((shown (subseq candidates 0 (min 5 (length candidates))))
+         (lines (mapcar (lambda (candidate)
+                          (format nil "~A at ~A ~A ~A"
+                                  (candidate-id candidate)
+                                  (candidate-at candidate)
+                                  (direction-word (candidate-direction candidate))
+                                  (candidate-party candidate)))
+                        shown)))
+    (format nil "~A that begin with ~A: ~{~A~^; ~}~A"
+            noun prefix lines (if (> (length candidates) 5) "; and more" ""))))
+
+(defun resolve-candidate (prefix candidates noun none-code none-message)
+  "The full ID of the one candidate among CANDIDATES for PREFIX, or a refusal."
+  (cond ((null candidates)
+         (refusal none-code none-message))
+        ((null (rest candidates))
+         (candidate-id (first candidates)))
+        (t
+         (refusal :ambiguous-id
+                  (ambiguous-id-message noun prefix candidates)))))
+
+(defun resolve-send (request reads)
+  "REQUEST with a name or follows resolved, or a refusal."
+  (when (launch-name-p (send-to request))
+    (let ((holders (send-reads-holders reads)))
+      (cond ((null holders)
+             (return-from resolve-send
+               (refusal :no-such-name
+                        (format nil "no live launch has the name ~A" (send-to request)))))
+            ((rest holders)
+             (return-from resolve-send
+               (refusal :ambiguous-name
+                        (format nil "more than one live launch has the name ~A: ~{~A~^, ~}"
+                                (send-to request) holders))))
+            (t
+             (setf request
+                   (make-send (request-id request)
+                              (recorded-request-content request)
+                              (launch-id-from (first holders))
+                              (send-text request)
+                              (send-quiet request)
+                              (send-follows request)))))))
+  (let ((follows (send-follows request)))
+    (if (null follows)
+        request
+        (let ((id (resolve-candidate follows
+                                     (send-reads-follows-candidates reads)
+                                     "messages" :follows-unknown *follows-message*)))
+          (if (listp id)
+              id
+              (make-send (request-id request)
+                         (recorded-request-content request)
+                         (send-to request)
+                         (send-text request)
+                         (send-quiet request)
+                         id))))))
+
+(defun resolve-reply-request (request reads)
+  "REQUEST with its delivery resolved, or a refusal."
+  (let ((id (resolve-candidate (reply-delivery request)
+                               (reply-reads-candidates reads)
+                               "deliveries" :not-yours *not-yours-message*)))
+    (if (listp id)
+        id
+        (make-reply (request-id request)
+                    (recorded-request-content request)
+                    id
+                    (reply-text request)))))
+
+(defun resolve-ack-request (request reads)
+  "REQUEST with its deliveries resolved, or a refusal."
+  (loop for prefix in (ack-deliveries request)
+        for candidates in (ack-reads-candidates reads)
+        for id = (resolve-candidate prefix candidates
+                                    "deliveries" :not-yours *not-yours-message*)
+        when (listp id)
+          do (return id)
+        collect id into ids
+        finally (return (make-ack (request-id request)
+                                  (recorded-request-content request)
+                                  ids))))
+
+(defun resolve-status-request (request reads)
+  "REQUEST with its message resolved, or a refusal."
+  (let ((id (resolve-candidate (status-message request)
+                               (status-reads-candidates reads)
+                               "messages" :not-yours *not-yours-message*)))
+    (if (listp id)
+        id
+        (make-status (request-id request) id))))
+
+(defun resolve-request (caller request reads)
+  "The human caller's REQUEST with full IDs, or a refusal. Another caller's request passes
+through untouched."
+  (if (not (human-address-p (caller-address caller)))
+      request
+      (typecase request
+        (send (resolve-send request reads))
+        (reply (resolve-reply-request request reads))
+        (ack (resolve-ack-request request reads))
+        (status (resolve-status-request request reads))
+        (t request))))
 
 ;;; Answering a request
 
@@ -477,10 +682,10 @@ answer line without any. Each entry is encoded once, and none after the first th
     (send (send-answer caller request reads))
     (reply (reply-answer caller request reads))
     (ack (ack-answer caller request reads))
-    (status (status-answer caller reads))
+    (status (status-answer caller request reads))
     (self-identify (self-identify-answer caller request reads))
     (inbox (inbox-answer request reads))
-    (list-agents (list-agents-answer request reads))))
+    (list-agents (list-agents-answer caller request reads))))
 
 (defun answer-mail (caller request reads)
   "The outcome of REQUEST: (:REFUSED CODE MESSAGE), or (:ACCEPTED BODIES VALUE).
@@ -493,21 +698,24 @@ type and content match, or request-conflict."
           (record
            (acceptance '() (request-record-result record)))
           (t
-           (let* ((outcome (request-outcome caller request reads))
-                  (bodies (second outcome))
-                  (value (third outcome)))
-             (if (and (eq (first outcome) :accepted)
-                      (typep request 'recorded-request))
-                 (acceptance
-                  (append bodies
-                          (list (list :request-recorded
-                                      :request (request-id request)
-                                      :type (request-type-name request)
-                                      :content (jzon:stringify
-                                                (recorded-request-content request))
-                                      :result (jzon:stringify value))))
-                  value)
-                 outcome))))))
+           (let ((resolved (resolve-request caller request reads)))
+             (if (listp resolved)
+                 resolved
+                 (let* ((outcome (request-outcome caller resolved reads))
+                        (bodies (second outcome))
+                        (value (third outcome)))
+                   (if (and (eq (first outcome) :accepted)
+                            (typep request 'recorded-request))
+                       (acceptance
+                        (append bodies
+                                (list (list :request-recorded
+                                            :request (request-id request)
+                                            :type (request-type-name request)
+                                            :content (jzon:stringify
+                                                      (recorded-request-content request))
+                                            :result (jzon:stringify value))))
+                        value)
+                       outcome))))))))
 
 ;;; Stranding
 
@@ -527,4 +735,5 @@ type and content match, or request-conflict."
                         :notice-of (undelivered-message item)
                         :delivery (undelivered-notice-delivery item)
                         :recipient (undelivered-sender item)
-                        :wake (not (undelivered-reply-p item)))))
+                        :wake (and (not (undelivered-reply-p item))
+                                   (wakes-p (undelivered-sender item))))))

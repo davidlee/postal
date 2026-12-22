@@ -58,6 +58,7 @@ void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
     parsed(await codex.call("postal_reply", { delivery: question?.delivery, text: "Yes." }));
     assert.equal(await codex.call("postal_inbox"), "No mail is waiting.");
     assert.deepEqual(parsed(await claude.call("postal_status", { message })), {
+      message,
       deliveries: [{ recipient: b.id, state: "acknowledged", wake: "unneeded" }],
     });
     const answers = await mailOf(claude);
@@ -65,8 +66,13 @@ void describe("mcp/postal-mcp.ts", { concurrency: 4 }, () => {
       answers.map((mail) => mail.text),
       ["Yes."],
     );
-    const refused = await claude.call("postal_send", { to: "human", text });
-    assert.match(refused, /^isError: human-unavailable: /);
+    const toHuman = parsed(await claude.call("postal_send", { to: "human", text }));
+    assert.equal(toHuman["wake"], "quiet");
+    assert.equal(typeof toHuman["message"], "string");
+    assert.deepEqual(parsed(await claude.call("postal_status", { message: toHuman["message"] })), {
+      message: toHuman["message"],
+      deliveries: [{ recipient: "human", state: "pending", wake: "quiet" }],
+    });
     assert.deepEqual([await claude.finish(), await codex.finish()], [0, 0]);
   });
 

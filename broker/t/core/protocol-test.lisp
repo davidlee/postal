@@ -471,7 +471,6 @@ with changes from its base fields. OWNER is the socket's owner (a launch ID, :HU
                  (:no-such-launch . nil)
                  (:name-reused . nil)
                  (:recipient-retired . nil)
-                 (:human-unavailable . nil)
                  (:follows-unknown . nil)
                  (:not-yours . nil)
                  (:not-replyable . nil)
@@ -479,7 +478,7 @@ with changes from its base fields. OWNER is the socket's owner (a launch ID, :HU
                  (:request-conflict . nil)
                  (:field-too-long . nil)
                  (:cap-reached . nil))))
-    (is (= 25 (length table)))
+    (is (= 24 (length table)))
     (is (= (length postal-broker/core/protocol::*error-codes*) (length table))
         "the table lists every code that the protocol has")
     (dolist (entry table)
@@ -1530,6 +1529,14 @@ colon and a space, message, each control character replaced by a space, then the
     (is (typep answer 'send) "adapter to human: ~S" (refusal answer))
     (when (typep answer 'send)
       (is (eq :human (send-to answer)) "an adapter still reads :human"))))
+
+(test cap-of-human-is-bad-message
+  (let* ((fields `(("type" . "\"cap\"") ("id" . ,(json-string *mail-id*))
+                   ("launch" . "\"human\"")))
+         (answer (read-request (utf8-octets (json-object-text fields)) :admin :admin)))
+    (is (typep answer 'protocol-error) "~S" (refusal answer))
+    (is (equal (list :bad-message *mail-id*) (answer-summary answer))
+        "the human has no cap")))
 
 (test a-prefix-is-6-to-36-characters-of-a-lower-case-uuid
   (dolist (prefix (list "abcdef" "b7a1f0" "aaaaaaaa-" "aaaaaaaa-bbbb"

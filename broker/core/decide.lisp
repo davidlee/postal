@@ -16,6 +16,7 @@
                 #:request #:request-id #:hello
                 #:report-conversation #:report-conversation-conversation
                 #:report-turn #:report-turn-turn #:report-notice #:report-notice-deliveries
+                #:list-agents #:send #:inbox #:reply #:ack #:status
                 #:make-protocol-error #:closes-connection-p
                 #:hello-result #:report-result #:turn-result #:make-result
                 #:wake-result #:wake-result-outcome #:wake-result-reason)
@@ -24,8 +25,8 @@
                 #:wake-reads #:wake-reads-hint #:hint-id
                 #:settle-retired #:take-result #:next-step #:see)
   (:import-from #:postal-broker/core/mail
-                #:make-caller #:answer-mail #:strand #:*old-run-message*)
-  (:export #:stored-launch #:make-stored-launch
+                #:make-caller #:caller-address #:+human-caller+ #:answer-mail #:strand #:*old-run-message*)
+  (:export #:stored-launch #:make-stored-launch #:make-launch-caller
            #:stored-launch-boot #:stored-launch-pid-namespace
            #:stored-launch-start-ticks #:stored-launch-run
            #:stored-launch-project #:stored-launch-conversation #:stored-launch-turn
@@ -35,9 +36,10 @@
            #:turn-reads #:make-turn-reads
            #:turn-reads-pending #:turn-reads-oldest
            #:make-check #:make-hello-received #:make-report-received
-           #:make-mail-received #:make-wake-result-received #:make-connection-closed
+           #:make-mail-received #:make-human-mail-received #:make-wake-result-received
+           #:make-connection-closed
            #:process-to-check #:names-another-process-p
-           #:decide))
+           #:decide #:decide-human))
 
 (in-package #:postal-broker/core/decide)
 
@@ -127,6 +129,13 @@ report-notice."
   "READS is the read set for REQUEST, chosen by its type."
   (reads nil :type t :read-only t))
 
+(defstruct (human-mail-received
+            (:include mail-received)
+            (:constructor make-human-mail-received (connection request reads))
+            (:predicate nil)
+            (:copier nil))
+  "READS is the read set for a human's REQUEST.")
+
 (defstruct (wake-result-received
             (:include request-received (request nil :type wake-result :read-only t))
             (:constructor make-wake-result-received (connection request reads))
@@ -182,10 +191,14 @@ launch share its process, so this makes the file a bad one."
 (defun fact (name state &rest values)
   (list* name :launch (launch-id-text (state-launch-id state)) values))
 
+(defun stamped-by (address bodies)
+  "BODIES, which come from the mail rules, as facts of ADDRESS: a launch ID text or \"human\"."
+  (loop for (name . values) in bodies
+        collect (list* name :launch address values)))
+
 (defun stamped (state bodies)
   "BODIES, which come from the mail rules, as facts of the launch of STATE."
-  (loop for (name . values) in bodies
-        collect (apply #'fact name state values)))
+  (stamped-by (launch-id-text (state-launch-id state)) bodies))
 
 (defun run-values (registration)
   (list :run (registration-run registration)
@@ -287,16 +300,20 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
                             (hello-result (request-id hello)
                                           (launch-id-text (state-launch-id state)))))))
 
-(defun decide-mail (state input)
-  "The facts and the effects."
-  (let* ((stored (state-stored state))
-         (request (request-received-request input))
-         (caller (make-caller (launch-id-text (state-launch-id state))
-                              (stored-launch-run stored)
-                              (stored-launch-conversation stored)
-                              (stored-launch-turn stored)
-                              (stored-launch-sends stored)
-                              (stored-launch-send-cap stored)))
+(defun make-launch-caller (address stored)
+  "The caller of the launch with text ADDRESS, whose stored row is STORED."
+  (make-caller address
+               (stored-launch-run stored)
+               (stored-launch-conversation stored)
+               (stored-launch-turn stored)
+               (stored-launch-sends stored)
+               (or (stored-launch-cap-override stored)
+                   (stored-launch-send-cap stored))
+               t))
+
+(defun mail-decision (input caller)
+  "The facts and the effects of the mail request of INPUT from CALLER."
+  (let* ((request (request-received-request input))
          (outcome (answer-mail caller request (mail-received-reads input))))
     (ecase (first outcome)
       (:refused
@@ -304,8 +321,23 @@ but the wakes: a check that neither retires the launch nor finds a new run takes
          (values '() (refusal-effects input code message))))
       (:accepted
        (destructuring-bind (bodies value) (rest outcome)
-         (values (stamped state bodies)
+         (values (stamped-by (caller-address caller) bodies)
                  (answer-effects input (make-result (request-id request) value))))))))
+
+(defun decide-mail (state input)
+  "The facts and the effects."
+  (mail-decision input (make-launch-caller (launch-id-text (state-launch-id state))
+                                           (state-stored state))))
+
+(defun human-request (request)
+  "REQUEST when the human socket takes its type; otherwise an error."
+  (etypecase request
+    ((or list-agents send inbox reply ack status) request)))
+
+(defun decide-human (input)
+  "The facts and the effects of a human's mail request."
+  (human-request (request-received-request input))
+  (mail-decision input +human-caller+))
 
 (defun conversation-facts (state report)
   "The fact that REPORT names another conversation than the stored one, or NIL."

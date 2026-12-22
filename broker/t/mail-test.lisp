@@ -200,7 +200,7 @@ result. Return the error's message."
 (defun agent-plain (agent)
   (without '("claim_age_s") (plain agent)))
 
-(defun letter-plain (delivery message from text confinement &optional follows)
+(defun letter-plain (delivery message from text confinement from-project &optional follows)
   "What PLAIN gives for an entry of an inbox that holds a message, without its sent_at."
   (sort (list (cons "delivery" delivery)
               (cons "message" message)
@@ -208,6 +208,7 @@ result. Return the error's message."
               (cons "from" (id-text from))
               (cons "from_name" (name-of from))
               (cons "from_confinement" confinement)
+              (cons "from_project" (or from-project 'null))
               (cons "follows" (or follows 'null))
               (cons "text" text))
         #'string< :key #'car))
@@ -215,11 +216,12 @@ result. Return the error's message."
 (defun entry-plain (entry)
   (without '("sent_at") (plain entry)))
 
-(defun status-plain (recipient state wake)
+(defun status-plain (recipient state wake message)
   "What PLAIN gives for the value of a status with one delivery."
   (list (list "deliveries" :array (list (cons "recipient" (id-text recipient))
                                         (cons "state" state)
-                                        (cons "wake" wake)))))
+                                        (cons "wake" wake)))
+        (cons "message" message)))
 
 ;;; A retry sends nothing new
 
@@ -396,7 +398,7 @@ is done by the new broker."
           (retire broker end b)
           (is (equal '(5 5 1 2 0 4) (mailbox-counts)))
           (loop for (sent state) in `((,one "stranded") (,two "stranded") (,three "acknowledged"))
-                do (is (equal (status-plain b state "unneeded")
+                do (is (equal (status-plain b state "unneeded" (get-field sent "message"))
                               (plain (value-of (ask alice "status" "message"
                                                     (get-field sent "message")))))
                        "the state of ~A" (get-field sent "message")))
@@ -407,11 +409,13 @@ is done by the new broker."
             (is (= 2 (length notices)) "one notice for each message")
             (is (equal abouts (mapcar (lambda (entry) (get-field entry "about")) notices)))
             (dolist (notice notices)
-              (is (equal '("about" "delivery" "kind" "message" "recipient" "sent_at")
+              (is (equal '("about" "delivery" "kind" "message" "recipient" "recipient_project"
+                           "sent_at")
                          (keys-of notice)))
               (is (equal (list (cons "about" (get-field notice "about"))
                                (cons "kind" "stranded-notice")
-                               (cons "recipient" (id-text b)))
+                               (cons "recipient" (id-text b))
+                               (cons "recipient_project" "postal"))
                          (without '("delivery" "message" "sent_at") (plain notice))))
               (is (sent-at-p (get-field notice "sent_at"))))
             (is (equal (sort (copy-list (entry-ids notices)) #'string<) (pending-delivery-ids))
@@ -458,13 +462,15 @@ is done by the new broker."
       (is (equal (id-text a)
                  (pomo:query "select sender from messages where id = $1"
                              (or-null (get-field to-bob "message")) :single)))
-      (is (equal (list (letter-plain bobs (get-field to-bob "message") a "hello bob" "unjailed")
+      (is (equal (list (letter-plain bobs (get-field to-bob "message") a "hello bob" "unjailed"
+                                     "postal")
                        (letter-plain (get-field carols-to-bob "delivery")
-                                     (get-field carols-to-bob "message") c "hi bob" "jailed"))
+                                     (get-field carols-to-bob "message") c "hi bob" "jailed"
+                                     "postal"))
                  (mapcar #'entry-plain (inbox-entries bob)))
           "bob's inbox holds his mail, from the launch whose socket sent it")
       (is (equal (list (letter-plain alices (get-field to-alice "message") c "hello alice"
-                                     "jailed"))
+                                     "jailed" "postal"))
                  (mapcar #'entry-plain (inbox-entries alice))))
       (is (null (inbox-entries carol)))
       (check-refusal alice (request-line "send" (list* "from" (id-text c)
@@ -492,7 +498,7 @@ is done by the new broker."
         (check-refusal alice (request-line "ack" (list "deliveries" deliveries)) "not-yours"))
       (is (zerop (third (mailbox-counts))) "nothing was acknowledged")
       (is (member alices (pending-delivery-ids) :test #'equal) "the caller's own is pending")
-      (is (equal (status-plain b "pending" "unneeded")
+      (is (equal (status-plain b "pending" "unneeded" (get-field to-bob "message"))
                  (plain (value-of (ask alice "status" "message"
                                        (get-field to-bob "message")))))))))
 
@@ -592,7 +598,6 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
             (flet ((refused (to code &optional message)
                      (check-refusal alice (request-line "send" (send-fields to "hello"))
                                     code message)))
-              (refused "human" "human-unavailable" "the human mailbox arrives with the CLI")
               (refused old-worker "name-reused"
                        *worker-reused*)
               (refused "worker@999991-1" "name-reused"
@@ -605,6 +610,23 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
                        "bad value in field: to: a launch ID from list-agents, like postal.12@2647005-1797801115"))
             (is (null (inbox-entries worker)) "nothing moved to the launch that holds the name")
             (is (equal '(0 0 0 0 0 0) (mailbox-counts)))))))))
+
+(test an-agents-mail-to-human-stores-one-delivery-and-no-wakes-row
+  (with-mail (broker directory (alice a "alice"))
+    (let* ((value (posted alice "human" "hello human"))
+           (message (get-field value "message"))
+           (delivery (get-field value "delivery")))
+      (is (equal '("delivery" "message" "wake") (keys-of value)))
+      (is (equal "quiet" (get-field value "wake")))
+      (is (= 1 (pomo:query "select count(*) from deliveries
+                            where message = $1 and recipient = 'human'"
+                           (or-null message) :single)))
+      (is (= 1 (pomo:query "select count(*) from deliveries where message = $1"
+                           (or-null message) :single))
+          "one delivery for the message")
+      (is (zerop (pomo:query "select count(*) from wakes where delivery = $1"
+                             (or-null delivery) :single)))
+      (is (equal '(1 1 0 0 0 1) (mailbox-counts))))))
 
 (test a-name-is-reused-also-by-a-live-launch-of-another-project
   (with-mail (broker directory (alice a "alice"))
@@ -659,7 +681,7 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
       (is (equal (list (letter-plain (pomo:query "select id::text from deliveries
                                                   where message = $1"
                                                  (or-null reply) :single)
-                                     reply b "pong" "jailed" original))
+                                     reply b "pong" "jailed" "postal" original))
                  (mapcar #'entry-plain (inbox-entries alice))))
       (is (equal '(2 2 1 0 0 2) (mailbox-counts)))
       (is (hash-table-p (value-of (ask bob "reply" "delivery" delivery "text" "pong again")))
@@ -802,11 +824,11 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
              (entry (first (inbox-entries bob))))
         (is (equal '("delivery" "message" "wake") (keys-of one)))
         (is (equal '("deliveries" "more") (keys-of (value-of (ask bob "inbox")))))
-        (is (equal '("delivery" "follows" "from" "from_confinement" "from_name" "kind" "message"
-                     "sent_at" "text")
+        (is (equal '("delivery" "follows" "from" "from_confinement" "from_name" "from_project"
+                     "kind" "message" "sent_at" "text")
                    (keys-of entry)))
         (let ((status (value-of (ask alice "status" "message" (get-field one "message")))))
-          (is (equal '("deliveries") (keys-of status)))
+          (is (equal '("deliveries" "message") (keys-of status)))
           (is (equal '("recipient" "state" "wake")
                      (keys-of (first (items-of (get-field status "deliveries")))))))
         (is (equal '("message" "wake")
@@ -820,7 +842,8 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
         (retire broker end c)
         (let ((notice (find "stranded-notice" (inbox-entries alice)
                             :key (lambda (entry) (get-field entry "kind")) :test #'equal)))
-          (is (equal '("about" "delivery" "kind" "message" "recipient" "sent_at")
+          (is (equal '("about" "delivery" "kind" "message" "recipient" "recipient_project"
+                       "sent_at")
                      (keys-of notice))))))))
 
 ;;; A new run
@@ -874,7 +897,7 @@ its claim_age_s is null, or an integer in AGE-RANGE, a list of its lowest and hi
                             for (nil message delivery) = (find text rows :key #'first
                                                                          :test #'equal)
                             collect (letter-plain (test-uuid delivery) (test-uuid message) a text
-                                                  "unjailed"))))
+                                                  "unjailed" "postal"))))
         (flet ((check-inbox (reason)
                  (let* ((value (value-of (ask bob "inbox")))
                         (entries (items-of (get-field value "deliveries"))))
@@ -1010,7 +1033,7 @@ check that it called each with the state lock held and inside a transaction."
         (is (equal '("delivery" "message" "wake") (keys-of value)) "the send succeeds")
         (is (equal "waiting" (get-field value "wake")))
         (is (retired-p b))
-        (is (equal (status-plain b "stranded" "unneeded")
+        (is (equal (status-plain b "stranded" "unneeded" (get-field value "message"))
                    (plain (value-of (ask alice "status" "message" (get-field value "message"))))))
         (is (equal (list (get-field value "message"))
                    (mapcar (lambda (entry) (get-field entry "about")) (inbox-entries alice)))

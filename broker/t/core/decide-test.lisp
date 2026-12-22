@@ -508,7 +508,7 @@ one effect, which answers connection :b."
 
 (defun mail-decisions ()
   "Rows (label kind request reads facts outcome) for a live launch of *LAUNCH-ID* whose
-conversation is *CONVERSATION*: each type accepted, five refused, and four replayed or in conflict."
+conversation is *CONVERSATION*: each type accepted, four refused, and four replayed or in conflict."
   (let ((human (mail-request :send "to" "\"human\""))
         (send (mail-request :send))
         (reply (mail-request :reply))
@@ -531,8 +531,10 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
        ("status" :status ,(mail-request :status)
         (:sender ,*caller-launch*
          :deliveries (,(make-stored-delivery (numbered-uuid 1) *peer-launch* :pending nil)))
-        () (:accepted "{\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
-  \"state\":\"pending\",\"wake\":\"quiet\"}]}"))
+        ()
+        (:accepted
+         ,(format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"worker@1707900-1797296400\",
+  \"state\":\"pending\",\"wake\":\"quiet\"}]}" *message-uuid*)))
        ("send" :send ,send (:recipient :live)
         ((:message-sent :launch "postal.2@1707857-1797296380" :message ,*new-message*
                         :kind "message" :text "Please review." :quiet nil :follows nil
@@ -566,8 +568,14 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
          (:wakes-changed :launch "postal.2@1707857-1797296380" :status :unneeded
                          :deliveries ,(numbered-uuids 1)))
         (:accepted ,(inbox-value-text (list (letter 1) (letter 2)) nil)))
-       ("a send to the human" :send ,human (:recipient nil) ()
-        (:refused :human-unavailable ,*human-message*))
+       ("a send to the human" :send ,human (:recipient :live)
+        ((:message-sent :launch "postal.2@1707857-1797296380" :message ,*new-message*
+                        :kind "message" :text "Please review." :quiet nil :follows nil
+                        :delivery ,*new-delivery* :recipient "human"
+                        :reply-to nil :wake nil)
+         (:send-counted :launch "postal.2@1707857-1797296380" :sends 1)
+         ,(recorded-fact human (sent-value "quiet")))
+        (:accepted ,(sent-value "quiet")))
        ("a reply to nothing" :reply ,reply (:original nil) ()
         (:refused :not-yours ,*not-yours-message*))
        ("an ack of nothing" :ack ,ack (:deliveries ()) ()
@@ -646,6 +654,229 @@ conversation is *CONVERSATION*: each type accepted, five refused, and four repla
            '(:send-counted :launch "postal.2@1707857-1797296380" :sends 10)
            recorded)
      `(:accepted ,(sent-value)) "a send counts to its cap of 10")))
+
+;;; The human as a caller.
+
+(defun human-mail-decision (request reads)
+  "The facts, answer and answer object of decide-human for REQUEST and READS."
+  (let ((results (multiple-value-list
+                  (decide-human (make-human-mail-received :b request reads)))))
+    (is (= 2 (length results)) "decide-human returns two values: ~S" results)
+    (destructuring-bind (facts effects) results
+      (is (and (listp effects) (= 1 (length effects))
+               (eq :answer (first (first effects)))
+               (eq :b (second (first effects))))
+          "one answer effect on :b: ~S" effects)
+      (let ((answer (and (= 1 (length effects)) (third (first effects)))))
+        (if answer
+            (values facts answer (read-object (message-line answer)))
+            (values facts nil nil))))))
+
+(defun expect-human-decision (request reads facts outcome label)
+  (multiple-value-bind (actual-facts answer object)
+      (human-mail-decision request reads)
+    (declare (ignore object))
+    (is (bodies-match-p facts actual-facts) "~A: facts ~S" label actual-facts)
+    (expect-mail-answer answer request outcome label)))
+
+(defun human-refusal (request reads)
+  "The refusal code and message of decide-human, asserting that it made no facts."
+  (multiple-value-bind (facts answer object)
+      (human-mail-decision request reads)
+    (declare (ignore answer))
+    (is (null facts) "a refusal makes no facts")
+    (is (and (hash-table-p object) (equal "error" (gethash "type" object)))
+        "an error answer: ~S" object)
+    (values (and (hash-table-p object) (gethash "code" object))
+            (and (hash-table-p object) (gethash "message" object)))))
+
+(defun human-recorded-fact (request value-text)
+  "The :request-recorded fact for REQUEST answered with VALUE-TEXT, as the human stamps it."
+  (list* :request-recorded :launch "human"
+         (rest (recorded-body request (json-value value-text)))))
+
+(defun ids-with-prefix (prefix count)
+  "COUNT full UUIDs that begin with PREFIX."
+  (loop for number from 1 to count
+        collect (format nil "~A-0000-4000-8000-~12,'0D" prefix number)))
+
+(defun string-ends-with-p (suffix string)
+  (and (>= (length string) (length suffix))
+       (string= suffix string :start1 0 :start2 (- (length string) (length suffix)))))
+
+(test decide-human-sends-to-a-name-and-records-the-name
+  (let* ((request (human-mail-request :send "to" (json-string "postal.14")))
+         (reads (send-reads :holders (list *name-holder*) :recipient :live))
+         (message-sent
+           `(:message-sent :launch "human" :message ,*new-message* :kind "message"
+                           :text "Please review." :quiet nil :follows nil
+                           :delivery ,*new-delivery* :recipient ,*name-holder*
+                           :reply-to nil :wake t)))
+    (is (equal "postal.14" (gethash "to" (recorded-request-content request))))
+    (expect-human-decision request reads
+                           (list message-sent (human-recorded-fact request (sent-value)))
+                           `(:accepted ,(sent-value)) "a human send by name")))
+
+(test decide-human-replays-before-resolving-names-and-prefixes
+  (let* ((send (human-mail-request :send "to" (json-string "postal.14")))
+         (send-record (mail-record "send" (json-copy (recorded-request-content send))))
+         (prefix (subseq *delivery-uuid* 0 8))
+         (reply (human-mail-request :reply "delivery" (json-string prefix)))
+         (reply-record (mail-record "reply" (json-copy (recorded-request-content reply))))
+         (candidates (list (candidate :id *delivery-uuid*)
+                           (candidate :id (first (ids-with-prefix prefix 2)))))
+         (other (json-value "{\"other\":1}")))
+    (dolist (holders (list nil (list *name-holder* *other-launch*)))
+      (expect-human-decision send
+                             (send-reads :record send-record :holders holders
+                                         :recipient :live)
+                             '() (list :accepted *stored-result-text*)
+                             "a send replayed with another holder count"))
+    (expect-human-decision send
+                           (send-reads :record (mail-record "send" other)
+                                       :holders (list *name-holder*) :recipient :live)
+                           '() (list :refused :request-conflict *conflict-message*)
+                           "a send with other content")
+    (expect-human-decision reply
+                           (reply-reads :record reply-record :original nil
+                                        :candidates candidates)
+                           '() (list :accepted *stored-result-text*)
+                           "a reply replayed though its prefix is ambiguous")
+    (expect-human-decision reply
+                           (reply-reads :record (mail-record "reply" other) :original nil
+                                        :candidates candidates)
+                           '() (list :refused :request-conflict *conflict-message*)
+                           "a reply with other content")))
+
+(test decide-human-refuses-a-name-with-no-live-holder-as-no-such-name
+  (multiple-value-bind (code message)
+      (human-refusal (human-mail-request :send "to" (json-string "postal.14"))
+                     (send-reads :holders nil :recipient nil :name-holder nil))
+    (declare (ignore message))
+    (is (equal "no-such-name" code))))
+
+(test decide-human-refuses-a-name-with-two-holders-as-ambiguous-name
+  (multiple-value-bind (code message)
+      (human-refusal (human-mail-request :send "to" (json-string "postal.14"))
+                     (send-reads :holders (list *name-holder* *other-launch*)
+                                 :recipient nil))
+    (is (equal "ambiguous-name" code))
+    (is (search *name-holder* message))
+    (is (search *other-launch* message))))
+
+(test decide-human-refuses-an-ambiguous-reply-prefix-with-full-ids
+  (let* ((prefix (subseq *delivery-uuid* 0 8))
+         (ids (ids-with-prefix prefix 2))
+         (request (human-mail-request :reply "delivery" (json-string prefix)))
+         (reads (reply-reads :candidates (mapcar (lambda (id) (candidate :id id)) ids))))
+    (multiple-value-bind (code message) (human-refusal request reads)
+      (is (equal "ambiguous-id" code))
+      (is (every (lambda (id) (search id message)) ids)))))
+
+(test decide-human-lists-five-of-six-candidates-and-more
+  (let* ((prefix (subseq *delivery-uuid* 0 8))
+         (ids (ids-with-prefix prefix 6))
+         (request (human-mail-request :reply "delivery" (json-string prefix)))
+         (reads (reply-reads :candidates (mapcar (lambda (id) (candidate :id id)) ids))))
+    (multiple-value-bind (code message) (human-refusal request reads)
+      (is (equal "ambiguous-id" code))
+      (loop for id in (subseq ids 0 5) do (is (search id message)))
+      (is (not (search (sixth ids) message)))
+      (is (string-ends-with-p "and more" message)))))
+
+(test decide-human-refuses-a-reply-prefix-with-no-candidate-as-not-yours
+  (multiple-value-bind (code message)
+      (human-refusal (human-mail-request :reply "delivery" (json-string "abcdef"))
+                     (reply-reads :candidates nil))
+    (is (equal "not-yours" code))
+    (is (equal *not-yours-message* message))))
+
+(test decide-human-accepts-a-unique-reply-prefix-to-that-delivery
+  (let* ((prefix (subseq *delivery-uuid* 0 8))
+         (request (human-mail-request :reply "delivery" (json-string prefix)))
+         (reads (reply-reads :original (mail-original :recipient "human"
+                                                      :sender *peer-launch*
+                                                      :state :acknowledged)
+                             :candidates (list (candidate :id *delivery-uuid*)))))
+    (expect-accepted +human-caller+ request reads
+                     (list (replied-body :wake t)) (reply-value "waiting")
+                     "a reply prefix with one candidate")))
+
+(test decide-human-refuses-an-ambiguous-ack-prefix-and-acknowledges-unique-ones
+  (let* ((prefix-1 (subseq *delivery-uuid* 0 8))
+         (other-id (first (ids-with-prefix "11111111" 1)))
+         (prefix-2 (subseq other-id 0 8))
+         (ids (ids-with-prefix prefix-2 2))
+         (request (human-mail-request :ack "deliveries"
+                                      (json-strings (list prefix-1 prefix-2))))
+         (ambiguous-reads
+           (mail-reads :ack
+                       :candidates (list (list (candidate :id *delivery-uuid*))
+                                         (mapcar (lambda (id) (candidate :id id)) ids))
+                       :deliveries () :open-wakes '())))
+    (multiple-value-bind (code message) (human-refusal request ambiguous-reads)
+      (is (equal "ambiguous-id" code))
+      (is (every (lambda (id) (search id message)) ids)))
+    (let* ((unique-ids (list *delivery-uuid* other-id))
+           (deliveries (mapcar (lambda (id)
+                                 (make-stored-delivery id "human" :pending nil))
+                               unique-ids))
+           (reads (mail-reads :ack
+                              :candidates (list (list (candidate :id *delivery-uuid*))
+                                                (list (candidate :id other-id)))
+                              :deliveries deliveries :open-wakes '())))
+      (expect-accepted +human-caller+ request reads
+                       (mapcar (lambda (id) `(:delivery-acknowledged :delivery ,id))
+                               unique-ids)
+                       (format nil "{\"acknowledged\":~A}" (json-strings unique-ids))
+                       "an ack whose prefixes both resolve"))))
+
+(test decide-human-resolves-a-status-prefix-and-every-status-has-message
+  (let* ((prefix (subseq *message-uuid* 0 8))
+         (request (human-mail-request :status "message" (json-string prefix)))
+         (reads (make-status-reads
+                 :sender "human"
+                 :deliveries (list (make-stored-delivery *delivery-uuid* *peer-launch*
+                                                         :pending nil))
+                 :candidates (list (candidate :id *message-uuid* :direction :to
+                                              :party *peer-launch*)))))
+    (expect-accepted +human-caller+ request reads ()
+                     (format nil "{\"message\":\"~A\",\"deliveries\":[{\"recipient\":\"~A\",~%  \"state\":\"pending\",\"wake\":\"quiet\"}]}"
+                             *message-uuid* *peer-launch*)
+                     "a status by prefix names its full message")
+    (multiple-value-bind (code message)
+        (human-refusal (human-mail-request :status "message" (json-string "abcdef"))
+                       (make-status-reads :sender nil :deliveries () :candidates nil))
+      (is (equal "not-yours" code))
+      (is (equal *not-yours-message* message)))
+    (expect-accepted (mail-caller) (mail-request :status)
+                     (make-status-reads :sender *caller-launch* :deliveries ())
+                     ()
+                     (format nil "{\"message\":\"~A\",\"deliveries\":[]}" *message-uuid*)
+                     "an agent's status value also has message")))
+
+(test decide-human-resolves-a-follows-prefix
+  (let* ((prefix (subseq *followed-message* 0 8))
+         (request (human-mail-request :send "to" (json-string *peer-launch*)
+                                      "follows" (json-string prefix))))
+    (multiple-value-bind (code message)
+        (human-refusal request (send-reads :recipient :live :follows-known-p nil
+                                           :follows-candidates nil))
+      (is (equal "follows-unknown" code))
+      (is (equal *follows-message* message)))
+    (let ((ids (ids-with-prefix prefix 2)))
+      (multiple-value-bind (code message)
+          (human-refusal request (send-reads :recipient :live :follows-known-p nil
+                                             :follows-candidates
+                                             (mapcar (lambda (id) (candidate :id id)) ids)))
+        (is (equal "ambiguous-id" code))
+        (is (every (lambda (id) (search id message)) ids))))
+    (expect-accepted +human-caller+ request
+                     (send-reads :recipient :live :follows-known-p t
+                                 :follows-candidates
+                                 (list (candidate :id *followed-message*)))
+                     (list (sent-body :follows *followed-message*))
+                     (sent-value) "a follows prefix with one candidate")))
 
 ;;; Retirement strands the mail that was not delivered.
 

@@ -212,7 +212,7 @@ that failed, and true. When the broker is stopping, do nothing and return two ti
          (launch-p (not (eq to :human)))
          (follows (send-follows request)))
     (make-send-reads :record (read-request-record launch (request-id request))
-                     :recipient (and launch-p (read-standing to))
+                     :recipient (if launch-p (read-standing to) (read-standing "human"))
                      :name-holder (and launch-p (read-name-holder (launch-id-name to)))
                      :follows-known-p (and follows (message-known-p launch follows))
                      :message (new-id)

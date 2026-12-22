@@ -73,6 +73,19 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - Negative control: `wrong-socket` that closes fails the closes table and the real-socket test (2 + 2 checks).
 - Watch at PHASE-08: `protocol/examples/valid-answers/event-message.json` fields were written before `fact-events`; check against §5.
 
+### PHASE-03 result
+
+- Gate green, 25 s of 30 (test-broker 20 s, test-program 15 s). Checks: core 11192, human 66, broker 1354, mail 751, wakes 969,
+  program 63; client 566 tests, e2e 145.
+- Workers: pi `implement` ×3 (core tests; core code, stopped at its request ceiling after the code was in; shell, examples, TypeScript),
+  about $0.57; no Claude spawn. pi's tests had three unquote/helper bugs (a backquoted `format` left unevaluated twice, the wrong
+  effect accessor, a wrong helper key), which I fixed; pi's code hand-wrote keyword constructors duplicating `defstruct`'s and
+  duplicated `decide-mail` in `decide-human`: I removed both (`mail-decision`, `stamped-by`).
+- Negative controls: `wakes-p` true for `human` fails 12 core checks and the real-broker `mail-to-human` test; a resolution that
+  picks the first of two holders fails `ambiguous-name` (2 checks).
+- For PHASE-05: the shell must build `candidate`s (time, other party) for every prefix read, and set `follows-known-p` when
+  `follows` resolves to one candidate (the core takes it from the reads).
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -80,3 +93,8 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - PHASE-02: example owner/role metadata is the directory (`human/`, `admin/` below a kind or code; top level = launch, adapter). Why: RV-040
   F-3 asked for metadata and left the form open; paths keep payloads byte-identical across roles. Tier: decided.
 - PHASE-02: split into four pi runs (Lisp tests, Lisp code, examples + VT-4, TypeScript). Why: phase size. Tier: decided.
+- PHASE-03: the core takes `candidate` structs (id, time, direction, other party) for `ambiguous-id`; PHASE-01's prefix reads return IDs
+  only, so building candidates (and any widening of those reads) is PHASE-05's shell work. Why: §3 asks the message for time and
+  party; §4 leaves the read shapes open; keeps scope. Tier: decided.
+- PHASE-03: resolution is one step (`resolve-request`) after replay and before the existing rules, for the human caller only; the
+  record keeps the request as typed. Why: §4 "replay comes before resolution"; one rule path. Tier: decided.
