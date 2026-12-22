@@ -2807,6 +2807,24 @@ phase = "PHASE-09"
 retires = false
 successor = ""
 
+[[variance]]
+commitment = "C-134"
+class = "realisation"
+change = "sec-8 says that with foreground: true the connection and its timers stay referenced until the request settles. PHASE-10 references only each waiting request's time-limit timer (WaitingRequests({ hold: true })); the socket, reconnect timer and hello limit stay unref'd as for an adapter. The referenced timer keeps the event loop, and so the unref'd socket and reconnect timer, alive until the request settles by result, error, deadline or close; once none waits nothing holds the process. Behaviour is as sec-8 asks (VT-1: slow hello and answer, a broker that appears late, failure at the deadline, close ends it)."
+basis = "PHASE-10: one referenced handle per waiting request needs no ref/unref bookkeeping on the socket and timers; the observable liveness is identical."
+phase = "PHASE-10"
+retires = false
+successor = ""
+
+[[variance]]
+commitment = "C-131"
+class = "realisation"
+change = "sec-8's connectClient signature types onEvent as (event: BrokerEvent) => void. PHASE-10 uses the existing EventMessage type of client/protocol.ts (PHASE-02), the same shape under its existing name."
+basis = "PHASE-10: no second name for one type."
+phase = "PHASE-10"
+retires = false
+successor = ""
+
 [[proof]]
 criterion = "PHASE-02/VT-4"
 proves = ["PHASE-02/EX-1"]

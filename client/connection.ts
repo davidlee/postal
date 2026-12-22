@@ -11,6 +11,7 @@ import {
   unknownTypeAnswer,
   wakeResult,
   type Answer,
+  type EventMessage,
   type Request,
   type RequestFields,
   type RequestType,
@@ -67,22 +68,29 @@ export interface Waker {
   wake(conversation: string | undefined, id: string): Promise<WakeOutcome>;
 }
 
-/** Without `limit`, in milliseconds, the sender's own holds. */
+/**
+ * Without `limit`, in milliseconds, the sender's own holds. A request is sent again after a lost connection unless
+ * `retransmit` is false.
+ */
 export type SendRequest = <T extends RequestType>(
   type: T,
   fields: RequestFields<T>,
   limit?: number,
+  options?: { retransmit?: boolean },
 ) => Promise<object>;
 
-export interface Adapter {
+export interface Client {
   /**
    * Sends one request, with one ID for the whole wait, also after a reconnect, and gives the value of its result. Fails
    * with `code: message` for an error of the broker, with `PostalUnavailable` after the time limit, and at once without
    * a socket, after `close`, and for a request too long for a line. One that has failed is never sent again.
    */
   request: SendRequest;
-  reportConversation(conversation: string): Promise<void>;
   close(): Promise<void>;
+}
+
+export interface Adapter extends Client {
+  reportConversation(conversation: string): Promise<void>;
 }
 
 /** False when the harness was started without this variable, or with a blank one (DEC-003). */
@@ -121,6 +129,8 @@ export interface Connection {
   close(): void;
   /** Lets the process end while the connection is open. */
   unref(): void;
+  pause(): void;
+  resume(): void;
 }
 
 async function outcomeOf(waker: Waker, { id, conversation }: WakeRequest): Promise<WakeOutcome> {
@@ -150,11 +160,11 @@ export function openConnection(
     onEnd: () => void;
     /** Without one, the answer to a wake is `unknown-type`. */
     waker?: Waker | undefined;
+    onEvent?: ((event: EventMessage) => void) | undefined;
   },
 ): Connection {
   let accepted = false;
   let unread: NodeJS.Timeout | undefined;
-
   // What the system has not taken yet keeps the process alive, also after `unref`. So a broker that reads nothing may
   // not hold it for long.
   const endIfUnread = (): void => {
@@ -195,6 +205,8 @@ export function openConnection(
       socket.destroy();
     } else if (message.type === "unknown") {
       write(unknownTypeAnswer(message));
+    } else if (message.type === "event" && events.onEvent !== undefined) {
+      events.onEvent(message);
     } else if (message.type === "event") {
       write(unknownTypeAnswer({ type: "unknown", id: null, name: "event" }));
     } else if (message.type === "wake") {
@@ -204,7 +216,6 @@ export function openConnection(
     }
   };
   const takePart = lineSplitter(takeLine, () => socket.destroy());
-
   // After a failed write, a stream gives no more `data` events, but `onread` still gets what has arrived.
   const callback = (count: number, buffer: Uint8Array): boolean => {
     takePart(buffer.subarray(0, count));
@@ -220,12 +231,10 @@ export function openConnection(
 
   return {
     send: write,
-    close: (): void => {
-      socket.destroy();
-    },
-    unref: (): void => {
-      socket.unref();
-    },
+    close: (): void => void socket.destroy(),
+    unref: (): void => void socket.unref(),
+    pause: (): void => void socket.pause(),
+    resume: (): void => void socket.resume(),
   };
 }
 
@@ -244,14 +253,26 @@ type Outcome = { ok: true; value: object } | { ok: false; error: Error };
 interface Waiting {
   request: Request;
   sent: boolean;
+  retransmit: boolean;
   settle: (outcome: Outcome) => void;
 }
 
 /** Requests without an answer, in the order in which they were made. */
 export class WaitingRequests {
   readonly #waiting = new Map<string, Waiting>();
+  readonly #hold: boolean;
 
-  add(request: Request, connection: Connection | undefined, limit: number): Promise<object> {
+  /** With `hold`, each request's time limit keeps the process alive until the request settles. */
+  constructor({ hold = false } = {}) {
+    this.#hold = hold;
+  }
+
+  add(
+    request: Request,
+    connection: Connection | undefined,
+    limit: number,
+    retransmit = true,
+  ): Promise<object> {
     return new Promise((resolve, reject) => {
       const settle = (outcome: Outcome): void => {
         clearTimeout(timer);
@@ -262,11 +283,19 @@ export class WaitingRequests {
           reject(outcome.error);
         }
       };
-      const entry: Waiting = { request, sent: false, settle };
+      const entry: Waiting = {
+        request,
+        sent: false,
+        retransmit,
+        settle,
+      };
       const timer = setTimeout(() => {
         const reason: Unavailable = entry.sent ? "no-answer" : "not-sent";
         settle({ ok: false, error: new PostalUnavailable(reason) });
-      }, limit).unref();
+      }, limit);
+      if (!this.#hold) {
+        timer.unref();
+      }
       this.#waiting.set(request.id, entry);
       if (connection !== undefined) {
         this.#write(entry, connection);
@@ -295,7 +324,17 @@ export class WaitingRequests {
     }
   }
 
+  /** Fails each written request that may not be sent again. */
+  lose(): void {
+    for (const entry of this.#waiting.values()) {
+      if (entry.sent && !entry.retransmit) {
+        entry.settle({ ok: false, error: new PostalUnavailable("no-answer") });
+      }
+    }
+  }
+
   sendAll(connection: Connection): void {
+    this.lose();
     for (const entry of this.#waiting.values()) {
       this.#write(entry, connection);
     }
@@ -342,6 +381,87 @@ function newIdentity(
   return { run, instance: randomUUID(), started, wake: waker?.needs };
 }
 
+/** Connects in the background, or in the foreground so that a waiting request holds the process. */
+export function connectClient(
+  options: {
+    socketPath: string;
+    hello: () => Request;
+    waker?: Waker | undefined;
+    onState?: ((state: State) => void) | undefined;
+    onEvent?: ((event: EventMessage) => void) | undefined;
+    foreground?: boolean;
+  },
+  times: Times = DEFAULT_TIMES,
+): Client {
+  const { socketPath, hello, waker, onState, onEvent, foreground = false } = options;
+  const waiting = new WaitingRequests({ hold: foreground });
+  let state: State = "connecting";
+  let closed = false;
+  let connection: Connection;
+  let timer: NodeJS.Timeout; // Limits the hello, or waits for the next attempt.
+  // Last in each event, so that `onState` may use the client.
+  const enter = (next: State): void => {
+    if (next !== state) {
+      state = next;
+      onState?.(next);
+    }
+  };
+  const connect = (): void => {
+    connection = openConnection(socketPath, hello(), {
+      onAccepted: () => {
+        clearTimeout(timer);
+        waiting.sendAll(connection);
+        enter("connected");
+      },
+      onAnswer: (answer) => {
+        waiting.take(answer);
+      },
+      onEnd: () => {
+        clearTimeout(timer);
+        waiting.lose();
+        if (!closed) {
+          timer = setTimeout(connect, times.retry).unref();
+          enter("connecting");
+        }
+      },
+      waker,
+      onEvent,
+    });
+    connection.unref();
+    timer = setTimeout(() => {
+      connection.close();
+    }, times.answer).unref();
+  };
+  connect();
+  // Not before this function has returned, so that the first call, too, may use the client.
+  queueMicrotask(() => {
+    if (!closed) {
+      onState?.(state);
+    }
+  });
+  const request: SendRequest = (type, fields, limit = times.answer, requestOptions) => {
+    if (closed) {
+      return rejected(CLOSED);
+    }
+    const message = buildRequest(type, randomUUID(), fields);
+    if (tooLong(message)) {
+      return rejected(TOO_LONG);
+    }
+    const to = state === "connected" ? connection : undefined;
+    return harmless(waiting.add(message, to, limit, requestOptions?.retransmit));
+  };
+  return {
+    request,
+    close: (): Promise<void> => {
+      closed = true;
+      clearTimeout(timer);
+      connection.close();
+      waiting.failAll(new Error(CLOSED));
+      return Promise.resolve();
+    },
+  };
+}
+
 /** Connects in the background. Never throws because postal is missing. */
 export function connectAdapter(
   options: {
@@ -361,70 +481,19 @@ export function connectAdapter(
   }
 
   const identity = newIdentity(run, waker);
-  const waiting = new WaitingRequests();
-  let state: State = "connecting";
-  let closed = false;
-  let connection: Connection;
-  let timer: NodeJS.Timeout; // Limits the hello, or waits for the next attempt.
-
-  // Last in each event, so that `onState` may use the adapter.
-  const enter = (next: State): void => {
-    if (next !== state) {
-      state = next;
-      onState?.(next);
-    }
-  };
-  const connect = (): void => {
-    connection = openConnection(socketPath, adapterHello({ id: randomUUID(), ...identity }), {
-      onAccepted: () => {
-        clearTimeout(timer);
-        waiting.sendAll(connection);
-        enter("connected");
-      },
-      onAnswer: (answer) => {
-        waiting.take(answer);
-      },
-      onEnd: () => {
-        clearTimeout(timer);
-        if (!closed) {
-          timer = setTimeout(connect, times.retry).unref();
-          enter("connecting");
-        }
-      },
+  const client = connectClient(
+    {
+      socketPath,
+      hello: () => adapterHello({ id: randomUUID(), ...identity }),
       waker,
-    });
-    connection.unref();
-    timer = setTimeout(() => {
-      connection.close();
-    }, times.answer).unref();
-  };
-  connect();
-  // Not before this function has returned, so that the first call, too, may use the adapter.
-  queueMicrotask(() => {
-    if (!closed) {
-      onState?.(state);
-    }
-  });
-
-  const request: SendRequest = (type, fields, limit = times.answer) => {
-    if (closed) {
-      return rejected(CLOSED);
-    }
-    const message = buildRequest(type, randomUUID(), fields);
-    if (tooLong(message)) {
-      return rejected(TOO_LONG);
-    }
-    return harmless(waiting.add(message, state === "connected" ? connection : undefined, limit));
-  };
-  return {
-    request,
-    reportConversation: (conversation) => harmless(reportThrough(request, conversation)),
-    close: (): Promise<void> => {
-      closed = true;
-      clearTimeout(timer);
-      connection.close();
-      waiting.failAll(new Error(CLOSED));
-      return Promise.resolve();
+      onState,
+      foreground: false,
     },
+    times,
+  );
+  return {
+    request: client.request,
+    reportConversation: (conversation) => harmless(reportThrough(client.request, conversation)),
+    close: (): Promise<void> => client.close(),
   };
 }

@@ -5,6 +5,8 @@ import test, { type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import {
   connectAdapter,
+  connectClient,
+  openConnection,
   DEFAULT_TIMES,
   PostalUnavailable,
   type Adapter,
@@ -16,8 +18,10 @@ import {
 import { LINE_LIMIT } from "./lines.ts";
 import {
   buildRequest,
+  humanHello,
   isJsonObject,
   messageLine,
+  type EventMessage,
   type RequestFields,
   type RequestType,
   type Wake,
@@ -1092,4 +1096,298 @@ void test("the defaults are 500 ms and 10 s", async (t) => {
   await accepted(broker);
   const delays = new Set(timers.mock.calls.map((call) => call.arguments[1]));
   assert.ok(delays.has(500) && delays.has(10_000), [...delays].join());
+});
+
+void test("connectClient in the foreground waits for a slow hello and a slow answer", async (t) => {
+  const script = (socketPath: string, foreground: boolean): string => `
+    import { connectClient } from "./connection.ts";
+    import { humanHello } from "./protocol.ts";
+    import { randomUUID } from "node:crypto";
+    const client = connectClient({
+      socketPath: ${JSON.stringify(socketPath)},
+      hello: () => humanHello({ id: randomUUID() }),
+      foreground: ${String(foreground)},
+    });
+    // Not awaited at the top: Node would end with 13 for an await that never settles.
+    void client.request("inbox", {}).then((value) => {
+      console.log(JSON.stringify(value));
+      return client.close();
+    });`;
+  const value = { slow: "answer", count: 2 };
+  const broker = await startBroker(t);
+  const child = runScript(t, script(broker.socketPath, true));
+  let ended: { code: number | null; output: string } | undefined;
+  void child.then((result) => {
+    ended = result;
+  });
+  await sleep(100);
+  assert.equal(ended, undefined, `the script ended before connecting: ${String(ended?.output)}`);
+  const connection = await broker.connection();
+  const hello = await connection.message();
+  await sleep(300);
+  connection.answer(hello);
+  const request = await connection.message();
+  await sleep(300);
+  connection.answer(request, value);
+  assert.deepEqual(await child, {
+    code: 0,
+    output: `${JSON.stringify(value)}\n`,
+  });
+
+  const silent = await startBroker(t);
+  const control = runScript(t, script(silent.socketPath, false));
+  assert.deepEqual(await control, { code: 0, output: "" }, "not foreground: no request holds it");
+  await silent.connection();
+});
+
+void test("connectClient in the foreground waits for a broker that appears after it starts", async (t) => {
+  const path = await freeSocketPath(t);
+  const source = `
+    import { connectClient } from "./connection.ts";
+    import { humanHello } from "./protocol.ts";
+    import { randomUUID } from "node:crypto";
+    const client = connectClient(
+      {
+        socketPath: ${JSON.stringify(path)},
+        hello: () => humanHello({ id: randomUUID() }),
+        foreground: true,
+      },
+      { retry: 20, answer: 10_000 },
+    );
+    const value = await client.request("inbox", {});
+    console.log(JSON.stringify(value));
+    await client.close();`;
+  const value = { late: true };
+  const child = runScript(t, source);
+  let ended: { code: number | null; output: string } | undefined;
+  void child.then((result) => {
+    ended = result;
+  });
+  await sleep(300);
+  assert.equal(
+    ended,
+    undefined,
+    `the script ended before the broker started: ${String(ended?.output)}`,
+  );
+  const broker = new FakeBroker(path);
+  t.after(() => broker.stop());
+  await broker.start();
+  const connection = await broker.connection();
+  await connection.accept();
+  const request = await connection.message();
+  connection.answer(request, value);
+  assert.deepEqual(await child, {
+    code: 0,
+    output: `${JSON.stringify(value)}\n`,
+  });
+});
+
+void test("connectClient in the foreground fails at the deadline when no broker appears", async (t) => {
+  const script = (socketPath: string, answer: number): string => `
+    import { connectClient } from "./connection.ts";
+    import { humanHello } from "./protocol.ts";
+    import { randomUUID } from "node:crypto";
+    const client = connectClient(
+      {
+        socketPath: ${JSON.stringify(socketPath)},
+        hello: () => humanHello({ id: randomUUID() }),
+        foreground: true,
+      },
+      { retry: 20, answer: ${String(answer)} },
+    );
+    try {
+      await client.request("inbox", {});
+    } catch (error) {
+      console.log(error.reason);
+    }
+    await client.close();`;
+  const path = await freeSocketPath(t);
+  const started = performance.now();
+  const result = await runScript(t, script(path, 400));
+  const elapsed = performance.now() - started;
+  assert.deepEqual(result, { code: 0, output: "not-sent\n" });
+  assert.ok(elapsed >= 400, `the deadline ended it after ${String(Math.round(elapsed))} ms`);
+
+  const broker = await startBroker(t);
+  const closingSource = `
+    import { connectClient } from "./connection.ts";
+    import { humanHello } from "./protocol.ts";
+    import { randomUUID } from "node:crypto";
+    const client = connectClient(
+      {
+        socketPath: ${JSON.stringify(broker.socketPath)},
+        hello: () => humanHello({ id: randomUUID() }),
+        foreground: true,
+      },
+      { retry: 20, answer: 60_000 },
+    );
+    const request = client.request("inbox", {}).catch(() => undefined);
+    setTimeout(() => {
+      void client.close();
+    }, 100);
+    await request;`;
+  const closing = runScript(t, closingSource);
+  const connection = await broker.connection();
+  const hello = await connection.message();
+  connection.answer(hello);
+  await connection.message();
+  const closeStarted = performance.now();
+  const ended = await closing;
+  const closeElapsed = performance.now() - closeStarted;
+  assert.deepEqual(ended, { code: 0, output: "" });
+  assert.ok(closeElapsed < 5000, `close took ${String(Math.round(closeElapsed))} ms`);
+});
+
+void test("a request without retransmit fails with no-answer at once when the connection is lost, and is not sent again", async (t) => {
+  const broker = await startBroker(t);
+  const client = connectClient(
+    {
+      socketPath: broker.socketPath,
+      hello: () => humanHello({ id: randomUUID() }),
+    },
+    PATIENT,
+  );
+  t.after(() => client.close());
+  const connection = await broker.connection();
+  await connection.accept();
+  const once = client.request("cap", { launch: "one" }, undefined, {
+    retransmit: false,
+  });
+  const ordinary = client.request("inbox", {});
+  const capMessage = await connection.message();
+  const inboxMessage = await connection.message();
+  assert.equal(capMessage["type"], "cap");
+  assert.equal(inboxMessage["type"], "inbox");
+  connection.end();
+  await within(connection.ended, "the end");
+  const failure = await Promise.race([
+    once.then(
+      () => undefined,
+      (error: unknown) => error,
+    ),
+    sleep(1000).then(() => "too slow"),
+  ]);
+  assert.ok(failure instanceof PostalUnavailable, String(failure));
+  assert.equal(failure.reason, "no-answer");
+
+  const next = await broker.connection();
+  const hello = await next.message();
+  next.answer(hello);
+  const again = await next.message();
+  assert.deepEqual(again, inboxMessage);
+  next.answer(again, { ok: true });
+  assert.deepEqual(await within(ordinary, "the ordinary request"), {
+    ok: true,
+  });
+  await sleep(30);
+  assert.equal(next.received, 2, "hello and only the ordinary request");
+});
+
+void test("a request without retransmit that was not yet written is sent once connected", async (t) => {
+  const broker = await startBroker(t);
+  const client = connectClient(
+    {
+      socketPath: broker.socketPath,
+      hello: () => humanHello({ id: randomUUID() }),
+    },
+    PATIENT,
+  );
+  t.after(() => client.close());
+  const request = client.request("cap", { launch: "early" }, undefined, {
+    retransmit: false,
+  });
+  const connection = await broker.connection();
+  const hello = await connection.message();
+  await sleep(30);
+  assert.equal(connection.received, 1);
+  connection.answer(hello);
+  const sent = await connection.message();
+  assert.equal(sent["type"], "cap");
+  connection.answer(sent, { ok: true });
+  assert.deepEqual(await within(request, "the answer"), { ok: true });
+  await sleep(30);
+  assert.equal(connection.received, 2);
+});
+
+void test("connectClient hands events to onEvent, unknown fields included, and answers nothing", async (t) => {
+  const broker = await startBroker(t);
+  const events = new Arrivals<EventMessage>();
+  const hellos: string[] = [];
+  const client = connectClient(
+    {
+      socketPath: broker.socketPath,
+      hello: () => {
+        const id = randomUUID();
+        hellos.push(id);
+        return humanHello({ id });
+      },
+      onEvent: (event) => {
+        events.put(event);
+      },
+    },
+    PATIENT,
+  );
+  t.after(() => client.close());
+  const connection = await broker.connection();
+  const firstHello = await connection.accept();
+  const event: EventMessage = {
+    type: "event",
+    event: "message",
+    at: "2026-12-22T10:15:02.123Z",
+    message: SOME_ID,
+    brand_new: { x: 1 },
+  };
+  connection.send(event);
+  assert.deepEqual(await events.next("the event"), event);
+  const answered = client.request("inbox", {});
+  const request = await connection.message();
+  assert.equal(request["type"], "inbox");
+  connection.answer(request);
+  await within(answered, "the answer after the event");
+  assert.equal(hellos[0], firstHello["id"]);
+
+  connection.end();
+  const next = await broker.connection();
+  const secondHello = await next.message();
+  assert.equal(hellos.length, 2);
+  assert.equal(hellos[1], secondHello["id"]);
+  assert.notEqual(secondHello["id"], firstHello["id"]);
+});
+
+void test("pause stops taking lines until resume", async (t) => {
+  const broker = await startBroker(t);
+  const accepted = new Arrivals<string>();
+  const events = new Arrivals<string>();
+  const connection = openConnection(broker.socketPath, humanHello({ id: randomUUID() }), {
+    onAccepted: () => {
+      accepted.put("accepted");
+    },
+    onAnswer: () => undefined,
+    onEnd: () => undefined,
+    onEvent: (event) => {
+      events.put(event.event);
+    },
+  });
+  t.after(() => {
+    connection.close();
+  });
+  const brokerConnection = await broker.connection();
+  await brokerConnection.accept();
+  await accepted.next("the accepted hello");
+  connection.pause();
+  brokerConnection.send({
+    type: "event",
+    event: "first",
+    at: "2026-12-22T10:15:02.123Z",
+  });
+  brokerConnection.send({
+    type: "event",
+    event: "second",
+    at: "2026-12-22T10:15:02.124Z",
+  });
+  await sleep(150);
+  assert.equal(events.count, 0);
+  connection.resume();
+  assert.equal(await events.next("the first event"), "first");
+  assert.equal(await events.next("the second event"), "second");
 });

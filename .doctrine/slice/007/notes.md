@@ -213,6 +213,25 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
   `truncated` all null. The CLI's `deliveries=?` rule should key on `count` null. History events inside the answer are full
   event objects (`"type":"event"` first), as `result-of-tail.json` shows. The overflow and failure log lines start `tail:`.
 
+### PHASE-10 result
+
+- Gate green, 26 s of 30 (test-broker 21 s, test-program 18 s, test-human 14 s, test-client 10 s). Checks: core 11564,
+  human 1346-1348 (varies run to run with no Lisp change; PHASE-09 had 1347), broker 1354, mail 751, wakes 969, program 84;
+  client 53 connection tests (46 old unchanged, 7 new), test-client 573; e2e pass.
+- Workers: pi `implement` x2 (T1 VT-1 contract tests; T2 code), about $0.13; no Claude spawn (small diff, no trust boundary).
+- Misses: pi's T2 made the not-foreground control pass by a `beforeExit` listener in `WaitingRequests` calling
+  `process.exit` (it would have run inside every harness): removed; the control script no longer top-level-awaits a
+  promise that never settles (Node exits 13 for that). pi moved `takeAnswer` out of `openConnection` with five parameters to
+  meet `max-lines-per-function`: restored; the line budget is met by `hold` moving to `WaitingRequests`' constructor and a
+  flat event branch.
+- Negative controls: request timers unref'd in the foreground fails the three foreground tests; `lose` a no-op fails the
+  retransmit test; `onEvent` not called fails the onEvent and pause tests; `pause` a no-op fails the pause test.
+- For PHASE-11/12: `connectClient({ socketPath, hello, onEvent?, foreground: true }, times)` gives `Client { request, close }`;
+  `request(type, fields, limit?, { retransmit: false })` for a cap write. `WaitingRequests({ hold })`; `lose()` fails written
+  no-retransmit entries with `no-answer` (from `onEnd` and `sendAll`). `openConnection`'s `events.onEvent` takes events
+  (without it, an event is answered `unknown-type` as before); `Connection.pause()`/`resume()`. A foreground client holds the
+  process only while a request waits: `tail` (openConnection directly) must hold its own process (§8).
+
 ## Autonomy log
 
 - PHASE-01: `read-standing` takes the address text `"human"` (→ `:live`); `read-delivery-prefixes` answers one ID list per prefix, in order;
@@ -280,3 +299,11 @@ Started 2026-12-22 with `/super-orchestrator`, in the main worktree, on `main`, 
 - PHASE-09: `read-event-context` is one statement (tagged rows); `read-history` one statement (JSONB rows); history ties
   order by time, source, then ID. Tier: decided.
 - PHASE-09: gate 28 s, under 30 s; no test dropped. Tier: decided (recorded).
+- PHASE-10: `foreground` holds the process by referencing each waiting request's time-limit timer
+  (`WaitingRequests({ hold })`), not the socket and reconnect timer; same liveness (VT-1). Realisation variance C-134
+  recorded; flag for audit. Tier: decided.
+- PHASE-10: `onEvent` takes the existing `EventMessage` type (design: `BrokerEvent`); variance C-131. Without `onEvent`, an
+  event is still answered `unknown-type` (existing test, VA-1). Tier: decided.
+- PHASE-10: `WaitingRequests.lose()` holds the no-retransmit rule, called from the connection's `onEnd` (at once) and from
+  `sendAll` (§8). Tier: decided.
+- PHASE-10: gate 26 s, under 30 s; no test dropped. Tier: decided (recorded).
