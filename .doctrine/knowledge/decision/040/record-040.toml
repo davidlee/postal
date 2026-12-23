@@ -7,7 +7,7 @@ title = "tail subscribes on the human socket; a reader that falls behind is disc
 record_kind = "decision"
 status = "accepted"
 created = "2026-12-21"
-updated = "2026-12-21"
+updated = "2026-12-23"
 tags = []
 
 [facet]                         # every field typed; seeded empty (captured later)

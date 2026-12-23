@@ -164,11 +164,6 @@ intent = "design-target"
 note = "design.md §11 code impact"
 
 [[selector]]
-selector = "mcp/server.ts"
-intent = "design-target"
-note = "design.md §11 code impact"
-
-[[selector]]
 selector = "cli/commands.ts"
 intent = "design-target"
 note = "design.md §11 code impact"
@@ -202,6 +197,51 @@ note = "design.md §11 code impact"
 selector = "broker/t/**"
 intent = "design-target"
 note = "design.md §11 code impact"
+
+[[selector]]
+selector = "client/rally-text.ts"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "client/stop-attempt.ts"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "broker/core/notification.lisp"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "biome.json"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "tsconfig.json"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "cli/**/*.test.ts"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "client/**/*.test.ts"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "harness/**/*.test.ts"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
+
+[[selector]]
+selector = "hook/**/*.test.ts"
+intent = "design-target"
+note = "design.md §11 code impact (RV-050 F-3)"
 
 [[relation]]
 label = "governed_by"

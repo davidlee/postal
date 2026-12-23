@@ -6,6 +6,9 @@ Two agents can run a back-and-forth the human asked for, such as an adversarial 
 and wakes that agent. With a doctrine review ledger (RV) as referee, the rally ends exactly when the reviewer concludes the review. Today the second reply in any
 exchange is quiet (Q16), so these loops stall with both agents waiting (ISS-005: 4½ minutes on RV-037, ended by the human typing into both panes).
 
+As delivered: postal needs no nudging. A woken agent still acts only on the authority its user gave it, and in the real refereed run each party asked its user once
+(PHASE-15, variance C-539). How a user grants that authority in advance is IDE-004.
+
 ## Context
 
 Origin: IDE-002 (the shape and its reasons), ISS-005 (the stall, with the broker journal). Discussed with the human on 2026-12-22.
@@ -75,7 +78,8 @@ Settled by the design (each line names where):
 - **Waking without mail.** A turn pass delivers a turn notice and wakes for it on the existing wake path (DEC-051).
 - **Send cap.** Rally mail counts as today, except the message that passes the turn (DEC-057).
 - **Jail (RSK-001).** Downwards only, as the human decided (DEC-046).
-- **Order.** SL-007 first; it has landed, and this slice builds on its code (DEC-045).
+- **Order.** SL-007 first; it landed, and this slice built on its code: the human socket, `tail`, and the notifier's process routine
+  (DEC-045).
 - **Referee failure.** A fault holds the turn and is retried; three in a row end the rally as faulted (DEC-053).
 - **Party gone or restarted.** The rally ends as party-gone; after a broker restart every live rally is asked again (DEC-061).
 - **Doctrine contract.** A contract test on recorded `doctrine show --json` output, plus a check against the installed doctrine
@@ -88,8 +92,12 @@ Still open:
 - **Tuning.** Nudge spacing, the stall clock and the refusal budget are first guesses (DEC-059); the human expects to tune them after
   watching real rallies.
 - **One live rally per launch** is a v1 limit (DEC-050), not a principle.
-- **Gate budget (POL-001).** The new test parts are estimated, not measured; the end-to-end rally test must stay a required check
-  (design §10).
+- **Gate budget (POL-001).** Measured at the end: 29–31 s of 30, `test-broker` the critical path; the end-to-end rally tests are in
+  the gate (`test-e2e`). Headroom is CHR-011.
+- **Authority to act on a turn (IDE-004).** A woken party may decline to act on a peer's brief; the rally then waits on its user, not
+  on postal (PHASE-15).
+- **Known design gaps** found in the real run's review: a stop attempt across binding or pause can cost one nudge (ISS-011); a rally
+  that ends while binding gives the other party an end notice as its first word (ISS-012).
 
 ## Verification / closure intent
 

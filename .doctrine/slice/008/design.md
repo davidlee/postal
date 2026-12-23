@@ -9,6 +9,11 @@ turn passes, the broker wakes the new holder, even if it has no mail. When the h
 end-of-turn hook refuses, and the agent carries on. The rally ends when its referee says it is over, when a party closes it, when the
 human stops it, at its round limit, or when a party's session ends.
 
+Postal carries a rally to its end unattended: it passes the turn, wakes the holder, refuses its stop and nudges it. Whether a woken
+party acts on its turn is the party's own call. An agent acts on the authority its user gave it, never on a peer's text or on postal's
+words. In the real run with a referee, each party asked its user once before acting (PHASE-15, variance C-539); IDE-004 owns how a
+user can grant that authority in advance. The trial rally without a referee needed no such input (PHASE-18).
+
 A **referee** is an optional program, defined by the human and chosen by agents by name, that the broker asks whose turn it is. The first
 referee, `doctrine-rv`, reads a doctrine review ledger (RV): the rally then ends when nothing in the review is outstanding. A rally with
 no referee passes the turn on each message from the holder.
@@ -153,7 +158,8 @@ only read (§7).
 
 Every transition to `ended` clears the holder and the hold, gives each party a quiet rally notice saying how it ended (DEC-052), and
 settles any turn notice still pending (acknowledged, its wake unneeded), so an ended rally leaves nothing that can wake. A refused rally gives its notice to the opener only: the other party
-was never told of it (DEC-049).
+was never told of it (DEC-049). Any other end while binding gives both parties their quiet end notice, so the other party's first word
+of the rally can be that notice; whether it should is ISS-012's question.
 
 A turn pass happens in two ways. Without a referee: `H` sends a message to `O` (DEC-057 makes it free of the cap). With a referee: an
 answer names `O`'s label. An answer that names `H` again is not a pass; nor is a message from `O`, or a second message from `H` in
@@ -339,9 +345,9 @@ The store applies new facts in `store-fact`, one transaction per change as now:
 
 | Fact | Store |
 |---|---|
-| `(:rally-opened :rally :state :referee :reference :worktree :project :round-limit :parties)` | `rallies` row; two `rally_parties` rows (`:parties` holds launch, opener flag and label) |
-| `(:rally-bound :rally :holder)` | state `open`, holder, hold reset |
-| `(:turn-passed :rally :holder :passes)` | holder, passes, hold reset (`hold_started_at`, `notice`, `stop_allowed_at`, `refusals`, `nudges` cleared) |
+| `(:rally-opened :rally :state :holder :referee :reference :worktree :project :round-limit :parties)` | `rallies` row; two `rally_parties` rows (`:parties` holds launch, opener flag and label). With a holder (no referee): `holder`, and `hold_started_at` = `notice_at` = now (C-117) |
+| `(:rally-bound :rally :holder)` | state `open`, holder, `hold_started_at` = `notice_at` = now, `notice` null: a first hold's `N` is the bind |
+| `(:turn-passed :rally :from :holder :passes)` | holder, passes, `hold_started_at` = now; `notice`, `notice_at`, `stop_allowed_at`, `refusals`, `nudges` cleared. `:from`, the old holder, is for the tail event only |
 | `(:rally-noticed :rally :delivery)` | `notice`, `notice_at`: the turn notice that is now `N` (also for a nudge) |
 | `(:rally-nudged :rally :nudges)` | `nudges` |
 | `(:rally-state-changed :rally :state)` | state `paused`, `open` or `stalled` |
@@ -374,7 +380,8 @@ The core never reads a clock. The store's reads give it ages in seconds, compute
 
 A new pure module, `broker/core/rally.lisp`, holds every rally rule of §2. It reads nothing and runs nothing: the broker passes it a
 **rally view** read in the change's transaction, and it returns bodies (facts without their stamp), an answer value where a request
-asked, and effects. It sits beside `core/mail.lisp` and `core/wakes.lisp`, and depends on neither; `mail.lisp` and `decide.lisp` call it.
+asked, and effects. It sits beside `core/mail.lisp` and `core/wakes.lisp`. It uses `wakes.lisp` (for `see`, below) and never `mail.lisp`, which
+calls it, so it stays pure with no cycle (C-143); `mail.lisp` and `decide.lisp` call it.
 
 ```mermaid
 flowchart TB
@@ -414,7 +421,7 @@ human's requests are today. Both reach the same functions in `rally.lisp`, so ea
   (label nil :type (or null string) :read-only t)
   (act-age nil :type (or null real) :read-only t)     ; seconds since last_act_at
   (turn-age nil :type (or null real) :read-only t)    ; seconds since the launch's turn_at
-  (holder-attempt nil :type (or null stop-attempt) :read-only t))   ; the holder's latest attempt in this hold, for the tick
+  (holder-attempt nil :type (or null stop-attempt) :read-only t))   ; for the tick: the holder's oldest unresolved attempt in this hold, else its latest (C-147)
 
 (defstruct (stop-attempt (:predicate nil) (:copier nil))
   (id nil :type string :read-only t)
@@ -435,7 +442,7 @@ human's requests are today. Both reach the same functions in `rally.lisp`, so ea
   (notice nil :type (or null string) :read-only t)     ; N's delivery
   (notice-age nil :type (or null real) :read-only t)
   (notice-seen-p nil :type boolean :read-only t)       ; wake seen_at, or acknowledged
-  (stop-allowed-since-notice-p nil :type boolean :read-only t)
+  (stop-allowed-since-notice-p nil :type boolean :read-only t)  ; stop_allowed_at set, and notice_at null or not later
   (refusals 0 :type (integer 0) :read-only t)
   (nudges 0 :type (integer 0) :read-only t)
   (asked 0 :type (integer 0) :read-only t)             ; generations
@@ -455,19 +462,24 @@ does (§3, Time).
 |---|---|---|---|---|---|
 | `rally-open` | `decide`, launch | caller's and other's launch (live, project, confinement, worktree), each one's live rally, registered referee names, new rally ID | `open-answer` (below) | `:rally-opened`; with a referee `:referee-asked` 1 | `:answer`; `(:ask-referee rally 1)` |
 | `rally-close` | `decide`, launch | caller's live rally; send reads for `text`; the other party's open wakes | rule 3 (below) | the final message's facts, then `:rally-ended` | `:answer` |
-| `rally-stop` | `decide-rally`, human | the rally (short ID, DEC-039) | rule 2 | `:rally-ended` | `:answer` |
+| `rally-stop` | `decide-rally`, human | the rally (short ID, DEC-039); the holder's open wakes | rule 2 | `:rally-ended` and the end notices | `:answer` |
 | `send`, `reply` | `decide`, launch | the rally of the pair, if open | `rally-mail` (below) | as today, plus rally bodies | as today, plus an ask |
-| `ack` | `decide`, launch | caller's live rally | activity | as today, plus `:party-acted`, ask | ask |
-| `report-turn` | `decide`, launch | caller's live rally | activity; rule 12 | as today, plus `turn_at`, `:party-acted`, `:rally-state-changed` | ask |
-| `stop-check` | `decide`, launch | caller's live rally; the attempt's row, if any; the connection's run | §7 | `:stop-attempted`, `:stop-resolved`, `:stop-refused`, `:stop-allowed` | `:answer`; ask |
+| `ack` | `decide`, launch | caller's live rally | ask (not an act: no `:party-acted`) | as today, plus ask | ask |
+| `report-turn` | `decide`, launch | caller's live rally | activity; rule 12 | as today (`:turn-started` sets `launches.turn_at`), plus `:party-acted`, `:rally-state-changed` | ask |
+| `stop-check` | `decide`, launch | caller's live rally; the attempt's row, if any; the connection's run | §7 | `:stop-attempted`, then the holder's `:party-acted` on an attempt's first request (C-156); `:stop-resolved`, `:stop-refused`, `:stop-allowed` | `:answer`; ask |
 | `report-interrupt` | `decide`, launch | caller's live rally; the connection's run; stored turn; the holder's open wakes | rule 11, §7 Interrupts | `:rally-paused` | `:answer` |
-| `referee-answered` | `decide-rally` | the rally | rules 4–10 | `:referee-answered` or `:referee-faulted`, then §2's | ask again; none else |
-| `rally-tick` | `decide-rally` | the rally; the holder's open wakes; the run claim in memory | the timer, rules 13–14, restart | `:referee-asked`, `:rally-nudged`, `:message-sent`, `:rally-state-changed` | `:ask-referee`; `:notify` at a stall |
+| `referee-answered` | `decide-rally` | the rally; the holder's open wakes | rules 4–10 | `:referee-answered` or `:referee-faulted`, then §2's (rule 7: `:rally-bound`) | ask again; none else |
+| `rally-tick` | `decide-rally` | the rally; the holder's open wakes; the run claim and the fresh set in memory | the timer, rules 13–14, restart, stop deadline | `:referee-asked`, `:stop-resolved`, `:stop-allowed`, `:rally-nudged`, `:message-sent`, `:rally-noticed`, `:rally-state-changed` | `:ask-referee`; `:notify` at a stall |
 | check `:gone`; a new run (check or hello) | `decide`, launch | the launch's live rally; the other party's open wakes | rule 1 | `:rally-ended` (party-gone) and the end notices | none new |
 
 "Activity" and "ask" are one function, `ask-bodies`: if no run is outstanding (`asked = answered`), the bodies `:referee-asked asked+1` and
 the effect `(:ask-referee rally asked+1)`; if one is (`asked > answered`), `:referee-again`, unless `ask-again-p` is already true. Without a
-referee it returns nothing. Activity also records `:party-acted` for the acting party (DEC-059 c).
+referee it returns nothing. Activity also records `:party-acted` for the acting party (DEC-059 c): a rally message that does not pass the
+turn, a `report-turn`, or a stop attempt's first request by the holder. An `ack` asks but is not an act, so it does not restart
+condition c's 30-minute clock (§2; decided at plan, C-154, C-164). A message that passes the turn records none: it starts a new hold.
+
+Every input that can pass or end the rally reads the holder's open wakes, to settle its notice, and gets its notice's message and
+delivery IDs minted before `decide` (C-543).
 
 ### `rally-open`
 
@@ -488,7 +500,8 @@ other content is `request-conflict`. Only a fresh request reaches the rules belo
 
 Otherwise it accepts. Without a referee: `:rally-opened` with state `open`, holder the opener, `passes 0`, and `notice_at` the open
 itself; no turn notice, since the opener is in a turn now, and that first hold counts as seen (§2, The dropped ball). With one: state `binding`, `worktree` the opener's, labels `mine`/`theirs` on the parties, and an ask. The answer is
-`{rally, state}`. The other party learns of the rally only from its first turn notice.
+`{rally, state}`. The other party learns of the rally from its first turn notice, unless the rally ends while binding for a reason
+other than the referee's refusal: then its first word is the quiet end notice (§2, DEC-052; ISS-012).
 
 ### Rally mail
 
@@ -508,7 +521,8 @@ With such a rally:
   or `"referee"` (the referee decides). This is the rally share of ISS-005's clearer results (DEC-063). Tests check that the answer
   and the stored wake rows agree.
 
-A reply to a turn notice or a rally notice is refused as `not-replyable`, as for a stranded notice; they are acknowledged with `ack`.
+A reply to a turn notice or a rally notice is refused as `not-replyable`, as for a stranded notice, with words saying that a notice
+from postal cannot be replied to and to use `ack`.
 
 ### Run claims
 
@@ -516,7 +530,9 @@ A reply to a turn notice or a rally notice is refused as `not-replyable`, as for
 for it again. To close that window, a change that yields `(:ask-referee rally g)` also records the claim `rally → g` in the broker's
 memory **inside** `commit-change`, under the lock, as it sets a launch's attachments today. The runner thread is started by the effect;
 the claim is removed when its `referee-answered` change commits. The tick's restart step asks only for a generation with no claim. So
-each generation has at most one run, and the answer rule (The referee's answer, below) drops any second answer.
+each generation has at most one run, and the answer rule (The referee's answer, below) drops any second answer. An `:ask-referee`
+whose generation is already claimed is not carried out, and the tick counts a claim only when it equals `asked`. The claim is dropped
+under the lock just after its `referee-answered` change commits, matched to its generation.
 
 ### Closing
 
@@ -526,7 +542,8 @@ every rally, with the same two codes. With text, the final message goes through 
 replay by request ID, size) and is stored as rally mail with no wake, no pass, no ask and no turn notice; if the cap refuses it, the
 whole close is refused (`cap-reached`), and nothing changes. Then `:rally-ended` (closed) and the end notices. Because the end is
 decided in the same call, a close at the final pass cannot also end the rally by limit, and the other party is never woken by the
-closing text: it reads it with the end notice at its next turn start. A binding rally can be closed; its text then goes as ordinary
+closing text: it reads it with the end notice at its next turn start. The close's answer has no `rally` member, unlike a send's. A
+binding rally can be closed; its text then goes as ordinary
 quiet mail, since binding mail is ordinary (§2).
 
 ### Turn passing and notices
@@ -572,7 +589,8 @@ The runner (§5) returns the run's exit status and its stdout as text. `referee-
 `{rally, generation, failure}` for a start failure or a timeout. `parse-answer` in `rally.lisp`, pure, turns it into either an answer
 `(turn over parties)` or a fault code: `start-failed`, `timeout`, `exit-nonzero`, `too-long`, `bad-json`, `bad-shape` (not `{turn, over, parties}`,
 `turn` null with `over` false), `not-a-party` (`turn` names no party label), `roles-differ` after binding. Then `decide-rally` applies:
-rule 4 on a fault, rules 5–7 while binding, 8–10 after. An answer is accepted only for the outstanding generation (`generation = asked > answered`); any other, a duplicate or a late one, or one
+rule 4 on a fault, rules 5–7 while binding (rule 7 records `(:rally-bound :rally :holder)`), 8–10 after. A run ended by a signal
+reads as `exit-nonzero`. An answer is accepted only for the outstanding generation (`generation = asked > answered`); any other, a duplicate or a late one, or one
 for an ended rally, is dropped (no facts). If `ask-again-p`, the answer's bodies end with the next ask.
 
 ### The tick
@@ -582,15 +600,22 @@ The check loop (`check-launches`) runs, after the launches, `check-rallies`: for
 
 1. **Restart.** A run is outstanding in the store (`asked > answered`) but has no claim in memory: issue `(:ask-referee rally asked)`
    again (DEC-061). After a broker start every live rally with a referee is asked once: the broker's memory starts with a `fresh` set
-   holding every live rally, and a rally leaves it at its first tick, which asks it (`ask-bodies`) unless step 1 has just restarted it.
+   holding the live rallies read when the broker is made, and a rally leaves it once its first tick's change commits (a failed tick
+   keeps it fresh); that tick asks it (`ask-bodies`) unless step 1 has just restarted it. A rally opened after the start already has
+   its own claimed run, so it is never in the set. A tick makes at most one ask: restart, else fresh, else the timer.
 2. **Timer.** Any live rally with a referee (binding, open, paused or stalled), nothing outstanding, and `answered-age ≥ 60 s`:
    `ask-bodies` (DEC-048). A silent pass or end made outside postal is found within a minute in every state, and a binding rally whose
    first answer faulted is retried though it has no holder to act.
 3. **Stop deadline.** Open, and the holder's attempt in this hold is unresolved and 5 s old or more: `:stop-resolved` (the holder's launch and attempt ID, `allowed`) and
-   `:stop-allowed` (§7).
+   `:stop-allowed` (§7). Known gap (ISS-011): the step keys on the state at the tick, so an attempt begun while the rally was binding or
+   paused, in the same hold and still unresolved when the rally opens, is recorded allowed at once. That sets the drop marker, which can
+   nudge at once and spend one of the hold's two nudges. ISS-011 owns when such an attempt should count, and the change.
 4. **Dropped ball.** Open, and §2's condition a, b or c holds: rule 13 (nudge) if `nudges < 2` and the last nudge is 5 min old or more;
    rule 14 (stalled, and a rally notice to `human`) if `nudges = 2`. `decide-rally` passes the stall's facts through `notify-effects`
    (`core/decide.lisp:214`), with broker words as title and no sender, so the commit carries a `:notify` effect.
+
+Steps 3 and 4 are exclusive in one tick: a drop that step 3 has just recorded is found by step 4 at the next tick, since a
+`:stop-allowed` in the same transaction would not yet count as since `N`.
 
 Ticks that change nothing write nothing: `commit-change` with no facts commits an empty transaction. A tick reads one rally, so its cost
 grows with live rallies, which are few (one per launch at most).
@@ -615,7 +640,8 @@ without a referee is not counted and not refused (DEC-057). Every other rally me
 
 ### Contract
 
-A referee is a program. The broker runs it with exactly two arguments, its own path and the reference, never through a shell, in the
+A referee is a program. The broker runs it with exactly two arguments, its own path and the reference (`argv[0]` and `argv[1]`; SBCL's
+`run-program` sets `argv[0]` itself, so the runner passes only the reference), never through a shell, in the
 rally's worktree (DEC-055), with the broker's own environment: nothing from either party reaches it but the reference (DEC-062). It must
 only read, run nothing taken from the worktree, and print one JSON object on stdout, then exit 0:
 
@@ -633,11 +659,12 @@ Unknown fields are ignored (DEC-007's rule for answers, applied here). Anything 
 
 ### Registry
 
-`main.lisp` gains `referees (getenv-alist)`, read once at start beside `notify-command`. Every variable `POSTAL_REFEREE_<NAME>` whose value
-is not blank registers the name `<NAME>` lower-cased with `_` as `-` (DEC-054). `<NAME>` must be `[A-Z0-9][A-Z0-9_]*`, so the mapping is
+`main.lisp` gains `referees (environment)`, read once at start from the whole environment beside `notify-command`. Every variable
+`POSTAL_REFEREE_<NAME>` whose value is not blank (blank is checked first, and ignored) registers the name `<NAME>` lower-cased with `_` as `-` (DEC-054). `<NAME>` must be `[A-Z0-9][A-Z0-9_]*`, so the mapping is
 one to one and two variables can never give the same name. A value that is not an absolute path, or a `<NAME>` outside that form, stops
 the broker with the variable named, like `POSTAL_NOTIFY`. The broker logs the registered
-names at start. The registry is a list of `(name . path)` passed to `run-broker`; `rally-open`'s reads carry the names only, and the
+names at start. Values are trimmed as `POSTAL_NOTIFY`'s are. The registry is a list of `(name . path)`, sorted by name, passed to
+`run-broker`; `rally-open`'s reads carry the names only, and the
 runner looks the path up.
 
 The human sets them in the broker's user unit through `~/flakes`; the doctrine referee is
@@ -656,6 +683,7 @@ without blocking. When CAPTURE is true, keep at most 64 KiB of stdout and the fi
 stderr, and keep draining past those caps. At the end, whatever happened, send SIGKILL to the whole
 group, reap the leader, and close both pipes. Return the outcome (an exit code, :TIMEOUT, :STOPPED,
 :START-FAILED or :TOO-LONG), stdout as octets, and stderr's head as text.")
+;; LIMIT is required. Any error of RUN-PROGRAM itself (a missing program or directory) is :START-FAILED.
 ```
 
 - **Both pipes, concurrently.** The wait loop polls both pipes with non-blocking reads (`serve-event` on their descriptors) on every
@@ -744,17 +772,17 @@ invalid one, checked by the existing example tests.
 
 | Type | Socket | Roles | Fields | Replay |
 |---|---|---|---|---|
-| `rally-open` | launch | adapter, hook | `with` (launch ID), `limit?` (1–20), `referee?`, `ref?`, `mine?`, `theirs?` | by request ID (DEC-021) |
+| `rally-open` | launch | adapter, hook | `with` (launch ID), `limit?` (1–20: over 20 `field-too-long`, else `bad-message`), `referee?`, `ref?`, `mine?`, `theirs?` | by request ID (DEC-021) |
 | `rally-close` | launch | adapter, hook | `rally` (UUID), `text?` (as `send`'s) | by request ID, before any other rule (§4) |
 | `rally-show` | launch | adapter, hook | `rally?` | a view: none |
 | `stop-check` | launch | adapter, hook | `attempt` (UUID) | by attempt, per launch: an attempt ID is never forgotten; `{expired: true}` after its hold (§7) |
 | `report-interrupt` | launch | adapter, hook | `turn` (as `report-turn`'s) | idempotent: only the current run and turn act (§7) |
-| `rally-stop` | human | human | `rally` (UUID or a prefix of 6+, DEC-039) | by request ID (DEC-036) |
+| `rally-stop` | human | human | `rally` (UUID or a prefix of 6+, DEC-039; several matches: `ambiguous-id` with candidates) | by request ID (DEC-036) |
 | `rally-show` | human | human | `rally?` (UUID or prefix) | a view: none |
 
 `referee`, `ref`, `mine` and `theirs` come all four or none (`bad-message`). `ref` is 1–64 characters of `[A-Za-z0-9._:-]` starting with a
-letter or digit; `mine` and `theirs` 1–64 of `[a-z0-9._-]`, starting likewise, and different; `referee` is a registry name (DEC-062,
-DEC-054). Over-long values get `field-too-long` as today. DEC-038's socket table gains these rows; the admin socket gains nothing.
+letter or digit; `mine` and `theirs` 1–64 of `[a-z0-9._-]`, starting likewise, and different; `referee` is 1–64 characters, a
+registry name (DEC-062, DEC-054). Over-long values get `field-too-long` as today. DEC-038's socket table gains these rows; the admin socket gains nothing.
 
 `rally-show` on the launch socket shows only the caller's rallies: the live one, and with `rally` an ended one it was a party to. On the
 human socket it shows every live rally, or one by ID, ended or not; the list is fitted under the 960 KiB answer bound with `more` (§8).
@@ -767,7 +795,8 @@ It is a view (`read-under-lock`).
 ```
 
 `rally-open` answers `{rally, state}`, `state` being `binding` or `open`. `rally-close` and `rally-stop` answer `{rally, state: "ended",
-reason}`, and `rally-close` with text adds the final message's `message` and `delivery`. `report-interrupt` answers `{rally?, state?}`.
+reason}`, and `rally-close` with text adds the final message's `message` and `delivery`. `report-interrupt` answers `{rally, state}`
+while the caller is in a live rally, and `{}` otherwise.
 
 `stop-check` answers:
 
@@ -775,8 +804,9 @@ reason}`, and `rally-close` with text adds the final message's `message` and `de
 {"hold": true, "rally": "3f9a21c0-…", "pending": false, "words": "postal: you hold the turn in rally 3f9a21c0 …"}
 ```
 
-`rally` and `words` are absent when `hold` is false and the caller is in no live rally. `words` is fixed broker text (DEC-032) that the
-hook passes to the harness as the reason for continuing (§7).
+`rally` and `words` are absent when `hold` is false and the caller is in no live rally; while it is in one, every answer carries them,
+and the hook uses `words` only with `hold: true`. `words` is fixed broker text (DEC-032) that the hook passes to the harness as the
+reason for continuing (§7).
 
 `rally-show` answers `{rallies: [rally object]}`:
 
@@ -788,7 +818,7 @@ hook passes to the harness as the reason for continuing (§7).
  "refusals": 1, "nudges": 0, "fault": null, "end_reason": null}
 ```
 
-`round` is `floor(passes / 2) + 1` while live; `since_turn` is seconds since the party's last turn start, or null (DEC-060).
+`round` is `min(limit, floor(passes / 2) + 1)`; `since_turn` is seconds since the party's last turn start, or null (DEC-060).
 
 `send` and `reply` answers inside an open rally gain:
 
@@ -818,20 +848,24 @@ refuses at binding is not an error: the open succeeded, and the outcome comes la
 
 DEC-040's events gain one per rally fact the human sees (DEC-063): `rally-opened`, `rally-refused`, `turn-passed` (with round and limit),
 `rally-nudged`, `rally-paused`, `rally-stalled`, `rally-resumed`, `referee-faulted` (with code), `rally-ended` (with reason). Each carries
-the rally's ID, both parties as full launch ID and name, the rally's project (stored at open, §3, so a later new run cannot change it), and the referee and reference, so the human can read the
-detail through the referee's own CLI.
+`rally`, `project` (stored at open, §3, so a later new run cannot change it), `referee`, `reference` and `parties` (`[{launch, name}]`,
+opener first), so the human can read the detail through the referee's own CLI. `turn-passed` adds `from`, `to`, `round` and `limit`;
+`referee-faulted` adds `code`; `rally-ended` adds `reason`. `rally-stalled` and `rally-resumed` come from `:rally-state-changed`;
+`:rally-bound` and `:rally-noticed` give no event, since the bind shows as its turn notice and rally notice.
 
 **Filters** (DEC-040's `--from`, `--to`, `--project`). `--project` matches the rally's project. `turn-passed` is directional: `from` is
 the old holder and `to` the new one, matched by launch ID or name as message events are. Every other rally event is symmetric: `--from`
 or `--to` matches it when either party matches. So `postal tail --project postal` and `postal tail --from postal.15` both show a stall
-of postal.15's rally.
+of postal.15's rally. As for every tail event, the broker sends these fields and the CLI matches them (`cli/format.ts`); the `tail`
+request gains no filter.
 
 **History** (`tail --history N`). Rally events are built from stored rows like the rest of history: `rally-opened` from `opened_at`,
 `rally-refused` and `rally-ended` from `ended_at` and the end reason, and turn notices and rally notices as the message rows they are.
 The intermediate states (`turn-passed`, `rally-nudged`, `rally-paused`, `rally-stalled`, `rally-resumed`, `referee-faulted`) are
 live-only, as intermediate wake statuses are today: a subscriber sees them as they happen, and history shows their effect through the
 notices. The history/live boundary and the 960 KiB fit are unchanged. `referee-asked`, `referee-answered` without a change, `stop-*` and `party-acted` facts produce no event; they stay in the broker log.
-Turn notices and rally notices are deliveries, so they appear as `tail`'s existing message events, with their kind.
+Turn notices and rally notices are deliveries, so they appear as `tail`'s existing message events, named by their kind (`turn-notice`,
+`rally-notice`) and with no sender, as a stranded notice is.
 
 <!-- doctrine:section sec-7 -->
 ## 7. Hooks: the stop guard and interrupts
@@ -896,7 +930,7 @@ Fixed broker text, from `notice-text` (§4), for example:
 ```text
 postal: you hold the turn in rally 3f9a21c0 with postal.17 (round 4/20). Referee doctrine-rv RV-042: you are the responder.
 Act on the review in doctrine before you stop; the turn passes when the referee says so. If you need the human, say so and stop:
-after 3 refusals in a turn postal lets you stop. To end the rally, use postal_rally_close.
+after 3 refusals while you hold the turn postal lets you stop. To end the rally, use postal_rally_close.
 ```
 
 The words tell the agent the escape: it can always reach the human, at the cost of the rally stalling.
@@ -911,10 +945,11 @@ event (`codex-2026-10-26/hooks.md:183-184`), and the hook's own 1 s limit applie
 | Event | The hook does | Output |
 |---|---|---|
 | `Stop` | the stop attempt above, with its own limit of 4 s instead of the 1 s `DEFAULT_LIMIT` | `{"decision": "block", "reason": words}` to block; nothing to allow |
-| `Interrupt` | `report-interrupt {turn}` with the interrupted turn's ID from the event, within the 1 s limit | nothing |
+| `Interrupt` | `report-interrupt {turn}` with the interrupted turn's ID from the event (read as a prompt event's), within the 1 s limit; without a valid turn it does not connect | nothing |
 
 The hook does not consult `stop_hook_active`: the broker's per-hold budget of three refusals is the loop guard (DEC-058), and it holds
-across the harness's own guard. Whether a blocked stop starts a new turn ID, and so resets the send cap, is a plan verification item
+across the harness's own guard. `stop-attempt` in `client/stop-attempt.ts` is the one stop attempt, used by the hook and by pi.
+Whether a blocked stop starts a new turn ID, and so resets the send cap, is a plan verification item
 (inq-20); DEC-057 makes the design independent of the answer.
 
 ### pi
@@ -923,7 +958,7 @@ across the harness's own guard. Whether a blocked stop starts a new turn ID, and
 
 - `agent_before_settle`: the stop attempt above. To block, it returns `{entries: [custom message with words], continue: true}`; pi allows
   one continuation per settle, and each continuation settles again, which is a new attempt.
-- `agent_settled` with `aborted: true`: `report-interrupt` with the turn ID that `before_agent_start` reported. The extension keeps that ID
+- `agent_settled` of an aborted run (pi's settle event has no `aborted` field; the handler reads `ctx.signal?.aborted`): `report-interrupt` with the turn ID that `before_agent_start` reported. The extension keeps that ID
   in its own variable for the whole turn; today's `unseen` record, which `context` clears once the notice is in a request, is not it.
   pi suppresses continuation when aborted, so no stop attempt competes with it.
 
@@ -967,7 +1002,8 @@ timestamps back. The tick is called directly, not waited for. The referee in sto
 temporary directory that prints what the test wrote to a file, or sleeps, or exits non-zero, so every fault code is reachable without
 doctrine.
 
-**Budget.** The gate takes 23 s after SL-007, of 30 (POL-001). The new parts run in parallel; their cost is an estimate until
+**Budget.** The gate took 28 s of 30 after SL-007 (POL-001; measured at plan, C-461), with `test-broker` the critical path. At this
+slice's end it takes 29–31 s (`test-broker` 22–24 s); CHR-011 owns the headroom. The new parts run in parallel; their cost is an estimate until
 measured, and each phase records the gate's measured time. Real processes stay fast by injected limits: the referee limit is a broker
 key (0.5 s in tests, §5), and the hook's poll interval and deadline are parameters of its tested function, as `TOOL_TIMES` is in pi. A
 sleeping stub referee therefore times out in half a second, through the real runner, kill and reap.
@@ -1065,6 +1101,10 @@ runs to its end with no human input after the opening prompt. It also settles tw
 - whether a `Stop`-hook continuation starts a new turn ID in Claude and Codex (inq-20), and so resets the send cap;
 - how often the early handover of DEC-056 makes turns pass, as the basis for any later debouncing.
 
+Result (PHASE-18, PHASE-15): postal's part ran unattended, but each party asked its user once before acting on its turn (C-539, §1,
+IDE-004). A refused stop's continuation keeps its turn ID in both harnesses, so refusals do not reset the cap. DEC-056's early
+handover passed 1 of 2 turns early.
+
 <!-- doctrine:section sec-11 -->
 ## 11. Code impact
 
@@ -1086,11 +1126,15 @@ runs to its end with no human input after the opening prompt. It also settles tw
 | `broker/postal-broker.asd`, `broker/t/package.lisp` | the new files and test files |
 | `client/tools.ts`, `client/protocol.ts` | three tools, request and answer types (§8) |
 | `client/inbox-text.ts` | the two notice kinds (§8) |
+| `client/rally-text.ts` | new: rally text shared by the tools and the CLI (§8) |
+| `client/stop-attempt.ts` | new: the stop attempt, shared by the hook and pi (§7) |
+| `broker/core/notification.lisp` | title "postal: rally notice" for a notice with no sender (§3) |
+| `tsconfig.json`, `biome.json` | `referee/` in the TypeScript project, so typecheck and lint reach it (RV-042 F-31) |
+| `cli/*.test.ts`, `client/*.test.ts`, `harness/**/*.test.ts`, `hook/*.test.ts` | tests of the above (§10) |
 | `client/main-session.ts` | `Stop` and `Interrupt` events (§7) |
 | `hook/postal-hook.ts` | the stop attempt and the interrupt report (§7) |
-| `harness/claude/settings.json`, `harness/codex/hooks.json` | `Stop` and `Interrupt` entries, 5 s timeout (§7) |
+| `harness/claude/settings.json`, `harness/codex/hooks.json` | `Stop` entry (5 s timeout) and `Interrupt` entry (2 s) (§7, C-432) |
 | `harness/pi/postal.ts` | `agent_before_settle` and `agent_settled` handlers (§7) |
-| `mcp/server.ts` | registers the new tools from `TOOLS` (no logic of its own) |
 | `cli/commands.ts`, `cli/format.ts` | `postal rally show`, `postal rally stop`; notice kinds in `thread`, `queues`, `tail`; rally event filters (§6, §8) |
 | `referee/doctrine-rv.ts`, `referee/fixtures/` | new: the doctrine referee and its fixtures (§5) |
 | `launcher/postal-launch.ts` | jj workspace root and project (§9) |
@@ -1102,9 +1146,9 @@ runs to its end with no human input after the opening prompt. It also settles tw
 
 ### Records this design changes
 
-DEC-038 (socket and request table: seven rows) and DEC-040 (tail events) are extended by DEC-063, not superseded. RSK-001 is amended
-(rallies and referees). The scope's Risks section and DEC-045's "design, not code" wording are refreshed from this design at close-out
-(RV-041 F-7). IMP-538 (doctrine) should name the meaning of `awaiting`.
+DEC-038 (socket and request table: seven rows) and DEC-040 (tail events) are extended by DEC-063, not superseded; each records it
+(RV-050 F-10). RSK-001 is amended (rallies and referees). The scope's Risks section and DEC-045's "design, not code" wording are
+refreshed from this design (RV-041 F-7, RV-050). IMP-538 (doctrine) names the meaning of `awaiting`.
 
 <!-- doctrine:section sec-8 -->
 ## 8. Surface
@@ -1152,7 +1196,9 @@ acknowledge them with `postal_ack`.
 
 `postal rally show [R]` and `postal rally stop R`, in SL-007's CLI (`cli/commands.ts`, `cli/format.ts`) on the shared client, with short
 IDs (DEC-039). `show` prints
-one block per rally in the form of `rally-show`'s object; `stop` prints how the rally ended.
+one block per rally in the form of `rally-show`'s object, with an 8-character short ID; `stop` prints `rally <id8> ended <reason>`. The
+agent's `postal_rally_show` text uses the full rally ID, so it can be passed to `postal_rally_close`. Tail lines show a rally without a
+referee as `-`; their exact form is `cli/format.ts`'s.
 
 ### Status
 
@@ -1197,8 +1243,10 @@ Every other outcome refuses the registration, as the git branch already does for
 out, ends on a signal, exits with another error, prints no single absolute path, or a `.jj/repo` pointer that is unreadable or resolves to
 no directory. A launch must never record an invented worktree, because the referee runs there.
 
-`jj` runs with the same time limit and clean environment as `git` (`ask`). The launcher needs `jj` at run time, on the host, before any
-jail: `flake.nix` puts it on the launcher wrapper's `PATH`, as it does `git` and `zmx`, and in the development shell. A directory in no
+`jj` runs with the same time limit as `git` (`ask`), and git's clean environment without any `GIT_*` variable, with `LC_ALL=C`; jj has
+no `GIT_DIR`-like variable. "In no jj workspace" means stderr starting `Error: There is no jj repo`. Output with a control character, or
+that is not one absolute path, refuses, as does an empty `.jj/repo` file. The launcher needs `jj` at run time, on the host, before any
+jail: `flake.nix` appends it last to the launcher wrapper's `PATH`, so the host's own tools win, and puts it in the development shell. A directory in no
 repository at all keeps today's behaviour. This also fixes today's wrong project for a non-colocated workspace, which registers under its
 directory's basename.
 

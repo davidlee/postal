@@ -152,3 +152,40 @@ code takes in F-8, `doctrine knowledge show DEC-052`. IDE-004 is the open author
   jail rule. If it does not, REV amend (C-444).
 - **F-10 · doctrine IMP-538 (cross-repo, not a postal REV):** note in the doctrine repo that `awaiting` needs a named
   meaning (C-446).
+
+## Reconciliation Outcome
+
+The user invoked `/reconcile & close`. I took that as agreement to apply the brief as written.
+
+### Direct edits applied
+- **F-2:** design.md §7 words: "while you hold the turn". The code was fixed at audit. ISS-009 is closed.
+- **F-3:** the selector registry: `mcp/server.ts` removed; 9 design-target selectors added (`client/rally-text.ts`,
+  `client/stop-attempt.ts`, `broker/core/notification.lisp`, `biome.json`, `tsconfig.json`, and the TS test globs). §11's table
+  is updated to match, and its `mcp/server.ts` row removed. `doctrine slice conformance 8` now reports 0 undelivered, and the 25
+  undeclared paths are doctrine records only.
+- **F-4:** design.md:
+  - §3: `:rally-opened` carries `:holder` (C-117); `holder-attempt` (C-147).
+  - §4: rally.lisp uses wakes.lisp (C-143). Each-input table: the ack is not an act (C-154, C-164); the stop attempt records
+    `:party-acted` (C-156); the `report-turn` column is `launches.turn_at`; the `rally-tick` facts; the reads of
+    `referee-answered` and `rally-stop` (C-543); rule 7's `:rally-bound`.
+  - §11: hook timeouts (C-432). §10: the gate time (C-461).
+- **F-5:** design.md: the execution-time readings, in §3 (fact columns, `stop-allowed-since-notice-p`), §4 (ask per tick, the
+  fresh set, steps 3 and 4 exclusive, claims, the close answer, notice replies, signal → `exit-nonzero`), §5 (argv, registry,
+  runner start failure), §6 (limit and referee bounds, report-interrupt answer, stop-check words, `ambiguous-id`, round, tail event
+  fields and client-side filtering), §7 (Interrupt turn, pi aborted guard, shared stop attempt), §8 (CLI forms, full ID in agent
+  text) and §9 (jj environment, refusals, PATH order).
+- **F-6:** design.md §1 (authority paragraph), §10 (the real run's results) and slice-008.md User Impact ("As delivered").
+- **F-7:** design.md §4 tick step 3: the known gap, owned by ISS-011.
+- **F-8:** design.md §2 (end notices while binding) and §4 rally-open: qualified, owned by ISS-012.
+- **F-10, scope part:** slice-008.md Risks: Order, Gate budget, and new lines for IDE-004 and ISS-011/012.
+
+### Governance
+- **DEC-038, DEC-040:** each now records that DEC-063 extends it (`doctrine knowledge edit`, appended prose). These are knowledge
+  records, which a REV cannot target (it takes SPEC, PRD, REQ, ADR, POL and STD). REV-003 was created for them, then abandoned
+  with no rows.
+- **DEC-045:** already refreshed at design (RV-041 F-7, verified). No write.
+- **RSK-001:** already carries the rally and referee amendments (the "downwards only" and "Rally referees" paragraphs). No write.
+- **IMP-538 (doctrine):** already names the values of `awaiting` and that it means whose turn. No write.
+
+### Follow-ups carried (not reconcile writes)
+- CHR-011 (F-9), ISS-011 (F-7), ISS-012 (F-8), IDE-004 (F-6).
