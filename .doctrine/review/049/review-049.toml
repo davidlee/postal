@@ -1,0 +1,123 @@
+id    = 49
+slug  = "code-review-brokercorerallylisp-phase-15-real-run-third-claude-raises"
+title = "Code review: broker/core/rally.lisp (PHASE-15 real run, third: Claude raises)"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "code-review"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "raiser"
+responder = "responder"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = "Code review of broker/core/rally.lisp against SL-008 design §2–§7: the open refusals, transition table rules 1–15, notice words, passes and ends, ask generations, referee answer parsing and faults, tick steps 1–4, the dropped-ball conditions, stop-check rules 1–6, interrupts, rally mail, closing and retirement. Unit tests in broker/t/core/rally-test.lisp were read in full; broker/t/rally-test.lisp and rally-tick-test.lisp were skimmed. Findings: F-1 → ISS-011, F-2 → ISS-012 (both follow-up), F-3 aligned. All verified; nothing outstanding."
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-008"
+phase = "PHASE-03"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "minor"
+title = "Stop deadline marks a drop for an attempt made while paused or binding"
+detail = """
+broker/core/rally.lisp:722-734 `stop-deadline-bodies` resolves the holder's unresolved attempt of the current hold as allowed and emits `:stop-allowed` (the drop marker, condition a) whenever the rally is :open at tick time. It does not consider the state in which the attempt began. The tests (broker/t/core/rally-test.lisp:962-963) assert that a paused or stalled rally gets no deadline resolution, so such an attempt stays unresolved until the rally opens again.
+
+Scenario 1 (paused): H holds an open rally with a referee. Esc pauses it (rule 11). H's Stop hook fires: a new attempt with target asked+1, so the answer is pending (§7 rule 5). The referee is slow, so the hook gives up after 3 s. H's next turn start resumes the rally (rule 12): it is open again, in the same hold (passes unchanged). At the next tick the attempt is ≥5 s old, unresolved, hold = passes, state :open. The tick records :stop-resolved allowed and :stop-allowed. Then stop_allowed_at ≥ notice_at, so condition a holds, and the following tick nudges H (nudges 0 → nudge due at once). H has just started a turn.
+
+Scenario 2 (binding): the opener makes a stop attempt while the rally is binding (hold 0, target g). Answer g binds the rally with the opener as holder. :rally-bound resets the hold but not passes, so the attempt's hold 0 still equals the current hold. If the hook gave up before the answer, the tick marks the drop, although the attempt began before N (the bound turn notice) and H has not yet seen its turn notice.
+
+Contract: §7 rule 6 says "A stop by ... anyone while the rally is paused, stalled or binding, resolves allowed and leaves the holder's clocks alone". §2 condition a counts a stop attempt "since N ... while H held the turn" in an open rally. Design §4 tick step 3 says only "Open, and the holder's attempt in this hold is unresolved", so the code follows the letter of step 3 against rule 6 and condition a. The effect is a spurious nudge, which also spends one of the hold's two nudges and brings a stall nearer.
+
+Possible fix: let the deadline resolve an attempt in every live state, and emit :stop-allowed only when the rally is open and the attempt began after N (attempt age < notice age)."""
+disposition = "follow-up"
+response = """
+Accepted for investigation and correction as ISS-011. The tick observes only current state, hold and attempt age, so an unresolved attempt made while paused or binding can produce an allowed/drop marker after reopening. The design's tick and stop-attempt descriptions do not settle every cross-state case clearly; ISS-011 preserves the ambiguity and requests a decision plus regression coverage before changing behavior. The proposed age-versus-notice test alone does not distinguish a paused attempt begun after the existing notice. No source fix is made in this review, as instructed.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = """
+Accepted for investigation and correction as ISS-011. The tick observes only current state, hold and attempt age, so an unresolved attempt made while paused or binding can produce an allowed/drop marker after reopening. The design's tick and stop-attempt descriptions do not settle every cross-state case clearly; ISS-011 preserves the ambiguity and requests a decision plus regression coverage before changing behavior. The proposed age-versus-notice test alone does not distinguish a paused attempt begun after the existing notice. No source fix is made in this review, as instructed.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "ISS-011 exists, states both scenarios, and asks for a contract decision and regression tests on the deadline and polling paths. The responder's caveat is correct: attempt age against the notice age alone does not separate a paused attempt that began after N. Resolving in every live state, as also suggested, covers that case. ISS-011 leaves the choice open."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = "A binding rally that ends other than refused notifies a party that was never told of it"
+detail = """
+broker/core/rally.lisp:392-408 `end-bodies` limits the recipients to the opener only for reason :refused. A binding rally can also end as closed (rule 3, DEC-052 allows closing a binding rally), stopped (rule 2), faulted (rule 4, e.g. a referee that fails three times before the first answer) or party-gone (rule 1). In each case the non-opener gets a rally notice, "postal: rally X with Y has ended: ...", for a rally it never heard of. §4 rally-open: "The other party learns of the rally only from its first turn notice". §2: "the other party was never told of it (DEC-049)". The test every-end-settles-the-pending-notice-and-notifies-both-parties (broker/t/core/rally-test.lisp:406) uses only an open `referee-rally`, so no test covers a binding end.
+
+This is drift between two binding statements, not a plain code bug. DEC-052 and the §2 invariant say "every end gives each party a quiet notice", and they exempt only refused. The DEC-049 rationale for the exemption, that the other party was never told, applies to every end of a binding rally. Either the design should extend the exemption to every end from binding (the code then keys on the view's state :binding, not on reason :refused), or it should say on purpose that the non-opener's first word can be an end notice. A test should then pin the chosen behaviour for a binding end."""
+disposition = "follow-up"
+response = """
+Accepted as a contract clarification and follow-up, ISS-012. The code sends a quiet end notice on non-refused binding ends, in accord with the explicit end rule and DEC-052, but §4's first-turn-notice statement conflicts with that behavior. DEC-049's no-wake rule is not itself violated by a quiet notice. The item requires the user to settle the conflicting statements before any behavior is changed and calls for a binding-end test; no source fix is made here.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = """
+Accepted as a contract clarification and follow-up, ISS-012. The code sends a quiet end notice on non-refused binding ends, in accord with the explicit end rule and DEC-052, but §4's first-turn-notice statement conflicts with that behavior. DEC-049's no-wake rule is not itself violated by a quiet notice. The item requires the user to settle the conflicting statements before any behavior is changed and calls for a binding-end test; no source fix is made here.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "ISS-012 exists. It records the §4 against §2/DEC-052 conflict for the user to settle, and it asks for binding-end tests. The responder's point that the end notice is quiet, and so wakes nobody, is correct."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "nit"
+title = "A stop attempt's :party-acted is decided in decide.lisp, outside rally.lisp"
+detail = """
+§4 says rally.lisp "holds every rally rule of §2" and "Activity also records :party-acted for the acting party". §2 condition c and §3 last_act_at count a stop attempt as an act. `new-stop-attempt` (broker/core/rally.lisp:804-814) emits :stop-attempted and the ask, but not :party-acted. `holder-acted` in broker/core/decide.lisp:539-545 adds :party-acted afterwards by scanning the bodies, and only for the holder. Its docstring admits the gap ("§4's row of stop-check omits the fact"). So part of condition c's rule lives in decide.lisp, and it differs from every other activity: ack, report-turn and messages go through `activity-bodies` for either party. stop-check-answer's own tests cannot see the fact.
+
+Suggestion: have new-stop-attempt use `activity-bodies` (or add the party-acted body itself), drop holder-acted, and correct §4's stop-check row. A non-holder's act is harmless, because only the holder's act-age is read."""
+disposition = "aligned"
+response = """
+The placement is as described, but I do not find an observable correctness defect warranting a change. hook-outcome applies holder-acted to every newly emitted stop-attempted body, so the holder's last-act clock is updated once and polls do not update it. A non-holder's earlier act cannot affect the later holder's condition-c clock because the later turn notice bounds it. The delegation into decide.lisp is documented and the design's own stop-check fact row omits party-acted; relocating this correctly functioning wiring alone does not justify a backlog item. A direct cross-layer regression test would be useful if this seam changes.
+"""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "aligned"
+response = """
+The placement is as described, but I do not find an observable correctness defect warranting a change. hook-outcome applies holder-acted to every newly emitted stop-attempted body, so the holder's last-act clock is updated once and polls do not update it. A non-holder's earlier act cannot affect the later holder's condition-c clock because the later turn notice bounds it. The delegation into decide.lisp is documented and the design's own stop-check fact row omits party-acted; relocating this correctly functioning wiring alone does not justify a backlog item. A direct cross-layer regression test would be useful if this seam changes.
+"""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Accepted as aligned. holder-acted runs for every stop-check outcome. Only a first request emits :stop-attempted, so a poll adds no act. Only the holder's act-age is read, and the later turn notice bounds it. No behaviour defect: placement only, and the docstring records it."
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

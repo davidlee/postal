@@ -127,6 +127,25 @@ Host install with the user's consent ("HEAD, go"): 11f2483 pushed and installed 
   or 15 in doubt. Awkward points to the backlog: 1 → ISS-009, 2 → IMP-008 (existing), 4 → ISS-010; the rewrites → IMP-009;
   3 is an inference, not filed. Next: PHASE-15.
 
+## Real run with a referee (PHASE-15, 2026-12-23)
+
+Consent ("Yes, go"): `~/flakes/features/agents/postal.nix` gives the broker `POSTAL_REFEREE_DOCTRINE_RV` (uncommitted, for the
+user); backup `20261223T032333Z-2801472`; broker log "referees: doctrine-rv" (EX-1). `just check-doctrine-contract` agreed on
+RV-046 first. Details: the phase sheet, "Findings".
+
+- **Run 1, RV-047** (code review of `referee/doctrine-rv.ts`, Codex raiser opened): 0 findings, concluded alone; `over`, 0 passes.
+- **Run 2, RV-048** (`broker/core/rally.lisp`, same roles): 0 findings, concluded alone; `over`, 0 passes.
+- **Run 3, RV-049** (same target, Claude raiser opened, Codex responder): 3 findings; `over` with 2 passes at 15:20:14. The
+  broker and the referee did their part throughout (turn passes on the ledger's `awaiting`, stop refusals 3 per hold, nudges).
+  Each party, woken onto its turn, declined to act without the user's authorisation — Codex on a peer's brief, Claude even
+  with the grant in its opening prompt. The user authorised each once.
+- **EX-2:** the referee's mechanics ran end to end unattended; the run as a whole needed two human inputs, for authority, not
+  for postal. Filed as IDE-004 (where a narrow grant to act on a turn comes from, without trusting peer text).
+- **EX-3:** DEC-056's early handover passed 1 of 2 turns early (the ledger flipped 11 s before the raiser's brief was sent).
+- **Review output:** ISS-011 (stop deadlines across rally state changes), ISS-012 (end notices for binding rallies), from
+  RV-049 F-1 and F-2; F-3 aligned.
+- **VH-1:** (pending the user).
+
 ## Autonomy log
 
 
