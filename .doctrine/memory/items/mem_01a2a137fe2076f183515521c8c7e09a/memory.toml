@@ -1,0 +1,42 @@
+memory_uid = "mem_01a2a137fe2076f183515521c8c7e09a"
+schema_version = 1
+lifespan = "procedural"
+memory_type = "pattern"
+status = "active"
+title = "verify-vt keywords are exact and case-sensitive; run it at each phase close"
+summary = "A phase can end with the gate green and its VT gate red: run `doctrine slice verify-vt <id>` before marking a phase done."
+created = "2026-12-23"
+updated = "2026-12-23"
+
+[scope]
+paths = []
+globs = []
+commands = ["doctrine slice verify-vt"]
+tags = ["doctrine", "verification", "plan"]
+workspace = "default"
+repo = "github.com/davidlee/postal"
+repo_id_kind = "remote"
+repo_id_confidence = "high"
+
+[git]
+anchor_kind = "checkout_state"
+commit = ""
+tree = "f189cb08c4d1fcbde6f2dadc62d995d442f93f9e"
+ref_name = "refs/heads/main"
+checkout_state_id = "0186e29b4a24ec498f8e0d39561876b6f6daa34ebbb1ed62b3bcf7d567da8ff6"
+base_commit = "13524ae26183dc455bad30b4192dda1ea61ac52b"
+verified_sha = ""
+normalizer = "forget.checkout.v1"
+
+[review]
+verification_state = "unverified"
+reviewed = ""
+review_by = ""
+
+[trust]
+trust_level = "medium"
+
+[ranking]
+severity = "none"
+weight = 0
+
