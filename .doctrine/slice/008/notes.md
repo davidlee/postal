@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-14 completed · next PHASE-18 — needs the user (host consent and presence); then PHASE-15
+fresh-as-of: 2026-12-23 · PHASE-18 completed (trial passed; EX-4: proceed as planned) · next PHASE-15 — needs the user (referee registration in ~/flakes, restart, a real doctrine-rv run)
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -100,6 +100,32 @@ fresh-as-of: 2026-12-23 · PHASE-14 completed · next PHASE-18 — needs the use
 - User ruling (2026-12-23, mid-run): **PHASE-18 deferred, not dropped.** The trial needs host acts and the user's presence; it waits, with PHASE-15, for when the user is present. **Waiver:** PHASE-08/EN-2 and PHASE-12/EN-1 read "the PHASE-18 review outcome" — in its place the outcome is **proceed as planned** (user, 2026-12-23), to be revisited once the trial runs. Drive PHASE-08, 17, 12, 14 unattended; halt before PHASE-15 (host consent).
 - Same ruling covers PHASE-14/EN-1's "PHASE-18 done": waived, since the user named PHASE-14 among the phases to drive unattended. PHASE-14 proves the sequence through real processes in the gate; the host trial stays with PHASE-18.
 - Gate command from PHASE-13 on: `nix develop -c just gate` (jujutsu from this flake's devShell).
+
+## Trial without a referee (PHASE-18, 2026-12-23)
+
+Host install with the user's consent ("HEAD, go"): 11f2483 pushed and installed (broker, launcher, `~/.local/lib/postal` in
+`~` and jail `agent`, pi pins), no referee registered; DB backup `20261223T022635Z-2691644`, then migration 6. `Stop` and
+`Interrupt` merged into the Claude and Codex homes; Codex hooks approved. Record in detail: the phase sheet, "Findings".
+
+- **Preflight rally ffa52b83** (EX-1): each harness's holder had three `Stop`s refused with the broker's words, the fourth
+  allowed; a nudge then woke it. Esc in Codex paused the rally (`rally-paused` in live `postal tail`), the next prompt resumed it.
+- **Trial rally 850a1337** (EX-2): Codex opened it with Claude, limit 4, on the "To rallies" text of `docs/install.md`; it ran to
+  its limit in 2 minutes, 8 passes, with no human input, nudge, pause or stall. Refused `Stop`s: Claude twice, Codex once; each
+  agent then sent and the turn passed.
+- **EX-3:** in both harnesses a refused `Stop`'s continuation keeps its turn ID (Claude `0f8dc301`, `e68d4674`; Codex
+  `01a2a0e7-c77d…`): the send cap is not reset by refusals.
+- **Awkward:**
+  1. The refusal text says "after 3 refusals in a turn"; the budget is per hold (DEC-058). After a nudge's wake the agent
+     expected a fresh budget and was allowed at once.
+  2. A nudge's wake reads "you have mail waiting… from other agents", and Claude Code frames it as "Another Claude session sent a
+     message"; it is postal's own notice (IMP-008).
+  3. (Inference) A wake is easy to miss in the Codex TUI: the user read Codex as not woken when it had been.
+  4. The message that reaches the limit is delivered quiet after `rally-ended`; the partner sees it only at its next inbox look.
+- **Output:** six agreed rewrites of the "To rallies" subsection (phase sheet), not applied.
+- **EX-4 review (user, 2026-12-23): proceed as planned.** This ratifies the "proceed as planned" waivers of PHASE-08/EN-2,
+  PHASE-12/EN-1 and PHASE-14/EN-1 recorded under the PHASE-18 deferral; the trial put none of the decisions behind 08, 17, 12, 14
+  or 15 in doubt. Awkward points to the backlog: 1 → ISS-009, 2 → IMP-008 (existing), 4 → ISS-010; the rewrites → IMP-009;
+  3 is an inference, not filed. Next: PHASE-15.
 
 ## Autonomy log
 
