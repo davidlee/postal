@@ -26,3 +26,12 @@ Raised by the human, 2026-12-22, during SL-008 research.
 - For rallies: refuse to open, or warn, when a party is above a context threshold; prefer handing over to a fresh session (doctrine `/handover`).
 
 **Related:** SL-008, IDE-001, DEC-027, DEC-034, brief-full Q14.
+
+## Field data (2026-12-23, EVD-044)
+
+In orrery SL-051's rallies the designer (Claude) was woken at about 145k
+context in the inquiry and 230k to 269k in the review. Turns were 1 to 3
+minutes apart, so the cache was probably warm for most wakes (inference).
+The real cost was context quality: the human forced a handover at about
+280k, where the results decline. A wake budget alone does not address that;
+see IDE-001's note on driving a handover.

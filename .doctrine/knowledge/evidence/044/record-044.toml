@@ -1,0 +1,25 @@
+schema = "doctrine.knowledge"
+version = 1
+
+id = 44
+slug = "first-real-rallies-orrery-sl-051"
+title = "First real use of rallies: SL-051's adversarial design in orrery, 2026-12-23"
+record_kind = "evidence"
+status = "captured"
+created = "2026-12-23"
+updated = "2026-12-23"
+tags = []
+
+[facet]                         # every field typed; seeded empty (captured later)
+datum        = "Three rallies, 30 passes, none lost; a referee-ended rally woke nobody (17 min idle); a holder waiting for the human cost 3 refusals and a nudge; 38 acks of turn-notices"
+provenance   = "inspection"               # inspection | experiment | reproduction | citation
+confidence   = "high"               # low | medium | high
+
+[evidence]                      # free-text citations (supports / contradicts / notes)
+supports    = ["ISS-010", "IMP-010", "IMP-011", "RSK-004", "IDE-001"]
+contradicts = []
+notes       = ["broker journal and both harness transcripts, 2026-12-23; orrery .doctrine/state/sl-051-rally/"]
+
+[relationships]                 # verb-written edges (set by doctrine supersede)
+supersedes    = []   # record ids this one replaces (set by doctrine supersede)
+superseded_by = []   # set on superseded predecessor (verb-written)
