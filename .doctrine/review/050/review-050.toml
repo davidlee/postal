@@ -1,0 +1,330 @@
+id    = 50
+slug  = "reconciliation-review-of-sl-008"
+title = "reconciliation review of SL-008"
+# no status — a review's status is DERIVED from its findings, so
+# it is never stored (the storage rule forbids derived data in authored files).
+
+[review]
+facet     = "reconciliation"     # scope|design|plan|phase-plan|implementation|code-review|reconciliation
+raiser    = "auditor"
+responder = "author"
+rounds_base = 0
+contests_base = 0
+concluded = true
+
+[[review.turn]]
+act = "conclude"
+role = "raiser"
+note = """
+Conformance audit of SL-008 at e1fef71, on the main checkout (serial run, no dispatch candidate). Examined:
+- `doctrine slice conformance 8`: 143 conformant, 39 undeclared, 1 undelivered.
+- `doctrine slice verify-vt 8`: 5 FAIL before the audit's fixes, 0 after.
+- `just gate`: 31 s, then 29 s after the fixes. `doctrine check gate`: 30 s. All green.
+- commitment-ledger.toml: 544 commitments, 9 variances, 6 deferred.
+- notes.md Autonomy log (local readings, rulings), PHASE-18 and PHASE-15 findings.
+- RV-049's findings (ISS-011, ISS-012), the backlog items filed by the slice, and design.md §2–§11 at the cited lines.
+Held against DEC-049, DEC-052, DEC-058, DEC-059 and DEC-063, and the scope's User Impact. Did not re-open mechanism verified by RV-042 or RV-044..046."""
+
+[target]                   # the outbound `reviews` edge: RV-NNN ──reviews──▶ <ref>
+ref   = "SL-008"
+
+[[finding]]
+id = "F-1"
+status = "verified"
+severity = "major"
+title = "Expected every VT row to pass verify-vt; observed 5 failures on missing citations"
+detail = """
+Evidence: `doctrine slice verify-vt 8` at audit start (HEAD e1fef71) failed five rows:
+- PHASE-07/VT-6 and PHASE-16/VT-3: keyword `marker` absent from broker/t/rally-test.lisp
+- PHASE-10/VT-4: `RV-045 F-13` absent from cli/tail.test.ts
+- PHASE-08/VT-7: `unwind-protect` absent from broker/t/referee-test.lisp (present only as UPPERCASE in the docstring; the check is case-sensitive)
+- PHASE-12/VT-4: `RV-042 F-31` absent from tsconfig.json
+
+Inference: the behaviour exists in each case. The marker test became the real-run test at PHASE-08 as the VT text foresees ("after PHASE-08, one invocation and a bind": rally-test.lisp `a-registered-referee-runs-once-and-binds-…-RV-045-F-8-F-32`); the streaming-stub tail tests exist (tail.test.ts:736, :777); the unwind test exists (referee-test.lisp:250); tsconfig includes `referee`. The gap is the citation the plan asks the test author to write, so the witness is findable. Phases were marked done with the VT gate red."""
+disposition = "fix-now"
+response = """
+Fixed in the audit commit by writing each missing citation where its witness is. No assertion changed.
+- broker/t/rally-test.lisp: the docstring of `a-registered-referee-runs-once-and-binds-…` now names itself as the stub-referee marker test of PHASE-07/VT-6 and PHASE-16/VT-3, and says what the marker is since PHASE-08 (the stub's record of its calls).
+- broker/t/referee-test.lisp:251: "UNWIND-PROTECT" lowercased to `unwind-protect`.
+- cli/tail.test.ts: a comment citing RV-045 F-13 above the streaming-stub test.
+- tsconfig.json: a comment citing RV-042 F-31 beside "referee".
+`doctrine slice verify-vt 8` now reports 0 FAIL. static-parts (fmt, typecheck, lint-ts) and lint-lisp clean; `just gate` green, 29 s."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "fix-now"
+response = """
+Fixed in the audit commit by writing each missing citation where its witness is. No assertion changed.
+- broker/t/rally-test.lisp: the docstring of `a-registered-referee-runs-once-and-binds-…` now names itself as the stub-referee marker test of PHASE-07/VT-6 and PHASE-16/VT-3, and says what the marker is since PHASE-08 (the stub's record of its calls).
+- broker/t/referee-test.lisp:251: "UNWIND-PROTECT" lowercased to `unwind-protect`.
+- cli/tail.test.ts: a comment citing RV-045 F-13 above the streaming-stub test.
+- tsconfig.json: a comment citing RV-042 F-31 beside "referee".
+`doctrine slice verify-vt 8` now reports 0 FAIL. static-parts (fmt, typecheck, lint-ts) and lint-lisp clean; `just gate` green, 29 s."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Re-ran `doctrine slice verify-vt 8`: 0 FAIL. Gate green at 29 s."
+
+[[finding]]
+id = "F-2"
+status = "verified"
+severity = "minor"
+title = """Expected the refusal words to match DEC-058's per-hold budget; observed "after 3 refusals in a turn""""
+detail = 'DEC-058: the refusal budget is per hold; it resets only at a pass. design.md §7 (l.899) and broker/core/rally.lisp:277 (`stop-check-words`) both say "after 3 refusals in a turn postal lets you stop". PHASE-18 preflight (notes.md, Trial, Awkward 1): after a nudge woke the holder into a new turn, the agent expected a fresh budget and its stop was allowed at once. Filed at the trial as ISS-009. The design text is the source of the wrong words; the code transcribes it.'
+disposition = "design-wrong"
+response = """The design's words are the defect; the code copied them. Code fixed in the audit commit, red then green: broker/core/rally.lisp `stop-check-words` and broker/t/core/rally-test.lisp now say "after 3 refusals while you hold the turn postal lets you stop" (test-core 14880/14880, lint-lisp 0 warnings). The design text goes to reconcile: Reconciliation Brief, per-slice, F-2 (design.md §7 l.899). ISS-009 closes once reconcile writes it."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """The design's words are the defect; the code copied them. Code fixed in the audit commit, red then green: broker/core/rally.lisp `stop-check-words` and broker/t/core/rally-test.lisp now say "after 3 refusals while you hold the turn postal lets you stop" (test-core 14880/14880, lint-lisp 0 warnings). The design text goes to reconcile: Reconciliation Brief, per-slice, F-2 (design.md §7 l.899). ISS-009 closes once reconcile writes it."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "Code and test changed (red seen, then green). The brief entry for design §7 exists."
+
+[[finding]]
+id = "F-3"
+status = "verified"
+severity = "minor"
+title = "Expected conformance to match design §11; observed 1 spurious undelivered and 15 undeclared source paths"
+detail = """
+`doctrine slice conformance 8`: 143 conformant.
+Undelivered: `mcp/server.ts`. design §11 l.1093 says it "registers the new tools from TOOLS (no logic of its own)", and l.1116 that the server registers TOOLS generically, so no edit was needed. Stale selector, not dropped work.
+Undeclared source (24 doctrine-record paths aside: backlog ISS-008/011/012, IMP-008, IDE-004, RV-047..049, notes.md — expected):
+- new modules: client/rally-text.ts (PHASE-10, shared by tools and CLI), client/stop-attempt.ts (PHASE-11, shared by hook and pi; DRY)
+- broker/core/notification.lisp (PHASE-05: title "postal: rally notice" for a sender-less notice)
+- biome.json, tsconfig.json (PHASE-12: referee/ in the TS project; RV-042 F-31)
+- tests: cli/commands-more.test.ts, cli/tail.test.ts, client/{inbox-text,main-session,protocol,tools,stop-attempt}.test.ts, harness/pi/postal.test.ts, hook/postal-hook.test.ts
+Each touch is legitimate and traced in notes.md's Autonomy log. The gap is §11's file list and the selector registry, which name no TS test files and none of these modules."""
+disposition = "design-wrong"
+response = "The design's file list and the selector registry are stale; the touches are right. Reconciliation Brief, per-slice, F-3: `doctrine slice selector rm 8 mcp/server.ts` (or re-intent it scope-relevant) and `selector add` design-target for client/rally-text.ts, client/stop-attempt.ts, broker/core/notification.lisp, biome.json, tsconfig.json, and globs for the TS tests (cli/**/*.test.ts, client/**/*.test.ts, harness/**/*.test.ts, hook/**/*.test.ts). Mirror in design.md §11."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "The design's file list and the selector registry are stale; the touches are right. Reconciliation Brief, per-slice, F-3: `doctrine slice selector rm 8 mcp/server.ts` (or re-intent it scope-relevant) and `selector add` design-target for client/rally-text.ts, client/stop-attempt.ts, broker/core/notification.lisp, biome.json, tsconfig.json, and globs for the TS tests (cli/**/*.test.ts, client/**/*.test.ts, harness/**/*.test.ts, hook/**/*.test.ts). Mirror in design.md §11."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The brief entry names the selector verbs as the load-bearing change, with §11 as their mirror."
+
+[[finding]]
+id = "F-4"
+status = "verified"
+severity = "major"
+title = "Expected design.md to state what was built; observed 8 plan variances and RV-046 F-11 drift still unwritten"
+detail = """
+commitment-ledger.toml variances recorded at plan, each built as varied, none yet written back to design.md:
+- Intent: C-154, C-164 (an ack records no :party-acted, so it does not restart condition c's 30-min clock; §4 ack row and "activity" prose say otherwise); C-156 (a holder's stop attempt records :party-acted; §4 stop-check row omits it).
+- Realisation: C-117 (`:rally-opened` gains `:holder`; §3 signature lacks it); C-143 (rally.lisp uses wakes.lisp, never mail.lisp; §4 says "depends on neither"); C-147 (view `holder-attempt` = oldest unresolved attempt in the hold, else latest; §3 says latest); C-432 (Interrupt hook 2 s, Stop 5 s; §11 gives both 5 s); C-461 (gate 28 s of 30 at plan, §10 cites 23 s).
+- RV-046 F-11 editorial (plan.md "Readings"): §4 `rally-tick` row omits `:rally-noticed`, `:stop-resolved`, `:stop-allowed`; §4 `report-turn` row names the column `turn_at` for `:turn-started`; §2/§4 do not name rule 7's `(:rally-bound :rally :holder)`; §4 Each-input table lists only "the rally" for `referee-answered` and `rally-stop` though they read the holder's open wakes and pre-mint notice IDs (C-543).
+The design is canon for the slice; until reconciled it contradicts the code on the ack/act rule, which the user delegated and the planner decided (2026-12-22)."""
+disposition = "design-wrong"
+response = "Each variance was decided at plan (the intent ones by the planner, under the user's delegation of 2026-12-22) and built that way. design.md must now say so. Reconciliation Brief, per-slice, F-4, one entry per variance and per RV-046 F-11 item, with the section to edit."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Each variance was decided at plan (the intent ones by the planner, under the user's delegation of 2026-12-22) and built that way. design.md must now say so. Reconciliation Brief, per-slice, F-4, one entry per variance and per RV-046 F-11 item, with the section to edit."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The brief has an entry for each variance and each RV-046 F-11 item."
+
+[[finding]]
+id = "F-5"
+status = "verified"
+severity = "major"
+title = "Expected execution-time readings in design.md; observed them only in notes.md's Autonomy log"
+detail = """
+Workers resolved points the design left unspecified, each logged "scope unchanged" in notes.md's Autonomy log. Those that fix observable behaviour or a contract, and that a reader of the design cannot recover:
+- PHASE-01 (marked "for the ledger at reconcile"): column effects of `:rally-opened` (`:holder`, `:parties`), `:rally-bound`, `:turn-passed`, `:rally-ended`, `:rally-paused`; `stop-allowed-since-notice-p`.
+- PHASE-02: `limit` > 20 `field-too-long`, ≤ 0 or non-integer `bad-message`; `referee` length bound 64.
+- PHASE-04: one ask per tick (restart, else fresh, else 60 s timer); stop deadline and drop exclusive in one tick; stop-check target generation = asked + 1; `words` on every stop-check answer while in a live rally; report-interrupt answers `{rally, state}` or `{}`.
+- PHASE-05: end notice on retirement/new run goes only to the other party; close text runs send rules and its answer has no `rally`; reply to a notice is refused ("use ack").
+- PHASE-07: `rally-stop` prefix resolution per DEC-039 (`ambiguous-id` with candidates).
+- PHASE-08: referee argv is [path, reference] (reference = argv[1]); an `:ask-referee` whose generation is already claimed is not carried out.
+- PHASE-09: rally tail event fields (`rally, project, referee, reference, parties`; `turn-passed` adds `from, to, round, limit`); `:rally-bound`/`:rally-noticed` give no event; `round` = min(limit, floor(passes/2)+1); notices as `turn-notice`/`rally-notice` message events; tail filtering stays client-side (PHASE-10/EX-3).
+- PHASE-10: CLI line formats; `rally stop` prints `rally <id8> ended <reason>`; agent show text uses the full rally ID.
+- PHASE-11: words used only on `hold: true`; Interrupt without a valid turn does not connect; pi's aborted guard reads `ctx.signal?.aborted`.
+- PHASE-13: jj runs with git's env minus GIT_*, LC_ALL=C; "outside" = stderr prefix `Error: There is no jj repo`; jujutsu appended last to postal-launch's PATH.
+- PHASE-17: the `fresh` set = live rallies read at `make-broker`, left only after a committed tick; a signal reads as `exit-nonzero`.
+Inference: each was a sound local call; together they are the as-built contract for §3, §4, §6, §8, §9 and §5."""
+disposition = "design-wrong"
+response = """Accepted. The readings are the as-built contract and belong in the design sections they refine. Reconciliation Brief, per-slice, F-5, grouped by design section. Source for each: notes.md Autonomy log, the named phase's "local readings" line."""
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = """Accepted. The readings are the as-built contract and belong in the design sections they refine. Reconciliation Brief, per-slice, F-5, grouped by design section. Source for each: notes.md Autonomy log, the named phase's "local readings" line."""
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The brief groups the readings by design section and names their source."
+
+[[finding]]
+id = "F-6"
+status = "verified"
+severity = "major"
+title = "Expected a refereed rally to finish with no human input (User Impact); observed two human authorisations (C-539)"
+detail = """slice-008.md User Impact: "Two agents can run a back-and-forth … through to its end with no human nudging." PHASE-15 run 3 (RV-049, rally b3caffa9): the broker and doctrine-rv did their part unattended (turn passes on `awaiting`, 3 refusals per hold, nudges), but each party, woken onto its turn, declined to act without the user's authorisation; the user authorised each once. Runs 1–2 (RV-047, RV-048) ended `over` with 0 passes, so they exercise no turn passing. Variance C-539 recorded; user ruling 2026-12-23 completed PHASE-15 with it; the open question is IDE-004. PHASE-18's trial rally without a referee did run to its limit with no human input. Inference: postal's mechanism meets the scope; the scope's promise about the end-to-end outcome does not hold yet, because authority to act on a turn is outside postal."""
+disposition = "design-wrong"
+response = "The scope's User Impact promises more than the slice can deliver alone. The user accepted the variance (PHASE-15 ruling, 2026-12-23), and the open question is IDE-004. Reconciliation Brief, per-slice, F-6: slice-008.md User Impact and design §1 say that postal carries the turn to its end unattended, and that a party's authority to act on its turn comes from the user, not from postal or a peer (IDE-004). The no-referee rally met the original promise (PHASE-18 trial)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "The scope's User Impact promises more than the slice can deliver alone. The user accepted the variance (2026-12-22 ruling on PHASE-15), and the open question is IDE-004. Reconciliation Brief, per-slice, F-6: slice-008.md User Impact and design §1 say that postal carries the turn to its end unattended, and that a party's authority to act on its turn comes from the user, not from postal or a peer (IDE-004). The no-referee rally met the original promise (PHASE-18 trial)."
+
+[[finding.turn]]
+act = "amend"
+role = "responder"
+note = "Date corrected: the user's PHASE-15 ruling was 2026-12-23, not 2026-12-22."
+disposition = "design-wrong"
+response = "The scope's User Impact promises more than the slice can deliver alone. The user accepted the variance (PHASE-15 ruling, 2026-12-23), and the open question is IDE-004. Reconciliation Brief, per-slice, F-6: slice-008.md User Impact and design §1 say that postal carries the turn to its end unattended, and that a party's authority to act on its turn comes from the user, not from postal or a peer (IDE-004). The no-referee rally met the original promise (PHASE-18 trial)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The brief entry for slice-008.md User Impact and design §1 exists. IDE-004 owns the open question."
+
+[[finding]]
+id = "F-7"
+status = "verified"
+severity = "major"
+title = "Expected one stop-deadline contract across binding and pause; observed §4 step 3 and §7 rule 6/DEC-059 disagree (ISS-011)"
+detail = "RV-049 F-1 (code review in the PHASE-15 real run), filed as ISS-011: an unresolved stop attempt started while `binding` or `paused` can stay in the same hold until the rally opens; the next tick's step 3 (keyed on state at the tick) then records it allowed and sets the drop marker. In the binding case the attempt can predate the first turn notice; in the paused case it can predate the resumption. Effect: an immediate nudge and a spent nudge from the budget (DEC-059). design §4 tick step 3 keys on state at the tick; §7 rule 6 and DEC-059 tie a stop's counting to the holder and the notice. The code follows §4. Not reproduced here; ISS-011 asks for the contract to be settled before the code changes. The behaviour ships in this slice."
+disposition = "design-wrong"
+response = "The design contradicts itself, so the defect is in the design. Choosing the contract is the user's decision (ISS-011 says so), and the code change follows that decision. Reconcile writes the truth as it stands now: design §4 tick step 3 and §7 rule 6 say that a stop attempt started while binding or paused is resolved by step 3 on the state at the tick, which can nudge at once and spend a nudge, and that ISS-011 owns the contract decision and the change. The behaviour is bounded: one spurious nudge out of a fixed budget, in a rare ordering. It is not a blocker. Reconciliation Brief, per-slice, F-7."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "The design contradicts itself, so the defect is in the design. Choosing the contract is the user's decision (ISS-011 says so), and the code change follows that decision. Reconcile writes the truth as it stands now: design §4 tick step 3 and §7 rule 6 say that a stop attempt started while binding or paused is resolved by step 3 on the state at the tick, which can nudge at once and spend a nudge, and that ISS-011 owns the contract decision and the change. The behaviour is bounded: one spurious nudge out of a fixed budget, in a rare ordering. It is not a blocker. Reconciliation Brief, per-slice, F-7."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The brief entry for design §4 step 3 and §7 rule 6 exists. ISS-011 owns the decision; the user chooses the contract. Not a blocker: the harm is bounded by the nudge budget."
+
+[[finding]]
+id = "F-8"
+status = "verified"
+severity = "minor"
+title = "Expected one rule for end notices of a binding rally; observed §4 vs §2/DEC-052 conflict (ISS-012)"
+detail = "RV-049 F-2, filed as ISS-012: a rally ending while `binding` (closed, stopped, faulted, party gone) sends a quiet end notice to the non-opener before any turn notice. design §4: the other party learns of the rally only from its first turn notice. §2 and DEC-052: end notices go to both parties, except the explicit refused case. DEC-049 forbids waking the other party before binding; the notice is quiet, so DEC-049 holds. The code follows §2/DEC-052. Effect: the non-opener can read an end notice for a rally it was never told of."
+disposition = "design-wrong"
+response = "Same shape as F-7. The code follows §2/DEC-052, and §4's sentence is too strong. Reconcile qualifies design §4: the other party learns of a rally from its first turn notice, unless the rally ends while binding, in which case it gets a quiet end notice (§2, DEC-052). ISS-012 owns the user's choice to change that. Reconciliation Brief, per-slice, F-8."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "Same shape as F-7. The code follows §2/DEC-052, and §4's sentence is too strong. Reconcile qualifies design §4: the other party learns of a rally from its first turn notice, unless the rally ends while binding, in which case it gets a quiet end notice (§2, DEC-052). ISS-012 owns the user's choice to change that. Reconciliation Brief, per-slice, F-8."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The brief entry for design §4 exists. ISS-012 owns any change."
+
+[[finding]]
+id = "F-9"
+status = "verified"
+severity = "minor"
+title = "Expected gate headroom under the 30 s budget; observed 30–31 s and one unexplained test-broker failure"
+detail = 'Audit runs at e1fef71: `just gate` 31 s ("OVER its 30 s budget"), `doctrine check gate` 30 s; both green. test-broker 23–24 s is the critical path; test-rally grew from ~4 s (PHASE-01) to 19–20 s, off the critical path. notes.md: test-broker failed once in 9 gate runs at PHASE-14 (output not kept, not reproduced); a test-rally flake (RV-045-F-32) was diagnosed and fixed at PHASE-08. User ruling 2026-12-23 made overruns log-not-halt for the run. Any further broker test lands over budget.'
+disposition = "follow-up"
+response = "Test infrastructure, not spec. The gate is green and was within budget on 2 of 3 audit runs (29, 30, 31 s). Restructuring test-broker is work beyond this slice's scope, and the user ruled overruns log-not-halt. Filed as CHR-011 (restore headroom; keep the next failure's output)."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "follow-up"
+response = "Test infrastructure, not spec. The gate is green and was within budget on 2 of 3 audit runs (29, 30, 31 s). Restructuring test-broker is work beyond this slice's scope, and the user ruled overruns log-not-halt. Filed as CHR-011 (restore headroom; keep the next failure's output)."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "CHR-011 is filed with a body."
+
+[[finding]]
+id = "F-10"
+status = "verified"
+severity = "minor"
+title = "Expected the close-out governance edits the design commits to; observed C-443..C-446 still deferred"
+detail = """
+commitment-ledger.toml, verdict `deferred`, all "at close-out":
+- C-443: DEC-038 (socket/request table) and DEC-040 (tail events) are extended by DEC-063, not superseded — record wording.
+- C-444: RSK-001 amended (rallies and referees). Last RSK-001 change is 5a147aa (design review); whether it already carries the rally/referee amendment is for reconcile to confirm.
+- C-445: scope Risks section and DEC-045's "design, not code" wording refreshed from the design (RV-041 F-7).
+- C-446: doctrine IMP-538 to name the meaning of `awaiting` (doctrine repo).
+C-045 (push from doctrine, context threshold, referee config file, operator agent) is deferred as out of scope by design; no action."""
+disposition = "design-wrong"
+response = "These are governance edits the design commits to at close-out; reconcile writes them by REV. Reconciliation Brief, governance/spec, F-10: DEC-038 and DEC-040 (extended by DEC-063), RSK-001 (confirm or amend), DEC-045 wording and scope Risks (RV-041 F-7; the scope part is a per-slice edit). IMP-538 is in the doctrine repo, so it is a cross-repo note, not a postal REV."
+
+[[finding.turn]]
+act = "raise"
+role = "raiser"
+
+[[finding.turn]]
+act = "dispose"
+role = "responder"
+disposition = "design-wrong"
+response = "These are governance edits the design commits to at close-out; reconcile writes them by REV. Reconciliation Brief, governance/spec, F-10: DEC-038 and DEC-040 (extended by DEC-063), RSK-001 (confirm or amend), DEC-045 wording and scope Risks (RV-041 F-7; the scope part is a per-slice edit). IMP-538 is in the doctrine repo, so it is a cross-repo note, not a postal REV."
+
+[[finding.turn]]
+act = "verify"
+role = "raiser"
+note = "The brief has REV entries for DEC-038, DEC-040, DEC-045 and RSK-001, a scope-Risks direct edit, and the IMP-538 cross-repo note."
+
+# Findings are append-only `[[finding]]` tables, added by `review raise`.
+# Empty here at creation — a fresh review is Active, awaiting the raiser.

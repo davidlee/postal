@@ -248,7 +248,7 @@ leaves it pending, and only the run asked for the attempt resolves it (RV-042 F-
   (:documentation "What a test signals to leave its fixture early."))
 
 (test a-test-unwound-before-its-latch-is-released-leaves-no-child-process-and-no-answer-thread-RV-045-F-29
-  "The fixture's UNWIND-PROTECT stops the broker before it releases the latch: STOP-BROKER sets the
+  "The fixture's unwind-protect stops the broker before it releases the latch: STOP-BROKER sets the
 flag that ends a run still held on its latch, and joins its thread, so when it returns no referee
 thread and no process of the run are left, and the run has answered nothing (RV-045 F-29)."
   (let ((at-stop (make-notes)) (pid nil) (log nil))

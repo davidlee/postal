@@ -733,6 +733,7 @@ function noticeEvent(kind: string, number: number, text: string): Message {
   });
 }
 
+// Over the streaming stub, history and live frames, then the client stopped (RV-045 F-13).
 void test("tail prints turn-notice, rally-notice and a directional turn-passed event from history and live frames", async (t) => {
   const { runtime, human } = await startRuntime(t);
   const tail = tailOutput(t);

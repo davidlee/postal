@@ -25,6 +25,7 @@
     "hook",
     "launcher",
     "mcp",
+    // referee/ is typechecked and linted (RV-042 F-31)
     "referee",
     "tests",
     "eslint.config.js"

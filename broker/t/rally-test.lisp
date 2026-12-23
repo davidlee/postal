@@ -1189,7 +1189,9 @@ broker has carried out so far, as CARRY-OUT saw it: (rally generation) for :ask-
 once for the open's ask and binds the rally, also when a tick comes between the commit and the run
 (RV-045 F-8); while it binds, mail is ordinary. Once bound, an ack asks it again, and a run that
 answers after the close changes nothing. A tick restarts a generation that is outstanding with no
-claim: one run, and a bind."
+claim: one run, and a bind. This is the stub-referee marker test of PHASE-07/VT-6 and
+PHASE-16/VT-3: since PHASE-08 the stub's record of its calls is the marker, and it shows one
+invocation for the :ask-referee, then a bind."
   (with-referee-broker (broker directory log stub :latched t)
     (let ((a (make-refereed-live broker directory stub "alice"))
           (b (make-refereed-live broker directory stub "bob")))

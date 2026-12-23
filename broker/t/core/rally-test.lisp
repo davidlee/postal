@@ -642,11 +642,11 @@ minted notices."
                                 (round 1/20). Referee doctrine-rv RV-042: you are the raiser.~%~
                                 Act on RV-042 in its own system before you stop; the turn passes ~
                                 when the referee says so. If you need the human, say so and stop: ~
-                                after 3 refusals in a turn postal lets you stop. To end the rally, ~
+                                after 3 refusals while you hold the turn postal lets you stop. To end the rally, ~
                                 use postal_rally_close.")
                    with))
       (is (search "No referee: your next message to postal.17 passes the turn." without))
-      (is (search "after 3 refusals in a turn postal lets you stop" without))
+      (is (search "after 3 refusals while you hold the turn postal lets you stop" without))
       (is (search "postal_rally_close" without)))))
 
 (test every-notice-is-broker-text-that-names-its-rally ; EX-7, VT-5, DEC-032

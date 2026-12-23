@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-15 completed (real run; C-539 variance → IDE-004) · all phases done · next /audit SL-008
+fresh-as-of: 2026-12-23 · audit RV-050 concluded (10 findings, all verified; brief written) · next /reconcile SL-008
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -62,6 +62,7 @@ fresh-as-of: 2026-12-23 · PHASE-15 completed (real run; C-539 variance → IDE-
 - PHASE-12: `referee/doctrine-rv.ts` + fixtures + tests in test-client, flake `postal-referee-doctrine-rv`, `just check-doctrine-contract` (8a933ff)
 - PHASE-14: `TestHost.startBroker({referees})`, `TestHost.stubReferee`, RV-037 stub-referee end to end, `test-rally-e2e` runs both rally tests (319dad5); docs for rallies and referees (508b591)
 - PHASE-06: `broker/process-runner.lisp` (`run-program-with-deadline`), notifier cut over, `referees` registry in `main.lisp`, per-child env in `broker-process.lisp`
+- audit: RV-050 (reconciliation, 10 findings, Reconciliation Brief); CHR-011 (gate headroom, test-broker flake); in-audit fixes: VT citations (verify-vt 0 FAIL), stop refusal words "while you hold the turn" in `core/rally.lisp` (ISS-009 code half)
 - plan: `plan.toml` 18 phases (order 1–7, 16, 9, 10, 11, 13, 18, 8, 17, 12, 14, 15), `plan.md`, `commitment-ledger.toml` (544 rows, 8 variances); RV-044..046
 
 ### Learned
@@ -75,8 +76,14 @@ fresh-as-of: 2026-12-23 · PHASE-15 completed (real run; C-539 variance → IDE-
 - a git flake builds tracked files only: a new package's sources must be committed before `nix build .#…` sees them (PHASE-12, PHASE-13)
 - `doctrine show` in a `git archive` extract needs `git init` there to find its root
 - doctrine dispatch projects phase refs in numeric id order (dispatch.rs), unsafe for a nonmonotonic plan (RV-045 F-26)
+- `doctrine slice verify-vt` keywords are case-sensitive and exact: a phase can end green with its VT gate red; run verify-vt at each phase close (RV-050 F-1)
+- a plan VT whose witness moves in a later phase (PHASE-07/VT-6 → PHASE-08) keeps its old keywords; cite the old row at the new witness (RV-050 F-1)
 
 ### Open
+- reconcile: RV-050 Reconciliation Brief (design.md, slice-008.md, selector registry; REV DEC-038, DEC-040, DEC-045, RSK-001; doctrine IMP-538 note)
+- user decisions owed: ISS-011 (stop deadline across binding/pause), ISS-012 (binding end notices), IDE-004 (authority to act on a turn)
+- user's uncommitted edit: `~/flakes/features/agents/postal.nix` `POSTAL_REFEREE_DOCTRINE_RV` (PHASE-15)
+- `handover.md` is the pre-execution handover, now stale: remove or supersede at close
 - re-sequenced (human, 2026-12-23): 1–7, 16, 9, 10, 11, 13, then STOP at PHASE-18 (host trial without a referee and a review of
   the remaining work; outcome to be written here), then 8, 17, 12, 14, 15
 - execute serially in plan order (`/execute`), not `/dispatch` (RV-045 F-26); a doctrine backlog item for dispatch order is not yet filed

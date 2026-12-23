@@ -274,7 +274,7 @@ first word of the rally."
           (round-number (rally-view-passes view)) (rally-view-round-limit view)
           (standing-words view party other)
           (joined (or (action-words view " before you stop") "Send that message before you stop.")
-                  (format nil "If you need the human, say so and stop: after ~D refusals in a turn ~
+                  (format nil "If you need the human, say so and stop: after ~D refusals while you hold the turn ~
                                postal lets you stop."
                           +refusal-limit+)
                   *close-words*)))
