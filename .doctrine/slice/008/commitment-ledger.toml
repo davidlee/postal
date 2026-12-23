@@ -6875,3 +6875,12 @@ basis = "design §3 rallies checks, §4 rally-open; RV-044 F-5"
 phase = "plan"
 retires = false
 successor = ""
+
+[[variance]]
+commitment = "C-539"
+class = "realisation"
+change = "The real run (RV-049, rally b3caffa9) ran to its end (over, 2 passes) with the broker and doctrine-rv doing their part unattended, but needed two human inputs after the opening prompt: each party, woken onto its turn, would not act in its review role without the user's authorisation (Codex on the peer's brief; Claude despite the grant in its opening prompt). Postal's mechanics are met; where a party's authority to act on a turn comes from is open as IDE-004."
+basis = "PHASE-15 runs 1-3, 2026-12-23 (notes.md, 'Real run with a referee'); user ruling 2026-12-23: complete PHASE-15 with this variance"
+phase = "PHASE-15"
+retires = false
+successor = "IDE-004"

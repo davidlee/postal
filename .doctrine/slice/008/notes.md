@@ -41,7 +41,7 @@ planner: an `ack` does not restart condition c, a stop attempt does (§2/§3 ove
 
 ## Harvest
 <!-- single-copy: updated in place each harvest; ids only, never restated content -->
-fresh-as-of: 2026-12-23 · PHASE-18 completed (trial passed; EX-4: proceed as planned) · next PHASE-15 — needs the user (referee registration in ~/flakes, restart, a real doctrine-rv run)
+fresh-as-of: 2026-12-23 · PHASE-15 completed (real run; C-539 variance → IDE-004) · all phases done · next /audit SL-008
 
 ### Produced
 - scope (c1d774c); research artefact `research/research.md` + `raw/` (gitignored), incl. stop-hook addendum
@@ -144,7 +144,7 @@ RV-046 first. Details: the phase sheet, "Findings".
 - **EX-3:** DEC-056's early handover passed 1 of 2 turns early (the ledger flipped 11 s before the raiser's brief was sent).
 - **Review output:** ISS-011 (stop deadlines across rally state changes), ISS-012 (end notices for binding rallies), from
   RV-049 F-1 and F-2; F-3 aligned.
-- **VH-1:** (pending the user).
+- **VH-1 (user, 2026-12-23):** complete, with the C-539 variance (two authorisations; IDE-004).
 
 ## Autonomy log
 
