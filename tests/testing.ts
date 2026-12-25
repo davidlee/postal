@@ -509,8 +509,8 @@ export class TestHost {
     symlinkSync(ourProgram("jj"), join(this.bin, "jj"));
   }
 
-  /** Puts a shell script in the place of a program on the launcher's PATH, which may have had none (`jj`). */
-  replaceProgram(name: "git" | "jj" | "zmx", script: string): void {
+  /** Puts a shell script in the place of a program on the launcher's PATH, which may have had none (`jj`, the registry's). */
+  replaceProgram(name: "git" | "jj" | "zmx" | "orrery-project-for", script: string): void {
     const path = join(this.bin, name);
     rmSync(path, { force: true });
     writeFileSync(path, script);

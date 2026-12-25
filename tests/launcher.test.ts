@@ -180,6 +180,48 @@ void describe("the launcher", { concurrency: 8 }, () => {
     }
   });
 
+  void test("takes the project's name from the shared registry where it declares one (IMP-012)", async (t) => {
+    const host = new TestHost(t);
+    const main = host.makeRepository("postal");
+    const linked = join(host.directory, "elsewhere");
+    const outside = join(host.directory, "plain");
+    const asked = join(host.directory, "asked");
+    git(main, "worktree", "add", "--quiet", linked);
+    mkdirSync(outside);
+    const project = async (directory: string): Promise<unknown[]> => {
+      const session = host.startSession({ directory });
+      host.zmx(line({ pid: session.pid }));
+      await session.launch();
+      const registration = host.registration(launchId(session));
+      return [registration["project"], registration["worktree"]];
+    };
+    const registry = (answer: string, status = 0): void => {
+      host.replaceProgram(
+        "orrery-project-for",
+        `#!/bin/sh\nprintf '%s\\n' "$@" > '${asked}'\nprintf '%s' '${answer}'\nexit ${String(status)}\n`,
+      );
+    };
+
+    registry("declared\n");
+    // The worktree is still git's to name, and a directory git knows nothing of has a project too.
+    assert.deepEqual(await project(main), ["declared", main]);
+    assert.deepEqual(await project(linked), ["declared", linked]);
+    assert.deepEqual(await project(outside), ["declared", outside]);
+    assert.equal(readFileSync(asked, "utf8"), `--field\nname\n${outside}\n`);
+
+    // No project there, or no answer that is a name: the derivation as it was.
+    registry("", 1);
+    assert.deepEqual(await project(main), ["postal", main]);
+    registry("declared\n", 1);
+    assert.deepEqual(await project(main), ["postal", main]);
+    for (const answer of ["", "\n", "Two Words\n", "one\ntwo\n", "dotted.name\n"]) {
+      registry(answer);
+      assert.deepEqual(await project(linked), ["postal", linked], JSON.stringify(answer));
+    }
+    host.replaceProgram("orrery-project-for", "#!/bin/sh\nkill -9 $$\n");
+    assert.deepEqual(await project(main), ["postal", main]);
+  });
+
   void test("understands git in any language", async (t) => {
     const host = new TestHost(t);
     host.replaceProgram(

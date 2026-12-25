@@ -272,12 +272,36 @@ function launchId({ name, pid, created }: Session): string {
   return `${name}@${pid}-${created}`;
 }
 
+/** Step 4's project and worktree: the worktree as git and jj have it, the project as the registry declares it or else as they do. */
+function projectAndWorktree(limit: number): { project: string; worktree: string } {
+  const derived = derivedProjectAndWorktree(limit);
+  return { ...derived, project: declaredProject(limit) ?? derived.project };
+}
+
+/** What the shared project registry may call a project: its rule for a name (orrery, docs/projects.md). */
+const DECLARED_NAME = /^[a-z0-9_-]+\n$/;
+
+/**
+ * The name the shared project registry declares for the current directory, so that orrery, zmux and postal give one
+ * repository one project (IMP-012). `orrery-project-for` answers, and reads a linked worktree back to its repository
+ * itself. It is optional: where it is missing, fails, or prints anything but one name, there is no declared project,
+ * and nothing is said.
+ */
+function declaredProject(limit: number): string | undefined {
+  try {
+    const { stdout, status } = ask("orrery-project-for", ["--field", "name", process.cwd()], limit);
+    return status === 0 && DECLARED_NAME.test(stdout) ? stdout.trimEnd() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Step 4's git and jj part. Never guesses: a wrong worktree would put the launch in a wrong group, and the referee runs there.
  * Git first, which also knows a colocated jj workspace; where git knows no repository, the root of the jj workspace
  * (SL-008 design §9); where neither does, the current directory.
  */
-function projectAndWorktree(limit: number): { project: string; worktree: string } {
+function derivedProjectAndWorktree(limit: number): { project: string; worktree: string } {
   // GIT_DIR and GIT_WORK_TREE could name another repository than the one we are in. jj has no variable that does.
   const env = { ...without(process.env, ["GIT_DIR", "GIT_WORK_TREE"]), LC_ALL: "C" };
   const args = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
