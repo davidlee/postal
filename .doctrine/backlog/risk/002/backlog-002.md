@@ -13,3 +13,7 @@ scope checks, discovery and mutual links. A collision would merge two authority 
 dir, or an ID the launcher issues). Keep the zmux `project` label for display only.
 
 **Related:** RV-001 (F-6), RFC-001, zmux DEC-014.
+
+**2026-12-25.** IMP-012 makes the launcher take the project's name from the shared project
+registry where that declares one. This does not close the risk: an undeclared directory still
+gets its base name, which can equal a declared name. The fix above is still the fix.
