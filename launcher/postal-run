@@ -19,6 +19,11 @@ if output=$(postal-launch "$harness"); then
   done <<EOF
 $output
 EOF
+elif [ -n "${ZMX_SESSION:-}" ] && [ -z "${POSTAL_SOCKET+x}" ] &&
+     [ -n "${POSTAL_RUNTIME_DIR:-}${XDG_RUNTIME_DIR:-}" ]; then
+  # Mirror messagingRuntimeDirectory: DEC-013 declines also exit 1.
+  printf '%s\n' 'postal: continuing without messaging in 3 seconds. Exit and relaunch from a fresh terminal to retry.' >&2
+  sleep 3
 fi
 
 unset POSTAL_SOCKET POSTAL_RUN

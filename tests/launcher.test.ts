@@ -647,7 +647,11 @@ async function failToRegister(t: TestContext, failure: Failure): Promise<void> {
     assert.equal(session.errors, "");
     assert.ok(!existsSync(join(host.bin, "calls")), "zmx was not asked");
   } else {
-    assert.match(session.errors, /^postal: no messaging: .*\n$/);
+    assert.match(
+      session.errors,
+      /^postal: no messaging: .*\npostal: continuing without messaging in 3 seconds.*\n$/,
+    );
+    assert.equal(readFileSync(join(host.bin, "sleep.log"), "utf8"), "sleep 3\n");
     assert.match(session.errors, reason);
   }
 }
@@ -716,7 +720,10 @@ void describe("a harness name that the broker refuses", { concurrency: 8 }, () =
       host.zmx(line({ pid: session.pid }));
       notRegistered(host, await session.launch());
       assert.equal(await session.finish(), 0);
-      assert.match(session.errors, /^postal-launch: usage: .*harness name.*\n$/);
+      assert.match(
+        session.errors,
+        /^postal-launch: usage: .*harness name.*\npostal: continuing without messaging.*\n$/,
+      );
       const alone = await new TestHost(t).runLauncher([harness]);
       assert.deepEqual([alone.status, alone.stdout], [2, ""]);
     });

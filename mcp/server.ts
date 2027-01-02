@@ -86,7 +86,11 @@ function conversationOf(harness: McpHarness, params: Fields): ClaimedConversatio
 }
 
 /** A failure is a result too, so that the agent reads it. */
-async function callTool(params: Fields, context: ToolContext): Promise<object> {
+async function callTool(
+  params: Fields,
+  context: ToolContext,
+  harness: McpHarness,
+): Promise<object> {
   const result = (text: string): object => ({ content: [{ type: "text", text }] });
   try {
     const tool = TOOLS.find(({ name }) => name === params["name"]);
@@ -95,11 +99,25 @@ async function callTool(params: Fields, context: ToolContext): Promise<object> {
     }
     return result(await tool.run(context, params["arguments"]));
   } catch (error) {
-    return { ...result(error instanceof Error ? error.message : String(error)), isError: true };
+    const message = error instanceof Error ? error.message : String(error);
+    if (harness === "codex" && message === "no socket for postal") {
+      return {
+        ...result(
+          "No Postal socket. Exit Codex and run codex resume <thread-id> from a fresh terminal in this project.",
+        ),
+        isError: true,
+      };
+    }
+    return { ...result(message), isError: true };
   }
 }
 
-async function outcomeOf(method: string, params: Fields, context: ToolContext): Promise<Outcome> {
+async function outcomeOf(
+  method: string,
+  params: Fields,
+  context: ToolContext,
+  harness: McpHarness,
+): Promise<Outcome> {
   switch (method) {
     case "initialize": {
       const version = params["protocolVersion"];
@@ -119,7 +137,7 @@ async function outcomeOf(method: string, params: Fields, context: ToolContext): 
       return { result: { tools } };
     }
     case "tools/call":
-      return { result: await callTool(params, context) };
+      return { result: await callTool(params, context, harness) };
     case "ping":
       return { result: {} };
     default:
@@ -146,7 +164,7 @@ export async function serve(options: ServerOptions, times: Times = TOOL_TIMES): 
     }
     const { id, method, params } = message;
     const conversation = (): ClaimedConversation => conversationOf(harness, params);
-    write({ id, ...(await outcomeOf(method, params, { adapter, conversation })) });
+    write({ id, ...(await outcomeOf(method, params, { adapter, conversation }, harness)) });
   };
 
   // No limit on a line: the harness is our parent, and the client refuses a request that is too long for the broker.

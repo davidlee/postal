@@ -470,6 +470,9 @@ export class TestHost {
     });
     mkdirSync(this.bin);
     copyFileSync(FAKE_ZMX, join(this.bin, "zmx"));
+    writeFileSync(join(this.bin, "sleep"), '#!/bin/sh\necho "sleep $1" > "$0.log"\n', {
+      mode: 0o755,
+    });
     for (const name of ["cat", "git"]) {
       symlinkSync(ourProgram(name), join(this.bin, name));
     }

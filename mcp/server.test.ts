@@ -586,6 +586,8 @@ void test("without a socket, or a blank one, every tool fails at once", async (t
       assert.equal(await session.fails(tool, input), "no socket for postal");
     }
   }
+  const codex = startSession(t, { harness: "codex", socketPath: "", times: PATIENT });
+  assert.match(await codex.fails("postal_inbox"), /codex resume <thread-id>/);
   const noRun = startSession(t, { socketPath: await freeSocketPath(t) }, "");
   assert.equal(await noRun.fails("postal_inbox"), "postal: POSTAL_RUN is missing; no messaging");
 });

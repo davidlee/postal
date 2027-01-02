@@ -22,6 +22,12 @@ share/zsh/site-functions/_postal   the zsh completion for postal
 
 `postal` is for the host. `~/flakes` wires only `postal-launch` into jails, so no jail gets it.
 
+## Recover a Codex thread without messaging
+
+Exit Codex and run `codex resume <thread-id>` from the project directory in a fresh zsh terminal.
+The shell function starts a new Postal launch for the existing thread. Registration failures
+leave the reason visible for three seconds before the harness starts. Nested starts stay quiet.
+
 ## 1. ~/flakes
 
 Home Manager does not read `flake.overlays`. It applies the overlay list in `hosts.nix`'s `homeModule`.
